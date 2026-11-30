@@ -110,11 +110,11 @@ const tracks = new Map([
   }],
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',
-    question: 'Can the apes make quantum-safe signatures cheaper?',
-    description: 'Ethereum validators use BLS signatures to combine many attestations into one small signature. A sufficiently powerful quantum computer could break the elliptic-curve assumption behind BLS. With hash-based signatures, one route to aggregation is a succinct proof that every individual signature verifies.',
-    direction: 'The first research front is incomparable encodings for hash-chain signatures. Can an encoding make those checks cheaper at the same security level? A contribution can also establish a lower bound on what any encoding in a specified model can achieve.',
-    sourceLabel: 'Read the hash-based multisignature paper',
-    source: 'https://eprint.iacr.org/2025/055',
+    question: 'How cheaply can a blockchain verify a block of independently signed transactions using hash-based signatures?',
+    description: 'Imagine 1,000 wallets each signing a different transaction. With the standardized hash-based signature SLH-DSA-SHA2-128s, the signatures alone occupy 7,856,000 bytes. A block producer could instead publish a compact proof that each wallet signed its transaction.',
+    direction: 'Hash-based signatures give wallets a post-quantum option independent of lattice hardness. How many bytes must travel onchain, how much work does the producer spend building the proof, and how much work does each validator spend checking it?',
+    sourceLabel: 'Read the research on aggregating signatures',
+    source: 'https://eprint.iacr.org/2021/1048',
     intake: openIntake,
   }],
 ]);

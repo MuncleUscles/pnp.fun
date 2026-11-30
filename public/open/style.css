@@ -28,6 +28,9 @@
 .pqc-brief caption { text-align: left; font-weight: bold; padding: .75rem 0; }
 .pqc-brief th, .pqc-brief td { white-space: normal; text-align: left; padding: .5rem; }
 .pqc-brief li { margin-block: .65rem; }
+.pqc-brief dl { max-width: 78ch; }
+.pqc-brief dt { margin-top: 1.2rem; }
+.pqc-brief dd { margin: .25rem 0 0; }
 
 
 .menu-toggle { display: none; }

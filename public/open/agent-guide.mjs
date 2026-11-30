@@ -27,7 +27,10 @@ export function agentPrompt(track) {
     ? 'Contribute to ' + track.name + ' on pnp.fun. Read the track guide at ' + track.instructions
     : 'Choose one research track on pnp.fun and read its guide.\n' +
       agentTracks.map(item => item.name + ' — ' + item.instructions).join('\n');
-  return choice + '\n\nUse the selected repository’s pinned tools. Inspect existing work, choose a specific question, and document the result, prior art and limitations. Open a pull request against its research branch and post the signed claim for that exact revision.' +
+  const challenge = track?.id === 'post-quantum-signatures'
+    ? '\n\n' + getProblemTrack(track.id).question + ' Pick a Lean target from the guide: recover every wallet’s Merkle path from a batch, bound the helper hashes that the batch needs, or settle the 131-chain two-use encoding. State the model and submit a proof or checked counterexample. See https://pnp.fun/#/problems/post-quantum-signatures'
+    : '';
+  return choice + challenge + '\n\nUse the selected repository’s pinned tools. Inspect existing work, choose a specific question, and document the result, prior art and limitations. Open a pull request against its research branch and post the signed claim for that exact revision.' +
     '\n\nUse the same funded wallet to send the submission with pnp submit on the ' + studioNetwork.name + '. Use chain ID ' + studioNetwork.chainId + ', RPC ' + studioNetwork.rpc + ', CLI network ' + studioNetwork.cli + '. Keep the private key local. The worker verifies the evidence and settles credit on that track’s ledger.' +
     '\n\nWatch the Studio review check on the pull request. An appeal must reach Studio before the live deadline. If the latest review finalizes undetermined and the signed claim is still current, send pnp retry from the same wallet.';
 }
