@@ -14,7 +14,7 @@ import {
  noteResult,openVerifierFailure,readOpenBlobs,requireOpenNative,resolveOpenDependencies,validateOpenResult,
  verifyOpenAttestation,writeOpenDependencyManifest,
 } from '../github/open-verify.mjs';
-import {prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
+import {verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -727,4 +727,22 @@ test('checkpoint the finalized wallet request before slow checks and resume its 
  assert.equal(saved[1].temporaryFailure,true);
  assert.equal(saved[1].walletIntake.wallet,contributor.address);
  assert.deepEqual(saved[1].transactions,{});
+});
+
+test('isolated verification leaves the worker event loop available for network I/O',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'pnp-test-verifier-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(root,'github'));
+ const script=path.join(root,'github','open-verify.mjs');
+ fs.writeFileSync(script,"process.stdout.write(JSON.stringify({checked:true}));");
+ const problem={root,policy:{version:6},deployment:{repository:'Owner/problem'}};
+ const candidate={envelope:{},commentId:COMMENT,createdAt:CREATED};
+ let responsive=false;
+ setImmediate(()=>{responsive=true;});
+ assert.deepEqual(await verifierRun(problem,candidate,root),{checked:true});
+ assert.equal(responsive,true);
+ fs.writeFileSync(script,"console.error('fetch failed');process.exitCode=1;");
+ await assert.rejects(verifierRun(problem,candidate,root),{code:'RESEARCH_NETWORK'});
+ fs.writeFileSync(script,"console.error('Isolated verifier rejected: Proof reference reduction budget exceeded');process.exitCode=1;");
+ await assert.rejects(verifierRun(problem,candidate,root),/Proof verifier rejected: Isolated verifier rejected: Proof reference reduction budget exceeded/);
 });
