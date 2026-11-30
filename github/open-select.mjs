@@ -136,6 +136,18 @@ export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,
   pr.head?.sha===candidate.claim.head&&pr.base.sha===candidate.claim.base&&canonicalHead===candidate.claim.base;
 }
 
+// A runner can disconnect while saving its first verifier result. The wallet
+// checkpoint contains no registration intent or decision. Selection below
+// rebinds the signed comment and checks the finalized native request again.
+function awaitingFirstVerification(report){
+ const wallet=report.walletIntake;
+ return report.status==='verifying' && report.error===undefined && !report.record && !report.attestation &&
+  report.evidenceJSON===undefined && report.transactions && typeof report.transactions==='object' &&
+  !Array.isArray(report.transactions) && Object.keys(report.transactions).length===0 &&
+  wallet?.submitted===true && wallet.commentId===report.commentId && wallet.pr===report.pr &&
+  wallet.wallet===report.claim?.claim?.wallet;
+}
+
 export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay}){
  const {deployment:d}=problem;
  if(d.protocolVersion!==5||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
@@ -242,7 +254,8 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
       (failedRun&&report.run!==failedRun))continue;
    // Older workers recorded only the error text. Match their known transport
    // failures exactly; contract execution and disputed judgments stay fenced.
-   const interrupted=report.temporaryFailure ?? /^(fetch failed|GitHub (408|429|500|502|503|504))$/.test(report.error);
+   const interrupted=report.temporaryFailure ?? (Boolean(intake)&&awaitingFirstVerification(report) ||
+    /^(fetch failed|GitHub (408|429|500|502|503|504))$/.test(report.error));
    if(interrupted!==true&&event.workflow_run?.conclusion!=='timed_out')continue;
    const item=await byCommentId(entry.commentId,{requireSaved:true});
    if(item?.id===entry.id&&!item.recoveryOnly)return item;

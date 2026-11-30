@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import {recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createAccount} from 'genlayer-js';
 import {GitHub,executeDecision} from '../src/github.mjs';
@@ -195,24 +196,31 @@ export async function recoverStaleOpenRegistration({github,candidate,deployment,
  return expired;
 }
 
-function verifierRun(problem,candidate){
+const execVerifier=promisify(execFile);
+
+export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-open-claim-'));
  try{
   const file=path.join(dir,'claim.json');
   fs.writeFileSync(file,JSON.stringify(candidate.envelope),{mode:0o600});
-  const run=spawnSync(process.execPath,['github/open-verify.mjs',file],{
-   cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:problem.policy.version===6?1260000:120000,maxBuffer:250000,
-   env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
-    GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
-    OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,
-    CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
-  });
-  // Older pinned verifiers report transport failures as a single stderr line.
-  // Checker diagnostics have their own prefix and must stay terminal.
-  if(run.status!==0 && /^(fetch failed|GitHub (408|429|500|502|503|504)|GitHub public identity request timed out|GitHub public identity lookup failed|The operation was aborted due to timeout)$/.test(run.stderr?.trim()))
-   throw Object.assign(Error('Network unavailable during proof verification'),{code:'RESEARCH_NETWORK'});
-  if(run.status!==0)throw Error('Proof verifier rejected: '+(run.stderr?.slice(-3000)||'isolated verification did not finish'));
-  return JSON.parse(run.stdout);
+  // Keep the worker's network connections and timers responsive while Lean runs.
+  let output;
+  try{
+   output=await execVerifier(process.execPath,['github/open-verify.mjs',file],{
+    cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version===6?1260000:120000,maxBuffer:250000,
+    env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
+     GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
+     OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,
+     CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
+   });
+  }catch(error){
+   // Older pinned verifiers use a single stderr line for transport failures.
+   const diagnostic=error.stderr?.trim()||'';
+   if(/^(fetch failed|GitHub (408|429|500|502|503|504)|GitHub public identity request timed out|GitHub public identity lookup failed|The operation was aborted due to timeout)$/.test(diagnostic))
+    throw Object.assign(Error('Network unavailable during proof verification'),{code:'RESEARCH_NETWORK'});
+   throw Error('Proof verifier rejected: '+(diagnostic.slice(-3000)||'isolated verification did not finish'));
+  }
+  return JSON.parse(output.stdout);
  }finally{
   fs.rmSync(dir,{recursive:true,force:true});
  }
@@ -519,7 +527,8 @@ async function main(){
    try{await expireIfStale(await github.pr(claim.pr));}
    catch(recovery){failure+='\nStale-claim recovery: '+safeError(recovery);}
   }
-  await recordOpenFailure({report,error,failure,save,check,finalizedCheck});
+  // Retry publishing the known outcome without recomputing the submitted proof.
+  await recordOpenFailure({report,error,failure,save:()=>recoverResearchOperation(save),check,finalizedCheck});
   if(temporaryResearchFailure(error))throw error;
   throw Error(failure);
  }
