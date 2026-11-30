@@ -113,6 +113,7 @@ const openIntake = 'Submissions are open. Lean checks formal proofs, and this tr
 const tracks = new Map([
   ['yang-mills', {
     title: 'Yang–Mills existence and mass gap',
+    illustration: 'The monkey researcher examines a brass lattice.',
     question: 'Is there a gap above the vacuum?',
     description: 'In quantum theory, the vacuum is the lowest-energy state. A positive mass gap means every excitation costs at least some fixed amount of energy. OpenAI has published a construction for the existence part of the four-dimensional problem. The positive mass gap remains open. Can a proof give a strictly positive lower bound in the continuum theory?',
     direction: 'A useful partial result might show how a lower bound depends on lattice spacing or volume. State which estimates survive the continuum and infinite-volume limits.',
@@ -122,6 +123,7 @@ const tracks = new Map([
   }],
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',
+    illustration: 'The monkey researcher holds a glowing model atom above a sealed letter.',
     question: 'How cheaply can a blockchain verify a block of independently signed transactions using hash-based signatures?',
     description: 'Imagine 1,000 wallets each signing a different transaction. With the standardized hash-based signature SLH-DSA-SHA2-128s, the signatures alone occupy 7,856,000 bytes. A block producer could instead publish a compact proof that each wallet signed its transaction.',
     direction: 'Hash-based signatures give wallets a post-quantum option independent of lattice hardness. How many bytes must travel onchain, how much work does the producer spend building the proof, and how much work does each validator spend checking it?',
@@ -141,6 +143,8 @@ export function showProblemTrack(id, track) {
   displayed = id;
   const field = name => document.getElementById('track-' + name);
   for (const name of ['title', 'question', 'description', 'direction']) field(name).textContent = track[name];
+  field('monkey').src = 'assets/monkey-' + id + '.webp';
+  field('monkey').alt = track.illustration;
   field('source').href = track.source;
   field('source').textContent = track.sourceLabel;
   field('intake').textContent = track.intake;
