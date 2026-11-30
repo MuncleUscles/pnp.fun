@@ -1,3 +1,4 @@
+import {displayProfile,readProfileLabels,validProfileLabel} from './profile-labels.mjs';
 import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from './track-views.mjs';
 import deployments from './wallet-tracks.json' with {type:'json'};
 import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,trackNames,otherTrackContracts} from './problem-directory.mjs';
@@ -21,8 +22,41 @@ const fmt=value=>BigInt(value).toLocaleString('en-US');
 const short=value=>value.slice(0,8)+'…'+value.slice(-6);
 const detailUrl=(id,track)=>detailPath(track,id);
 const identities=new Map();
-function contributorName(id){const user=identities.get(id);return user?'@'+user.login:id?'GitHub user #'+id:'Unidentified contributor';}
-function contributorLink(id){const user=identities.get(id);if(!user)return el('span',contributorName(id));const node=link('@'+user.login,'https://github.com/'+user.login,'github-user');node.title=`GitHub account #${id}. Name verified on chain ${new Date(Number(user.username_checked_at)*1000).toLocaleString()}.`;return node;}
+const githubLabels=new Map(), pendingProfiles=new Set(), profileAttempts=new Map();
+let readingProfiles=false;
+function queueProfile(id) {
+ if (!data || data.preview || typeof id!=='string' || !/^[1-9][0-9]{0,15}$/.test(id) ||
+     Date.now()-(profileAttempts.get(id)??0)<300000 || pendingProfiles.has(id)) return;
+ pendingProfiles.add(id);
+ if (!readingProfiles) {
+  readingProfiles=true;
+  queueMicrotask(async()=>{
+   try {
+    while(pendingProfiles.size) {
+     const ids=[...pendingProfiles]; pendingProfiles.clear();
+     for(const key of ids)profileAttempts.set(key,Date.now());
+     const labels=await readProfileLabels(ids);
+     for(const label of labels)githubLabels.set(label.id,label);
+     if(labels.length)renderIdentities();
+    }
+   } finally { readingProfiles=false; }
+  });
+ }
+}
+function contributorName(id){
+ const user=displayProfile(identities.get(id),githubLabels.get(id));
+ if(user)return '@'+user.login;
+ queueProfile(id);
+ return id?'GitHub user #'+id:'Unidentified contributor';
+}
+function contributorLink(id){
+ const name=contributorName(id),native=identities.get(id),user=displayProfile(native,githubLabels.get(id));
+ if(!user)return el('span',name);
+ const node=link(name,'https://github.com/'+user.login,'github-user');
+ const checkedAt=user===native?Number(native.username_checked_at)*1000:user.checkedAt;
+ node.title='GitHub account #'+id+' · '+(user===native?'Name verified on chain':'Name checked against GitHub')+' '+new Date(checkedAt).toLocaleString();
+ return node;
+}
 function renderIdentities(){renderVisibleTrackRanks();renderFeed();renderLeaderboard();renderFederation();if(location.hash.startsWith('#/contributions/'))route();}
 let data,read,accountRead,currentView=null,accountView=null,federationView=null,nextEnd=0,busy=false,accountBusy=false,federationBusy=false,records=[],impacts=[],model=null;
 let trackReads;
@@ -546,7 +580,7 @@ async function refreshAccounts(){
  try{
   accountView=await chooseGitHubAccountsView({loadLive:()=>collectGitHubAccountsSnapshot({deployment:data.githubAccounts,read:accountRead}),loadPublished:publishedAccounts,current:accountView});
   if(accountView.snapshot){identities.clear();for(const user of accountView.snapshot.accounts)if(user.login)identities.set(user.github_author_id,user);}renderIdentities();
-  $('accounts-status').textContent=accountView.mode==='published'?githubAccountsSnapshotLabel(accountView.snapshot):accountView.mode==='live'?`${accountView.unavailable?'Live account refresh unavailable. Keeping the prior view from':'Finalized account views checked'} ${accountView.snapshot.completedAt}. Username checks have their own dates above.`:'Account ledger and validated published copy are unavailable. No off-chain username lookup is substituted.';
+  $('accounts-status').textContent=accountView.mode==='published'?githubAccountsSnapshotLabel(accountView.snapshot):accountView.mode==='live'?`${accountView.unavailable?'Live account refresh unavailable. Keeping the prior view from':'Finalized account views checked'} ${accountView.snapshot.completedAt}. Username checks have their own dates above.`:'The on-chain profile list is unavailable. Public GitHub profiles can still supply display names.';
  }catch(error){console.warn('GitHub account view failed',error);$('accounts-status').textContent='Could not verify the GitHub account ledger. Previously displayed names and points may be stale.';}
  finally{accountBusy=false;}
 }
@@ -626,7 +660,9 @@ $('refresh').addEventListener('click',refresh);$('older').addEventListener('clic
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('agent-instructions').value);$('copy-status').textContent='Copied. Paste the instructions into a new coding task.';}catch{$('agent-instructions').focus();$('agent-instructions').select();$('copy-status').textContent='Select and copy the instructions above, or share the full guide.';}});
 route();
 try{
- const response=await fetch('./problem.json');if(!response.ok)throw Error('Reviewed configuration unavailable');data=await response.json();const d=data.deployment;
+ const response=await fetch('./problem.json');if(!response.ok)throw Error('Reviewed configuration unavailable');data=await response.json();
+ for(const label of data.profileLabels??[])if(validProfileLabel(label))githubLabels.set(label.id,label);
+ const d=data.deployment;
  $('pnp-history').hidden=false;
  for(const h of d.legacyLedgers){const p=el('p',h.description+' ');p.append(link('Historical contract',`https://studio.genlayer.com/contracts?import-contract=${h.address}`));$('history').append(p);}
  if(d.predecessor){const p=el('p','The predecessor’s records and points were carried once into this ledger. ');p.append(link('Original contract',`https://studio.genlayer.com/contracts?import-contract=${d.predecessor.address}`));$('history').append(p);}

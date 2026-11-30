@@ -185,3 +185,11 @@
  #track-hero .actions { display: flex; flex-flow: row wrap; align-items: center; gap: .5rem 1rem; }
  #track-hero .actions .button { padding: .75rem 1rem; }
 }
+
+.agent-handoff { display: flex; align-items: center; gap: .85rem; margin-top: 1rem; max-width: 36rem; }
+.problem-monkey { width: clamp(6.25rem,10vw,9rem); height: auto; flex: none; mix-blend-mode: lighten; }
+.agent-handoff .agent-invitation { margin: .35rem 0 0; }
+@media(max-width:760px) {
+ .agent-handoff { gap: .65rem; }
+ .problem-monkey { width: clamp(5rem,24vw,6.75rem); }
+}

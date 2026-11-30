@@ -6,6 +6,7 @@ import {collectFederationSnapshot,validateFederationDeployment,validateFederatio
 import {clientFor,read} from '../github/runtime.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
+import {readProfileLabels} from '../public/open/profile-labels.mjs';
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide,studioNetwork} from '../public/open/agent-guide.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
@@ -52,6 +53,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  fs.rmSync(path.join(destination,'federation-snapshot.json'),{force:true});
  fs.rmSync(path.join(destination,'ledger-snapshot.json'),{force:true});
  if(snapshot)execFileSync(process.execPath,[path.join(protocolRoot,'scripts/capture-open-ledger.mjs'),path.resolve(directory),path.resolve(destination,'ledger-snapshot.json')],{cwd:protocolRoot,stdio:'inherit'});
+ const profileIds = new Set();
+ const includeAccounts = accounts => accounts.forEach(row => profileIds.add(row.github_author_id));
  let githubAccounts;
  fs.rmSync(path.join(destination,'github-accounts-snapshot.json'),{force:true});
  fs.rmSync(path.join(destination,'contributors.json'),{force:true});
@@ -60,6 +63,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   if(snapshot){
    const client=withStudioBatchPacing(clientFor());if(await client.getChainId()!==githubAccounts.chainId)throw Error('Wrong account ledger chain');
    const accounts=await collectGitHubAccountsSnapshot({deployment:githubAccounts,read:(method,args=[])=>read(client,githubAccounts.contract,method,args)});
+   includeAccounts(accounts.accounts);
    fs.writeFileSync(path.join(destination,'github-accounts-snapshot.json'),JSON.stringify(accounts)+'\n');
   }
  }
@@ -69,6 +73,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   const problem={...p,federation:true};
   const captured=await collectFederationSnapshot({problem,read:(method,args=[])=>read(client,p.deployment.contract,method,args)});
   validateFederationSnapshot(captured,problem);
+  includeAccounts(captured.accounts.rows);
   fs.writeFileSync(path.join(destination,'federation-snapshot.json'),JSON.stringify(captured)+'\n');
  }
  const trackActivity = {}, trackProblems = {};
@@ -92,10 +97,13 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
     fs.rmSync(file,{force:true});
     try {
      const captured=await collectFederationSnapshot({problem,read:trackReads[id]});
+     includeAccounts(captured.accounts.rows);
      fs.writeFileSync(file,JSON.stringify(captured)+'\n');
     } catch(error) {console.warn('Could not publish current attribution for',id,error.message);}
   }
  }
+ for (const feed of Object.values(trackActivity)) for (const row of feed.rows) profileIds.add(row.githubAuthorId);
+ const profileLabels=await readProfileLabels(profileIds);
  const resources = Object.entries(trackNames).map(([id,name]) => {
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
   return `<li><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
@@ -117,7 +125,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.writeFileSync(path.join(destination,'forecasts-config.json'),JSON.stringify(forecast)+'\n');
  }
  const presentation={commit,protocolCommit:p.descriptor.protocol.commit,readOnly:false,walletActions:["submit","request_retry","appealTransaction"]};
- fs.writeFileSync(path.join(destination,'problem.json'),JSON.stringify({descriptor:p.descriptor,deployment:p.deployment,policyHash:p.policyHash,policy:p.policy,preview,presentation,trackActivity,trackProblems,...(githubAccounts?{githubAccounts}:{}),...(federation?{federation:true}:{})},null,2)+'\n');
+ fs.writeFileSync(path.join(destination,'problem.json'),JSON.stringify({descriptor:p.descriptor,deployment:p.deployment,policyHash:p.policyHash,policy:p.policy,preview,presentation,trackActivity,trackProblems,profileLabels,...(githubAccounts?{githubAccounts}:{}),...(federation?{federation:true}:{})},null,2)+'\n');
  const review = {
   guide:'https://pnp.fun/#/appeals', pullRequestCheck:'open-mathematics/studio-review',
   network:studioNetwork.cli, lifecycleMethod:'gen_getTransactionLifecycle',
