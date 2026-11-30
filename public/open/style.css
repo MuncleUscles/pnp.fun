@@ -131,3 +131,57 @@
 .track-picker{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin:1.25rem 0;color:var(--muted);font-size:.88rem}
 .track-picker select{font:inherit;max-width:100%;color:var(--cream);background:var(--ink);border:1px solid var(--rule);border-radius:4px;padding:.5rem .75rem}
 @media(min-width:761px){.filters{grid-template-columns:minmax(12rem,2fr) repeat(3,minmax(0,1fr))}}
+
+#track-view .track-layout { align-items: center; grid-template-columns: minmax(0,1.18fr) minmax(0,.82fr); gap: clamp(1.5rem,5vw,5rem); }
+.track-lead h1 { font: 500 clamp(2.4rem,5.2vw,5.1rem)/1.02 var(--serif); letter-spacing: -.045em; margin: 0 0 1rem; text-wrap: balance; }
+#track-question { font: 400 clamp(1.08rem,1.8vw,1.4rem)/1.45 var(--sans); max-width: 50ch; letter-spacing: normal; }
+.track-lead .actions { margin: 1.25rem 0 0; }
+.track-feature { padding: clamp(1.3rem,3.2vw,3rem); color: var(--ink); background: var(--paper); border-top: 4px solid var(--rust); }
+.track-feature .eyebrow { color: var(--rust-deep); margin: 0 0 .7rem; }
+.track-layout .track-feature h2 { font: 500 clamp(1.6rem,2.9vw,2.65rem)/1.09 var(--serif); margin: 0 0 .75rem; text-wrap: balance; }
+.track-feature .text-link { color: var(--ink); }
+.track-feature a:focus-visible { outline-color: var(--ink); }
+.track-feature p:not(.eyebrow) { line-height: 1.5; }
+.track-recent { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--rule); }
+.track-recent li { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: .4rem .7rem; padding: 1rem 0; border-bottom: 1px solid var(--rule); }
+.recent-title { grid-column: 1 / -1; grid-row: 2; color: var(--cream); font: 500 clamp(1.1rem,1.7vw,1.45rem)/1.3 var(--serif); text-decoration: none; overflow-wrap: anywhere; }
+.recent-title:hover, .recent-title:focus-visible { text-decoration: underline; text-underline-offset: .16em; }
+.recent-meta { display: flex; flex-wrap: wrap; gap: .3rem .75rem; color: var(--muted); font: .82rem/1.4 var(--sans); }
+.track-background { margin-top: 1.5rem; }
+.track-background p { max-width: 72ch; }
+@media(max-width:760px) {
+ #track-view .track-layout { grid-template-columns: minmax(0,1fr); gap: 1.5rem; }
+
+}
+.agent-invitation { color: var(--muted); font-size: .88rem; line-height: 1.5; max-width: 48ch; margin: .9rem 0 0; }
+#pnp-board-slot { grid-column: 1 / -1; min-width: 0; }
+.track-totals { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1.2rem 2rem; padding: 1.3rem 0; margin: 2rem 0; border-block: 1px solid var(--rule); }
+.track-totals div { display: flex; flex-direction: column-reverse; }
+.track-totals dt { color: var(--muted); font-size: .88rem; }
+.track-totals dd { margin: 0; font: italic 600 clamp(1.9rem,3.4vw,3rem)/1.1 var(--serif); color: var(--paper); }
+.track-boards { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); gap: clamp(1.5rem,4vw,4rem); align-items: start; }
+.track-boards section { margin: 0; min-width: 0; }
+.track-boards h2 { font-size: clamp(1.6rem,2.6vw,2.35rem); margin: 0 0 1rem; }
+.track-boards .badge { grid-column: 2; grid-row: 1; }
+.track-boards section > .text-link { display: inline-block; margin-top: .9rem; }
+.track-ranks { border-block-start: 3px solid var(--paper); padding: 1rem 1.3rem; background: #302e27; }
+.track-ranks ol { padding: 0; margin: 0; list-style: none; }
+.track-ranks li { display: grid; grid-template-columns: 1.2rem minmax(0,1fr) auto; align-items: baseline; gap: .5rem; padding: .7rem 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.rank-number { font: italic 1.15rem var(--serif); color: var(--muted); }
+.track-ranks strong { color: var(--paper); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#track-board #track-status { margin: .9rem 0 0; }
+@media(max-width:760px) {
+ .track-boards { grid-template-columns: minmax(0,1fr); }
+ .track-totals { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .9rem; margin: 1.4rem 0; }
+}
+
+#track-hero { row-gap: 0; }
+#track-hero .track-feature { grid-area: 1 / 2; }
+#track-hero .track-totals { grid-column: 1 / -1; }
+@media(max-width:760px) {
+ #track-view { padding-top: 1.7rem; }
+ #track-hero { margin-top: 1.4rem; }
+ #track-hero .track-feature { grid-area: auto; margin-bottom: 1.5rem; }
+ #track-hero .actions { display: flex; flex-flow: row wrap; align-items: center; gap: .5rem 1rem; }
+ #track-hero .actions .button { padding: .75rem 1rem; }
+}
