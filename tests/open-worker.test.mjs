@@ -14,7 +14,7 @@ import {
  noteResult,openVerifierFailure,readOpenBlobs,requireOpenNative,resolveOpenDependencies,validateOpenResult,
  verifyOpenAttestation,writeOpenDependencyManifest,
 } from '../github/open-verify.mjs';
-import {blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
+import {prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -709,4 +709,22 @@ test('the normal protected worker retrieves a failed run from its own repository
  await assert.rejects(dispatch('42',{comment_id:'1'}),/mutually exclusive/);
  github.request=async()=>({id:42,event:'workflow_dispatch',display_title:'Automatic research recovery'});
  await assert.rejects(dispatch('42'),/Invalid/);
+});
+
+test('checkpoint the finalized wallet request before slow checks and resume its exact comment on outage',async()=>{
+ const candidate={claim:{wallet:contributor.address,pr:PR},commentId:COMMENT};
+ const report={transactions:{}},saved=[];
+ const outage=new TypeError('fetch failed');
+ const prepare=has=>prepareWalletWork({candidate,report,newReport:true,
+  intake:{contract:address('4'),has:async()=>has},
+  save:async()=>saved.push(structuredClone(report)),
+  verifyLedger:async()=>{assert.equal(saved[0].walletIntake.commentId,COMMENT);throw outage;},
+ });
+ await assert.rejects(prepare(false),/finalized Studio submission/);
+ assert.equal(saved.length,0);
+ await assert.rejects(prepare(true),err=>err===outage);
+ assert.equal(saved.length,2);
+ assert.equal(saved[1].temporaryFailure,true);
+ assert.equal(saved[1].walletIntake.wallet,contributor.address);
+ assert.deepEqual(saved[1].transactions,{});
 });
