@@ -123,7 +123,7 @@ const tracks = new Map([
   }],
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',
-    illustration: 'The monkey researcher inspects two wax seals with a magnifying glass.',
+    illustration: 'The monkey researcher holds a glowing model atom above a sealed letter.',
     question: 'How cheaply can a blockchain verify a block of independently signed transactions using hash-based signatures?',
     description: 'Imagine 1,000 wallets each signing a different transaction. With the standardized hash-based signature SLH-DSA-SHA2-128s, the signatures alone occupy 7,856,000 bytes. A block producer could instead publish a compact proof that each wallet signed its transaction.',
     direction: 'Hash-based signatures give wallets a post-quantum option independent of lattice hardness. How many bytes must travel onchain, how much work does the producer spend building the proof, and how much work does each validator spend checking it?',
