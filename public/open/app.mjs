@@ -133,7 +133,8 @@ function renderTrackProgress(track, value) {
  const totals=$('track-totals'), metrics=trackParticipation(value);
  const totalsParent = track === 'p-vs-np' ? $('track-board') : $('track-hero');
  if (totals.parentElement !== totalsParent) {
-  totalsParent.insertBefore(totals,track === 'p-vs-np' ? totalsParent.firstChild : $('track-feature'));
+  if (track === 'p-vs-np') totalsParent.prepend(totals);
+  else totalsParent.append(totals);
  }
  totals.replaceChildren(); totals.hidden=!metrics.length;
  for (const metric of metrics) {
@@ -143,6 +144,8 @@ function renderTrackProgress(track, value) {
  }
  renderVisibleTrackRanks();
  const feature = $('track-feature'), recent = $('track-recent');
+ const scene = $(track === 'p-vs-np' ? 'pnp-scene' : 'track-scene');
+ if (feature.parentElement !== scene) scene.append(feature);
  const rows = value?.rows?.length ? combineTrackFeeds(new Map([[track, value]])).contributions : [];
  const splitBound = rows.find(row => track === 'post-quantum-signatures' &&
   row.id === 'pr-32-2038a7dd23a1-16bfcaeefbfd' && row.status === 'credited' && row.evidenceKind === 'formal');
