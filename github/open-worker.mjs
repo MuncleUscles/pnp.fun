@@ -218,33 +218,64 @@ function verifierRun(problem,candidate){
  }
 }
 
+// Log only trusted stage names and a transport error code. Keep the original
+// error so a service outage cannot be mistaken for a verifier or Studio verdict.
+async function serviceStep(stage,operation){
+ try{return await operation();}
+ catch(error){
+  if(temporaryResearchFailure(error)){
+   const code=error.cause?.code||error.code;
+   console.warn('Temporary service failure during '+stage+
+    (typeof code==='string'&&/^[A-Z_]{2,40}$/.test(code)?' ('+code+')':'')+'.');
+  }
+  throw error;
+ }
+}
+
+export async function prepareWalletWork({intake,candidate,report,requestedRetry,newReport,save,verifyLedger}){
+ const submitted=!candidate.recoveryOnly && await serviceStep('Studio wallet request verification',
+  ()=>authorizeWalletWork({intake,candidate,report,requestedRetry}));
+ // A timeout in the verifier must leave a discoverable original wallet request.
+ if(submitted && newReport)await save();
+ try{await serviceStep('Studio ledger configuration',verifyLedger);}
+ catch(error){
+  if(temporaryResearchFailure(error)&&submitted&&!report.attestation&&!Object.hasOwn(report.transactions,'register')){
+   report.error=safeError(error);report.temporaryFailure=true;
+   await save();
+  }
+  throw error;
+ }
+ return submitted;
+}
+
 async function main(){
  const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
  const rawCommentId=process.env.CLAIM_COMMENT_ID,commentId=Number(rawCommentId);
  if(!/^[1-9][0-9]*$/.test(rawCommentId||'')||!positiveId(commentId))throw Error('Selected signed claim comment ID required');
  const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
  let comment,candidate;
- try{comment=await github.request(`/issues/comments/${commentId}`);}
+ try{comment=await serviceStep('GitHub claim lookup',()=>github.request(`/issues/comments/${commentId}`));}
  catch(error){if(error.message!=='GitHub 404')throw error;}
  if(comment){try{candidate=await readOpenClaimComment({comment,problem,commentId});}catch{}}
  if(!candidate)candidate=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence:async file=>(await getFile(file))?.data});
  if(!candidate)throw Error('Original signed comment unavailable; no safely bound stale registration can be cleaned up');
  const {id,claim,createdAt,envelope}=candidate;
  verifyOpenCheckout(problem,PROTOCOL_ROOT);
- const pr=await github.pr(claim.pr);
+ const pr=await serviceStep('GitHub pull request lookup',()=>github.pr(claim.pr));
  if(!candidate.recoveryOnly)requireClaimAuthor(candidate,comment,pr,d);
 
- async function getFile(file){return readEvidenceFile(github,file);}
+ async function getFile(file){return serviceStep('GitHub evidence read for '+file,()=>readEvidenceFile(github,file));}
  async function putFile(file,data){
   const old=await getFile(file);
-  return github.request(`/contents/${file}`,{method:'PUT',body:{
+  return serviceStep('GitHub evidence write for '+file,()=>github.request(`/contents/${file}`,{method:'PUT',body:{
    message:`Record ${id} research evidence`,branch:'evidence',
    content:Buffer.from(JSON.stringify(clean(data),null,2)+'\n').toString('base64'),
    ...(old?{sha:old.sha}:{}),
-  }});
+  }}));
  }
  const reportPath=`reports/${id}.json`;
- const report=(await getFile(reportPath))?.data||{
+ const savedReport=(await getFile(reportPath))?.data;
+ const report=savedReport||{
   id,mode:'live-github-studio',contract:d.contract,chainId:d.chainId,repository:d.repository,pr:claim.pr,
   head:claim.head,base:claim.base,claim:envelope,commentId,commentCreatedAt:createdAt,transactions:{},
   startedAt:new Date().toISOString(),status:'verifying',
@@ -280,13 +311,12 @@ async function main(){
   createAccount(executorKey).address.toLowerCase()!==d.executor.toLowerCase())throw Error('Wrong enrolled operator');
  const verifier=clientFor(verifierKey),executor=clientFor(executorKey);
  const native=(method,args)=>read(executor,d.contract,method,args);
- await requireOpenNative(problem,executor);
 
  const requestedRetry=process.env.REVIEW_RETRY_HASH||undefined;
  if(requestedRetry&&!/^0x[a-f0-9]{64}$/.test(requestedRetry))throw Error('Invalid retry transaction hash');
  // Recheck at the signing boundary, including manually dispatched runs.
- const intake=walletIntake(problem);
- const walletSubmitted=candidate.recoveryOnly?false:await authorizeWalletWork({intake,candidate,report,requestedRetry});
+ const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem),candidate,report,requestedRetry,
+  newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,executor)});
  async function tx(stage,client,method,args,recoverOnly=false){
   async function publishReview(){
    const hash=report.transactions[stage]?.hash;
@@ -356,7 +386,7 @@ async function main(){
   return verifierRun(problem,candidate);
  }
  try{
-  const attestation=report.attestation||await freshClaim();
+  const attestation=report.attestation||await serviceStep('isolated proof verification',freshClaim);
   report.evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:pr.user.id,cached:report.evidenceJSON});
   report.attestation=attestation;
   evidenceValidated=true;
