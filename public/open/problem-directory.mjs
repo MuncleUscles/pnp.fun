@@ -143,7 +143,9 @@ export function showProblemTrack(id, track) {
   displayed = id;
   const field = name => document.getElementById('track-' + name);
   for (const name of ['title', 'question', 'description', 'direction']) field(name).textContent = track[name];
-  field('monkey').src = 'assets/monkey-' + id + '.webp';
+  const illustration = 'assets/monkey-' + id;
+  field('monkey').srcset = illustration + '.webp 520w, ' + illustration + '-800.webp 800w';
+  field('monkey').src = illustration + '.webp';
   field('monkey').alt = track.illustration;
   field('source').href = track.source;
   field('source').textContent = track.sourceLabel;
