@@ -688,6 +688,12 @@ test('failed-run recovery rebinds only its own unfinished signed wallet request'
  assert.equal((await select()).commentId,COMMENT);
  assert.equal((await select({eventName:'push',event:{repository,ref:'refs/heads/main'}})).id,candidate.id);
  assert.equal((await select({}, {error:'service disconnected',temporaryFailure:true})).id,candidate.id);
+ const checkpoint={error:undefined,walletIntake:{submitted:true,commentId:COMMENT,pr:PR,wallet:claim.wallet}};
+ assert.equal((await select({},checkpoint)).commentId,COMMENT);
+ assert.equal(await select({intake:{has:async()=>false}},checkpoint),null);
+ for(const changed of [{attestation:{}},{transactions:{register:{}}},{blockedConsensus:true},{temporaryFailure:false},
+    {walletIntake:{...checkpoint.walletIntake,commentId:COMMENT+1}}])
+  assert.equal(await select({},{...checkpoint,...changed}),null);
  for(const patch of [{id:124},{head_branch:'research'},{head_repository:{full_name:'Other/fork'}},
   {path:'.github/workflows/other.yml'},{conclusion:'success'},{conclusion:'cancelled'}]){
   assert.equal(await select({event:{...event,workflow_run:{...workflow_run,...patch}}}),null);
