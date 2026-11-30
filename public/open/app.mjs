@@ -1,6 +1,6 @@
-import {detailPath,parseDetailPath,graphFromRows,trackStandings} from './track-views.mjs';
+import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from './track-views.mjs';
 import deployments from './wallet-tracks.json' with {type:'json'};
-import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,trackNames,otherTrackContracts} from './problem-directory.mjs';
+import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,trackNames,otherTrackContracts} from './problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide} from './agent-guide.mjs';
 import {initWalletSubmission} from './wallet-submission.mjs';
 initWalletSubmission();
@@ -23,7 +23,7 @@ const detailUrl=(id,track)=>detailPath(track,id);
 const identities=new Map();
 function contributorName(id){const user=identities.get(id);return user?'@'+user.login:id?'GitHub user #'+id:'Unidentified contributor';}
 function contributorLink(id){const user=identities.get(id);if(!user)return el('span',contributorName(id));const node=link('@'+user.login,'https://github.com/'+user.login,'github-user');node.title=`GitHub account #${id}. Name verified on chain ${new Date(Number(user.username_checked_at)*1000).toLocaleString()}.`;return node;}
-function renderIdentities(){renderFeed();renderLeaderboard();renderFederation();if(location.hash.startsWith('#/contributions/'))route();}
+function renderIdentities(){renderVisibleTrackRanks();renderFeed();renderLeaderboard();renderFederation();if(location.hash.startsWith('#/contributions/'))route();}
 let data,read,accountRead,currentView=null,accountView=null,federationView=null,nextEnd=0,busy=false,accountBusy=false,federationBusy=false,records=[],impacts=[],model=null;
 let trackReads;
 const activity = new Map();
@@ -43,11 +43,14 @@ function graphFor(track){
  return track==='p-vs-np'&&model?model.graph:graphFromRows(activity.get(track)?.rows??[]);
 }
 function updateTrackViews(){
+ renderVisibleTrackRanks();
  renderFeed();renderGraph();renderLeaderboard();renderFederation();
  if(location.hash.startsWith('#/contributions/'))showDetailPath(location.hash.slice(1));
 }
 function showDetailPath(path){
  const detail=parseDetailPath(path);
+ $('detail-back').href = submissionsPath(detail?.track);
+ $('detail-back').textContent = detail ? trackNames[detail.track] + ' submissions' : 'All contributions';
  if(detail)renderDetail(detail.id,detail.track);
  else $('detail').replaceChildren(el('h1','Unknown contribution'),link('Browse research contributions','#/contributions'));
 }
@@ -55,7 +58,14 @@ function renderActivity(id, unavailable = false) {
  const value = activity.get(id);
  const label = value ? activityLabel(value) : data?.preview ? 'Local preview' : unavailable ? 'Activity unavailable' : 'Reading ledger…';
  const nodes = [...document.querySelectorAll('[data-activity]')].filter(node => node.dataset.activity === id);
- if (location.hash === '#/problems/' + id && getProblemTrack(id)) nodes.push($('track-status'));
+ if (location.hash === '#/problems/' + id && Object.hasOwn(trackNames,id)) {
+  renderTrackProgress(id,value);
+  if (value) {
+   const date = el('time','Ledger checked ' + new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+   date.dateTime=value.checkedAt;
+   $('track-status').replaceChildren(date);
+  } else $('track-status').textContent=label;
+ }
  for (const node of nodes) {
   node.textContent = label;
   if (value) {
@@ -64,6 +74,68 @@ function renderActivity(id, unavailable = false) {
    node.append(time);
   }
  }
+}
+function renderVisibleTrackRanks() {
+ const track = location.hash.slice('#/problems/'.length);
+ if (!Object.hasOwn(trackNames,track) || !location.hash.startsWith('#/problems/')) return;
+ const ranked = trackStandings([{track,attribution:snapshotFor(track),research:researchFor(track)}]);
+ const list = $('track-leaders');
+ list.replaceChildren();
+ for (const row of ranked.rows.filter(row => row.rank <= 3)) {
+  const item = el('li');
+  item.value = row.rank;
+  item.append(el('span',String(row.rank),'rank-number'),contributorLink(row.id),el('strong',fmt(row.points) + ' pts'));
+  list.append(item);
+ }
+ const status = $('track-rank-state');
+ status.hidden = ranked.rows.length > 0;
+ status.textContent = ranked.missing.length ? 'Waiting for matching research and credit totals.' : 'The first credited contribution will open the leaderboard.';
+ $('track-rank-all').href = '#/leaderboard?track=' + track;
+}
+function renderTrackProgress(track, value) {
+ const slot = $(track === 'p-vs-np' ? 'pnp-board-slot' : 'track-board-slot');
+ if (slot !== $('track-board').parentElement) slot.append($('track-board'));
+ $('recent-all').href=submissionsPath(track);
+ const totals=$('track-totals'), metrics=trackParticipation(value);
+ const totalsParent = track === 'p-vs-np' ? $('track-board') : $('track-hero');
+ if (totals.parentElement !== totalsParent) {
+  totalsParent.insertBefore(totals,track === 'p-vs-np' ? totalsParent.firstChild : $('track-feature'));
+ }
+ totals.replaceChildren(); totals.hidden=!metrics.length;
+ for (const metric of metrics) {
+  const pair=el('div');
+  pair.append(el('dt',metric.label),el('dd',fmt(metric.value)+(metric.lowerBound?'+':'')));
+  totals.append(pair);
+ }
+ renderVisibleTrackRanks();
+ const feature = $('track-feature'), recent = $('track-recent');
+ const rows = value?.rows?.length ? combineTrackFeeds(new Map([[track, value]])).contributions : [];
+ const splitBound = rows.find(row => track === 'post-quantum-signatures' &&
+  row.id === 'pr-32-2038a7dd23a1-16bfcaeefbfd' && row.status === 'credited' && row.evidenceKind === 'formal');
+ const proof = splitBound ?? rows.find(row => row.status === 'credited' && row.evidenceKind === 'formal');
+ feature.hidden = !proof;
+ feature.replaceChildren();
+ if (proof) {
+  const heading = el('h2', splitBound ? 'Two signatures need at least 131 chains.' : proof.title);
+  feature.append(el('p','Proved in Lean','eyebrow'),heading);
+  if (splitBound) feature.append(el('p','For 256-bit digests on 16-position hash chains, 130 chains leave room for a forgery after two signatures in this model. Can 131 suffice?'));
+  feature.append(link('Read the proof and review',detailPath(track,proof.id),'text-link'));
+ }
+ recent.replaceChildren();
+ for (const row of rows.slice(0,4)) {
+  const item = el('li'), title = link(row.title,detailPath(track,row.id),'recent-title');
+  const meta = el('div',undefined,'recent-meta');
+  const date = new Date(row.submittedAt);
+  if (Number.isFinite(date.getTime())) {
+   const time = el('time',date.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}));
+   time.dateTime=row.submittedAt;
+   meta.append(time);
+  }
+  meta.append(el('span',row.evidenceLabel));
+  item.append(meta,title,badge(row));
+  recent.append(item);
+ }
+ if (!rows.length && value?.count === '0') recent.append(el('li','Be the first to submit a result for this track.','empty'));
 }
 function loadActivity(id, force = false) {
  const previous = attempted.get(id);
@@ -95,7 +167,21 @@ $('agent-track').addEventListener('change', event => {
 function route(){
  const path=location.hash.slice(1)||'/';
  const agentRoute = path === '/agent' || path.startsWith('/agent/');
- const name = agentRoute ? '/agent' : path;
+ const scope = submissionsScope(path);
+ const rankingRoute = path.split('?')[0] === '/leaderboard';
+ const rankTrack = rankingRoute ? new URLSearchParams(path.split('?')[1]).get('track') : null;
+ if (rankingRoute && lastAgentRoute !== path) $('ranking-track').value = Object.hasOwn(trackNames,rankTrack) ? rankTrack : 'all';
+ const name = agentRoute ? '/agent' : scope !== null ? '/contributions' : rankingRoute ? '/leaderboard' : path;
+ if (scope !== null && lastAgentRoute !== path) {
+  if ($('filter-track').value !== scope) $('filters').reset();
+  $('filter-track').value = scope;
+ }
+ if (name === '/' && submissionsScope(lastAgentRoute ?? '') !== null) $('filters').reset();
+ const scopedFeed = scope && scope !== 'all';
+ $('feed-heading').textContent = scopedFeed ? trackNames[scope] + ' submissions' : 'Work in the open.';
+ const intro = $('feed-intro');
+ if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
+ else intro.textContent = 'Follow submissions, decisions and earned credit across all three research tracks.';
  if (lastAgentRoute !== path && (agentRoute || name === '/')) selectAgentTrack(agentRoute ? path.slice('/agent/'.length) : '');
  lastAgentRoute = path;
  const trackId=name.startsWith('/problems/') ? name.slice('/problems/'.length) : '';
@@ -111,14 +197,18 @@ function route(){
  if (track) {
   showProblemTrack(trackId, track);
   loadActivity(trackId);
+ } else if (trackId === 'p-vs-np') {
+  renderActivity(trackId, currentView?.mode === 'unavailable');
  } else if (directory || isDetail || ['/', '/contributions','/graph','/federation','/leaderboard'].includes(name)) {
   for (const id of Object.keys(otherTrackContracts)) loadActivity(id);
   renderActivity('p-vs-np', data?.preview === false && currentView?.mode === 'unavailable');
  }
  if(isDetail)showDetailPath(name);
+ if(views.includes('research'))renderFeed();
+ if(rankingRoute && data)renderLeaderboard();
  if(views.includes('graph')&&data)renderGraph();
  const names={'/submit':'Submit from your wallet','/':'Apes together prove.','/problems':'Research problems','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Call your shot','/how-it-works':'How it works','/agent':'Send an agent'};
- document.title='pnp.fun — '+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||names[name]||names['/']));
+ document.title='pnp.fun — '+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||(scopedFeed && $('feed-heading').textContent)||names[name]||names['/']));
 }
 const menuToggle=document.querySelector('.menu-toggle');
 const mainNavigation=document.getElementById('main-navigation');
@@ -134,7 +224,6 @@ document.addEventListener('keydown',event=>{
  }
 });
 window.addEventListener('hashchange',()=>{closeMenu();route();window.scrollTo(0,0);});
-route();
 function badge(c){return el('span',c.stateLabel,'badge '+c.status);}
 function recordRow(c){
  const prUrl = 'https://github.com/MuncleUscles/' + c.track + '/pull/' + c.pr;
@@ -184,16 +273,20 @@ function renderFeed(){
  const selected=$('filter-track').value;
  $('older').hidden=nextEnd===0||!['all','p-vs-np'].includes(selected);
  const rows=all.filter(c=>(selected==='all'||selected===c.track)&&(kind==='all'||kind===c.evidenceKind)&&(status==='all'||(status==='pending'?['submitted','provisional','challenged','approved'].includes(c.status):status===c.status))&&(!query||[trackNames[c.track],c.title,c.claim,c.researchDirection,c.wallet,contributorName(c.githubAuthorId)].join(' ').toLowerCase().includes(query)));
+ const selectedValue = activity.get(selected);
+ const loaded = selected === 'all' ? covered.length > 0 : Array.isArray(selectedValue?.rows);
  const coverage = covered.length === Object.keys(trackNames).length ? 'all three tracks' : covered.length + ' of 3 tracks';
- $('contributions').replaceChildren(...(rows.length?rows.map(recordRow):[el('p',covered.length ? 'No matching contributions in the loaded records.' : 'Waiting for research records.','empty')]));
- $('results-count').textContent = covered.length ? `${rows.length} matching contribution${rows.length===1?'':'s'} · ${all.length} of ${fmt(total)} registered records loaded across ${coverage}` : 'Reading research ledgers…';
- const stale = covered.filter(id => id === 'p-vs-np' ? (currentView?.unavailable || (currentView?.mode === 'published' && !busy)) : attempted.get(id)?.failed);
+ $('contributions').replaceChildren(...(rows.length?rows.map(recordRow):[el('p',loaded ? (selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
+ const extent = selected === 'all' ? `${all.length} of ${fmt(total)} registered records loaded across ${coverage}`
+  : loaded ? `${selectedValue.rows.length} of ${fmt(selectedValue.count)} registered records loaded for this track` : '';
+ $('results-count').textContent = loaded ? `${rows.length} matching contribution${rows.length===1?'':'s'} · ${extent}` : 'Reading research ledgers…';
+ const stale = covered.filter(id => selected === 'all' || id === selected).filter(id => id === 'p-vs-np' ? (currentView?.unavailable || (currentView?.mode === 'published' && !busy)) : attempted.get(id)?.failed);
  if (stale.length) $('results-count').textContent += ' · Showing saved data for ' + stale.map(id => trackNames[id]).join(', ');
 }
 function block(title,text){const node=el('section',undefined,'detail-block');node.append(el('h2',title));if(text)node.append(el('p',text));return node;}
 function renderDetail(id,track){
  const c=activity.get(track)?.rows.find(row=>row.id===id),target=$('detail'),repository=trackRepo(track);
- if(!c || (track!=='p-vs-np'&&!c.evidence)){target.replaceChildren(el('h1','Contribution not loaded.'),el('p','The ledger may still be loading, or this contribution may be outside the current page. Open the contributions view and load earlier records, then follow its link.'),link('Browse contributions','#/contributions'));return;}
+ if(!c || (track!=='p-vs-np'&&!c.evidence)){target.replaceChildren(el('h1','Contribution not loaded.'),el('p','The ledger may still be loading, or this contribution may be outside the current page. Open the contributions view and load earlier records, then follow its link.'),link('Browse contributions',submissionsPath(track)));return;}
  const primary=track==='p-vs-np',raw=primary?records.find(row=>row.evidence.id===id):c;
  const e=raw.evidence, hasVerdict=primary?Boolean(raw.verdict):c.hasVerdict;
  const impactReason=primary?impacts.find(row=>row.downstream===id)?.reason:c.impactReason;
@@ -499,9 +592,17 @@ async function earlier(){
   buildResearchView({records:[...newRecords,...records],impacts:[...newImpacts,...impacts],count:currentView.snapshot.count,points:currentView.snapshot.points});records.unshift(...newRecords);impacts.unshift(...newImpacts);nextEnd=start;renderAll();$('status').textContent=`Live records expanded at ${new Date().toLocaleString()}. Global totals were read at ${currentView.snapshot.completedAt}; records are not an atomic snapshot. Refresh if totals do not reconcile.`;
  }catch(error){$('status').textContent='Could not load earlier records. '+String(error.message).slice(0,180);}finally{busy=false;$('older').disabled=false;$('refresh').disabled=false;}
 }
-$('filters').addEventListener('submit',event=>event.preventDefault());for(const id of ['search','filter-status','filter-kind','filter-track'])$(id).addEventListener('input',renderFeed);
+$('filters').addEventListener('submit',event=>event.preventDefault());for(const id of ['search','filter-status','filter-kind'])$(id).addEventListener('input',renderFeed);
+$('filter-track').addEventListener('change',()=>{
+ if(submissionsScope(location.hash.slice(1)) !== null) location.hash = submissionsPath($('filter-track').value);
+ renderFeed();
+});
 $('graph-track').addEventListener('change',renderGraph);
-$('ranking-track').addEventListener('change',renderLeaderboard);
+$('ranking-track').addEventListener('change',()=>{
+ const selected=$('ranking-track').value;
+ if(location.hash.split('?')[0]==='#/leaderboard') location.hash='#/leaderboard'+(selected==='all'?'':'?track='+selected);
+ renderLeaderboard();
+});
 $('federation-track').addEventListener('change',renderFederation);
 const feedRefreshInterval = 5 * 60 * 1000;
 let lastFeedRefresh = Date.now();
@@ -514,7 +615,7 @@ async function refreshFeed() {
  finally { $('refresh-feed').disabled = false; renderFeed(); }
 }
 function refreshVisibleFeed() {
- if (!document.hidden && (['', '#/', '#/problems', '#/contributions','#/graph','#/federation','#/leaderboard'].includes(location.hash)||location.hash.startsWith('#/contributions/')||location.hash.startsWith('#/problems/'))
+ if (!document.hidden && (['', '#/', '#/problems', '#/contributions','#/graph','#/federation','#/leaderboard'].includes(location.hash)||location.hash.startsWith('#/contributions/')||location.hash.startsWith('#/leaderboard?')||location.hash.startsWith('#/contributions?')||location.hash.startsWith('#/problems/'))
      && Date.now() - lastFeedRefresh >= feedRefreshInterval) void refreshFeed();
 }
 $('refresh-feed').addEventListener('click', refreshFeed);
@@ -523,6 +624,7 @@ window.addEventListener('hashchange', refreshVisibleFeed);
 window.setInterval(refreshVisibleFeed, feedRefreshInterval);
 $('refresh').addEventListener('click',refresh);$('older').addEventListener('click',earlier);
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('agent-instructions').value);$('copy-status').textContent='Copied. Paste the instructions into a new coding task.';}catch{$('agent-instructions').focus();$('agent-instructions').select();$('copy-status').textContent='Select and copy the instructions above, or share the full guide.';}});
+route();
 try{
  const response=await fetch('./problem.json');if(!response.ok)throw Error('Reviewed configuration unavailable');data=await response.json();const d=data.deployment;
  $('pnp-history').hidden=false;

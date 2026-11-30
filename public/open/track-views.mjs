@@ -23,6 +23,21 @@ export function graphFromRows(rows) {
  return {nodes:[...nodes.values()],edges};
 }
 
+export function trackParticipation(summary) {
+ if (!Array.isArray(summary?.rows)) return [];
+ const rows = summary.rows;
+ const complete = BigInt(rows.length) === BigInt(summary.count);
+ const ids = rows.map(row => row.githubAuthorId).filter(Boolean);
+ const contributors = new Set(ids).size;
+ const proofs = rows.filter(row => row.status === 'credited' && row.evidenceKind === 'formal').length;
+ const metrics = [{label: BigInt(summary.count) === 1n ? 'submission' : 'submissions', value: summary.count}];
+ if (proofs) metrics.push({label: proofs === 1 ? 'credited Lean proof' : 'credited Lean proofs', value: String(proofs), lowerBound: !complete});
+ if (contributors) metrics.push({label: contributors === 1 ? 'contributing account' : 'contributing accounts',
+  value: String(contributors), lowerBound: !complete || ids.length !== rows.length});
+ if (BigInt(summary.earned) > 0n) metrics.push({label:'points awarded', value:summary.earned});
+ return metrics;
+}
+
 export function trackStandings(scopes) {
  const missing=scopes.filter(({attribution,research})=>!attribution||!federationCoverage(attribution,research).ranked);
  if(missing.length)return {missing:missing.map(({track})=>track),rows:[]};

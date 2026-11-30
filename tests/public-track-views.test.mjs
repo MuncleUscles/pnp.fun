@@ -1,6 +1,7 @@
 import test from 'node:test';
+import {submissionsPath,submissionsScope} from '../public/open/problem-directory.mjs';
 import assert from 'node:assert/strict';
-import {detailPath,parseDetailPath,graphFromRows,trackStandings} from '../public/open/track-views.mjs';
+import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from '../public/open/track-views.mjs';
 
 test('the same local ID in different ledgers has separate evidence routes and graph edges',()=>{
  for(const track of ['p-vs-np','yang-mills','post-quantum-signatures']){
@@ -31,4 +32,30 @@ test('combined ranks add stable accounts across reconciled ledgers, preserving e
  assert.equal(trackStandings([scopes[0]]).rows[0].points,BigInt(large));
  scopes[2].attribution=null;
  assert.deepEqual(trackStandings(scopes).missing,['yang-mills','post-quantum-signatures']);
+});
+
+
+test('track list links can be shared without changing existing evidence routes', () => {
+ for (const track of ['p-vs-np','yang-mills','post-quantum-signatures']) {
+  assert.equal(submissionsScope(submissionsPath(track).slice(1)),track);
+  assert.equal(submissionsScope(detailPath(track,'proof-1').slice(1)),null);
+ }
+ assert.equal(submissionsScope('/contributions/pr-7'),null);
+ assert.equal(submissionsScope('/contributions?track=constructor'),'all');
+ assert.equal(submissionsPath('unknown'),'#/contributions');
+});
+
+test('track progress counts distinct submitter accounts and only credited formal proofs', () => {
+ const rows = [
+  {githubAuthorId:'11',status:'credited',evidenceKind:'formal'},
+  {githubAuthorId:'11',status:'credited',evidenceKind:'research-note'},
+  {githubAuthorId:'12',status:'rejected',evidenceKind:'formal'},
+ ];
+ const value={rows,count:'3',earned:'400'};
+ assert.deepEqual(trackParticipation(value).map(m=>m.value),['3','1','2','400']);
+ assert.equal(trackParticipation(value)[2].lowerBound,false);
+ assert.equal(trackParticipation({...value,count:'12'})[1].lowerBound,true);
+ assert.equal(trackParticipation({...value,rows:[...rows,{status:'submitted'}],count:'4'})[2].lowerBound,true);
+ assert.deepEqual(trackParticipation({rows:[],count:'0',earned:'0'}),[{label:'submissions',value:'0'}]);
+ assert.deepEqual(trackParticipation(undefined),[]);
 });

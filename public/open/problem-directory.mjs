@@ -87,6 +87,18 @@ export function combineTrackFeeds(activity) {
   return {covered, contributions, total};
 }
 
+export function submissionsPath(track) {
+  return '#/contributions' + (Object.hasOwn(trackNames, track) ? '?track=' + track : '');
+}
+
+// The plain list and its scoped variant share a view. Evidence URLs use a slash.
+export function submissionsScope(path) {
+  const [name, query] = path.split('?');
+  if (name !== '/contributions') return null;
+  const track = new URLSearchParams(query).get('track');
+  return Object.hasOwn(trackNames, track) ? track : 'all';
+}
+
 export function activityLabel({count, earned, upstream}) {
   if (count === '0' && earned === '0') return 'No contributions yet';
   const format = value => BigInt(value).toLocaleString('en-US');
@@ -136,10 +148,7 @@ export function showProblemTrack(id, track) {
     node.hidden = node.dataset.trackDetails !== id;
   });
 
-  const repository = 'MuncleUscles/' + id;
-  const github = 'https://github.com/' + repository;
-  field('guide').textContent = 'Get agent instructions';
   field('guide').href = '#/agent/' + id;
-  field('work').href = github + '/pulls?q=is%3Apr+base%3Aresearch';
+  field('work').href = submissionsPath(id);
   field('contract').href = trackResources(id).contract;
 }
