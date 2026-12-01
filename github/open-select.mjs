@@ -127,7 +127,7 @@ export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,
  if(entries.some(e=>e.id===candidate.id&&(terminalEntry(e)||(!explicit&&e.status==='credited'&&e.needsResume!==true))))return false;
  if(report){
   if(!exactOpenReport(candidate,report,deployment)||TERMINAL.has(report.status)||(report.status==='rejected'&&report.completedAt)||
-   (!explicit&&(report.completedAt||report.blockedConsensus)))return false;
+   (!explicit&&(report.completedAt||report.blockedConsensus||report.status==='dependency-audit-pending')))return false;
   // A saved claim may need exact-receipt recovery after merge, or release after
   // its PR was closed/retargeted. Eligibility grants no write authority.
   return pr.merged!==true||(pr.head?.sha===candidate.claim.head&&pr.base.ref===deployment.branch);

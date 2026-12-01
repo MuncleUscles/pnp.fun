@@ -108,6 +108,8 @@ function invalidateUnregisteredOpenReport(report){
 export function openClaimFailureOutcome(report,error){
  if(report.expiredBeforeRegistration===true&&!Object.hasOwn(report.transactions,'register'))return {status:'expired'};
  if(report.invalidBeforeRegistration===true&&!Object.hasOwn(report.transactions,'register'))return {status:'invalid'};
+ if(error.code==='DEPENDENCY_AUDIT_LIMIT'&&!report.attestation&&!report.record&&!report.transactions.register)
+  return {status:'dependency-audit-pending'};
  if(!report.record && !report.transactions.register && temporaryResearchFailure(error)) return {status:'verifying'};
  return claimFailureOutcome(report,error);
 }
@@ -133,7 +135,9 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
    finalizedCheck,recordStatus:report.record.status});
  }
  await save();
- if(registrationRejection)await check('open-mathematics/finalized','failure','GenLayer registration rejected',registrationRejection.reason,registrationRejection.hash);
+ if(status==='dependency-audit-pending')await check('open-mathematics/evidence','action_required','Proof checks passed · dependency credit pending',
+  'The verifier reached its limit tracing proof reuse. The operator must resolve attribution before GenLayer review.',report.id);
+ else if(registrationRejection)await check('open-mathematics/finalized','failure','GenLayer registration rejected',registrationRejection.reason,registrationRejection.hash);
  else if(report.status!=='credited'&&!preserveFinalized)await check(report.attestation?'open-mathematics/finalized':'open-mathematics/evidence','failure','Contribution processing stopped',report.error,report.id);
 }
 
@@ -218,6 +222,8 @@ export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
    const diagnostic=error.stderr?.trim()||'';
    if(/^(fetch failed|GitHub (408|429|500|502|503|504)|GitHub public identity request timed out|GitHub public identity lookup failed|The operation was aborted due to timeout)$/.test(diagnostic))
     throw Object.assign(Error('Network unavailable during proof verification'),{code:'RESEARCH_NETWORK'});
+   if(diagnostic==='Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded')
+    throw Object.assign(Error('Proof checks passed. The verifier reached its limit tracing dependency credit.'),{code:'DEPENDENCY_AUDIT_LIMIT'});
    throw Error('Proof verifier rejected: '+(diagnostic.slice(-3000)||'isolated verification did not finish'));
   }
   return JSON.parse(output.stdout);
@@ -310,7 +316,7 @@ async function main(){
    impactReserve:report.record?.impact_reserve,reserveReturned:report.record?.reserve_returned,reserveSettled:report.record?.reserve_settled,
    impact:report.impact?Object.fromEntries(['downstream','status','budget','band_points','paid_points','returned_points','allocations','reason'].map(key=>[key,report.impact[key]])):null,
    dependencies:report.record?.evidence?.dependencies||[],report:reportPath,run:report.run,updatedAt:report.updatedAt,commentId,
-   needsResume:!report.completedAt&&!report.blockedConsensus&&!terminal.has(report.status),
+   needsResume:!report.completedAt&&!report.blockedConsensus&&!terminal.has(report.status)&&report.status!=='dependency-audit-pending',
   });
   await putFile('index.json',index);
  }
