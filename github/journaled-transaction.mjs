@@ -113,7 +113,19 @@ export async function journaledTransaction({
       if (!expectedSender(account, intent)) throw Error(`Journal stage ${stage} signing client has an unexpected sender`);
 
       remember({});
-      await save();
+      try {
+        await save();
+      } catch (saveError) {
+        // The report may have been stored before its index failed. This worker
+        // has not called the signer yet, so it can roll back its own fresh intent.
+        delete transactions[stage];
+        try {
+          await save();
+        } catch {
+          // A persisted intent still requires receipt recovery if rollback failed.
+        }
+        throw saveError;
+      }
       let hash;
       try {
         hash = await client.writeContract({ address, functionName: method, args: stableArgs, leaderOnly: false });

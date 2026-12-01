@@ -89,12 +89,52 @@ test('an intent save failure prevents broadcasting, as does a wrong signing acco
   const failed = harness();
   failed.state.onSave = () => { throw Error('intent save failed'); };
   await assert.rejects(failed.run(), /intent save failed/);
-  assert.deepEqual(failed.state.calls, ['history', 'save']);
+  assert.deepEqual(failed.state.calls, ['history', 'save', 'save']);
+  assert.deepEqual(failed.transactions, {});
   const wrong = harness();
   wrong.input.client.account.address = other;
   await assert.rejects(wrong.run(), /signing client has an unexpected sender/);
   assert.deepEqual(wrong.state.calls, ['history']);
   assert.deepEqual(wrong.transactions, {});
+});
+
+test('a report saved before its index fails can resume after restart and send exactly once', async () => {
+  const first = harness();
+  let durable;
+  await assert.rejects(first.run({ save: async () => {
+    durable = structuredClone(first.transactions);
+    if (durable[stage]) throw new TypeError('evidence index fetch failed');
+  } }), /evidence index fetch failed/);
+  assert.ok(!first.state.calls.includes('write'));
+  const restarted = harness(durable);
+  assert.equal((await restarted.run()).hash, hash);
+  assert.equal(restarted.state.calls.filter(call => call === 'write').length, 1);
+});
+
+test('a partial intent save during an authorized retry restores the previous review hash', async () => {
+  const prior = { hash, undeterminedAttempts: [] };
+  const first = harness({ [stage]: structuredClone(prior) });
+  first.input.client.getTransaction = async () => finalized({result:2, result_name:'MAJORITY_DISAGREE',
+    lifecycle:{state:'finalized',outcome:'undetermined'}});
+  let durable;
+  await assert.rejects(journaledReview({ ...first.input, retryHash:hash, save:async () => {
+    durable = structuredClone(first.transactions);
+    if (durable[stage].intent) throw new TypeError('evidence index fetch failed');
+  } }), /evidence index fetch failed/);
+  assert.deepEqual(durable[stage], prior);
+  assert.ok(!first.state.calls.includes('write'));
+});
+
+test('a restart with an unconfirmed rollback still requires the missing receipt', async () => {
+  const first = harness();
+  let durable;
+  await assert.rejects(first.run({ save:async () => {
+    if (first.transactions[stage]) durable = structuredClone(first.transactions);
+    throw new TypeError('evidence unavailable');
+  } }), /evidence unavailable/);
+  const restarted = harness(durable);
+  await assert.rejects(restarted.run(), /Ambiguous broadcast/);
+  assert.ok(!restarted.state.calls.includes('write'));
 });
 
 test('recovers an existing successful call without a stage and never writes in recovery-only mode', async () => {
