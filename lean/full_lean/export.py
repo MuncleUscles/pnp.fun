@@ -319,6 +319,14 @@ def semantics(env, theorem, trusted):
         require(budget[0] >= 0, 'Canonical theorem and definitions exceed 32768-byte pilot limit')
         return text
 
+    def render_join(keys, params, separator):
+        parts = []
+        for key in keys:
+            if parts:
+                parts.append(emit(separator))
+            parts.append(render(key, params))
+        return ''.join(parts)
+
     def render(key, params):
         node = env.nodes[key]; kind = node[0]
         if kind == 'zero': return emit('0')
@@ -329,7 +337,7 @@ def semantics(env, theorem, trusted):
         if kind == 'const':
             if node[1] not in trusted: semantic_defs.add(node[1])
             text = emit(display_name(name(node[1])))
-            if node[2]: text += emit('.{') + emit(',').join(render(x, params) for x in node[2]) + emit('}')
+            if node[2]: text += emit('.{') + render_join(node[2], params, ',') + emit('}')
             return text
         if kind in ('natVal', 'strVal'): return emit(node[1] if kind == 'natVal' else encode(node[1]))
         if kind == 'proj':
@@ -339,7 +347,7 @@ def semantics(env, theorem, trusted):
                 'succ': 'succ', 'max': 'max', 'imax': 'imax'}
         require(kind in tags, 'Unrenderable expression')
         keys = node[1:4] if kind == 'letE' else node[1:3] if kind in ('app', 'lam', 'forallE', 'max', 'imax') else node[1:2]
-        return emit('(' + tags[kind] + ' ') + emit(' ').join(render(x, params) for x in keys) + emit(')')
+        return emit('(' + tags[kind] + ' ') + render_join(keys, params, ' ') + emit(')')
 
     statement = emit('theorem : ') + render(declaration['type'], declaration['levelParams'])
     done, descriptions = set(), []

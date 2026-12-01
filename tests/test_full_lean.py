@@ -289,6 +289,28 @@ class FullLeanDataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '32768-byte'):
             construct(8000, 4)
 
+    def test_statement_limit_counts_only_separators_present_in_output(self):
+        target = 'B_' + 'a' * 64 + '.result'
+        for levels in ([], [0], [0, 0], [0, 0, 0, 0]):
+            suffix = '.{' + ','.join('0' for _ in levels) + '}' if levels else ''
+            prefix, ending = 'theorem : (app ', suffix + ' (Sort 0))'
+            for size in (32768, 32769):
+                with self.subTest(levels=len(levels), size=size):
+                    namespace = ('A' * 8000 + '.') * 4
+                    name = namespace + 'x' * (size - len(prefix + namespace + ending))
+                    data = Fixture()
+                    _, proof = data.base()
+                    constant = data.expr('const', {'name': data.name(name), 'us': levels})
+                    typ = data.expr('app', {'fn': constant, 'arg': data.expr('sort', 0)})
+                    data.thm(target, typ, proof)
+                    env = data.export()
+                    if size == 32768:
+                        statement = semantics(env, target, {qualified(name)})[0]
+                        self.assertEqual(statement, prefix + name + ending)
+                    else:
+                        with self.assertRaisesRegex(ValueError, '32768-byte'):
+                            semantics(env, target, {qualified(name)})
+
     def legacy_c(self):
         raw = (ROOT / 'tests/fixtures/full-lean/c-legacy.json').read_bytes()
         return {'bytes': raw, 'bundle_hash': sha(raw), 'bundle': parse_bundle(raw)}
