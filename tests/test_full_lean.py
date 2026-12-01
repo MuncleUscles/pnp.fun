@@ -163,6 +163,23 @@ class FullLeanDataTests(unittest.TestCase):
         target = 'B_' + 'a' * 64 + '.result'; data.thm(target, ty, data.const(dep))
         self.assertIn(qualified(dep), proof_references(data.export(), target))
 
+    def test_shared_proof_nodes_and_distinct_substitutions(self):
+        data = Fixture(); ty, proof = data.base()
+        names = ['First.result', 'Second.result']
+        for name in names:
+            data.thm(name, ty, proof)
+        variable = data.expr('bvar', 0)
+        identity = data.expr('lam', {'name': data.name('x'), 'type': ty, 'body': variable, 'binderInfo': 'default'})
+        pieces = [data.expr('app', {'fn': identity, 'arg': data.const(name)}) for name in names]
+        shared = data.expr('app', {'fn': pieces[0], 'arg': pieces[1]})
+        for _ in range(24):
+            shared = data.expr('app', {'fn': shared, 'arg': shared})
+        data.thm('Local.result', ty, shared)
+        # A missing target forces exhaustive traversal of the shared graph.
+        wanted = {qualified(name) for name in [*names, 'Absent.result']}
+        used = proof_references(data.export(), 'Local.result', wanted=wanted)
+        self.assertEqual(used & wanted, {qualified(name) for name in names})
+
     def test_owned_discard_function_does_not_farm_dependency_credit(self):
         data = Fixture(); ty, proof = data.base(); prefix = 'B_' + 'a' * 64
         dep = 'B_' + 'b' * 64 + '.result'; data.thm(dep, ty, proof)
