@@ -64,8 +64,13 @@ async function processReview(options) {
   };
   return journaledTransaction({...options,client:reader,transactions:active,save:async()=>{
     if (rotate) {
-      active[stage].undeterminedAttempts = excluded;
-      transactions[stage] = active[stage];
+      if (active[stage]) {
+        active[stage].undeterminedAttempts = excluded;
+        transactions[stage] = active[stage];
+      } else {
+        // The new intent was rolled back before broadcast. Retain the prior round.
+        transactions[stage] = entry;
+      }
     }
     await save();
   }});
