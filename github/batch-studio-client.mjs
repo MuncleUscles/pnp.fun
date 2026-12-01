@@ -1,5 +1,6 @@
 // Batch accounting and snapshot jobs have a larger native read fanout.
 // Keep their pacing and safe read cooldowns separate from live worker behavior.
+import {readOperatorHistory,fetchHistoryPage} from './studio-history.mjs';
 import {rpcRateLimit} from '../src/rpc-errors.mjs';
 
 const INTERVAL_MS=3000;
@@ -13,7 +14,7 @@ function cooldown(error){
  return seconds*1000;
 }
 
-export function withStudioBatchPacing(client,{now=()=>Date.now(),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+export function withStudioBatchPacing(client,{now=()=>Date.now(),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),historyPage=fetchHistoryPage}={}){
  const originals={};
  for(const method of ['readContract','getTransaction','getChainId','request','writeContract']){
   if(typeof client?.[method]!=='function')throw Error('Studio batch client is missing '+method);
@@ -50,6 +51,7 @@ export function withStudioBatchPacing(client,{now=()=>Date.now(),wait=ms=>new Pr
   readContract:(...args)=>read(()=>originals.readContract(...args)),
   getTransaction:(...args)=>read(()=>originals.getTransaction(...args)),
   getChainId:(...args)=>read(()=>originals.getChainId(...args)),
+  readOperatorHistory:query=>readOperatorHistory(query,page=>read(()=>historyPage(page))),
   request:request=>{
    // This is the only raw RPC used by receipt recovery. Never infer that an
    // arbitrary method (or a batch) is safe to repeat after a transport failure.

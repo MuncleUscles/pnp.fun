@@ -38,8 +38,8 @@ function harness(transactions = {}) {
   const state = { history: [], receipt: finalized(), calls: [], saved: [], onSave: null, onWrite: null };
   const client = {
     account: { address: sender },
-    request: async request => {
-      assert.deepEqual(request, { method: 'sim_getTransactionsForAddress', params: [address] });
+    readOperatorHistory: async request => {
+      assert.deepEqual(request, { address, sender });
       state.calls.push('history');
       return state.history;
     },

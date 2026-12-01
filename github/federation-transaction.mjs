@@ -8,7 +8,7 @@ export async function journaledFederationTransaction({client,onBroadcast,...opti
  let broadcast=false;
  const tracked={
   account:client.account,
-  request:(...args)=>client.request(...args),
+  ...(client.readOperatorHistory && {readOperatorHistory:query=>client.readOperatorHistory(query)}),
   getTransaction:(...args)=>client.getTransaction(...args),
   writeContract:async(...args)=>{
    const hash=await client.writeContract(...args);
