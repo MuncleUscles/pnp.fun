@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {GitHub} from '../src/github.mjs';
-import {MAX_EVIDENCE_BYTES,readEvidenceFile} from '../github/evidence-file.mjs';
+import {MAX_EVIDENCE_BYTES,readEvidenceFile,serializeEvidenceFile} from '../github/evidence-file.mjs';
 
 const report='reports/pr-8-c9ee3e5efe6b-979433977845.json';
 function fixture({bytes=Buffer.from('{"reason":"A résumé and a proof"}\n'),file=report,large=false}={}){
@@ -38,7 +38,7 @@ test('a report over 1 MiB loads the exact immutable blob and preserves finalized
 });
 
 test('metadata path, regular file, hash and size must be valid before requesting a fallback',async()=>{
-  for(const mutation of [{path:'index.json'},{type:'symlink'},{sha:'bad'},{size:MAX_EVIDENCE_BYTES+1},{size:0},{size:'20'},{size:1.5}]){
+  for(const mutation of [{path:'index.json'},{type:'symlink'},{sha:'bad'},{size:16*1024*1024+1},{size:0},{size:'20'},{size:1.5}]){
     const f=fixture({large:true});Object.assign(f.metadata,mutation);
     await assert.rejects(readEvidenceFile(f.github,report),/Malformed evidence file/);
     assert.equal(f.calls.length,1);
@@ -47,6 +47,37 @@ test('metadata path, regular file, hash and size must be valid before requesting
   for(const file of ['../index.json','reports/../index.json','index.json?ref=main','https://example.com/report','reports/a/b.json'])
     await assert.rejects(readEvidenceFile(f.github,file),/invalid evidence path/);
   assert.equal(f.calls.length,0);
+});
+
+test('a legacy claim journal over 8 MiB round-trips with its receipt bytes and Git SHA',async()=>{
+  const data={transactions:{merge:{hash:'0x'+'b'.repeat(64),receipt:{calldata:Array(12000).fill(255)}}},
+    evidence:'ü'.repeat((MAX_EVIDENCE_BYTES-65536)/2)};
+  const bytes=Buffer.from(JSON.stringify(data,null,2)+'\n');
+  assert(bytes.length>MAX_EVIDENCE_BYTES);
+  const f=fixture({bytes,large:true});
+  const result=await readEvidenceFile(f.github,report);
+  assert.equal(result.sha,f.sha);
+  const next=serializeEvidenceFile(report,result.data);
+  assert(next.length<=MAX_EVIDENCE_BYTES);
+  assert.deepEqual(JSON.parse(next),data);
+  const rewritten=fixture({bytes:next,large:true});
+  assert.deepEqual((await readEvidenceFile(rewritten.github,report)).data,data);
+  const padded=fixture({bytes:Buffer.concat([bytes,Buffer.from(' ')]),large:true});
+  await assert.rejects(readEvidenceFile(padded.github,report),/expected an indented legacy report/);
+});
+
+test('writes measure compact UTF-8 bytes and only claim reports get the legacy allowance',async()=>{
+  const data={value:'x'.repeat(MAX_EVIDENCE_BYTES-Buffer.byteLength('{"value":""}\n'))};
+  assert.equal(serializeEvidenceFile(report,data).length,MAX_EVIDENCE_BYTES);
+  data.value+='é';
+  assert.throws(()=>serializeEvidenceFile(report,data),/compact JSON exceeds/);
+  const f=fixture({bytes:Buffer.from(JSON.stringify(data,null,2)+'\n'),large:true});
+  await assert.rejects(readEvidenceFile(f.github,report),/compact JSON exceeds/);
+  for(const file of ['index.json','reports/case-1.json']){
+    const regular=fixture({file,large:true});regular.metadata.size=MAX_EVIDENCE_BYTES+1;
+    await assert.rejects(readEvidenceFile(regular.github,file),/bounded size/);
+    assert.equal(regular.calls.length,1);
+  }
 });
 
 test('a changed blob, hash, encoding or size cannot stand in for the referenced evidence',async()=>{

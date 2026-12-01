@@ -9,7 +9,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createAccount} from 'genlayer-js';
 import {GitHub,executeDecision} from '../src/github.mjs';
-import {readEvidenceFile} from './evidence-file.mjs';
+import {readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
 import {StudioAuthority} from '../src/studio.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
@@ -283,7 +283,7 @@ async function main(){
   const old=await getFile(file);
   return serviceStep('GitHub evidence write for '+file,()=>github.request(`/contents/${file}`,{method:'PUT',body:{
    message:`Record ${id} research evidence`,branch:'evidence',
-   content:Buffer.from(JSON.stringify(clean(data),null,2)+'\n').toString('base64'),
+   content:serializeEvidenceFile(file,clean(data)).toString('base64'),
    ...(old?{sha:old.sha}:{}),
   }}));
  }
