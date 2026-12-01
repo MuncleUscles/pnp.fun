@@ -751,4 +751,11 @@ test('isolated verification leaves the worker event loop available for network I
  await assert.rejects(verifierRun(problem,candidate,root),{code:'RESEARCH_NETWORK'});
  fs.writeFileSync(script,"console.error('Isolated verifier rejected: Proof reference reduction budget exceeded');process.exitCode=1;");
  await assert.rejects(verifierRun(problem,candidate,root),/Proof verifier rejected: Isolated verifier rejected: Proof reference reduction budget exceeded/);
+ fs.writeFileSync(script,"console.error('Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded');process.exitCode=1;");
+ await assert.rejects(verifierRun(problem,candidate,root),error=>{
+  assert.equal(error.code,'DEPENDENCY_AUDIT_LIMIT');
+  assert.equal(openClaimFailureOutcome({transactions:{}},error).status,'dependency-audit-pending');
+  assert.equal(openClaimFailureOutcome({transactions:{register:{hash:'saved'}}},error).status,'registration-pending');
+  return true;
+ });
 });

@@ -51,6 +51,8 @@ In the bundle, add `{ "id": "ACTUAL_ID", "bundle_hash": "ACTUAL_64_HEX_HASH" }`.
 
 Limits remain four direct dependencies, eight imported bundles in total and four levels below the submitted bundle. Declared direct proofs must actually occur in the checked proof after the verifier's reductions. A citation alone is not verified proof use. This check does not establish necessity, independent authorship or downstream merit; the contract makes the point decision within one fixed award budget.
 
+If all kernel checks pass and tracing proof reuse exhausts the verifier's work limit, the worker reports `dependency-audit-pending`. Registration and credit wait for the operator to resolve attribution. When the track changes the signed verifier pin, contributors can use the same proof, refresh their tools, and sign and submit a claim for the current PR head and base.
+
 One exact historical Lean 4.19 bundle needs a reviewed proof-only compatibility port for Lean 4.36. The pinned adapter manifest binds its original bundle, original proof and compiled proof hashes; verification reports the applied adapter and manifest hash and still requires every kernel check. Its definitions, statement, dependencies and original artifact identity stay unchanged. Unknown bundles receive no adapter. This compatibility check does not reopen the historical contribution's judgment or award points.
 
 ## Check and submit

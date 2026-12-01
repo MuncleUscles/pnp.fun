@@ -105,8 +105,15 @@ export async function readOpenContributionStatus({index,number,problem,native,re
   const report=await readReport(file);
   if(!report||report.id!==entry.id||report.pr!==number||report.repository!==entry.repository||report.chainId!==entry.chainId||
      report.contract?.toLowerCase()!==entry.contract.toLowerCase()||report.head!==entry.head||
-     !['verifying','registration-pending','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
+     !['verifying','dependency-audit-pending','registration-pending','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
    throw Error('Worker report differs from indexed contribution scope');
+  const pendingAudit=report.status==='dependency-audit-pending'||(report.status==='invalid'&&
+   report.error==='Proof verifier rejected: Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded');
+  if(pendingAudit)return {archived:entry,worker:{status:'dependency-audit-pending',error:report.error,updatedAt:report.updatedAt},
+   report:`https://github.com/${d.repository}/blob/evidence/${file}`,run:entry.run,native:null,nativeState:'not-registered-at-read',
+   contract:d.contract,sourceContract:entry.contract,next:entry.protocolCommit!==problem.descriptor.protocol.commit
+    ? 'The track has updated its verifier. Refresh the pinned tools, sign the current PR head and base, and submit the new claim from your wallet.'
+    : 'Proof checks passed. The operator must resolve dependency credit before GenLayer review.'};
   return {archived:entry,worker:{status:report.status,error:report.error??report.registrationRejection?.reason??null,updatedAt:report.updatedAt},
    report:`https://github.com/${d.repository}/blob/evidence/${file}`,run:entry.run,
    native:null,nativeState:'not-registered-at-read',contract:d.contract,sourceContract:entry.contract,
