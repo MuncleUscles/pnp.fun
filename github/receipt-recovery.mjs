@@ -1,3 +1,4 @@
+import { operatorHistory } from './studio-history.mjs';
 import { abi } from 'genlayer-js';
 import { verifyReceipt } from '../src/studio.mjs';
 import { FinalizedExecutionError, finalizedExecutionFailure, studioTransactionStatus } from './runtime.mjs';
@@ -40,7 +41,7 @@ export async function recoverReceipt(client, { address, sender, method, args, in
     throw Error('Receipt recovery requires the exact contract, sender, method and typed arguments');
   }
   const expectedArgs = Buffer.from(abi.calldata.encode(args));
-  const history = await client.request({ method: 'sim_getTransactionsForAddress', params: [address] });
+  const history = await operatorHistory(client, { address, sender });
   if (!Array.isArray(history)) {
     throw Error('Complete Studio transaction history must be an array with at most 1,000 rows from the enrolled sender');
   }

@@ -1,26 +1,6 @@
 import {canonical,digest} from './security.mjs';
 
-async function boundedJSON(response, maximum) {
-  const declared=response.headers.get('content-length');
-  if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>maximum)){
-    response.body?.cancel().catch(()=>{});
-    throw Error('GitHub response exceeds the byte limit');
-  }
-  if(!response.body?.getReader)throw Error('Readable GitHub response required');
-  const reader=response.body.getReader(),chunks=[];let total=0;
-  try{
-    for(;;){
-      const {done,value}=await reader.read();if(done)break;
-      if(!(value instanceof Uint8Array))throw Error('Invalid GitHub response bytes');
-      total+=value.byteLength;
-      if(total>maximum)throw Error('GitHub response exceeds the byte limit');
-      chunks.push(value);
-    }
-    const bytes=new Uint8Array(total);let offset=0;
-    for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
-    return JSON.parse(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes));
-  }finally{reader.cancel().catch(()=>{});reader.releaseLock();}
-}
+import {boundedJSON} from './bounded-json.mjs';
 
 export class GitHub {
   constructor({repository,token,fetcher=fetch}){if(!/^[\w.-]+\/[\w.-]+$/.test(repository))throw Error('Repository enrollment required');this.repository=repository;this.token=token;this.fetcher=fetcher;}

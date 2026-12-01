@@ -13,7 +13,7 @@ const address='0x'+'1'.repeat(40),sender='0x'+'2'.repeat(40),args=['contribution
 const encoded=Buffer.from(abi.calldata.encode({method,args}));
 const bound=name=>({...structuredClone(observations[name]),from_address:sender,to_address:address,data:{calldata:{raw:[...encoded]}}});
 const expected=r=>({hash:r.hash,address,sender,method,args,independent:true});
-const provider=r=>({getTransaction:async()=>r,request:async()=>[{hash:r.hash,type:2,from_address:sender,to_address:address,data:{calldata:encoded.toString('base64')}}]});
+const provider=r=>({getTransaction:async()=>r,readOperatorHistory:async()=>[{hash:r.hash,type:2,from_address:sender,to_address:address,data:{calldata:encoded.toString('base64')}}]});
 
 test('observed current acceptance and historical accepted consensus both retain exact-call verification',async()=>{
  for(const name of ['modernAccepted','legacyAccepted']){

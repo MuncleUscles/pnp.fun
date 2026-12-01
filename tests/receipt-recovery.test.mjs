@@ -45,8 +45,8 @@ function finalized({ callMethod = method, callArgs = args, ...changes } = {}) {
 function provider(history, receipt = finalized()) {
   const fetched = [];
   const client = {
-    request: async request => {
-      assert.deepEqual(request, { method: 'sim_getTransactionsForAddress', params: [address] });
+    readOperatorHistory: async request => {
+      assert.deepEqual(request, { address, sender });
       return history;
     },
     getTransaction: async ({ hash }) => {
@@ -152,7 +152,7 @@ test('oversized, malformed and unavailable history fail closed', async () => {
     await assert.rejects(recoverReceipt(client, expected), error);
     assert.deepEqual(fetched, []);
   }
-  await assert.rejects(recoverReceipt({ request: async () => { throw Error('RPC unavailable'); } }, expected), /RPC unavailable/);
+  await assert.rejects(recoverReceipt({ readOperatorHistory: async () => { throw Error('RPC unavailable'); } }, expected), /RPC unavailable/);
 });
 
 test('public account traffic does not consume the enrolled sender history limit', async () => {

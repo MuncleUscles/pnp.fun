@@ -24,7 +24,7 @@ function fixture(receipt, report={status:'registration-pending',transactions:{re
   const calls=[],saved=[];
   const client={
     account:{address:sender},
-    async request(){calls.push('history');return history;},
+    async readOperatorHistory(){calls.push('history');return history;},
     async getTransaction(request){assert.deepEqual(request,{hash});calls.push('receipt');return receipt;},
     async writeContract(call){
       calls.push('write');
