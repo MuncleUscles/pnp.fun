@@ -20,7 +20,7 @@ import {journaledTransaction} from './journaled-transaction.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
-import {clientFor,read,clean,sleep} from './runtime.mjs';
+import {clientFor,read,clean,sleep,FinalizedExecutionError} from './runtime.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const terminal=new Set(['invalid','expired']);
@@ -87,6 +87,24 @@ export function requireOpenRecord(record,evidenceJSON,{settledImpact}={}){
   throw Error('Finalized contribution and reserve settlement do not agree');
  }
  return record;
+}
+
+// A confirmed failed deterministic payment can be resumed with the contract's
+// route-bound entry point. Keep both receipts and revalidate the original failure.
+export async function settleOpenImpact({id,impact,transactions,tx,recoverOnly=false}){
+ const call=routedImpactCall(id,impact);
+ const previous=transactions[call.stage];
+ if(call.method!=='settle_impact'||!previous?.failedReceipt)
+  return tx(call.stage,call.method,call.args,recoverOnly);
+ try{
+  return await tx(call.stage,call.method,call.args,true);
+ }catch(error){
+  if(!(error instanceof FinalizedExecutionError)||error.hash!==previous.hash)throw error;
+ }
+ const route=impact.route_commitments_hash;
+ if(typeof route!=='string'||!/^[a-f0-9]{64}$/.test(route))throw Error('Missing native settlement route commitment');
+ const round=Number(impact.round);
+ return tx(`settle-impact-r${round}-route0-${route}`,'settle_impact_routed',[id,round,0,route],recoverOnly);
 }
 
 export function expireUnregisteredOpenReport(report){
@@ -478,6 +496,7 @@ async function main(){
     record:async(_,sha)=>{report.mergeCommit=sha;await save();},
    }});
    record=await recordState();
+   const settleTx=(stage,method,args,recoverOnly)=>tx(stage,executor,method,args,recoverOnly);
    let impact=await native('get_impact',[id]);
    if(['not-requested','challenged'].includes(impact.status)){
     const round=Number(impact.round||0);
@@ -502,8 +521,7 @@ async function main(){
      const proposal=await native('get_impact_route_proposal',[id]);
      if(Number(proposal.round)!==Number(impact.round)||Number(proposal.routing_revision)!==Number(impact.routing_revision)||proposal.route_commitments_hash!==impact.route_commitments_hash)
       throw Error('Attribution route changed; explicit reconciliation required before settlement');
-     const call=routedImpactCall(id,impact);
-     await tx(call.stage,executor,call.method,call.args);
+     await settleOpenImpact({id,impact,transactions:report.transactions,tx:settleTx});
     }
    }
    const settledImpact=await native('get_impact',[id]);
@@ -512,8 +530,7 @@ async function main(){
    if(!Array.isArray(settledImpact.eligible))throw Error('Settled impact eligibility is missing');
    await tx(`impact-r${round}`,executor,'review_impact',[id,round],true);
    if(settledImpact.eligible.length){
-    const call=routedImpactCall(id,settledImpact);
-    await tx(call.stage,executor,call.method,call.args,true);
+    await settleOpenImpact({id,impact:settledImpact,transactions:report.transactions,tx:settleTx,recoverOnly:true});
    }
    // Reserve settlement can increase the downstream author's net credit.
    record=await recordState({settledImpact});

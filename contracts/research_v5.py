@@ -1058,7 +1058,7 @@ class Research(gl.Contract):
         d = self._load(downstream)
         if d["status"] != "credited" or d["digest"] != r["source_digest"]:
             fail("downstream evidence changed")
-        self._assert_impact_routes(downstream, r)
+        self._assert_impact_routes(downstream, r, d)
         reserve = int(d["impact_reserve"])
         if (d["reserve_settled"] and reserve != 0) or r["budget"] != reserve or r["band_points"] != reserve // 3:
             fail("result reserve already settled or changed")
@@ -1077,7 +1077,7 @@ class Research(gl.Contract):
         recipients = []
         for a in r["allocations"]:
             previous = self._load(a["id"])
-            route = self.get_attribution(a["id"])
+            route = self._attribution_for_record(a["id"], previous)
             for share in ten_band_split(int(a["points"]), route["impact_bands"]):
                 recipient = self._credit_routed_impact(previous, share["subject"], int(share["points"]))
                 recipients.append({"id": a["id"], "subject": share["subject"], "wallet": recipient, "points": share["points"]})
@@ -1113,18 +1113,19 @@ class Research(gl.Contract):
             eligible.append({"id": use["id"], "wallet": previous["evidence"]["wallet"], "evidence": previous["evidence"], "use": use})
         return eligible
 
-    def _impact_routes(self, downstream: str, eligible: list) -> list:
+    def _impact_routes(self, downstream: str, eligible: list, downstream_record=None) -> list:
         routes = []
         for key in [downstream] + [item["id"] for item in eligible]:
             active = self.attribution_active.get(key, "")
             if active and self.get_attribution_case(active)["status"] != "expired":
                 fail("active attribution case blocks impact routing")
-            a = self.get_attribution(key)
+            record = downstream_record if key == downstream and downstream_record is not None else self._load(key)
+            a = self._attribution_for_record(key, record)
             routes.append({"id": key, "revision": a["revision"], "route_hash": a["route_hash"]})
         return routes
 
-    def _assert_impact_routes(self, downstream: str, r: dict):
-        current = self._impact_routes(downstream, r["eligible"])
+    def _assert_impact_routes(self, downstream: str, r: dict, downstream_record=None):
+        current = self._impact_routes(downstream, r["eligible"], downstream_record)
         if r.get("route_commitments") != current or r.get("route_commitments_hash") != canonical_digest(current):
             fail("attribution route changed; explicit reconciliation required")
 
@@ -1312,7 +1313,9 @@ class Research(gl.Contract):
 
     @gl.public.view
     def get_attribution(self, key: str) -> dict:
-        r = self._load(key)
+        return self._attribution_for_record(key, self._load(key))
+
+    def _attribution_for_record(self, key: str, r: dict) -> dict:
         if r["status"] != "credited":
             fail("credited contribution required")
         if key in self.attribution_records:

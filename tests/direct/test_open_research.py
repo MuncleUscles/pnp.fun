@@ -675,6 +675,31 @@ def test_identical_work_has_identical_coalition_total_for_every_identity_arrange
         open_protocol.review_impact("result", 0)
 
 
+def test_settlement_reads_downstream_once(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, monkeypatch):
+    upstream = credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "component")
+    credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "result",
+             dependencies=["component"], verified_dependencies=[use(upstream)])
+    direct_vm.sender = direct_bob
+    impact_review(direct_vm, "result", [("component", 1)])
+    reviewed = open_protocol.review_impact("result", 0)
+    direct_vm.warp(datetime.fromtimestamp(reviewed["deadline"] + 1, timezone.utc).isoformat())
+    encoded_record = json.dumps(open_protocol.get("result"), sort_keys=True)
+    record_reads = []
+    decode = json.loads
+
+    def observe(encoded, *args, **kwargs):
+        if encoded == encoded_record:
+            record_reads.append(1)
+        return decode(encoded, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", observe)
+        open_protocol.settle_impact("result", 0)
+    assert len(record_reads) == 1
+    settled = open_protocol.get_impact("result")
+    assert (settled["paid_points"], settled["returned_points"]) == ("26", "54")
+
+
 @pytest.mark.parametrize("scores,budget,upfront,reserve,band,refund", [
     ((1, 1, 1), 300, 240, 60, 20, 0), ((1, 1, 2), 400, 320, 80, 26, 2),
     ((1, 1, 3), 500, 400, 100, 33, 1), ((1, 2, 3), 600, 480, 120, 40, 0),

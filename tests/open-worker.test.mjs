@@ -14,7 +14,8 @@ import {
  noteResult,openVerifierFailure,readOpenBlobs,requireOpenNative,resolveOpenDependencies,validateOpenResult,
  verifyOpenAttestation,writeOpenDependencyManifest,
 } from '../github/open-verify.mjs';
-import {verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
+import {FinalizedExecutionError} from "../github/runtime.mjs";
+import {settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -758,4 +759,28 @@ test('isolated verification leaves the worker event loop available for network I
   assert.equal(openClaimFailureOutcome({transactions:{register:{hash:'saved'}}},error).status,'registration-pending');
   return true;
  });
+});
+
+test('failed reserve payment requires a verified failure and the original native route',async()=>{
+ const route=hash('a'), receipt={hash:'0x'+hash('b')}, impact={round:0,routing_revision:0,route_commitments_hash:route};
+ const stage='settle-impact-r0', transactions={[stage]:{hash:receipt.hash,failedReceipt:receipt}};
+ for(const recoverOnly of [false,true]){
+  const calls=[];
+  await settleOpenImpact({id:'result',impact,transactions,recoverOnly,tx:async(...args)=>{
+   calls.push(args);
+   if(args[0]===stage)throw new FinalizedExecutionError(receipt);
+  }});
+  assert.deepEqual(calls,[[stage,'settle_impact',['result',0],true],
+   [stage+'-route0-'+route,'settle_impact_routed',['result',0,0,route],recoverOnly]]);
+ }
+ for(const failure of [Error('Undetermined'),new FinalizedExecutionError({hash:'0x'+hash('c')})]){
+  const calls=[];
+  await assert.rejects(settleOpenImpact({id:'result',impact,transactions,tx:async(...args)=>{
+   calls.push(args);throw failure;
+  }}),error=>error===failure);
+  assert.equal(calls.length,1);
+ }
+ const calls=[];
+ await settleOpenImpact({id:'result',impact,transactions:{},tx:async(...args)=>calls.push(args)});
+ assert.deepEqual(calls,[[stage,'settle_impact',['result',0],false]]);
 });
