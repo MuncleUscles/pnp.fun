@@ -137,6 +137,25 @@ test('a restart with an unconfirmed rollback still requires the missing receipt'
   assert.ok(!restarted.state.calls.includes('write'));
 });
 
+test('pre-signing reads leave no ambiguous intent, while a lost send acknowledgement fences the stage', async () => {
+  const h = harness();
+  let priceUnavailable = true;
+  h.input.client.writeContractWithIntent = async (call, beforeSign) => {
+    if (priceUnavailable) throw Error('gas price unavailable');
+    await beforeSign();
+    return h.input.client.writeContract(call);
+  };
+  await assert.rejects(h.run(), /gas price unavailable/);
+  assert.deepEqual(h.transactions, {});
+  assert.equal(h.state.saved.length, 0);
+  priceUnavailable = false;
+  h.state.onWrite = () => { throw Error('lost acknowledgement'); };
+  await assert.rejects(h.run(), /lost acknowledgement/);
+  assert.ok(h.state.saved[0][stage].intent);
+  await assert.rejects(h.run(), /Ambiguous broadcast/);
+  assert.equal(h.state.calls.filter(call => call === 'write').length, 1);
+});
+
 test('recovers an existing successful call without a stage and never writes in recovery-only mode', async () => {
   const h = harness();
   h.state.history = [historyRow()];
