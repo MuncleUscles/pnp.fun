@@ -40,14 +40,16 @@ test('failed, oversized, malformed and caller-supplied fee quotes cannot reach a
 
 test('the pinned SDK sends the quoted fee tuple and exact native call, and retains a reverted envelope hash',async t=>{
  const account=createAccount('0x'+'1'.repeat(64)),requests=[],sent=[];
- let reverted=false,lastHash;
+ let reverted=false,lastHash,priceUnavailable=false;
  t.mock.method(globalThis,'fetch',async(_url,{body})=>{
   const request=JSON.parse(body);requests.push(request.method);let result;
   switch(request.method){
    case 'sim_getFeeConfig':result=policy;break;
    case 'eth_getTransactionCount':result='0x0';break;
    case 'eth_estimateGas':result='0x7a120';break;
-   case 'eth_gasPrice':result='0x0';break;
+   case 'eth_gasPrice':
+    if(priceUnavailable)return new Response('<!DOCTYPE html>',{status:503});
+    result='0x0';break;
    case 'eth_blockNumber':result='0x1';break;
    case 'eth_sendRawTransaction':{
     const raw=request.params[0];sent.push(parseTransaction(raw));lastHash=keccak256(raw);result=lastHash;break;
@@ -58,7 +60,17 @@ test('the pinned SDK sends the quoted fee tuple and exact native call, and retai
   return new Response(JSON.stringify({jsonrpc:'2.0',id:request.id,result}));
  });
  const client=createStudioClient({account}),evidence='exact original evidence';
- const result=await client.writeContract({address,functionName:'register',args:[evidence],leaderOnly:false});
+ const write={address,functionName:'register',args:[evidence],leaderOnly:false};
+ const save=()=>requests.push('journal-intent');
+ priceUnavailable=true;
+ await assert.rejects(client.writeContractWithIntent(write,save));
+ assert(!requests.includes('journal-intent'));assert.equal(sent.length,0);
+ priceUnavailable=false;
+ await assert.rejects(client.writeContractWithIntent(write,()=>{throw Error('journal unavailable');}),/journal unavailable/);
+ assert.equal(sent.length,0);
+ const result=await client.writeContractWithIntent(write,save);
+ assert(requests.indexOf('journal-intent')>requests.lastIndexOf('eth_gasPrice'));
+ assert(requests.indexOf('journal-intent')<requests.indexOf('eth_sendRawTransaction'));
  assert.equal(result,lastHash);assert.equal(sent.length,1);assert.equal(sent[0].chainId,61999);
  assert(sent[0].value>0n&&sent[0].value<=MAX_STUDIO_FEE_DEPOSIT);
  const call=decodeFunctionData({abi:studionet.consensusMainContract.abi,data:sent[0].data});
