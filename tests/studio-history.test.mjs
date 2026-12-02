@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { abi } from 'genlayer-js';
 import { fetchHistoryPage, readOperatorHistory } from '../github/studio-history.mjs';
 import { recoverReceipt } from '../github/receipt-recovery.mjs';
+import { recoverResearchOperation } from '../github/research-recovery.mjs';
 import { boundedJSON } from '../src/bounded-json.mjs';
 
 const address = '0x' + '1'.repeat(40), sender = '0x' + 'a'.repeat(40);
@@ -94,4 +95,14 @@ test('the production query uses the Studio explorer filters and propagates trans
     return new Response('unavailable',{status:503});
   });
   await assert.rejects(fetchHistoryPage({...query,page:2,limit:4}),/Studio history HTTP 503/);
+});
+
+test('a temporary history outage retries the same read without treating it as empty history',async t=>{
+  const statuses=[503,200],waits=[];
+  t.mock.method(globalThis,'fetch',async()=>new Response('{"items":[],"total":0}',{status:statuses.shift()}));
+  const page=await recoverResearchOperation(()=>fetchHistoryPage({...query,page:1,limit:4}),{
+    wait:async ms=>waits.push(ms),warn:()=>{},
+  });
+  assert.deepEqual(waits,[15000]);
+  assert.deepEqual(page,{items:[],total:0});
 });

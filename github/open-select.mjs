@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {recoverResearchOperation} from './research-recovery.mjs';
+import {recoverResearchOperation,temporaryStudioHistoryFailure} from './research-recovery.mjs';
 import {recoverMessageAddress} from 'viem';
 import {GitHub} from '../src/github.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
@@ -256,7 +256,8 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
    // failures exactly; contract execution and disputed judgments stay fenced.
    const interrupted=report.temporaryFailure ?? (Boolean(intake)&&awaitingFirstVerification(report) ||
     /^(fetch failed|GitHub (408|429|500|502|503|504))$/.test(report.error));
-   if(interrupted!==true&&event.workflow_run?.conclusion!=='timed_out')continue;
+   // Older reports explicitly marked Studio history HTTP outages as permanent.
+   if(interrupted!==true&&!temporaryStudioHistoryFailure(report.error)&&event.workflow_run?.conclusion!=='timed_out')continue;
    const item=await byCommentId(entry.commentId,{requireSaved:true});
    if(item?.id===entry.id&&!item.recoveryOnly)return item;
   }
