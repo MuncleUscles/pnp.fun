@@ -3,6 +3,10 @@
 import {setTimeout as delay} from 'node:timers/promises';
 import {rpcRateLimit} from '../src/rpc-errors.mjs';
 
+export function temporaryStudioHistoryFailure(message) {
+ return /^Studio history HTTP (408|429|500|502|503|504)$/.test(message);
+}
+
 export function temporaryResearchFailure(error) {
  if (rpcRateLimit(error)) return true;
  for (let depth = 0; error && depth < 6; depth++, error = error.cause) {
@@ -11,7 +15,7 @@ export function temporaryResearchFailure(error) {
   // An intent already exists; re-entering can only recover its exact receipt.
   if (/^Ambiguous broadcast for journal stage [a-z0-9-]+\. No matching call is visible yet\.$/.test(error.message)) return true;
   if (error.name === 'TimeoutError' || (error instanceof TypeError && error.message === 'fetch failed') ||
-      /^GitHub (408|429|500|502|503|504)$/.test(error.message)) return true;
+      /^GitHub (408|429|500|502|503|504)$/.test(error.message) || temporaryStudioHistoryFailure(error.message)) return true;
  }
  return false;
 }

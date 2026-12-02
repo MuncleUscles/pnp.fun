@@ -689,6 +689,14 @@ test('failed-run recovery rebinds only its own unfinished signed wallet request'
  assert.equal((await select()).commentId,COMMENT);
  assert.equal((await select({eventName:'push',event:{repository,ref:'refs/heads/main'}})).id,candidate.id);
  assert.equal((await select({}, {error:'service disconnected',temporaryFailure:true})).id,candidate.id);
+ const merged={...pr,state:'closed',merged:true};
+ const legacy={...report,status:'credited',record:{status:'credited',reserve_settled:false},
+  transactions:{register:{hash:'0x'+hash('1')}},error:'Studio history HTTP 503',temporaryFailure:false};
+ const selectLegacy=(patch={})=>select({github:{...github,pr:async()=>merged},
+  readEvidence:async file=>file==='index.json'?{entries:[{...entry,status:'credited'}]}:{...legacy,...patch}});
+ assert.equal((await selectLegacy())?.commentId,COMMENT);
+ for(const patch of [{blockedConsensus:true},{completedAt:CREATED},{error:'Studio history HTTP 403'},
+  {error:'Finalized execution failed: Studio history HTTP 503'}])assert.equal(await selectLegacy(patch),null);
  const checkpoint={error:undefined,walletIntake:{submitted:true,commentId:COMMENT,pr:PR,wallet:claim.wallet}};
  assert.equal((await select({},checkpoint)).commentId,COMMENT);
  assert.equal(await select({intake:{has:async()=>false}},checkpoint),null);
