@@ -107,6 +107,63 @@ export async function settleOpenImpact({id,impact,transactions,tx,recoverOnly=fa
  return tx(`settle-impact-r${round}-route0-${route}`,'settle_impact_routed',[id,round,0,route],recoverOnly);
 }
 
+export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow,recordState,save}){
+ let impact=await native('get_impact',[id]);
+ // confirm_merge pays documentary work in full. An empty impact record is
+ // the contract's final state for a note that has never started impact review.
+ if(record.evidence.evidence_kind==='research-note' && impact.status==='not-requested' &&
+    !Object.keys(report.transactions).some(stage=>stage.includes('impact'))){
+  const budget=record.award_budget;
+  if(impact.downstream!==id || Object.keys(impact).length!==2 ||
+     (report.impact && canonical(report.impact)!==canonical(impact)) ||
+     record.evidence.id!==id || record.status!=='credited' || record.verdict?.accept!==true ||
+     typeof budget!=='string' || !/^[1-9][0-9]*$/.test(budget) || record.verdict.award!==budget ||
+     record.initial_paid!==budget || record.credited_points!==budget ||
+     record.impact_reserve!=='0' || record.reserve_returned!=='0' || record.reserve_settled!==true ||
+     !Array.isArray(record.evidence.verified_dependencies) || record.evidence.verified_dependencies.length ||
+     !/^[0-9a-f]{40}$/.test(record.merge_commit) || record.merge_commit!==report.outcome?.mergeCommit)
+   throw Error('Native research note does not match the confirmed merge and fully paid award');
+  report.impact=impact;
+  return;
+ }
+ if(['not-requested','challenged'].includes(impact.status)){
+  const round=Number(impact.round||0);
+  // An admitted attribution case can temporarily block routing. Check that
+  // condition before creating an exact write journal; a deterministic failed
+  // review must not poison the eventual legitimate impact call.
+  const proposal=await native('get_impact_route_proposal',[id]);
+  if(Number(proposal.round)!==round)throw Error('Impact round changed before review');
+  if(impact.status==='challenged'&&impact.route_commitments_hash!==proposal.route_commitments_hash)
+   throw Error('Attribution route changed; reconcile recipients before the challenged impact review');
+  await tx(`impact-r${round}`,'review_impact',[id,round]);
+  impact=await native('get_impact',[id]);
+ }
+ report.impact=impact;
+ await save();
+ if(impact.status==='provisional'){
+  await tx(`impact-r${impact.round}`,'review_impact',[id,Number(impact.round)],true);
+  await waitWindow(impact);
+  impact=await native('get_impact',[id]);
+  if(impact.status==='challenged')throw Error('Impact challenge paused reserve settlement. Credit issued at merge remains settled.');
+  if(impact.status==='provisional'){
+   const proposal=await native('get_impact_route_proposal',[id]);
+   if(Number(proposal.round)!==Number(impact.round)||Number(proposal.routing_revision)!==Number(impact.routing_revision)||proposal.route_commitments_hash!==impact.route_commitments_hash)
+    throw Error('Attribution route changed; explicit reconciliation required before settlement');
+   await settleOpenImpact({id,impact,transactions:report.transactions,tx});
+  }
+ }
+ const settledImpact=await native('get_impact',[id]);
+ if(settledImpact.status!=='settled')throw Error('Native reserve settlement is still pending');
+ const round=Number(settledImpact.round);
+ if(!Array.isArray(settledImpact.eligible))throw Error('Settled impact eligibility is missing');
+ await tx(`impact-r${round}`,'review_impact',[id,round],true);
+ if(settledImpact.eligible.length){
+  await settleOpenImpact({id,impact:settledImpact,transactions:report.transactions,tx,recoverOnly:true});
+ }
+ // Reserve settlement can increase the downstream author's net credit.
+ await recordState({settledImpact});
+}
+
 export function expireUnregisteredOpenReport(report){
  if(Object.hasOwn(report.transactions,'register'))return false;
  report.status='expired';
@@ -496,44 +553,8 @@ async function main(){
     record:async(_,sha)=>{report.mergeCommit=sha;await save();},
    }});
    record=await recordState();
-   const settleTx=(stage,method,args,recoverOnly)=>tx(stage,executor,method,args,recoverOnly);
-   let impact=await native('get_impact',[id]);
-   if(['not-requested','challenged'].includes(impact.status)){
-    const round=Number(impact.round||0);
-    // An admitted attribution case can temporarily block routing. Check that
-    // condition before creating an exact write journal; a deterministic failed
-    // review must not poison the eventual legitimate impact call.
-    const proposal=await native('get_impact_route_proposal',[id]);
-    if(Number(proposal.round)!==round)throw Error('Impact round changed before review');
-    if(impact.status==='challenged'&&impact.route_commitments_hash!==proposal.route_commitments_hash)
-     throw Error('Attribution route changed; reconcile recipients before the challenged impact review');
-    await tx(`impact-r${round}`,executor,'review_impact',[id,round]);
-    impact=await native('get_impact',[id]);
-   }
-   report.impact=impact;
-   await save();
-   if(impact.status==='provisional'){
-    await tx(`impact-r${impact.round}`,executor,'review_impact',[id,Number(impact.round)],true);
-    await waitWindow(impact);
-    impact=await native('get_impact',[id]);
-    if(impact.status==='challenged')throw Error('Impact challenge paused reserve settlement. Credit issued at merge remains settled.');
-    if(impact.status==='provisional'){
-     const proposal=await native('get_impact_route_proposal',[id]);
-     if(Number(proposal.round)!==Number(impact.round)||Number(proposal.routing_revision)!==Number(impact.routing_revision)||proposal.route_commitments_hash!==impact.route_commitments_hash)
-      throw Error('Attribution route changed; explicit reconciliation required before settlement');
-     await settleOpenImpact({id,impact,transactions:report.transactions,tx:settleTx});
-    }
-   }
-   const settledImpact=await native('get_impact',[id]);
-   if(settledImpact.status!=='settled')throw Error('Native reserve settlement is still pending');
-   const round=Number(settledImpact.round);
-   if(!Array.isArray(settledImpact.eligible))throw Error('Settled impact eligibility is missing');
-   await tx(`impact-r${round}`,executor,'review_impact',[id,round],true);
-   if(settledImpact.eligible.length){
-    await settleOpenImpact({id,impact:settledImpact,transactions:report.transactions,tx:settleTx,recoverOnly:true});
-   }
-   // Reserve settlement can increase the downstream author's net credit.
-   record=await recordState({settledImpact});
+   await reconcileOpenImpact({id,record,report,native,waitWindow,recordState,save,
+    tx:(stage,method,args,recoverOnly)=>tx(stage,executor,method,args,recoverOnly)});
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
