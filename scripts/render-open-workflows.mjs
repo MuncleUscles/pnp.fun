@@ -31,6 +31,10 @@ const checkouts=`      - name: Read this exact reviewed problem configuration
           cache-dependency-path: protocol/package-lock.json
       - run: npm ci --ignore-scripts
 `;
+const executorConcurrency=`    concurrency:
+      group: research-executor
+      cancel-in-progress: false
+      queue: max`;
 const research=`name: Open research adjudication
 on:
   issue_comment:
@@ -54,9 +58,7 @@ jobs:
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'created' && github.event.issue.pull_request && (startsWith(github.event.comment.body, 'Open-Mathematics-Claim: ') || startsWith(github.event.comment.body, 'Open-Mathematics-Process: ') || startsWith(github.event.comment.body, 'Open-Mathematics-Retry: '))))
     environment: protocol
-    concurrency:
-      group: research-executor
-      cancel-in-progress: false
+${executorConcurrency}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     defaults:
@@ -88,9 +90,7 @@ ${checkouts}      - name: Select a valid signed claim
       always() && !cancelled() && needs.process.result != 'skipped' &&
       github.ref == 'refs/heads/main'
     environment: protocol
-    concurrency:
-      group: research-executor
-      cancel-in-progress: false
+${executorConcurrency}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -124,9 +124,7 @@ jobs:
   process:
     if: github.ref == 'refs/heads/main'
     environment: protocol
-    concurrency:
-      group: research-executor
-      cancel-in-progress: false
+${executorConcurrency}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
