@@ -45,8 +45,14 @@ for(const [name,implementationCommit] of [['matching account pin',protocolCommit
    assert.deepEqual(JSON.parse(render(directory)),{protocolCommit,files});
    for(const file of files){
     const workflow=fs.readFileSync(path.join(directory,'.github/workflows',file),'utf8');
-    const queues=workflow.match(/    concurrency:\n      group: research-executor\n      cancel-in-progress: false\n      queue: max\n/g) ?? [];
-    assert.equal(queues.length,file==='research.yml'?2:1, file+' must queue every job sharing the research executor');
+    const queues=[...workflow.matchAll(/^    concurrency:\n((?:      [^\n]+\n)+)/gm)]
+     .map(([,settings])=>settings.trim().split(/\n */))
+     .filter(settings=>settings.includes('group: research-executor'));
+    assert.equal(queues.length,file==='research.yml'?2:1, file+' research executor count');
+    for(const settings of queues){
+     assert.ok(settings.includes('queue: max'), file+' must preserve waiting jobs');
+     assert.ok(settings.includes('cancel-in-progress: false'), file+' must finish running jobs');
+    }
     assert.match(workflow,new RegExp('repository: MuncleUscles/pnp[.]fun\\n          ref: '+protocolCommit));
    }
    for(const file of ['research.yml','federation.yml'])assert.match(fs.readFileSync(path.join(directory,'.github/workflows',file),'utf8'),/run: node github\/sync-accounts\.mjs \.\.\/problem/);
