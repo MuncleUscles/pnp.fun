@@ -57,6 +57,7 @@ jobs:
     concurrency:
       group: research-executor
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     defaults:
@@ -91,6 +92,7 @@ ${checkouts}      - name: Select a valid signed claim
     concurrency:
       group: research-executor
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -127,6 +129,7 @@ jobs:
     concurrency:
       group: research-executor
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
