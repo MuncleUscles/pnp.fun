@@ -926,18 +926,18 @@ class Research(gl.Contract):
             reserve = int(d["impact_reserve"])
             r = {"downstream": downstream, "source_digest": d["digest"], "eligible": eligible, "budget": reserve, "band_points": reserve // 3, "round": 0, "challenges": [], "challenge_reviews": [], "status": "reviewing", "allocations": [], "deadline": 0, "paid_points": "0", "returned_points": "0"}
             r["routing_revision"] = 0
-            r["route_commitments"] = self._impact_routes(downstream, eligible)
+            r["route_commitments"] = self._impact_routes(downstream, eligible, d)
             r["route_commitments_hash"] = canonical_digest(r["route_commitments"])
             r["route_history"] = []
         if type(expected_round) is not int or expected_round != r["round"]:
             fail("stale impact round")
-        self._assert_impact_routes(downstream, r)
+        self._assert_impact_routes(downstream, r, d)
         challenged = r["status"] == "challenged"
         previous_bands = {a["id"]: a["band"] for a in r["allocations"]}
         if not r["eligible"]:
             self.impact_artifacts[d["evidence"]["artifact_hash"]] = downstream
             r["reason"] = "No verified direct dependency; the unused reserve returns to the result's contributor."
-            return self._settle_reserve(downstream, r)
+            return self._settle_reserve(downstream, r, d)
         ids = [x["id"] for x in r["eligible"]]
         allowed_impact_refs = [downstream] + ids + ["challenge:" + str(i) for i in range(len(r["challenges"]))]
         impact_downstream = dict(d)
@@ -1053,9 +1053,9 @@ class Research(gl.Contract):
             fail("impact window open or challenge unresolved")
         self._settle_reserve(downstream, r)
 
-    def _settle_reserve(self, downstream: str, r: dict) -> dict:
+    def _settle_reserve(self, downstream: str, r: dict, downstream_record=None) -> dict:
         """Issue only the result's reserved budget, once, with all remainder returned."""
-        d = self._load(downstream)
+        d = downstream_record if downstream_record is not None else self._load(downstream)
         if d["status"] != "credited" or d["digest"] != r["source_digest"]:
             fail("downstream evidence changed")
         self._assert_impact_routes(downstream, r, d)
@@ -1153,6 +1153,7 @@ class Research(gl.Contract):
 
     @gl.public.view
     def get_impact_route_proposal(self, downstream: str) -> dict:
+        d = None
         if downstream not in self.impacts:
             d = self._load(downstream)
             if d["status"] != "credited" or d["evidence"]["artifact_hash"] in self.impact_artifacts:
@@ -1162,7 +1163,7 @@ class Research(gl.Contract):
             r = json.loads(self.impacts[downstream])
             if r["status"] not in ["provisional", "challenged"]:
                 fail("unsettled impact review required for routing proposal")
-        routes = self._impact_routes(downstream, r["eligible"])
+        routes = self._impact_routes(downstream, r["eligible"], d)
         return {"round": r["round"], "routing_revision": r["routing_revision"], "route_commitments": routes,
                 "route_commitments_hash": canonical_digest(routes)}
 
