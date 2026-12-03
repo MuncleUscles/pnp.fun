@@ -87,6 +87,8 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: renderer
       - name: Build dashboard with a dated finalized-native snapshot
+        env:
+          PNP_PROFILE_READ_TOKEN: ${{ github.token }}
         run: node scripts/build-open-site.mjs ../problem ../site --snapshot --protocol-checkout ../protocol --track-configs ../track-configs
         working-directory: renderer
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
