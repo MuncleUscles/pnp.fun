@@ -37,3 +37,22 @@ test('a newer rename keeps the same account and matching names retain native pro
  assert.equal(displayProfile(native,{...github,login:native.login}),native);
  assert.equal(displayProfile(undefined,github),github);
 });
+
+test('the release resolves names by numeric ID and preserves checked labels on API interruption',async()=>{
+ const {releaseProfileLabels,releaseProfileRequest}=await import('../scripts/release-profiles.mjs');
+ let sent;
+ const request=releaseProfileRequest('fixture',async(url,options)=>{
+  sent={url,options};return {ok:true,status:200,json:async()=>({id:41,login:'new-name',type:'User'})};
+ });
+ assert.throws(()=>request('https://other.invalid/user/41',{headers:{}}),/Unexpected/);
+ const ids=new Set(['41','42','43']);
+ const prior=[{id:'43',login:'known-handle',checkedAt:1}];
+ const native=[{github_author_id:'42',login:'ledger-name',username_checked_at:10}];
+ const labels=await releaseProfileLabels(ids,native,request,prior);
+ assert.equal(sent.options.headers.Authorization,'Bearer fixture');
+ assert.equal(sent.options.redirect,'error');
+ assert.deepEqual(labels.map(r=>r.login).sort(),['known-handle','ledger-name','new-name']);
+ const fallback=await releaseProfileLabels(ids,native,async()=>({ok:false,status:403}),labels);
+ assert.deepEqual(fallback,labels);
+ assert.ok(!JSON.stringify(labels).includes('fixture'));
+});
