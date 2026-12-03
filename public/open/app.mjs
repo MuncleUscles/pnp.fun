@@ -237,8 +237,15 @@ function route(){
   const task = researchTasks.find(track => track.id === id)?.tasks.find(([title]) => title === topic);
   selectAgentTrack(id, task);
  }
- if (name === '/forecasts') forecastDesk ??= initForecasts();
- $('forecaster-scoreboard-link').hidden = !rankingRoute;
+ if (name === '/forecasts') {
+  if (document.documentElement.hasAttribute('data-static-forecasts')) {
+   location.replace('./forecasts/');
+   return;
+  }
+  forecastDesk ??= initForecasts();
+ }
+ const forecastLink = $('forecaster-scoreboard-link');
+ if (forecastLink) forecastLink.hidden = !rankingRoute;
  lastAgentRoute = path;
  const trackId=name.startsWith('/problems/') ? name.slice('/problems/'.length) : '';
  const track=getProblemTrack(trackId);
