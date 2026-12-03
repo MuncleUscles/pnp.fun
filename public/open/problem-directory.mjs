@@ -1,3 +1,4 @@
+import initiativeTracks from './ethereum-pq.json' with {type:'json'};
 import deployments from './wallet-tracks.json' with {type:'json'};
 import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord} from '../../src/open-snapshot.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
@@ -5,7 +6,8 @@ import {buildResearchView} from '../../src/open-research-view.mjs';
 export const trackNames = {
   'p-vs-np': 'P vs NP',
   'yang-mills': 'Yang–Mills',
-  'post-quantum-signatures': 'Post-Quantum Cryptography',
+  'post-quantum-signatures': 'Post-Quantum Signature Aggregation',
+  ...Object.fromEntries(initiativeTracks.map(t => [t.id, t.name])),
 };
 
 export const otherTrackContracts = Object.fromEntries(Object.entries(deployments)
@@ -111,6 +113,11 @@ export function activityLabel({count, earned, upstream}) {
 const openIntake = 'Submissions are open. Lean checks formal proofs, and this track’s GenLayer Studio contract awards research credit after an approved contribution merges.';
 
 const tracks = new Map([
+  ...initiativeTracks.map(t => [t.id, {
+    title:t.name, illustration:'The monkey researcher studying a glowing atom.', art:'post-quantum-signatures',
+    question:t.question, description:t.why, direction:t.tasks[0][1], sourceLabel:'Pinned leanVM reference',
+    source:'https://github.com/leanEthereum/leanVM/blob/daa959283d51d0c63bb85b475db02f271df5ba84/' + t.source, intake:openIntake,
+  }]),
   ['yang-mills', {
     title: 'Yang–Mills existence and mass gap',
     illustration: 'The monkey researcher examines a brass lattice.',
@@ -143,7 +150,7 @@ export function showProblemTrack(id, track) {
   displayed = id;
   const field = name => document.getElementById('track-' + name);
   for (const name of ['title', 'question', 'description', 'direction']) field(name).textContent = track[name];
-  const illustration = 'assets/monkey-' + id;
+  const illustration = 'assets/monkey-' + (track.art ?? id);
   field('monkey').srcset = illustration + '.webp 520w, ' + illustration + '-800.webp 800w';
   field('monkey').src = illustration + '.webp';
   field('monkey').alt = track.illustration;
@@ -154,6 +161,17 @@ export function showProblemTrack(id, track) {
     node.hidden = node.dataset.trackDetails !== id;
   });
 
+  const tasks = field('questions');
+  tasks.replaceChildren();
+  const brief = initiativeTracks.find(t => t.id === id);
+  tasks.hidden = !brief;
+  if (brief) {
+    const heading=document.createElement('h2'); heading.textContent='Questions to work on'; tasks.append(heading);
+    for(const [title, body] of brief.tasks) {
+      const entry=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('p');
+      entry.className='disclosure'; summary.textContent=title; text.textContent=body; entry.append(summary,text); tasks.append(entry);
+    }
+  }
   field('guide').href = '#/agent/' + id;
   field('work').href = submissionsPath(id);
   field('contract').href = trackResources(id).contract;

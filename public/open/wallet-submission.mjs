@@ -18,8 +18,8 @@ async function github(path,raw=false){
 }
 
 export async function prepareWalletSubmission(link,prior,{client,readGitHub=github}){
- const match=link.match(/^https:\/\/github\.com\/MuncleUscles\/(p-vs-np|yang-mills|post-quantum-signatures)\/pull\/([1-9][0-9]*)#issuecomment-([1-9][0-9]*)$/i);
- if(!match||!Number.isSafeInteger(Number(match[2]))||!Number.isSafeInteger(Number(match[3])))throw Error('Paste the permalink to the original signed comment on a research PR.');
+ const match=link.match(/^https:\/\/github\.com\/MuncleUscles\/([a-z0-9-]+)\/pull\/([1-9][0-9]*)#issuecomment-([1-9][0-9]*)$/i);
+ if(!match||!Object.hasOwn(tracks,match[1].toLowerCase())||!Number.isSafeInteger(Number(match[2]))||!Number.isSafeInteger(Number(match[3])))throw Error('Paste the permalink to the original signed comment on a research PR.');
  if(prior&&!hash.test(prior))throw Error('Enter the full hash of the undetermined review.');
  const track=match[1].toLowerCase(),repository='MuncleUscles/'+track,pr=Number(match[2]),commentId=Number(match[3]),deployment=tracks[track];
  const [comment,pull,config,descriptor]=await Promise.all([readGitHub(track+'/issues/comments/'+commentId),readGitHub(track+'/pulls/'+pr),native(client,deployment.intake,'get_config'),readGitHub(track+'/contents/.open-math/open.json?ref=main',true)]);
@@ -32,7 +32,7 @@ export async function prepareWalletSubmission(link,prior,{client,readGitHub=gith
  if(!signed||Object.keys(signed).length!==2||!signed.claim||!signed.signature)throw Error('Use the exact signed claim envelope.');
  const {claim,signature}=signed,serialized=canonical(claim);
  const {protocol_commit,...baseClaim}=claim;
- validateClaim({...baseClaim,version:2},{domain:'https://muncleuscles.github.io',chainId:61999,
+ validateClaim({...baseClaim,version:2},{domain:deployment.origin ?? 'https://muncleuscles.github.io',chainId:61999,
   problem:track,branch:'research',contract:deployment.ledger,policy:deployment.policy,now:Date.parse(comment.created_at)});
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(serialized));
  const digest=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');

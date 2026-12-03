@@ -1,0 +1,48 @@
+[
+  {
+    "id": "keccak-proving",
+    "name": "Keccak Proving Optimization",
+    "short": "Prove the hash faster",
+    "question": "Can we use less memory or fewer operations to prove the same 24 rounds of Keccak?",
+    "why": "Ethereum chose Keccak for its hash-based cryptography. A prover has to account for every round across many signatures. Cutting the cost of that work makes it cheaper to aggregate a block.",
+    "objective": "Prove verifiable improvements or lower bounds on the cost of proving full 24-round Keccak-f[1600] for Ethereum. Establish equivalence to a named pinned specification and an explicit cost model covering the complete operation. Preserve round count, padding where applicable, proof-system parameters and soundness. Attribute upstream work. Timing data is supplementary and cannot establish a formal performance or security claim.",
+    "source": "crates/stable_prover/keccak_gkr/src/witness.rs",
+    "tasks": [
+      [
+        "Bound the cost of a padded batch",
+        "The stable prover pads to at least 512 instances and then to a power of two. For n real inputs and a positive depth dividing 24, derive tight upper and lower bounds on committed words per real permutation from Shape::stack_log. Include partial batches and the machine-size precondition."
+      ],
+      [
+        "Find the best partition of a batch",
+        "Given several allowed power-of-two batch sizes, determine the minimum committed words for n inputs. State the cost of extra proof instances, compare with one padded batch and prove the crossover in Lean."
+      ],
+      [
+        "Prove a layout change preserves every lane",
+        "Model a bit-sliced witness layout and prove that packing followed by unpacking returns every input lane. For an optimization, prove a strict bound on whole-batch allocations or operations against the pinned layout."
+      ]
+    ]
+  },
+  {
+    "id": "verified-ethereum",
+    "name": "Verified Ethereum",
+    "short": "Prove the verifier follows the spec",
+    "question": "Does the code that checks a post-quantum proof read exactly what Ethereum’s specification says it should?",
+    "why": "Two clients need to agree on the bytes they read and the challenge they derive. A small, reusable conformance proof can make that agreement explicit before the code becomes part of a client.",
+    "objective": "Establish implementation-to-specification conformance results for Ethereum's post-quantum cryptographic infrastructure. Prioritize pinned leanVM verifier and transcript interfaces, serialization and composition. Prove a precise relation between concrete representations and named upstream semantics under explicit preconditions. Distinguish a local model theorem from a checked refinement of the actual implementation. Attribute existing upstream proofs and work in progress.",
+    "source": "formal/Statement/Verifier/Transcript.lean",
+    "tasks": [
+      [
+        "Prove chunked transcript absorption agrees",
+        "Starting from a valid sponge with no pending grind challenge, model absorbing tagged scalars in chunks. Prove the same final state and challenge as sequential absorption, including the fourth-to-fifth scalar boundary. Use the same permutation on both sides."
+      ],
+      [
+        "Relate the lane encoding to the specification",
+        "Give the map from a pending scalar and tag to the four 64-bit lanes used by pendingLanes. Prove a round trip on the valid input domain and identify exactly which assumptions the proof uses."
+      ],
+      [
+        "Prove a concrete refinement",
+        "Pick one pinned implementation routine used by the verifier. Map its state to the upstream Lean state. Prove that one operation preserves the relation, including its boundary cases. Cite both file revisions and any existing upstream proof."
+      ]
+    ]
+  }
+]

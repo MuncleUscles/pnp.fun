@@ -13,5 +13,17 @@
     "intake": "0x08142cF15b17B943AC3C7Ac2dA2785f7866FaCec",
     "ledger": "0xEC885d69e74De9509938aAa732d1675161299E58",
     "policy": "735cd5c67fbc660ca8dab7589222d409c8bc805662612eff10a0ab96309e6ed6"
+  },
+  "keccak-proving": {
+    "ledger": "0x62Ac110535aC79309DD82E7aFA2Ca8457a7a3760",
+    "intake": "0xBD4bFF8d5e2ff43B591c5CBE237d80b10bF7A190",
+    "policy": "2016e8845a707e5d6fe5c01ae59dd43fc9eb2e1cc675aaae92accdd8bb7f8722",
+    "origin": "https://pnp.fun"
+  },
+  "verified-ethereum": {
+    "ledger": "0xB0252576Fdd4af7d0b33Ee51242ab8aAe8Fc9CC1",
+    "intake": "0x62F3d98501fb0C3F2fcf7388c707c0894de4139F",
+    "policy": "a1caf2bcbd789eb796166c64dc213152786c9abe7b344162778ce2fe3a91bfca",
+    "origin": "https://pnp.fun"
   }
 }

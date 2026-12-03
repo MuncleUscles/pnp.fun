@@ -46,10 +46,29 @@ jobs:
           ref: main
           path: track-configs/post-quantum-signatures
           persist-credentials: false
+      - name: Read the Keccak Proving Optimization configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/keccak-proving
+          ref: main
+          path: track-configs/keccak-proving
+          persist-credentials: false
+      - name: Read the Verified Ethereum configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/verified-ethereum
+          ref: main
+          path: track-configs/verified-ethereum
+          persist-credentials: false
+      - name: Resolve the verifier selected by the trusted problem configuration
+        id: verifier
+        working-directory: problem
+        run: |
+          jq -er '.protocol | select(.repository == "MuncleUscles/pnp.fun") | .commit | select(test("^[a-f0-9]{40}$")) | "commit=" + .' .open-math/open.json >> "$GITHUB_OUTPUT"
       - name: Read the pinned protocol implementation
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 93c7d3fce28163b281a33fcdfeab00aed06c46f4
+          ref: ${{ steps.verifier.outputs.commit }}
           path: protocol
           persist-credentials: false
       - name: Read this exact platform release

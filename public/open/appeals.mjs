@@ -15,7 +15,7 @@ export async function readAppeal(client, txId, contracts) {
     client.getTransaction({hash: txId}), rpc(client, 'gen_getTransactionLifecycle', txId),
   ]);
   const track = contracts.get(receipt?.to_address?.toLowerCase());
-  if (!track || receipt.hash?.toLowerCase() !== txId.toLowerCase()) throw Error('Choose a transaction from one of the three research contracts.');
+  if (!track || receipt.hash?.toLowerCase() !== txId.toLowerCase()) throw Error('Choose a transaction from one of the registered research contracts.');
   if (typeof lifecycle?.decisionActive !== 'boolean' || !Number.isInteger(lifecycle.storedStatusCode))
     throw Error('Studio has not returned a usable decision yet.');
   const result = {track, status: lifecycle.storedStatus, final: lifecycle.storedStatusCode === 7, outcome: receipt.lifecycle?.outcome};

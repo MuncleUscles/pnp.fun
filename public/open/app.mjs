@@ -218,7 +218,7 @@ function route(){
  $('feed-heading').textContent = scopedFeed ? trackNames[scope] + ' submissions' : 'Work in the open.';
  const intro = $('feed-intro');
  if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
- else intro.textContent = 'Follow submissions, decisions and earned credit across all three research tracks.';
+ else intro.textContent = 'Follow submissions, decisions and earned credit across the research tracks.';
  if (lastAgentRoute !== path && (agentRoute || name === '/')) selectAgentTrack(agentRoute ? path.slice('/agent/'.length) : '');
  lastAgentRoute = path;
  const trackId=name.startsWith('/problems/') ? name.slice('/problems/'.length) : '';
@@ -281,7 +281,7 @@ function renderFeed(){
  const fullCoverage = covered.length === Object.keys(trackNames).length;
  headline.hidden = covered.length === 0;
  headline.textContent = fullCoverage
-  ? fmt(total) + (total === 1n ? ' contribution' : ' contributions') + ' across all three tracks'
+  ? fmt(total) + (total === 1n ? ' contribution' : ' contributions') + ' across all tracks'
   : 'Contributions loaded for ' + covered.length + ' of ' + Object.keys(trackNames).length + ' tracks';
  const pages = $('other-pages');
  pages.replaceChildren();
@@ -312,7 +312,7 @@ function renderFeed(){
  const rows=all.filter(c=>(selected==='all'||selected===c.track)&&(kind==='all'||kind===c.evidenceKind)&&(status==='all'||(status==='pending'?['submitted','provisional','challenged','approved'].includes(c.status):status===c.status))&&(!query||[trackNames[c.track],c.title,c.claim,c.researchDirection,c.wallet,contributorName(c.githubAuthorId)].join(' ').toLowerCase().includes(query)));
  const selectedValue = activity.get(selected);
  const loaded = selected === 'all' ? covered.length > 0 : Array.isArray(selectedValue?.rows);
- const coverage = covered.length === Object.keys(trackNames).length ? 'all three tracks' : covered.length + ' of 3 tracks';
+ const coverage = covered.length === Object.keys(trackNames).length ? 'all tracks' : covered.length + ' of ' + Object.keys(trackNames).length + ' tracks';
  $('contributions').replaceChildren(...(rows.length?rows.map(recordRow):[el('p',loaded ? (selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
  const extent = selected === 'all' ? `${all.length} of ${fmt(total)} registered records loaded across ${coverage}`
   : loaded ? `${selectedValue.rows.length} of ${fmt(selectedValue.count)} registered records loaded for this track` : '';
@@ -528,7 +528,7 @@ function renderFederationLeaderboard(){
   const tr=el('tr'),td=el('td',missing.length?'Waiting for complete, matching account and contribution totals for '+missing.map(id=>trackNames[id]).join(', ')+'.':'No points have been awarded on the selected ledgers.');
   td.colSpan=6;tr.append(td);tbody.append(tr);
  }
- $('ranking-status').textContent=missing.length?(selected==='all'?'Combined ranks appear when all three ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ');
+ $('ranking-status').textContent=missing.length?(selected==='all'?'Combined ranks appear when all track ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ');
  $('reserve-status').textContent=missing.length?'':fmt(scopes.reduce((sum,{attribution})=>sum+BigInt(attribution.state.total_reserved_points),0n))+' points reserved for earlier work in this selection.';
 }
 function renderLeaderboard(){

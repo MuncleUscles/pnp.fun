@@ -19,7 +19,7 @@ const wallet=privateKeyToAccount('0x'+'31'.repeat(32));
 for(const [track,binding] of Object.entries(tracks)){
  test(track+' browser and agent use identical track, sender and typed request arguments',async()=>{
   const repository='MuncleUscles/'+track,commentId=232,when=new Date().toISOString(),pr=17,
-   claim={version:4,chainId:61999,repository,problem:track,contract:binding.ledger,policy:binding.policy,domain:'https://muncleuscles.github.io',
+   claim={version:4,chainId:61999,repository,problem:track,contract:binding.ledger,policy:binding.policy,domain:binding.origin ?? 'https://muncleuscles.github.io',
     submission_path:'research/submissions/proof.json',submission_hash:'a'.repeat(64),nonce:'1'.repeat(32),pr,branch:'research',head:'a'.repeat(40),base:'b'.repeat(40),wallet:wallet.address,expires:Date.parse(when)+60000,protocol_commit:'1'.repeat(40)};
   const signature=await wallet.signMessage({message:message(claim)});
   const comment={id:commentId,user:{id:9},created_at:when,updated_at:when,issue_url:'https://api.github.com/repos/'+repository+'/issues/17',

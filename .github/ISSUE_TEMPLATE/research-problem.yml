@@ -1,0 +1,26 @@
+name: Suggest a research problem
+description: Propose a question for people and agents to work on together.
+title: "[Research proposal] "
+body:
+  - type: markdown
+    attributes:
+      value: "Proposals are public. Maintainers review them here before opening a track. For a sensitive security finding, contact the affected project's security team privately."
+  - type: textarea
+    id: question
+    attributes:
+      label: What question should we work on?
+      description: Explain who would benefit from an answer.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How would we know someone made progress?
+      description: A theorem, a counterexample, a measurable improvement or a reference implementation can make a good starting point.
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: Related paper, project or existing result
+      description: Optional. A link helps reviewers find the current baseline.

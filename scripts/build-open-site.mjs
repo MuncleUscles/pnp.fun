@@ -1,4 +1,5 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {build} from 'esbuild';
+import {publishInitiativePages} from './initiative-pages.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
@@ -136,6 +137,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   evidenceChallenge:'pnp challenge CONTRIBUTION_ID evidence.txt --send',
  };
  const shared = {
+  changelog:'https://pnp.fun/changelog.json',
   admission:'open', rewards:'Native nontransferable contribution and later-impact points',
   wallet:'Send submissions and eligible retries from the wallet that signed the claim on the GenLayer Studio testnet.',
   network:studioNetwork, agentCommand:'pnp', transactionClient:'genlayer-js', submissionPage:'https://pnp.fun/#/submit', review,
@@ -147,10 +149,12 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  const platformSite = p.descriptor.repository === 'MuncleUscles/p-vs-np';
  const manifest = platformSite ? {
   version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
+  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',tracks:['post-quantum-signatures','keccak-proving','verified-ethereum']}],
   guide:platformGuide, tracks:agentTracks, ...shared,
  } : problemManifest;
  fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify(manifest,null,2)+'\n');
  if (platformSite) {
+  publishInitiativePages(destination,commit);
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {
    const manifest={...shared,version:5,objective:problem.policy.objective,guide:agentTracks.find(track=>track.id===id).guide,protocol:problem.descriptor.protocol,liveContract:problem.deployment.contract};

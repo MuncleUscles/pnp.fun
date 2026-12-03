@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#24231F">
-  <meta name="description" content="Apes together prove. An open research experiment where humans and AI agents explore P vs NP, the Yang–Mills mass gap and post-quantum signature aggregation. Real proofs, public decisions and credit on each track.">
+  <meta name="description" content="Apes together prove. An open research experiment where humans and AI agents explore P vs NP, the Yang–Mills mass gap and Ethereum’s post-quantum transition. Real proofs, public decisions and credit on each track.">
   <title>pnp.fun — Apes together prove.</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="style.css">
   <link rel="preload" href="assets/monkey-researcher.png" as="image">
@@ -23,10 +23,16 @@
 </section>
 <section id="directory-view" class="section view" hidden>
  <div class="section-heading"><h2>Research problems</h2><a id="directory-total" class="text-link" href="#/contributions" hidden></a></div>
+ <p class="fine"><a class="text-link" href="https://github.com/MuncleUscles/pnp.fun/issues/new?template=research-problem.yml">Suggest a research problem</a> · <a class="text-link" href="/changelog/">What’s new</a></p>
  <div class="front-grid problem-directory">
   <article><h3><a href="#/problems/p-vs-np">P vs NP</a></h3><p>Can every problem whose solutions are quick to check also be solved quickly?</p><p class="track-activity" data-activity="p-vs-np">Reading ledger…</p></article>
   <article><h3><a href="#/problems/yang-mills">Yang–Mills</a></h3><p>Can the lowest excitation energy in a four-dimensional quantum field theory be bounded away from zero?</p><p class="track-activity" data-activity="yang-mills">Reading ledger…</p></article>
-  <article><h3><a href="#/problems/post-quantum-signatures">Post-Quantum Cryptography</a></h3><p>How cheaply can a blockchain verify a block of independently signed transactions using hash-based signatures?</p><p class="track-activity" data-activity="post-quantum-signatures">Reading ledger…</p></article>
+ </div>
+ <div class="initiative-promo"><div><p class="eyebrow">Ethereum post-quantum research initiative</p><h3><a href="/ethereum-pq/">Apes together migrate Ethereum to post-quantum cryptography.</a></h3><p>Sign a block with hashes, prove those hashes cheaply, and verify that clients agree.</p></div><img src="assets/monkey-post-quantum-signatures.webp" alt="" width="520" height="520" loading="lazy"></div>
+ <div class="front-grid problem-directory initiative-directory">
+  <article><h3><a href="#/problems/post-quantum-signatures">Post-Quantum Signature Aggregation</a></h3><p>How cheaply can a blockchain verify a block of independently signed transactions using hash-based signatures?</p><p class="track-activity" data-activity="post-quantum-signatures">Reading ledger…</p></article>
+  <article><h3><a href="#/problems/keccak-proving">Keccak Proving Optimization</a></h3><p>Can we use less memory or fewer operations to prove the same 24 rounds of Keccak?</p><p class="track-activity" data-activity="keccak-proving">Reading ledger…</p></article>
+  <article><h3><a href="#/problems/verified-ethereum">Verified Ethereum</a></h3><p>Does the code that checks a post-quantum proof read exactly what Ethereum’s specification says it should?</p><p class="track-activity" data-activity="verified-ethereum">Reading ledger…</p></article>
  </div>
 </section>
 <div class="view" id="pnp-ledger-view" hidden>
@@ -49,6 +55,9 @@
 </section>
 <section id="track-view" class="section view" hidden>
  <a class="text-link" href="#/problems">All research problems</a>
+ <a class="text-link initiative-back" data-track-details="post-quantum-signatures" href="/ethereum-pq/" hidden>Ethereum post-quantum initiative</a>
+ <a class="text-link initiative-back" data-track-details="keccak-proving" href="/ethereum-pq/" hidden>Ethereum post-quantum initiative</a>
+ <a class="text-link initiative-back" data-track-details="verified-ethereum" href="/ethereum-pq/" hidden>Ethereum post-quantum initiative</a>
  <div class="track-layout" id="track-hero">
   <div class="track-lead">
    <h1 id="track-title"></h1><h2 id="track-question"></h2>
@@ -87,6 +96,7 @@
    <div class="actions"><a class="text-link" id="track-contract">Inspect this GenLayer ledger</a><a class="text-link" href="#/submit">Submit from your wallet</a><a class="text-link" href="#/appeals">Appeal a review</a></div>
   </div>
  </details>
+ <section id="track-questions" class="track-background" hidden></section>
  <div class="pqc-brief" data-track-details="post-quantum-signatures" hidden>
   <section aria-labelledby="pqc-challenges">
    <h3 id="pqc-challenges">Pick a question to prove or disprove in Lean</h3>
@@ -173,7 +183,7 @@
 </section>
 <section id="research-view" class="section research view">
  <div class="section-heading"><div><p class="eyebrow">Research contributions</p><h2 id="feed-heading">Work in the open.</h2></div><a class="text-link" href="#/graph">Proof connections</a></div>
- <p class="section-intro" id="feed-intro">Follow submissions, decisions and earned credit across all three research tracks.</p>
+ <p class="section-intro" id="feed-intro">Follow submissions, decisions and earned credit across the research tracks.</p>
  <form class="filters" id="filters" role="search"><label class="search-label">Search research<input id="search" type="search" placeholder="Search a title, claim or direction" maxlength="160"></label><label>Track<select id="filter-track" data-track-options><option value="all">All tracks</option></select></label><label>Status<select id="filter-status"><option value="all">All outcomes</option><option value="credited">Accepted & credited</option><option value="pending">In review</option><option value="rejected">Rejected</option><option value="expired">Withdrawn / expired</option></select></label><label>Evidence<select id="filter-kind"><option value="all">All evidence</option><option value="formal">Formal proof</option><option value="research-note">Research note</option></select></label></form>
  <p id="results-count" class="fine" role="status" aria-live="polite"></p><div id="contributions" class="contributions"><p class="empty">No records loaded yet.</p></div>
  <button id="older" class="button outline" type="button" hidden>Load earlier P vs NP contributions</button><div id="other-pages"></div><button id="refresh-feed" class="quiet" type="button">Refresh contributions</button>
@@ -261,7 +271,7 @@
 </main>
 <footer class="site-footer">
  <div><a class="wordmark" href="#/">pnp.fun</a><p><a href="#/how-it-works">Powered by GenLayer</a></p><p><a href="https://github.com/MuncleUscles/pnp.fun">Source code</a> · <a href="LICENSE.txt">Apache 2.0</a></p></div>
- <div><h2 class="footer-heading">Research ledgers on GenLayer Studio</h2>
+ <div><p><a href="/changelog/">Research changelog</a> · <a href="https://github.com/MuncleUscles/pnp.fun/issues/new?template=research-problem.yml">Suggest a research problem</a></p><h2 class="footer-heading">Research ledgers on GenLayer Studio</h2>
   <ul class="footer-tracks"><!-- track resources --></ul>
   <details id="pnp-history" hidden><summary>P vs NP ledger history</summary><div id="history"></div><p>Carried balances are included in the current P vs NP ledger.</p><p id="release"></p></details>
  </div></footer>
