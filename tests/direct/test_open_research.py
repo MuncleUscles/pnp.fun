@@ -675,6 +675,30 @@ def test_identical_work_has_identical_coalition_total_for_every_identity_arrange
         open_protocol.review_impact("result", 0)
 
 
+def test_initial_impact_routing_and_refund_each_read_downstream_once(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, monkeypatch):
+    credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "result")
+    encoded_record = json.dumps(open_protocol.get("result"), sort_keys=True)
+    record_reads = []
+    decode = json.loads
+
+    def observe(encoded, *args, **kwargs):
+        if encoded == encoded_record:
+            record_reads.append(1)
+        return decode(encoded, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", observe)
+        proposal = open_protocol.get_impact_route_proposal("result")
+        assert len(record_reads) == 1
+        record_reads.clear()
+        settled = open_protocol.review_impact("result", 0)
+        assert len(record_reads) == 1
+    assert proposal["route_commitments"] == settled["route_commitments"]
+    assert settled["status"] == "settled" and settled["allocations"] == []
+    assert (settled["paid_points"], settled["returned_points"]) == ("0", "80")
+    assert_fixed_budget_totals(open_protocol, direct_owner, budgets=400, issued=400, reserved=0)
+
+
 def test_settlement_reads_downstream_once(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, monkeypatch):
     upstream = credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "component")
     credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "result",
