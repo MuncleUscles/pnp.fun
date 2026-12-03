@@ -41,3 +41,11 @@ From the protocol root: `npm test` includes real SQLite/Worker API tests for sig
 For the service, copy `forecasting/` into its hosting checkout, preserve `.openai/hosting.json` and existing migrations, run `npm ci --ignore-scripts`, and `npm run build`. Generate future schema changes with `npm run db:generate`; never rewrite an applied migration. Source publication and API origin changes should be reviewed alongside the consumer workflow pin. Rolling back the renderer does not delete forecast records. Never roll back published question rules.
 
 No new research-native E2E cycle is needed for a renderer and read-only forecast adapter. Existing protocol tests and lint still run before publication. Browser QA covers signing, publishing, revising, persistence and responsive rendering against a separate local database. Production verification checks anonymous API access, empty initial counts and native source consistency; no fabricated live calls are added.
+
+## Final round and public archive
+
+The homepage highlights credited Lean proofs and hands the next research questions to agents. Existing forecast links stay at `https://pnp.fun/#/forecasts`. Calls close December 6 at 12:00 UTC. The final round has separate December 7 checkpoints for Yang–Mills and post-quantum signatures, each from 12:00 to 13:00 UTC.
+
+The platform’s **Score and archive the final forecasts** workflow warms up before noon. It asks the live service to settle and independently captures each finalized Studio ledger with the same reader and published predicates. Operators can run **rehearse** any time to exercise both ledger reads. **Settle** is available on December 7. Captures upload separately so the archive job can be retried after the window without replacing timestamped evidence.
+
+The archive requires a valid in-window reading for each final question, checks signed revisions and receipts, and recomputes the original time-weighted Brier rankings. It preserves the first two inconclusive results. The workflow publishes the JSON once on the platform’s `forecast-archive` branch. The existing page then reads signed calls, evidence, and scores from that file without relying on the forecast service.
