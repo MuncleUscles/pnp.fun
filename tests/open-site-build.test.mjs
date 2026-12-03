@@ -24,6 +24,7 @@ function fixture(t,repository='Owner/problem'){
  write(renderer,'public/open/style.css','body{color:black}');
  write(renderer,'public/open/favicon.svg','<svg xmlns="http://www.w3.org/2000/svg"/>');
  write(renderer,'public/open/assets/fixture.txt','Static presentation asset');
+ write(renderer,'public/open/initiative-page.mjs','/* Standalone page fixture */');
  write(renderer,'public/open/app.mjs','document.title="Read-only renderer";');
  write(renderer,'scripts/capture-open-ledger.mjs','throw Error("Renderer must not capture a protocol snapshot");');
  const rendererCommit=commit(renderer);

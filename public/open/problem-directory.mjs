@@ -1,6 +1,6 @@
 import initiativeTracks from './ethereum-pq.json' with {type:'json'};
 import deployments from './wallet-tracks.json' with {type:'json'};
-import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord} from '../../src/open-snapshot.mjs';
+import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord, readOpenRecordInheritance} from '../../src/open-snapshot.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
 
 export const trackNames = {
@@ -38,7 +38,7 @@ export async function readTrackActivity(id, read) {
 
 // Fetch a bounded page on its own finalized ledger. Record IDs and point totals
 // have meaning only within that ledger.
-export async function readTrackPage(id, read, summary, end = Number(summary.count)) {
+export async function readTrackPage(id, read, summary, end = Number(summary.count), options = {}) {
   const total = Number(summary.count);
   if (!Number.isSafeInteger(end) || end < 0 || end > total) throw Error('Invalid page boundary');
   const size = Math.min(SNAPSHOT_RECORD_LIMIT, end), offset = end - size;
@@ -48,12 +48,18 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
       new Set(items).size !== size || !items.every(key => typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(key))) {
     throw Error('Ledger changed or returned an invalid contribution page');
   }
-  const problem = {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
+  const problem = options.problem ?? {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
     contract: deployments[id].ledger}, policyHash: deployments[id].policy};
-  const records = [], impacts = [];
+  const reused = new Map(), records = [], impacts = [];
   for (const key of items) {
+    const row = options.previous?.get(key);
+    if (row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'))) reused.set(key,row);
+  }
+  for (const key of items) {
+    if (reused.has(key)) continue;
     const record = await read('get', [key]), impact = await read('get_impact', [key]);
-    validateSnapshotRecord(record, impact, key, problem);
+    const inheritance = await readOpenRecordInheritance(record,key,problem,id => read('get_inheritance',[id]));
+    validateSnapshotRecord(record, impact, key, problem, inheritance);
     records.push(record);
     impacts.push(impact);
   }
@@ -66,7 +72,8 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
       digest:record.digest, hasVerdict:Boolean(record.verdict), impactReason:impacts[index].reason,
       edges:view.graph.edges.filter(edge => edge.source === contribution.id)};
   });
-  return {offset, rows};
+  const byId = new Map([...reused,...rows.map(row => [row.id,row])]);
+  return {offset, rows:items.map(key => byId.get(key))};
 }
 
 export async function readTrackFeed(id, read) {

@@ -1,0 +1,22 @@
+import {activityMarkup, collectInitiativeActivity, publishedActivity} from './initiative-activity.mjs';
+
+export function followInitiativeActivity(readers) {
+  const panel = document.querySelector('[data-initiative-activity]');
+  if (!panel) return;
+  let previous, running = false, inView = false, lastAttempt = 0;
+  async function refresh() {
+    if (!inView || document.hidden || running || Date.now()-lastAttempt < 300000) return;
+    running = true;
+    lastAttempt = Date.now();
+    try {
+      previous ??= await publishedActivity('/ethereum-pq/activity.json');
+      if (previous) panel.innerHTML = activityMarkup(previous);
+      previous = await collectInitiativeActivity(readers, previous);
+      panel.innerHTML = activityMarkup(previous);
+    } catch { /* Keep the dated published totals when a Studio read is interrupted. */ }
+    finally { running = false; }
+  }
+  new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; void refresh(); }).observe(panel);
+  document.addEventListener('visibilitychange',refresh);
+  window.setInterval(refresh,300000);
+}

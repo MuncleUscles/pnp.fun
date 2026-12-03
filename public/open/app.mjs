@@ -1,3 +1,4 @@
+import {contributionPage, publishedArchive, withContributionHistory} from './contribution-pages.mjs';
 import {displayProfile,readProfileLabels,validProfileLabel} from './profile-labels.mjs';
 import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from './track-views.mjs';
 import deployments from './wallet-tracks.json' with {type:'json'};
@@ -11,6 +12,7 @@ void initForecasts();
 import {createClient} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
 import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSnapshotRecord,readOpenRecordInheritance,openSnapshotLabel,chooseOpenLedgerView,SNAPSHOT_BYTE_LIMIT} from '../../src/open-snapshot.mjs';
+import {followInitiativeActivity} from './initiative-live.mjs';
 import {createDashboardReaders} from '../../src/dashboard-read.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot,githubAccountsCoverage,githubAccountsSnapshotLabel,chooseGitHubAccountsView,GITHUB_ACCOUNTS_BYTE_LIMIT} from '../../src/github-accounts.mjs';
@@ -61,6 +63,7 @@ function renderIdentities(){renderVisibleTrackRanks();renderFeed();renderLeaderb
 let data,read,accountRead,currentView=null,accountView=null,federationView=null,nextEnd=0,busy=false,accountBusy=false,federationBusy=false,records=[],impacts=[],model=null;
 let trackReads;
 const activity = new Map();
+let contributionArchive = null, returnToFeed = null;
 const attempted = new Map();
 const secondaryAttribution=new Map(), refreshingAttribution=new Set();
 for(const picker of document.querySelectorAll('[data-track-options]')){
@@ -83,8 +86,8 @@ function updateTrackViews(){
 }
 function showDetailPath(path){
  const detail=parseDetailPath(path);
- $('detail-back').href = submissionsPath(detail?.track);
- $('detail-back').textContent = detail ? trackNames[detail.track] + ' submissions' : 'All contributions';
+ $('detail-back').href = returnToFeed ?? submissionsPath(detail?.track);
+ $('detail-back').textContent = returnToFeed ? 'Back to submissions' : detail ? trackNames[detail.track] + ' submissions' : 'All contributions';
  if(detail)renderDetail(detail.id,detail.track);
  else $('detail').replaceChildren(el('h1','Unknown contribution'),link('Browse research contributions','#/contributions'));
 }
@@ -210,10 +213,16 @@ function route(){
  if (rankingRoute && lastAgentRoute !== path) $('ranking-track').value = Object.hasOwn(trackNames,rankTrack) ? rankTrack : 'all';
  const name = agentRoute ? '/agent' : scope !== null ? '/contributions' : rankingRoute ? '/leaderboard' : path;
  if (scope !== null && lastAgentRoute !== path) {
-  if ($('filter-track').value !== scope) $('filters').reset();
+  const params = new URLSearchParams(path.split('?')[1]);
   $('filter-track').value = scope;
+  $('search').value = (params.get('q') ?? '').slice(0,160);
+  for (const [id,key] of [['filter-kind','kind'],['filter-status','status']]) {
+   const value = params.get(key);
+   $(id).value = [...$(id).options].some(o => o.value === value) ? value : 'all';
+  }
+  returnToFeed = '#' + path;
  }
- if (name === '/' && submissionsScope(lastAgentRoute ?? '') !== null) $('filters').reset();
+ if (name === '/' && lastAgentRoute !== path) { $('filters').reset(); returnToFeed = null; }
  const scopedFeed = scope && scope !== 'all';
  $('feed-heading').textContent = scopedFeed ? trackNames[scope] + ' submissions' : 'Work in the open.';
  const intro = $('feed-intro');
@@ -276,7 +285,8 @@ function recordRow(c){
 const loadingPages = new Set(), pageErrors = new Map();
 function renderFeed(){
  const query=$('search').value.trim().toLowerCase(),status=$('filter-status').value,kind=$('filter-kind').value;
- const {covered, contributions:all, total} = combineTrackFeeds(activity);
+ const available = withContributionHistory(activity,contributionArchive);
+ const {covered, contributions:all, total} = combineTrackFeeds(available);
  const headline = $('directory-total');
  const fullCoverage = covered.length === Object.keys(trackNames).length;
  headline.hidden = covered.length === 0;
@@ -288,7 +298,7 @@ function renderFeed(){
  for (const track of Object.keys(otherTrackContracts)) {
   const value = activity.get(track);
   if(!['all',track].includes($('filter-track').value))continue;
-  if (value?.offset > 0) {
+  if (value?.offset > 0 && available.get(track).rows.length < Number(value.count)) {
    const button = el('button','Load earlier ' + trackNames[track] + ' contributions','button outline');
    button.type = 'button';
    button.disabled = loadingPages.has(track);
@@ -308,23 +318,36 @@ function renderFeed(){
   }
  }
  const selected=$('filter-track').value;
- $('older').hidden=nextEnd===0||!['all','p-vs-np'].includes(selected);
+ const primary = available.get('p-vs-np');
+ $('older').hidden=nextEnd===0||primary?.rows.length >= Number(primary?.count)||!['all','p-vs-np'].includes(selected);
  const rows=all.filter(c=>(selected==='all'||selected===c.track)&&(kind==='all'||kind===c.evidenceKind)&&(status==='all'||(status==='pending'?['submitted','provisional','challenged','approved'].includes(c.status):status===c.status))&&(!query||[trackNames[c.track],c.title,c.claim,c.researchDirection,c.wallet,contributorName(c.githubAuthorId)].join(' ').toLowerCase().includes(query)));
- const selectedValue = activity.get(selected);
+ const selectedValue = available.get(selected);
  const loaded = selected === 'all' ? covered.length > 0 : Array.isArray(selectedValue?.rows);
  const coverage = covered.length === Object.keys(trackNames).length ? 'all tracks' : covered.length + ' of ' + Object.keys(trackNames).length + ' tracks';
- $('contributions').replaceChildren(...(rows.length?rows.map(recordRow):[el('p',loaded ? (selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
- const extent = selected === 'all' ? `${all.length} of ${fmt(total)} registered records loaded across ${coverage}`
-  : loaded ? `${selectedValue.rows.length} of ${fmt(selectedValue.count)} registered records loaded for this track` : '';
- $('results-count').textContent = loaded ? `${rows.length} matching contribution${rows.length===1?'':'s'} · ${extent}` : 'Reading research ledgers…';
+ const requested = Number(new URLSearchParams(location.hash.split('?')[1]).get('page') ?? 1);
+ const page = contributionPage(rows,requested);
+ $('contributions').replaceChildren(...(page.items.length ? page.items.map(recordRow) : [el('p',loaded ? (selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
+ $('feed-pages').hidden = page.pages < 2;
+ $('page-position').textContent = 'Page '+page.number+' of '+page.pages;
+ for (const [id,number] of [['previous-page',page.number-1],['next-page',page.number+1]]) {
+  const button = $(id);
+  button.disabled = number < 1 || number > page.pages;
+  button.onclick = () => { location.hash = feedLocation(number); };
+ }
+ const count = selected === 'all' ? total : BigInt(selectedValue?.count ?? 0);
+ const known = selected === 'all' ? all.length : selectedValue?.rows.length ?? 0;
+ const partial = BigInt(known) < count || (selected === 'all' && !fullCoverage);
+ const extent = partial ? ' · '+known+' of '+fmt(count)+' records loaded'+(selected==='all'?' across '+coverage:'') : '';
+ const range = page.items.length ? (page.start+1)+'–'+(page.start+page.items.length)+' of ' : '';
+ $('results-count').textContent = loaded ? range+rows.length+' matching contribution'+(rows.length===1?'':'s')+extent : 'Reading research ledgers…';
  const stale = covered.filter(id => selected === 'all' || id === selected).filter(id => id === 'p-vs-np' ? (currentView?.unavailable || (currentView?.mode === 'published' && !busy)) : attempted.get(id)?.failed);
  if (stale.length) $('results-count').textContent += ' · Showing saved data for ' + stale.map(id => trackNames[id]).join(', ');
 }
 function block(title,text){const node=el('section',undefined,'detail-block');node.append(el('h2',title));if(text)node.append(el('p',text));return node;}
 function renderDetail(id,track){
- const c=activity.get(track)?.rows.find(row=>row.id===id),target=$('detail'),repository=trackRepo(track);
+ const c=withContributionHistory(activity,contributionArchive).get(track)?.rows.find(row=>row.id===id),target=$('detail'),repository=trackRepo(track);
  if(!c || (track!=='p-vs-np'&&!c.evidence)){target.replaceChildren(el('h1','Contribution not loaded.'),el('p','The ledger may still be loading, or this contribution may be outside the current page. Open the contributions view and load earlier records, then follow its link.'),link('Browse contributions',submissionsPath(track)));return;}
- const primary=track==='p-vs-np',raw=primary?records.find(row=>row.evidence.id===id):c;
+ const native=track==='p-vs-np' && records.find(row=>row.evidence.id===id),primary=Boolean(native),raw=native||c;
  const e=raw.evidence, hasVerdict=primary?Boolean(raw.verdict):c.hasVerdict;
  const impactReason=primary?impacts.find(row=>row.downstream===id)?.reason:c.impactReason;
  const graph=graphFor(track);
@@ -336,6 +359,7 @@ function renderDetail(id,track){
  for(const [key,title] of [['novelty','Claimed novelty'],['attribution','Prior work & attribution'],['limitations','Stated limitations']])if(c.context[key])left.append(block(title,c.context[key]));
  const connections=block('Research connections');
  const edges=graph.edges.filter(edge=>edge.source===id||edge.target===id);
+ for(const edge of c.edges??[])if(!edges.some(item=>item.source===edge.source&&item.target===edge.target))edges.push(edge);
  if(!edges.length)connections.append(el('p','No declared dependencies or loaded downstream references.'));
  for(const edge of edges){const other=edge.source===id?edge.target:edge.source,otherNode=graph.nodes.find(n=>n.id===other),p=el('p',edge.source===id?'Builds on: ':'Used by: ');p.append(link(otherNode?.title||other,detailUrl(other,track)),el('span',` · ${edge.kind==='verified'?'verified direct proof use':'declared reference'}`));if(BigInt(edge.settledPoints)>0n)p.append(el('span',` · ${fmt(edge.settledPoints)} points to earlier work`));connections.append(p);}
  left.append(connections);
@@ -629,10 +653,26 @@ async function earlier(){
   buildResearchView({records:[...newRecords,...records],impacts:[...newImpacts,...impacts],count:currentView.snapshot.count,points:currentView.snapshot.points});records.unshift(...newRecords);impacts.unshift(...newImpacts);nextEnd=start;renderAll();$('status').textContent=`Live records expanded at ${new Date().toLocaleString()}. Global totals were read at ${currentView.snapshot.completedAt}; records are not an atomic snapshot. Refresh if totals do not reconcile.`;
  }catch(error){$('status').textContent='Could not load earlier records. '+String(error.message).slice(0,180);}finally{busy=false;$('older').disabled=false;$('refresh').disabled=false;}
 }
-$('filters').addEventListener('submit',event=>event.preventDefault());for(const id of ['search','filter-status','filter-kind'])$(id).addEventListener('input',renderFeed);
-$('filter-track').addEventListener('change',()=>{
- if(submissionsScope(location.hash.slice(1)) !== null) location.hash = submissionsPath($('filter-track').value);
- renderFeed();
+function feedLocation(page = 1) {
+ const params = new URLSearchParams();
+ for (const [key,id] of [['track','filter-track'],['status','filter-status'],['kind','filter-kind']]) {
+  if ($(id).value !== 'all') params.set(key,$(id).value);
+ }
+ if ($('search').value.trim()) params.set('q',$('search').value.trim());
+ if (page > 1) params.set('page',String(page));
+ return '#/contributions' + (params.size ? '?'+params : '');
+}
+$('filters').addEventListener('submit',event=>event.preventDefault());
+for(const id of ['search','filter-status','filter-kind','filter-track'])$(id).addEventListener('input',()=>{
+ if(submissionsScope(location.hash.slice(1)) !== null) {
+  const href = feedLocation();
+  history.replaceState(null,'',href);
+  lastAgentRoute = href.slice(1);
+  returnToFeed = href;
+  route();
+ } else {
+  renderFeed();
+ }
 });
 $('graph-track').addEventListener('change',renderGraph);
 $('ranking-track').addEventListener('change',()=>{
@@ -676,6 +716,14 @@ try{
  }
  if(data.githubAccounts){validateGitHubAccountsDeployment(data.githubAccounts,data);$('accounts-contract').href=`https://studio.genlayer.com/contracts?import-contract=${data.githubAccounts.contract}`;$('accounts-contract').hidden=false;}
  ({read,accountRead,trackReads}=createDashboardReaders({client:createClient({chain:studionet}),contract:d.contract,accountsContract:data.githubAccounts?.contract,trackContracts:otherTrackContracts}));
+ if (!data.preview) {
+  void publishedArchive('./contribution-archive.json').then(archive => {
+   contributionArchive = archive;
+   renderFeed();
+   if(location.hash.startsWith('#/contributions/')) showDetailPath(location.hash.slice(1));
+  });
+  followInitiativeActivity(trackReads);
+ }
  route(); renderFeed();
  if(data.preview){$('status').textContent='Local design preview. Live reads are disabled and no example results are presented as research.';$('refresh').disabled=true;route();}else{
   busy=true;$('refresh').disabled=true;$('older').disabled=true;await Promise.all([showPublishedViews(),...Object.keys(otherTrackContracts).map(id=>refreshTrackAttribution(id,true))]);busy=false;await refresh();

@@ -1,5 +1,8 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {build} from 'esbuild';
-import {publishInitiativePages} from './initiative-pages.mjs';
+import {activityMarkup, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
+import {collectContributionArchive} from './contribution-archive.mjs';
+import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
+import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
@@ -77,6 +80,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   includeAccounts(captured.accounts.rows);
   fs.writeFileSync(path.join(destination,'federation-snapshot.json'),JSON.stringify(captured)+'\n');
  }
+ let initiativeActivity;
  const trackActivity = {}, trackProblems = {};
  if (trackConfigs) {
   for (const id of Object.keys(otherTrackContracts)) {
@@ -86,11 +90,20 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   }
  }
  if (snapshot && p.descriptor.repository === 'MuncleUscles/p-vs-np') {
-  const {trackReads} = createDashboardReaders({client:clientFor(), contract:p.deployment.contract, trackContracts:otherTrackContracts});
+  const {trackReads,read:primaryRead} = createDashboardReaders({client:clientFor(), contract:p.deployment.contract, trackContracts:otherTrackContracts});
   await Promise.all(Object.entries(trackReads).map(async ([id, readLedger]) => {
    try { trackActivity[id] = await readTrackFeed(id, readLedger); }
    catch (error) { console.warn('Could not publish activity for', id, error.message); }
   }));
+  const primary = JSON.parse(fs.readFileSync(path.join(destination,'ledger-snapshot.json'),'utf8'));
+  const archive = await collectContributionArchive({...trackActivity,'p-vs-np':primary},
+    {...trackProblems,'p-vs-np':p},{...trackReads,'p-vs-np':primaryRead},
+    await publishedArchive('https://pnp.fun/contribution-archive.json'));
+  fs.writeFileSync(path.join(destination,'contribution-archive.json'),JSON.stringify(archive));
+  const fullFeeds = Object.fromEntries(withContributionHistory(new Map(Object.entries(trackActivity)),archive));
+  const previous = await publishedActivity('https://pnp.fun/ethereum-pq/activity.json');
+  try { initiativeActivity = await collectInitiativeActivity(trackReads,previous,fullFeeds); }
+  catch (error) { initiativeActivity = previous; console.warn('Could not refresh initiative activity:',error.message); }
   // Each bounded attribution capture gets its own interval on the shared RPC queue.
   for(const [id,problem] of Object.entries(trackProblems)){
     const file=path.join(destination,'tracks',id,'federation.json');
@@ -111,6 +124,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  }).join('\n');
  const template=fs.readFileSync(path.join(rendererRoot,'public/open/index.html'),'utf8');
  const html=template.replace('<!-- track resources -->', resources)
+                    .replace('<!-- initiative headline -->', initiativeHeadline)
+                    .replace('<!-- initiative activity -->', activityMarkup(initiativeActivity))
                     .replace('<!-- agent track options -->', agentTracks.map(track => `<option value="${track.id}">${track.name}</option>`).join(''))
                     .replace('<!-- agent prompt -->', agentPrompt()).replace('src="app.js"', `src="app.js?v=${commit}"`)
                     .replace('href="style.css"', `href="style.css?v=${commit}"`);
@@ -154,7 +169,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  } : problemManifest;
  fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify(manifest,null,2)+'\n');
  if (platformSite) {
-  publishInitiativePages(destination,commit);
+  publishInitiativePages(destination,commit,initiativeActivity,!preview);
+  await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {
    const manifest={...shared,version:5,objective:problem.policy.objective,guide:agentTracks.find(track=>track.id===id).guide,protocol:problem.descriptor.protocol,liveContract:problem.deployment.contract};
