@@ -8,7 +8,8 @@ import {initWalletSubmission} from './wallet-submission.mjs';
 initWalletSubmission();
 import {showAppeal,leaveAppeal} from './appeals.mjs';
 import {initForecasts} from './forecasts.mjs';
-void initForecasts();
+import researchTasks from './ethereum-pq.json' with {type:'json'};
+let forecastDesk;
 import {createClient} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
 import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSnapshotRecord,readOpenRecordInheritance,openSnapshotLabel,chooseOpenLedgerView,SNAPSHOT_BYTE_LIMIT} from '../../src/open-snapshot.mjs';
@@ -191,12 +192,12 @@ function loadActivity(id, force = false) {
   .finally(() => { attempt.pending = false; renderActivity(id, attempt.failed); updateTrackViews(); });
 }
 
-const viewMap={'/':['home','directory','forecast-preview','research','graph','federation','leaderboard','how','agent'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
+const viewMap={'/':['home','directory','research-highlights','research','graph','federation','leaderboard','how','agent'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
 let lastAgentRoute;
-function selectAgentTrack(id) {
+function selectAgentTrack(id, task) {
  const track = agentTracks.find(item => item.id === id);
  $('agent-track').value = track?.id ?? '';
- $('agent-instructions').value = agentPrompt(track);
+ $('agent-instructions').value = agentPrompt(track) + (task ? '\n\nStart with this question: ' + task.join('. ') : '');
  $('guide').href = track?.guide ?? platformGuide;
  $('copy-status').textContent = '';
 }
@@ -230,7 +231,14 @@ function route(){
  if (scope === initiativeScope) intro.replaceChildren(link('Back to the Ethereum initiative','/ethereum-pq/'));
  else if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
  else intro.textContent = 'Follow submissions, decisions and earned credit across the research tracks.';
- if (lastAgentRoute !== path && (agentRoute || name === '/')) selectAgentTrack(agentRoute ? path.slice('/agent/'.length) : '');
+ if (lastAgentRoute !== path && (agentRoute || name === '/')) {
+  const [id, query] = agentRoute ? path.slice('/agent/'.length).split('?') : [''];
+  const topic = new URLSearchParams(query).get('task');
+  const task = researchTasks.find(track => track.id === id)?.tasks.find(([title]) => title === topic);
+  selectAgentTrack(id, task);
+ }
+ if (name === '/forecasts') forecastDesk ??= initForecasts();
+ $('forecaster-scoreboard-link').hidden = !rankingRoute;
  lastAgentRoute = path;
  const trackId=name.startsWith('/problems/') ? name.slice('/problems/'.length) : '';
  const track=getProblemTrack(trackId);
@@ -255,7 +263,7 @@ function route(){
  if(views.includes('research'))renderFeed();
  if(rankingRoute && data)renderLeaderboard();
  if(views.includes('graph')&&data)renderGraph();
- const names={'/submit':'Submit from your wallet','/':'Apes together prove.','/problems':'Research problems','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Call your shot','/how-it-works':'How it works','/agent':'Send an agent'};
+ const names={'/submit':'Submit from your wallet','/':'Apes together prove.','/problems':'Research problems','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Forecast results','/how-it-works':'How it works','/agent':'Send an agent'};
  document.title='pnp.fun — '+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||(scopedFeed && $('feed-heading').textContent)||names[name]||names['/']));
 }
 const menuToggle=document.querySelector('.menu-toggle');
@@ -285,10 +293,30 @@ function recordRow(c){
 }
 
 const loadingPages = new Set(), pageErrors = new Map();
+function renderResearchHighlights(rows, covered) {
+ const proofs = rows.filter(row => row.status === 'credited' && row.evidenceKind === 'formal').slice(0, 3);
+ const list = $('latest-proofs');
+ list.replaceChildren(...proofs.map(proof => {
+  const item = el('li');
+  item.append(el('span', trackNames[proof.track], 'eyebrow'), link(proof.title, detailPath(proof.track, proof.id)));
+  return item;
+ }));
+ if (!proofs.length) list.append(el('li', covered.length === Object.keys(trackNames).length
+  ? 'No credited formal proofs in the loaded submissions.' : 'Waiting for research ledger data.', 'fine'));
+}
+
+for (const track of researchTasks) {
+ const [title] = track.tasks[0];
+ const item = el('li');
+ item.append(el('span', track.name, 'eyebrow'), link(title, '#/agent/' + track.id + '?' + new URLSearchParams({task:title})));
+ $('next-proof-tasks').append(item);
+}
+
 function renderFeed(){
  const query=$('search').value.trim().toLowerCase(),status=$('filter-status').value,kind=$('filter-kind').value;
  const available = withContributionHistory(activity,contributionArchive);
  const {covered, contributions:all, total} = combineTrackFeeds(available);
+ renderResearchHighlights(all, covered);
  const headline = $('directory-total');
  const fullCoverage = covered.length === Object.keys(trackNames).length;
  headline.hidden = covered.length === 0;

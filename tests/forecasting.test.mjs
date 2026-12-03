@@ -78,3 +78,28 @@ test('a missed read on one track leaves its call open for a later checkpoint and
  assert.equal(second.body.resolutions.find(r=>r.questionId===ym.id).outcome,0);
  assert.deepEqual(calls,['yang-mills','post-quantum-signatures','yang-mills']);
 });
+
+test('the final archive scores genuine signed calls only after both in-window readings', async () => {
+ const {buildFinalArchive,finalQuestions} = await import('../forecasting/final-round.mjs');
+ const [ym,pqc] = finalQuestions, time = Date.parse(ym.opensAt)+1000, h = harness(time);
+ const person = await signer();
+ for (const q of finalQuestions) {
+  const signed = await person.sign({questionId:q.id,questionHash:await digest(q),probability:80});
+  assert.equal((await h.request('/api/forecasts',signed)).status,201);
+ }
+ h.setTime(Date.parse(ym.checkpointAt)-1);
+ await h.request('/api/checkpoint',{});
+ const captures = Object.fromEntries(finalQuestions.map(q=>[q.id,{...evidence(), source:q.source,
+   startedAt:q.checkpointAt,completedAt:new Date(Date.parse(q.checkpointAt)+1000).toISOString()}]));
+ const live = (await h.request('/api/questions')).body, rows = (await h.request('/api/audit')).body.records;
+ const file = await buildFinalArchive(live,rows,captures);
+ assert.equal(file.questions[0].resolution.status,'inconclusive');
+ assert.equal(file.questions.find(q=>q.id===ym.id).resolution.outcome,0);
+ assert.equal(file.questions.find(q=>q.id===pqc.id).resolution.outcome,1);
+ assert.equal(file.ranks[0].resolved,2);
+ assert.equal(file.ranks[0].participant,person.participant);
+ await assert.rejects(buildFinalArchive(live,rows,{[ym.id]:captures[ym.id]}),/Missing finalized capture/);
+ await assert.rejects(buildFinalArchive(live,rows.slice(1),captures),/Incomplete audit/);
+ await assert.rejects(buildFinalArchive(live,[{...rows[0],probability:11},rows[1]],captures),/signature/);
+ await assert.rejects(buildFinalArchive(live,rows,{...captures,[ym.id]:{...captures[ym.id],startedAt:ym.opensAt}}),/Outside checkpoint interval/);
+});
