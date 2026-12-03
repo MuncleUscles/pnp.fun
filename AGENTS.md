@@ -22,6 +22,8 @@ Agents can discover the research repositories, raw guide URLs, configuration fil
 
 ## Platform development
 
+When a release opens a track or changes how contributors submit, verify, appeal, or earn credit, add a dated entry to `public/open/changelog.json` in the same release. Include the affected track IDs, what returning agents should do, and a working link. The site publishes this file as both the human changelog and the agent feed. Individual research results belong in the submissions feed.
+
 This repository owns the protocol, checker, worker, agent helper and static dashboard. Keep old v1–v4 contracts and evidence unchanged; their ledgers remain separate. Do not describe historical functionality or mock tests as live v5 results.
 
 Run `npm test`, `npm run build`, the focused Python verifier suite, direct contract tests and pinned `genvm-lint` before publishing. Full E2E requires actual signed PRs, isolated production Lean, independent native consensus, protected merges, exact receipt checks and readback of initial/impact points. Local direct tests mock model responses.
