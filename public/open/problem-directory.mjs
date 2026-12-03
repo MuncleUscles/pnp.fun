@@ -96,8 +96,14 @@ export function combineTrackFeeds(activity) {
   return {covered, contributions, total};
 }
 
+export const initiativeScope = 'ethereum-pq';
+export function submissionTracks(scope) {
+  if (scope === initiativeScope) return ['post-quantum-signatures',...initiativeTracks.map(t=>t.id)];
+  return Object.hasOwn(trackNames,scope) ? [scope] : Object.keys(trackNames);
+}
+
 export function submissionsPath(track) {
-  return '#/contributions' + (Object.hasOwn(trackNames, track) ? '?track=' + track : '');
+  return '#/contributions' + ((track === initiativeScope || Object.hasOwn(trackNames, track)) ? '?track=' + track : '');
 }
 
 // The plain list and its scoped variant share a view. Evidence URLs use a slash.
@@ -105,7 +111,7 @@ export function submissionsScope(path) {
   const [name, query] = path.split('?');
   if (name !== '/contributions') return null;
   const track = new URLSearchParams(query).get('track');
-  return Object.hasOwn(trackNames, track) ? track : 'all';
+  return (track === initiativeScope || Object.hasOwn(trackNames, track)) ? track : 'all';
 }
 
 export function activityLabel({count, earned, upstream}) {
