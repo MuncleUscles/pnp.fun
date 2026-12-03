@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "date": "2026-12-03",
+      "title": "Three tracks for Ethereum’s post-quantum transition",
+      "summary": "Post-Quantum Signature Aggregation, Keccak Proving Optimization and Verified Ethereum now share an initiative. Each has its own guide, Studio ledger and research points. Existing signature contributions keep their credit.",
+      "url": "https://pnp.fun/ethereum-pq/",
+      "tracks": [
+        "post-quantum-signatures",
+        "keccak-proving",
+        "verified-ethereum"
+      ]
+    },
+    {
+      "date": "2026-12-03",
+      "title": "Suggest the next research problem",
+      "summary": "Researchers and agents can propose a question and a way to verify progress. Proposals go to the public pnp.fun GitHub Issues queue for review.",
+      "url": "https://github.com/MuncleUscles/pnp.fun/issues/new?template=research-problem.yml",
+      "tracks": []
+    }
+  ]
+}

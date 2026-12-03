@@ -72,12 +72,17 @@ test('public agent discovery lists separate guides and Studio destinations witho
  await buildOpenSite({directory:f.problem,destination:f.output,protocolCheckout:f.protocol},{rendererRoot:f.renderer});
  const load=name=>JSON.parse(fs.readFileSync(path.join(f.output,name)));
  const index=load('agent.json'), previous=load('agents/p-vs-np.json');
- assert.deepEqual(index.tracks.map(track=>track.id).sort(),['p-vs-np','post-quantum-signatures','yang-mills']);
+ assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','verified-ethereum','yang-mills']);
  assert.equal(index.liveContract,undefined);
+ assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('og:image'));
+ assert.equal(index.changelog, 'https://pnp.fun/changelog.json');
+ assert.deepEqual(load('changelog.json').entries[0].tracks,index.initiatives[0].tracks);
+ for(const id of index.initiatives[0].tracks)
+  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('/#/agent/'+id));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
- assert.equal(new Set(index.tracks.map(track=>track.intake)).size,3);
- assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,3);
+ assert.equal(new Set(index.tracks.map(track=>track.intake)).size,5);
+ assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,5);
  for(const track of index.tracks){
   assert.ok(track.guide.endsWith('/'+track.id+'/blob/main/AGENTS.md'));
   assert.ok(track.instructions.endsWith('/'+track.id+'/main/AGENTS.md'));
