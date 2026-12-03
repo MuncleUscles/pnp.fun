@@ -6,7 +6,7 @@ import {initiativeProgress,progressMarkup} from '../public/open/initiative-progr
 import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
-import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
+import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
 import {collectFederationSnapshot,validateFederationDeployment,validateFederationSnapshot} from '../src/federation-snapshot.mjs';
 import {clientFor,read} from '../github/runtime.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
@@ -47,6 +47,18 @@ function rendererCommit(directory,{preview}){
  return commit;
 }
 
+// Account creation and point settlement can change native state between the
+// opening and closing reads. Retry that race without accepting a mixed snapshot.
+export async function publishAccountSnapshot(capture, lastPublished) {
+ for (let attempt=0;attempt<2;attempt++) {
+  try { return await capture(); }
+  catch (error) {
+   if (error.message !== 'GitHub account ledger: account or source state changed during capture') throw error;
+   if (attempt===1) return lastPublished();
+  }
+ }
+}
+
 // Presentation may ship independently. The problem's protocol pin still owns
 // all submission tools and snapshot capture; a renderer release never replaces it.
 export async function buildOpenSite({directory,destination,preview=false,snapshot=false,protocolCheckout,trackConfigs},{rendererRoot=root}={}){
@@ -71,7 +83,14 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   githubAccounts=validateGitHubAccountsDeployment(parseProblemJSON(readProblemFile(p.root,'.open-math/github-accounts.json')),p);
   if(snapshot){
    const client=withStudioBatchPacing(clientFor());if(await client.getChainId()!==githubAccounts.chainId)throw Error('Wrong account ledger chain');
-   const accounts=await collectGitHubAccountsSnapshot({deployment:githubAccounts,read:(method,args=[])=>read(client,githubAccounts.contract,method,args)});
+   const accounts=await publishAccountSnapshot(
+    ()=>collectGitHubAccountsSnapshot({deployment:githubAccounts,read:(method,args=[])=>read(client,githubAccounts.contract,method,args)}),
+    async()=>{
+     const response=await fetch('https://pnp.fun/github-accounts-snapshot.json',{signal:AbortSignal.timeout(8000)});
+     if (!response.ok) throw Error('Previous verified GitHub account snapshot unavailable');
+     return validateGitHubAccountsSnapshot(await response.json(),githubAccounts);
+    }
+   );
    nativeProfiles = accounts.accounts;
    includeAccounts(accounts.accounts);
    fs.writeFileSync(path.join(destination,'github-accounts-snapshot.json'),JSON.stringify(accounts)+'\n');

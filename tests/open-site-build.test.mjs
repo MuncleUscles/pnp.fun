@@ -118,3 +118,15 @@ test('a presentation build without capture removes any obsolete published snapsh
  await buildOpenSite({directory:f.problem,destination:f.output,protocolCheckout:f.protocol},{rendererRoot:f.renderer});
  assert.equal(fs.existsSync(path.join(f.output,'ledger-snapshot.json')),false);
 });
+
+test('dashboard retries a changing account ledger and keeps the original dated fallback only on repeated movement',async()=>{
+ const {publishAccountSnapshot}=await import('../scripts/build-open-site.mjs');
+ const changed=()=>{throw Error('GitHub account ledger: account or source state changed during capture');};
+ let calls=0;
+ const fresh=await publishAccountSnapshot(()=>++calls===1?changed():'fresh',()=>assert.fail('unnecessary fallback'));
+ assert.equal(fresh,'fresh');
+ assert.equal(calls,2);
+ const previous={completedAt:'2026-12-03T11:00:00Z'};
+ assert.equal(await publishAccountSnapshot(changed,()=>previous),previous);
+ await assert.rejects(publishAccountSnapshot(()=>{throw Error('account count mismatch');},()=>assert.fail('invalid ledger must fail')),/count mismatch/);
+});
