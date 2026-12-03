@@ -8,6 +8,7 @@ its compiled objects, or consulting its notation/pretty-printer extensions.
 import hashlib
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from problem_check import require, stable_json, sha
 
@@ -382,7 +383,7 @@ def semantics(env, theorem, trusted):
     return statement, sha(stable_json(identity).encode()), digest(descriptions), identity
 
 
-def proof_references(env, theorem, trusted=None):
+def proof_references(env, theorem, trusted=None, wanted=None):
     """Direct references after bounded beta, zeta, and constructor projection reduction.
 
     This detects syntactic use only, not necessity, independence, or novelty. It
@@ -390,6 +391,7 @@ def proof_references(env, theorem, trusted=None):
     """
     target_name = qualified(theorem); target = env.constants[target_name]
     budget, found, expanded = [200000], set(), set()
+    visited = set()
     safe_unfold = {qualified('Function.const'), qualified('letFun'), qualified('id')}
 
     def owned(name):
@@ -405,21 +407,42 @@ def proof_references(env, theorem, trusted=None):
         budget[0] -= 1
         require(budget[0] >= 0, 'Proof reference reduction budget exceeded')
 
+    # Intern substitution contexts. A shared expression may reduce differently
+    # at two call sites; the cache key includes the complete binder context.
+    frames = [None]
+    contexts = {}
+
+    def bind(value, parent):
+        if value is None and not parent:
+            return 0
+        frame = (value, parent)
+        if frame not in contexts:
+            contexts[frame] = len(frames)
+            frames.append(frame)
+        return contexts[frame]
+
+    @lru_cache(maxsize=16384)
     def whnf(closure):
         while True:
             tick(); key, bindings = closure; node = env.nodes[key]; kind = node[0]
-            if kind == 'bvar' and node[1] < len(bindings) and bindings[node[1]] is not None:
-                closure = bindings[node[1]]; continue
+            if kind == 'bvar':
+                frame = bindings
+                for _ in range(node[1]):
+                    if not frame: break
+                    tick()
+                    frame = frames[frame][1]
+                if frame and frames[frame][0] is not None:
+                    closure = frames[frame][0]; continue
             if kind == 'letE':
-                closure = (node[3], ((node[2], bindings),) + bindings); continue
+                closure = (node[3], bind((node[2], bindings), bindings)); continue
             if kind == 'const':
                 value = transparent(node[1])
                 if value is not None:
-                    closure = (value, ()); continue
+                    closure = (value, 0); continue
             if kind == 'app':
                 fn = whnf((node[1], bindings)); f = env.nodes[fn[0]]
                 if f[0] == 'lam':
-                    closure = (f[2], ((node[2], bindings),) + fn[1]); continue
+                    closure = (f[2], bind((node[2], bindings), fn[1])); continue
             if kind == 'proj':
                 structure = whnf((node[3], bindings)); args = []
                 while env.nodes[structure[0]][0] == 'app':
@@ -433,16 +456,22 @@ def proof_references(env, theorem, trusted=None):
             return closure
 
     def visit(closure):
-        key, bindings = whnf(closure); node = env.nodes[key]; kind = node[0]
+        if wanted is not None and wanted.issubset(found):
+            return
+        reduced = whnf(closure)
+        if reduced in visited:
+            return
+        visited.add(reduced)
+        key, bindings = reduced; node = env.nodes[key]; kind = node[0]
         if kind == 'const':
             found.add(node[1])
             info = env.constants.get(node[1])
             if (info and owned(node[1]) and node[1] not in expanded
                     and info['kind'] in ('thm', 'opaque') and 'value' in info):
-                expanded.add(node[1]); visit((info['value'], ()))
+                expanded.add(node[1]); visit((info['value'], 0))
         elif kind == 'app': visit((node[1], bindings)); visit((node[2], bindings))
-        elif kind in ('lam', 'forallE'): visit((node[2], (None,) + bindings))
+        elif kind in ('lam', 'forallE'): visit((node[2], bind(None, bindings)))
         elif kind == 'proj': visit((node[3], bindings))
 
-    visit((target['value'], ()))
+    visit((target['value'], 0))
     return found
