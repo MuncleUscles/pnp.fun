@@ -1,7 +1,8 @@
 // GitHub profile metadata is presentation-only. Ledger rows remain keyed by account ID.
+export const validGitHubLogin = login => typeof login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(login);
 export function validProfileLabel(profile) {
  return profile && typeof profile.id === 'string' && /^[1-9][0-9]{0,15}$/.test(profile.id) &&
-  typeof profile.login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(profile.login) &&
+  validGitHubLogin(profile.login) &&
   Number.isSafeInteger(profile.checkedAt) && profile.checkedAt > 0;
 }
 

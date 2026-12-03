@@ -2,7 +2,7 @@ import {contributionPage, publishedArchive, withContributionHistory} from './con
 import {displayProfile,readProfileLabels,validProfileLabel} from './profile-labels.mjs';
 import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from './track-views.mjs';
 import deployments from './wallet-tracks.json' with {type:'json'};
-import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,trackNames,otherTrackContracts} from './problem-directory.mjs';
+import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,initiativeScope,submissionTracks,trackNames,otherTrackContracts} from './problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide} from './agent-guide.mjs';
 import {initWalletSubmission} from './wallet-submission.mjs';
 initWalletSubmission();
@@ -68,6 +68,7 @@ let contributionArchive = null, returnToFeed = null;
 const attempted = new Map();
 const secondaryAttribution=new Map(), refreshingAttribution=new Set();
 for(const picker of document.querySelectorAll('[data-track-options]')){
+ if(picker.id==='filter-track')picker.add(new Option('Ethereum post-quantum initiative',initiativeScope));
  for(const [id,name] of Object.entries(trackNames))picker.add(new Option(name,id));
 }
 const trackRepo=track=>'https://github.com/MuncleUscles/'+track;
@@ -225,9 +226,10 @@ function route(){
  }
  if (name === '/' && lastAgentRoute !== path) { $('filters').reset(); returnToFeed = null; }
  const scopedFeed = scope && scope !== 'all';
- $('feed-heading').textContent = scopedFeed ? trackNames[scope] + ' submissions' : 'Work in the open.';
+ $('feed-heading').textContent = scopedFeed ? (scope === initiativeScope ? 'Ethereum post-quantum' : trackNames[scope]) + ' submissions' : 'Work in the open.';
  const intro = $('feed-intro');
- if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
+ if (scope === initiativeScope) intro.replaceChildren(link('Back to the Ethereum initiative','/ethereum-pq/'));
+ else if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
  else intro.textContent = 'Follow submissions, decisions and earned credit across the research tracks.';
  if (lastAgentRoute !== path && (agentRoute || name === '/')) {
   const [id, query] = agentRoute ? path.slice('/agent/'.length).split('?') : [''];
@@ -321,11 +323,12 @@ function renderFeed(){
  headline.textContent = fullCoverage
   ? fmt(total) + (total === 1n ? ' contribution' : ' contributions') + ' across all tracks'
   : 'Contributions loaded for ' + covered.length + ' of ' + Object.keys(trackNames).length + ' tracks';
+ const selected = $('filter-track').value, tracks = submissionTracks(selected);
  const pages = $('other-pages');
  pages.replaceChildren();
  for (const track of Object.keys(otherTrackContracts)) {
   const value = activity.get(track);
-  if(!['all',track].includes($('filter-track').value))continue;
+  if(!tracks.includes(track))continue;
   if (value?.offset > 0 && available.get(track).rows.length < Number(value.count)) {
    const button = el('button','Load earlier ' + trackNames[track] + ' contributions','button outline');
    button.type = 'button';
@@ -345,13 +348,13 @@ function renderFeed(){
    if (pageErrors.has(track)) pages.append(el('span',pageErrors.get(track),'fine'));
   }
  }
- const selected=$('filter-track').value;
  const primary = available.get('p-vs-np');
- $('older').hidden=nextEnd===0||primary?.rows.length >= Number(primary?.count)||!['all','p-vs-np'].includes(selected);
- const rows=all.filter(c=>(selected==='all'||selected===c.track)&&(kind==='all'||kind===c.evidenceKind)&&(status==='all'||(status==='pending'?['submitted','provisional','challenged','approved'].includes(c.status):status===c.status))&&(!query||[trackNames[c.track],c.title,c.claim,c.researchDirection,c.wallet,contributorName(c.githubAuthorId)].join(' ').toLowerCase().includes(query)));
+ $('older').hidden=nextEnd===0||primary?.rows.length >= Number(primary?.count)||!tracks.includes('p-vs-np');
+ const rows=all.filter(c=>tracks.includes(c.track)&&(kind==='all'||kind===c.evidenceKind)&&(status==='all'||(status==='pending'?['submitted','provisional','challenged','approved'].includes(c.status):status===c.status))&&(!query||[trackNames[c.track],c.title,c.claim,c.researchDirection,c.wallet,contributorName(c.githubAuthorId)].join(' ').toLowerCase().includes(query)));
  const selectedValue = available.get(selected);
- const loaded = selected === 'all' ? covered.length > 0 : Array.isArray(selectedValue?.rows);
- const coverage = covered.length === Object.keys(trackNames).length ? 'all tracks' : covered.length + ' of ' + Object.keys(trackNames).length + ' tracks';
+ const trackSummaries = tracks.map(id=>available.get(id)).filter(value=>Array.isArray(value?.rows));
+ const loaded = trackSummaries.length > 0;
+ const coverage = trackSummaries.length === tracks.length ? 'all selected tracks' : trackSummaries.length + ' of ' + tracks.length + ' tracks';
  const requested = Number(new URLSearchParams(location.hash.split('?')[1]).get('page') ?? 1);
  const page = contributionPage(rows,requested);
  $('contributions').replaceChildren(...(page.items.length ? page.items.map(recordRow) : [el('p',loaded ? (selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
@@ -362,13 +365,13 @@ function renderFeed(){
   button.disabled = number < 1 || number > page.pages;
   button.onclick = () => { location.hash = feedLocation(number); };
  }
- const count = selected === 'all' ? total : BigInt(selectedValue?.count ?? 0);
- const known = selected === 'all' ? all.length : selectedValue?.rows.length ?? 0;
- const partial = BigInt(known) < count || (selected === 'all' && !fullCoverage);
- const extent = partial ? ' · '+known+' of '+fmt(count)+' records loaded'+(selected==='all'?' across '+coverage:'') : '';
+ const count = trackSummaries.reduce((n,value)=>n+BigInt(value.count),0n);
+ const known = trackSummaries.reduce((n,value)=>n+value.rows.length,0);
+ const partial = BigInt(known) < count || trackSummaries.length < tracks.length;
+ const extent = partial ? ' · '+known+' of '+fmt(count)+' records loaded'+(tracks.length>1?' across '+coverage:'') : '';
  const range = page.items.length ? (page.start+1)+'–'+(page.start+page.items.length)+' of ' : '';
  $('results-count').textContent = loaded ? range+rows.length+' matching contribution'+(rows.length===1?'':'s')+extent : 'Reading research ledgers…';
- const stale = covered.filter(id => selected === 'all' || id === selected).filter(id => id === 'p-vs-np' ? (currentView?.unavailable || (currentView?.mode === 'published' && !busy)) : attempted.get(id)?.failed);
+ const stale = covered.filter(id => tracks.includes(id)).filter(id => id === 'p-vs-np' ? (currentView?.unavailable || (currentView?.mode === 'published' && !busy)) : attempted.get(id)?.failed);
  if (stale.length) $('results-count').textContent += ' · Showing saved data for ' + stale.map(id => trackNames[id]).join(', ');
 }
 function block(title,text){const node=el('section',undefined,'detail-block');node.append(el('h2',title));if(text)node.append(el('p',text));return node;}

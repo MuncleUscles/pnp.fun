@@ -2,6 +2,7 @@ import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,path
 import {activityMarkup, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
 import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
+import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
 import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
@@ -80,7 +81,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   includeAccounts(captured.accounts.rows);
   fs.writeFileSync(path.join(destination,'federation-snapshot.json'),JSON.stringify(captured)+'\n');
  }
- let initiativeActivity;
+ let initiativeActivity, initiativeFeeds;
  const trackActivity = {}, trackProblems = {};
  if (trackConfigs) {
   for (const id of Object.keys(otherTrackContracts)) {
@@ -100,9 +101,9 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
     {...trackProblems,'p-vs-np':p},{...trackReads,'p-vs-np':primaryRead},
     await publishedArchive('https://pnp.fun/contribution-archive.json'));
   fs.writeFileSync(path.join(destination,'contribution-archive.json'),JSON.stringify(archive));
-  const fullFeeds = Object.fromEntries(withContributionHistory(new Map(Object.entries(trackActivity)),archive));
+  initiativeFeeds = Object.fromEntries(withContributionHistory(new Map(Object.entries(trackActivity)),archive));
   const previous = await publishedActivity('https://pnp.fun/ethereum-pq/activity.json');
-  try { initiativeActivity = await collectInitiativeActivity(trackReads,previous,fullFeeds); }
+  try { initiativeActivity = await collectInitiativeActivity(trackReads,previous,initiativeFeeds); }
   catch (error) { initiativeActivity = previous; console.warn('Could not refresh initiative activity:',error.message); }
   // Each bounded attribution capture gets its own interval on the shared RPC queue.
   for(const [id,problem] of Object.entries(trackProblems)){
@@ -116,7 +117,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
     } catch(error) {console.warn('Could not publish current attribution for',id,error.message);}
   }
  }
- for (const feed of Object.values(trackActivity)) for (const row of feed.rows) profileIds.add(row.githubAuthorId);
+ for (const feed of Object.values(initiativeFeeds ?? trackActivity)) for (const row of feed.rows) profileIds.add(row.githubAuthorId);
  const profileLabels=await readProfileLabels(profileIds);
  const resources = Object.entries(trackNames).map(([id,name]) => {
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
@@ -169,7 +170,15 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  } : problemManifest;
  fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify(manifest,null,2)+'\n');
  if (platformSite) {
-  publishInitiativePages(destination,commit,initiativeActivity,!preview);
+  let progress = initiativeProgress(initiativeFeeds ?? {},profileLabels);
+  if (snapshot && !progress?.complete) {
+   try {
+    const response = await fetch('https://pnp.fun/ethereum-pq/progress.json',{signal:AbortSignal.timeout(8000)});
+    const prior = response.ok && await response.json();
+    if (prior?.complete && progressMarkup(prior)) progress = prior;
+   } catch { /* Publish available results when the previous board is unreachable. */ }
+  }
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress);
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {
