@@ -75,6 +75,7 @@ jobs:
     if: needs.prepare.outputs.mode == 'capture'
     runs-on: ubuntu-24.04
     permissions:
+      actions: write
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -97,3 +98,7 @@ jobs:
           tree=$(printf '100644 blob %s\tforecast-audit.json\n' "$blob" | git mktree)
           commit=$(git commit-tree "$tree" -m 'Final signed forecasts, ledger evidence and scores')
           git push origin "$commit:refs/heads/forecast-archive" || git ls-remote --exit-code origin refs/heads/forecast-archive
+      - name: Publish the static results on pnp.fun
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

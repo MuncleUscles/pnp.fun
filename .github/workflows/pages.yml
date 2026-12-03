@@ -91,6 +91,9 @@ jobs:
           PNP_PROFILE_READ_TOKEN: ${{ github.token }}
         run: node scripts/build-open-site.mjs ../problem ../site --snapshot --protocol-checkout ../protocol --track-configs ../track-configs
         working-directory: renderer
+      - name: Include the signed final forecast archive when published
+        working-directory: renderer
+        run: node scripts/publish-forecast-archive.mjs ../site
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b
         id: upload

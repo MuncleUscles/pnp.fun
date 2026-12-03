@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
+import os from 'node:os';
+import path from 'node:path';
+import {publishForecastArchive} from '../scripts/publish-forecast-archive.mjs';
 import {DOMAIN,canonical,bytes,hex,digest,validateQuestion,aggregate,scoreHistory,leaderboard,resolveCheckpoint} from '../forecasting/core.mjs';
 import {createWorker} from '../forecasting/worker.mjs';
 import {captureNative} from '../forecasting/native.mjs';
@@ -79,12 +82,12 @@ test('a missed read on one track leaves its call open for a later checkpoint and
  assert.deepEqual(calls,['yang-mills','post-quantum-signatures','yang-mills']);
 });
 
-test('the final archive scores genuine signed calls only after both in-window readings', async () => {
+test('the final archive scores genuine signed calls only after both in-window readings', async t => {
  const {buildFinalArchive,finalQuestions} = await import('../forecasting/final-round.mjs');
  const [ym,pqc] = finalQuestions, time = Date.parse(ym.opensAt)+1000, h = harness(time);
  const person = await signer();
  for (const q of finalQuestions) {
-  const signed = await person.sign({questionId:q.id,questionHash:await digest(q),probability:80});
+  const signed = await person.sign({questionId:q.id,questionHash:await digest(q),probability:80,reason:'<b>Public reasoning</b>'});
   assert.equal((await h.request('/api/forecasts',signed)).status,201);
  }
  h.setTime(Date.parse(ym.checkpointAt)-1);
@@ -102,4 +105,28 @@ test('the final archive scores genuine signed calls only after both in-window re
  await assert.rejects(buildFinalArchive(live,rows.slice(1),captures),/Incomplete audit/);
  await assert.rejects(buildFinalArchive(live,[{...rows[0],probability:11},rows[1]],captures),/signature/);
  await assert.rejects(buildFinalArchive(live,rows,{...captures,[ym.id]:{...captures[ym.id],startedAt:ym.opensAt}}),/Outside checkpoint interval/);
+ await t.test('old bookmarks open static HTML with all outcomes, scores and safely escaped signed calls', async t => {
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pnp-final-archive-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const shell=fs.readFileSync(new URL('../public/open/index.html',import.meta.url),'utf8');
+  fs.writeFileSync(path.join(dir,'index.html'),shell);
+  fs.writeFileSync(path.join(dir,'forecasts-config.json'),'{}');
+  await assert.rejects(publishForecastArchive(dir,JSON.stringify({...file,ranks:[]})),/does not reproduce/);
+  assert.equal(fs.readFileSync(path.join(dir,'index.html'),'utf8'),shell);
+  const bytes=JSON.stringify(file)+'\n';
+  await publishForecastArchive(dir,bytes);
+  const page=fs.readFileSync(path.join(dir,'forecasts/index.html'),'utf8');
+  assert.match(page,/Final standings/);
+  assert.match(page,/&lt;b&gt;Public reasoning&lt;\/b&gt;/);
+  assert.doesNotMatch(page,/<script|<form|\/api\/|chatgpt\.site/);
+  for(const q of registry)assert.ok(page.includes(q.text));
+  assert.equal(fs.readFileSync(path.join(dir,'forecasts/forecast-audit.json'),'utf8'),bytes);
+  const entry=fs.readFileSync(path.join(dir,'index.html'),'utf8');
+  assert.ok(entry.includes("location.hash==='#/forecasts'"));
+  assert.ok(entry.includes("location.replace('./forecasts/')"));
+  assert.ok(entry.includes('id="track-view"'));
+  assert.ok(!entry.includes('id="forecasts-view"'));
+  assert.ok(!entry.includes('forecaster-scoreboard-link'));
+  assert.equal(fs.existsSync(path.join(dir,'forecasts-config.json')),false);
+ });
 });
