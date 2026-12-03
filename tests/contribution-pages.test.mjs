@@ -56,6 +56,8 @@ function metricsFixture() {
 test('initiative counts deduplicate people across ledgers, traverse all pages and recheck unsettled submissions',async()=>{
   const {calls,readers}=metricsFixture();
   const first=await collectInitiativeActivity(readers);
+  assert.equal(first.version,2);
+  assert.equal(initiativeTotals({...first,version:1}),null);
   assert.deepEqual(initiativeTotals(first),{submissions:102,contributors:4,proofs:99});
   assert.match(activityMarkup(first),/credited Lean proofs/);
   const next=await collectInitiativeActivity(readers,first);

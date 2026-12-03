@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {initiativeIds} from '../public/open/initiative-activity.mjs';
+import {initiativeIds, isSeason0Calibration, SEASON_1_CUTOFF} from '../public/open/initiative-activity.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
 import {submissionsPath,submissionsScope,submissionTracks} from '../public/open/problem-directory.mjs';
 
 const [signatures,keccak,ethereum]=initiativeIds;
-const checkedAt='2026-12-03T11:00:00Z';
+const checkedAt='2026-12-03T19:00:00Z';
 const feed=rows=>({count:String(rows.length),checkedAt,rows});
-const result=(id,author,day,kind='formal',status='credited')=>({
-  id,githubAuthorId:author,title:'Math < 2 & > 0',submittedAt:'2026-12-0'+day+'T00:00:00Z',evidenceKind:kind,status,
+const result=(id,author,hour,kind='formal',status='credited')=>({
+  id,githubAuthorId:author,title:'Math < 2 & > 0',submittedAt:'2026-12-03T18:0'+hour+':00Z',evidenceKind:kind,status,
 });
 const feeds={
   [signatures]:feed([result('first','1',1),result('new','2',2,'research-note')]),
@@ -18,7 +18,7 @@ const feeds={
 };
 const profiles=[{id:'1',login:'the-ape',checkedAt:1},{id:'3',login:'<bad>',checkedAt:1}];
 
-test('latest credited results and standings share the three-track scope and preserve ties',()=>{
+test('latest credited Season 1 results and standings share the three-track scope and preserve ties',()=>{
   const board=initiativeProgress(feeds,profiles);
   assert.deepEqual(board.results.map(r=>r.id),['first','new','another','first']);
   assert.equal(board.results[0].track,keccak);
@@ -33,6 +33,26 @@ test('latest credited results and standings share the three-track scope and pres
   assert.ok(!html.includes('<bad>') && !html.includes('outside'));
 });
 
+test('pre-launch Season 0 calibration runs stay archived outside Season 1 standings while non-PQ tracks stay untouched',()=>{
+  assert.equal(SEASON_1_CUTOFF,'2026-12-03T18:00:00Z');
+  assert.equal(isSeason0Calibration(signatures,'2026-12-03T17:59:59Z'),true);
+  assert.equal(isSeason0Calibration(signatures,'2026-12-03T18:00:00Z'),false);
+  assert.equal(isSeason0Calibration('p-vs-np','2026-12-01T00:00:00Z'),false);
+  assert.equal(isSeason0Calibration('yang-mills','2026-12-01T00:00:00Z'),false);
+  const season0Row={id:'pr-7',githubAuthorId:'99',title:'Season 0 calibration',submittedAt:'2026-12-02T12:00:00Z',evidenceKind:'formal',status:'credited'};
+  const withSeason0={
+    [signatures]:{count:'92',checkedAt,rows:[result('d1-anchor','1',5),season0Row]},
+    [keccak]:feed([]),
+    [ethereum]:feed([]),
+  };
+  const board=initiativeProgress(withSeason0,profiles);
+  assert.equal(board.complete,true);
+  assert.deepEqual(board.results.map(r=>r.id),['d1-anchor']);
+  assert.deepEqual(board.leaders.map(r=>[r.rank,r.id,r.count]),[[1,'1',1]]);
+  assert.deepEqual(board.season0,{submissions:91,proofs:1});
+  assert.match(progressMarkup(board),/Season 0 archive \(91 pre-launch records\)/);
+});
+
 test('missing history never establishes a ranking or implies all pending work was counted',()=>{
   for (const partial of [{...feeds,[keccak]:null},{...feeds,[keccak]:{...feeds[keccak],count:'10'}}]) {
     const board=initiativeProgress(partial);
@@ -42,6 +62,16 @@ test('missing history never establishes a ranking or implies all pending work wa
     assert.ok(!progressMarkup(board).includes('status=pending'));
   }
   assert.equal(initiativeProgress({}),null);
+  assert.equal(progressMarkup({...initiativeProgress(feeds,profiles),version:1}),'');
+  const season0Row={id:'pr-7',githubAuthorId:'99',title:'Season 0 calibration',submittedAt:'2026-12-02T12:00:00Z',evidenceKind:'formal',status:'credited'};
+  const gapped={
+    [signatures]:{offset:80,count:'82',checkedAt,rows:[season0Row,result('tail-1','1',4),result('tail-2','2',5)]},
+    [keccak]:feed([]),
+    [ethereum]:feed([]),
+  };
+  const gappedBoard=initiativeProgress(gapped,profiles);
+  assert.equal(gappedBoard.complete,false);
+  assert.deepEqual(gappedBoard.leaders,[]);
   const empty=initiativeProgress(Object.fromEntries(initiativeIds.map(id=>[id,feed([])])));
   assert.match(progressMarkup(empty),/first accepted contribution/);
 });

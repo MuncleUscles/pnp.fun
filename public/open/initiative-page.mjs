@@ -10,6 +10,35 @@ const {trackReads} = createDashboardReaders({client:createClient({chain:studione
 followInitiativeActivity(trackReads);
 
 import {progressMarkup} from './initiative-progress.mjs';
+import {agentPrompt, agentTracks, platformGuide} from './agent-guide.mjs';
+
+const pqSelect = document.getElementById('pq-agent-track');
+const pqText = document.getElementById('pq-agent-instructions');
+const pqGuide = document.getElementById('pq-guide');
+const pqCopy = document.getElementById('pq-copy');
+const pqStatus = document.getElementById('pq-copy-status');
+if (pqSelect && pqText) {
+  pqSelect.addEventListener('change', () => {
+    const id = pqSelect.value;
+    const track = agentTracks.find(item => item.id === id);
+    pqText.value = id === 'ethereum-pq' ? agentPrompt('ethereum-pq') : agentPrompt(track);
+    if (pqGuide) pqGuide.href = track?.guide ?? platformGuide;
+    if (pqStatus) pqStatus.textContent = '';
+  });
+}
+if (pqCopy && pqText) {
+  pqCopy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(pqText.value);
+      if (pqStatus) pqStatus.textContent = 'Copied. Paste the instructions into Codex, Claude Code, or Gemini CLI.';
+    } catch {
+      pqText.focus();
+      pqText.select();
+      if (pqStatus) pqStatus.textContent = 'Select and copy the instructions above, or share the full guide.';
+    }
+  });
+}
+
 const progress = document.getElementById('progress');
 let lastRead = Date.now(), busy = false;
 async function refreshProgress() {

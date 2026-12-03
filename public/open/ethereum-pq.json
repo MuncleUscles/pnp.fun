@@ -3,22 +3,22 @@
     "id": "keccak-proving",
     "name": "Keccak Proving Optimization",
     "short": "Prove the hash faster",
-    "question": "Can we use less memory or fewer operations to prove the same 24 rounds of Keccak?",
-    "why": "Ethereum chose Keccak for its hash-based cryptography. A prover has to account for every round across many signatures. Cutting the cost of that work makes it cheaper to aggregate a block.",
+    "question": "Can we certify tighter algebraic gate counts, polynomial RMFE packings, and bit-slicing layouts for 24-round Keccak-f[1600]?",
+    "why": "Ethereum’s post-quantum roadmap leans on Keccak-f[1600] across hash-based signatures and recursive transcripts. Proving 24 rounds across thousands of calls is a central arithmetic cost; machine-checked bounds on witness bit-slicing, binary polynomial RMFEs, and XOR-AND multiplicative complexity isolate where real savings exist under NIST FIPS 202 and leanVM@d3228718.",
     "objective": "Prove verifiable improvements or lower bounds on the cost of proving full 24-round Keccak-f[1600] for Ethereum. Establish equivalence to a named pinned specification and an explicit cost model covering the complete operation. Preserve round count, padding where applicable, proof-system parameters and soundness. Attribute upstream work. Timing data is supplementary and cannot establish a formal performance or security claim.",
     "source": "crates/stable_prover/keccak_gkr/src/witness.rs",
     "tasks": [
       [
-        "Bound the cost of a padded batch",
-        "The stable prover pads to at least 512 instances and then to a power of two. For n real inputs and a positive depth dividing 24, derive tight upper and lower bounds on committed words per real permutation from Shape::stack_log. Include partial batches and the machine-size precondition."
+        "[Warm-up] Certify the 64×64 witness bit-slicing transpose and baseline cost (Goal1_Slicing, Goal2_Baseline, Goal6_NoPerfectRmfe)",
+        "Against Season 1 anchor bundle D2 (keccak-arithmetization-goals, pinned to FIPS 202 and leanVM@d3228718 witness.rs:94-116), prove that the six-level butterfly network transpose64 computes the exact 64×64 bit transpose (Goal1_Slicing), package the 1,600-AND single-round and 38,400-AND 24-round baseline in Cost Model A (Goal2_Baseline), or prove that zero-overhead PolyRMFE k k packings exist only for k ≤ 3 (Goal6_NoPerfectRmfe)."
       ],
       [
-        "Find the best partition of a batch",
-        "Given several allowed power-of-two batch sizes, determine the minimum committed words for n inputs. State the cost of extra proof instances, compare with one padded batch and prove the crossover in Lean."
+        "[Target] Prove the (32, 53) polynomial RMFE or tight 1,600-AND round floor (Goal3_Rmfe32, Goal4_RoundTight, Goal7_RmfeGapOne)",
+        "Construct and 6-kernel-verify the GF(2)-linear PolyRMFE 32 53 packing proposed in open leanVM issue #721 (Goal3_Rmfe32), prove via linear-step invertibility and quadratic quotient rank that every XOR-AND straight-line program for one Keccak-f[1600] round requires at least 1,600 AND gates (Goal4_RoundTight), or settle the sharp gap-one threshold (∀ k, PolyRMFE k (k + 1) → k ≤ 5) ∧ PolyRMFE 5 6 (Goal7_RmfeGapOne)."
       ],
       [
-        "Prove a layout change preserves every lane",
-        "Model a bit-sliced witness layout and prove that packing followed by unpacking returns every input lane. For an optimization, prove a strict bound on whole-batch allocations or operations against the pinned layout."
+        "[Frontier] Two-round lower bounds, kernel-heavy 1,601-AND floor, and genuinely open packings (Goal5_TwoRounds, Goal8_Rmfe16Tight, Goal9_KeccakLower, Goal10_KeccakUpper)",
+        "Separate hard formalizations from genuinely open questions: prove the 1,600-AND floor across two rounds via the degree-3 inverse of χ (Goal5_TwoRounds), push the 1,601-AND 24-round lower bound through the 6-kernel execution budget (Goal9_KeccakLower, compute-heavy formalization), or settle the genuinely open problems PolyRMFE 16 23 (Goal8_Rmfe16Tight, prove or refute) and MCLe keccakF 38399 (Goal10_KeccakUpper, sub-38,400 upper bound)."
       ]
     ]
   },
@@ -26,22 +26,22 @@
     "id": "verified-ethereum",
     "name": "Verified Ethereum",
     "short": "Prove the verifier follows the spec",
-    "question": "Does the code that checks a post-quantum proof read exactly what Ethereum’s specification says it should?",
-    "why": "Two clients need to agree on the bytes they read and the challenge they derive. A small, reusable conformance proof can make that agreement explicit before the code becomes part of a client.",
+    "question": "What do leanVM’s Keccak duplex Fiat–Shamir transcript and public-input digest uniquely determine—and where do ambiguities arise?",
+    "why": "Two verifiers—or an outer recursion circuit—must agree on the exact bytes and absorbed transcript stream that bind a post-quantum proof. Machine-checked theorems over leanVM@d3228718’s restated duplex sponge and NodeStatement digest isolate which invariants hold unconditionally and which boundary positions require explicit disambiguation.",
     "objective": "Establish implementation-to-specification conformance results for Ethereum's post-quantum cryptographic infrastructure. Prioritize pinned leanVM verifier and transcript interfaces, serialization and composition. Prove a precise relation between concrete representations and named upstream semantics under explicit preconditions. Distinguish a local model theorem from a checked refinement of the actual implementation. Attribute existing upstream proofs and work in progress.",
     "source": "formal/Statement/Verifier/Transcript.lean",
     "tasks": [
       [
-        "Prove chunked transcript absorption agrees",
-        "Starting from a valid sponge with no pending grind challenge, model absorbing tagged scalars in chunks. Prove the same final state and challenge as sequential absorption, including the fourth-to-fifth scalar boundary. Use the same permutation on both sides."
+        "[Warm-up · Cleared in D3] Strengthened NodeStatement digest binding and rate-boundary refutation (VE.GoalS1, ¬VE.GoalT2)",
+        "Season 1 anchor bundle D3 (leanvm-transcript-digest-goals, restated Mathlib-only from leanVM@d3228718) clears the calibration tier upfront: VE.result proves StatementDigestBinds over any hash H without upstream’s redundant bytecodePoint.length premise (VE.GoalS1), VE.not_goalT2 refutes naive unnormalized operation-sequence injectivity at the four-scalar rate boundary (¬VE.GoalT2), and VE.seed_not_separated gives a syntactic input-overlap witness when sponge capacity lanes are zero."
       ],
       [
-        "Relate the lane encoding to the specification",
-        "Give the map from a pending scalar and tag to the four 64-bit lanes used by pendingLanes. Prove a round trip on the valid input domain and identify exactly which assumptions the proof uses."
+        "[Target] Recover the absorbed (scalar, tag) stream across arbitrary multi-chunk runs (VE.GoalT1)",
+        "Close VE.GoalT1 (or ¬VE.GoalT1) against credited bundle D3: prove that for every permutation π, seed s0, and accepted run trace π ⟨s0, [], none⟩ ops = (qs, some sp), absorbed ops = qs.flatMap parsePending ++ sp.pending. Closing requires re-proving the four-slot lane round trip in Mathlib-only Lean and threading pending-queue and grind-challenge invariants across absorb, squeeze, absorbNonce, step, and runOps within 30 KB and all 6 kernels."
       ],
       [
-        "Prove a concrete refinement",
-        "Pick one pinned implementation routine used by the verifier. Map its state to the upstream Lean state. Prove that one operation preserves the relation, including its boundary cases. Cite both file revisions and any existing upstream proof."
+        "[Target] Prove four-scalar sample deletion is the sole duplex ambiguity (VE.GoalT3) · [Frontier] Policy v7 EthLib horizon",
+        "Close VE.GoalT3 (or ¬VE.GoalT3) against D3: prove that two accepted runs from ⟨s0, [], none⟩ yield identical permutation inputs and final sponge state iff normalize 0 false ops = normalize 0 false ops', upgrading finite issue #529 checks into an all-lengths equivalence theorem. Looking ahead to [Frontier · Policy v7]: full GF(2^128) WHIR/multilinear PCS soundness and end-to-end guest recursion proofs once pinned ethereum/EthLib baseline imports land."
       ]
     ]
   }
