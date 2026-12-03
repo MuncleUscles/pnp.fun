@@ -3,8 +3,8 @@
   "entries": [
     {
       "date": "2026-12-03",
-      "title": "Three tracks for Ethereum’s post-quantum transition",
-      "summary": "Post-Quantum Signature Aggregation, Keccak Proving Optimization and Verified Ethereum now share an initiative. Each has its own guide, Studio ledger and research points. Existing signature contributions keep their credit.",
+      "title": "Season 1 opens across Ethereum’s three post-quantum tracks",
+      "summary": "Post-Quantum Signature Aggregation (D1), Keccak Proving Optimization (D2), and Verified Ethereum (D3) launch Season 1 with locked 6-kernel Lean 4.36 anchor bundles and Warm-up · Target · Frontier goal tiers. Pre-launch signature runs remain preserved in the Season 0 calibration archive while Season 1 standings start fresh at zero.",
       "url": "https://pnp.fun/ethereum-pq/",
       "tracks": [
         "post-quantum-signatures",

@@ -128,8 +128,8 @@ const openIntake = 'Submissions are open. Lean checks formal proofs, and this tr
 const tracks = new Map([
   ...initiativeTracks.map(t => [t.id, {
     title:t.name, illustration:'The monkey researcher studying a glowing atom.', art:'post-quantum-signatures',
-    question:t.question, description:t.why, direction:t.tasks[0][1], sourceLabel:'Pinned leanVM reference',
-    source:'https://github.com/leanEthereum/leanVM/blob/daa959283d51d0c63bb85b475db02f271df5ba84/' + t.source, intake:openIntake,
+    question:t.question, description:t.why, direction:t.tasks[0][1], sourceLabel:'Pinned leanVM@d3228718 reference',
+    source:'https://github.com/leanEthereum/leanVM/blob/d3228718029c792de015f75f469624ba2ac8f080/' + t.source, intake:openIntake,
   }]),
   ['yang-mills', {
     title: 'Yang–Mills existence and mass gap',
@@ -144,11 +144,11 @@ const tracks = new Map([
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',
     illustration: 'The monkey researcher holds a glowing model atom above a sealed letter.',
-    question: 'How cheaply can a blockchain verify a block of independently signed transactions using hash-based signatures?',
-    description: 'Imagine 1,000 wallets each signing a different transaction. With the standardized hash-based signature SLH-DSA-SHA2-128s, the signatures alone occupy 7,856,000 bytes. A block producer could instead publish a compact proof that each wallet signed its transaction.',
-    direction: 'Hash-based signatures give wallets a post-quantum option independent of lattice hardness. How many bytes must travel onchain, how much work does the producer spend building the proof, and how much work does each validator spend checking it?',
-    sourceLabel: 'Read the research on aggregating signatures',
-    source: 'https://eprint.iacr.org/2021/1048',
+    question: 'What exact constant-sum WOTS+C laws govern leanXMSS, and how cheaply can a block aggregate hash-based signatures?',
+    description: 'Ethereum’s leanXMSS specification draft (EthLib@212d502f, leanVM@d3228718) replaces explicit checksum chains with randomized grinding into a single constant-sum Winternitz layer (b, v, T) = (4, 58, 106), then aggregates validator signatures inside a recursive proof. Season 1 anchor bundle D1 proves the sharp 827 swap-neighbor floor at (4, 58, 106) and opens universal (b, v, T) constant-sum WOTS+C laws from Warm-up to Frontier.',
+    direction: 'Prove universal closed-form laws over GenWord b v := Fin v → Fin b at fixed digit sum T—minimum swap neighbors (Goal1_GeneralSwapMin), minimum two-codeword exposure (Goal2_GeneralMinExposure), and the quadratic non-adjacent exposure jump law (Goal3_GeneralJumpLaw)—distinguishing exact codeword combinatorics from full oracle-game security.',
+    sourceLabel: 'Pinned leanXMSS statement in leanVM@d3228718',
+    source: 'https://github.com/leanEthereum/leanVM/blob/d3228718029c792de015f75f469624ba2ac8f080/formal/Statement/LeanXmss.lean',
     intake: openIntake,
   }],
 ]);

@@ -78,8 +78,11 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('og:image'));
  assert.equal(index.changelog, 'https://pnp.fun/changelog.json');
  assert.deepEqual(load('changelog.json').entries[0].tracks,index.initiatives[0].tracks);
- for(const id of index.initiatives[0].tracks)
+ for(const id of index.initiatives[0].tracks) {
   assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('/#/agent/'+id));
+  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('MuncleUscles/'+id+'/pulls?state=open&amp;base=research'));
+ }
+ assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('Selection rule for balanced coverage'));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
  assert.equal(new Set(index.tracks.map(track=>track.intake)).size,5);

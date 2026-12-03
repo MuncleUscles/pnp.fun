@@ -13,6 +13,7 @@ let forecastDesk;
 import {createClient} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
 import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSnapshotRecord,readOpenRecordInheritance,openSnapshotLabel,chooseOpenLedgerView,SNAPSHOT_BYTE_LIMIT} from '../../src/open-snapshot.mjs';
+import {initiativeIds,isSeason0Calibration} from './initiative-activity.mjs';
 import {followInitiativeActivity} from './initiative-live.mjs';
 import {createDashboardReaders} from '../../src/dashboard-read.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
@@ -78,6 +79,87 @@ function researchFor(track){
  const problem=data?.trackProblems?.[track], summary=activity.get(track);
  if(problem&&summary)return {identity:openSnapshotIdentity(problem),count:summary.count,points:summary.points};
 }
+function season1TrackSummary(track, rawValue = activity.get(track)) {
+ if (!rawValue || !initiativeIds.includes(track) || !Array.isArray(rawValue.rows)) return rawValue;
+ const merged = withContributionHistory(activity, contributionArchive).get(track) ?? rawValue;
+ const allRows = merged.rows ?? rawValue.rows;
+ const season1Rows = allRows.filter(row => !isSeason0Calibration(track, row.submittedAt));
+ const season0Rows = allRows.filter(row => isSeason0Calibration(track, row.submittedAt));
+ const noGap = BigInt(allRows.length) === BigInt(rawValue.count);
+ const tailCrossedSeason0 = rawValue.rows.some(row => isSeason0Calibration(track, row.submittedAt));
+ const season1Complete = noGap || tailCrossedSeason0;
+ const archiveLoaded = Boolean(contributionArchive?.tracks?.[track]);
+ if (!season1Complete && !archiveLoaded && track === 'post-quantum-signatures') return undefined;
+ const unloadedSeason0 = tailCrossedSeason0 && BigInt(rawValue.count) > BigInt(allRows.length)
+  ? BigInt(rawValue.count) - BigInt(allRows.length)
+  : 0n;
+ const season0Count = BigInt(season0Rows.length) + unloadedSeason0;
+ const season1Total = season1Complete ? BigInt(season1Rows.length) : BigInt(rawValue.count) - season0Count;
+ let earned = 0n, upstream = 0n;
+ for (const row of season1Rows) {
+  if (row.status !== 'credited') continue;
+  earned += BigInt(row.authorPoints ?? 0) + BigInt(row.settledImpactPoints ?? 0);
+  upstream += BigInt(row.settledImpactPoints ?? 0);
+ }
+ return {...rawValue, count: String(season1Total < BigInt(season1Rows.length) ? BigInt(season1Rows.length) : season1Total),
+  earned: String(earned), upstream: String(upstream),
+  rows: season1Rows, season0Rows, season0Count: String(season0Count), season1Complete};
+}
+function scopeForStandings(track) {
+ if (!initiativeIds.includes(track)) return {track, attribution: snapshotFor(track), research: researchFor(track)};
+ const s1 = season1TrackSummary(track);
+ if (!s1 || !Array.isArray(s1.rows) || !s1.season1Complete) return {track, attribution: null, research: null};
+ const byId = new Map(s1.rows.map(r => [r.id, r]));
+ const accounts = new Map();
+ const ensureAccount = id => {
+  const key = String(id);
+  if (!accounts.has(key)) accounts.set(key, {github_author_id: key, initial_points: 0n, impact_points: 0n, points: 0n, unclaimed_points: 0n});
+  return accounts.get(key);
+ };
+ let totalInitial = 0n, totalImpact = 0n, totalReserved = 0n, totalReturned = 0n;
+ for (const row of s1.rows) {
+  if (row.status !== 'credited') continue;
+  const att = currentAttribution(row.id, track);
+  if (att?.initial_allocations?.length) {
+   for (const alloc of att.initial_allocations) {
+    const amt = BigInt(alloc.points ?? 0);
+    if (amt <= 0n) continue;
+    const owner = alloc.subject === 'contributor' ? row.githubAuthorId : alloc.subject.startsWith('github:') ? alloc.subject.slice(7) : null;
+    if (owner) { ensureAccount(owner).initial_points += amt; totalInitial += amt; }
+   }
+  } else if (row.githubAuthorId) {
+   const amt = BigInt(row.authorPoints ?? 0);
+   ensureAccount(row.githubAuthorId).initial_points += amt;
+   totalInitial += amt;
+  }
+  totalReserved += BigInt(row.reservePoints ?? 0);
+  totalReturned += BigInt(row.returnedPoints ?? 0);
+  for (const edge of row.edges ?? []) {
+   const settled = BigInt(edge.settledPoints ?? 0);
+   const target = settled > 0n ? byId.get(edge.target) : null;
+   if (target?.githubAuthorId) {
+    ensureAccount(target.githubAuthorId).impact_points += settled;
+    totalImpact += settled;
+   }
+  }
+ }
+ const accountRows = [...accounts.values()].map(a => {
+  const pts = a.initial_points + a.impact_points;
+  return {github_author_id: a.github_author_id, initial_points: String(a.initial_points), impact_points: String(a.impact_points), points: String(pts), unclaimed_points: '0'};
+ });
+ const totalPoints = totalInitial + totalImpact, totalBudgets = totalPoints + totalReserved;
+ const identity = {track};
+ const points = {total_awarded: String(totalPoints), total_initial_points: String(totalInitial), total_impact_points: String(totalImpact),
+  total_award_budgets: String(totalBudgets), total_reserved_points: String(totalReserved), total_returned_points: String(totalReturned)};
+ return {
+  track,
+  research: {identity, count: s1.rows.length, points},
+  attribution: {identity, completedAt: s1.checkedAt, state: {research_records: s1.rows.length, total_points: String(totalPoints),
+   total_initial_points: String(totalInitial), total_impact_points: String(totalImpact), total_award_budgets: String(totalBudgets),
+   total_reserved_points: String(totalReserved), total_returned_points: String(totalReturned)},
+   accounts: {rows: accountRows, offset: 0, total: accountRows.length}, accountsReconciled: true},
+ };
+}
 function graphFor(track){
  return track==='p-vs-np'&&model?model.graph:graphFromRows(activity.get(track)?.rows??[]);
 }
@@ -94,13 +176,19 @@ function showDetailPath(path){
  else $('detail').replaceChildren(el('h1','Unknown contribution'),link('Browse research contributions','#/contributions'));
 }
 function renderActivity(id, unavailable = false) {
- const value = activity.get(id);
- const label = value ? activityLabel(value) : data?.preview ? 'Local preview' : unavailable ? 'Activity unavailable' : 'Reading ledger…';
+ const raw = activity.get(id);
+ const value = raw ? season1TrackSummary(id, raw) : undefined;
+ const s0Count = BigInt(value?.season0Count ?? 0);
+ const label = value
+  ? (initiativeIds.includes(id) && value.count === '0' && s0Count > 0n
+     ? 'Season 1 open · ' + fmt(s0Count) + ' in Season 0 archive'
+     : activityLabel(value) + (s0Count > 0n ? ' · ' + fmt(s0Count) + ' Season 0 archived' : ''))
+  : data?.preview ? 'Local preview' : unavailable ? 'Activity unavailable' : 'Reading ledger…';
  const nodes = [...document.querySelectorAll('[data-activity]')].filter(node => node.dataset.activity === id);
  if (location.hash === '#/problems/' + id && Object.hasOwn(trackNames,id)) {
   renderTrackProgress(id,value);
   if (value) {
-   const date = el('time','Ledger checked ' + new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+   const date = el('time','Ledger checked ' + new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) + (s0Count > 0n ? ' · Season 1 view (' + fmt(s0Count) + ' Season 0 calibration records archived)' : ''));
    date.dateTime=value.checkedAt;
    $('track-status').replaceChildren(date);
   } else $('track-status').textContent=label;
@@ -117,7 +205,7 @@ function renderActivity(id, unavailable = false) {
 function renderVisibleTrackRanks() {
  const track = location.hash.slice('#/problems/'.length);
  if (!Object.hasOwn(trackNames,track) || !location.hash.startsWith('#/problems/')) return;
- const ranked = trackStandings([{track,attribution:snapshotFor(track),research:researchFor(track)}]);
+ const ranked = trackStandings([scopeForStandings(track)]);
  const list = $('track-leaders');
  list.replaceChildren();
  for (const row of ranked.rows.filter(row => row.rank <= 3)) {
@@ -128,7 +216,7 @@ function renderVisibleTrackRanks() {
  }
  const status = $('track-rank-state');
  status.hidden = ranked.rows.length > 0;
- status.textContent = ranked.missing.length ? 'Waiting for matching research and credit totals.' : 'The first credited contribution will open the leaderboard.';
+ status.textContent = ranked.missing.length ? 'Waiting for matching research and credit totals.' : (initiativeIds.includes(track) ? 'Season 1 starts fresh at zero; the first credited Season 1 result opens this leaderboard.' : 'The first credited contribution will open the leaderboard.');
  $('track-rank-all').href = '#/leaderboard?track=' + track;
 }
 function renderTrackProgress(track, value) {
@@ -144,7 +232,7 @@ function renderTrackProgress(track, value) {
  totals.replaceChildren(); totals.hidden=!metrics.length;
  for (const metric of metrics) {
   const pair=el('div');
-  pair.append(el('dt',metric.label),el('dd',fmt(metric.value)+(metric.lowerBound?'+':'')));
+  pair.append(el('dt',(initiativeIds.includes(track) && metric.label.startsWith('submission') ? 'Season 1 ' + metric.label : metric.label)),el('dd',fmt(metric.value)+(metric.lowerBound?'+':'')));
   totals.append(pair);
  }
  renderVisibleTrackRanks();
@@ -152,15 +240,12 @@ function renderTrackProgress(track, value) {
  const scene = $(track === 'p-vs-np' ? 'pnp-scene' : 'track-scene');
  if (feature.parentElement !== scene) scene.append(feature);
  const rows = value?.rows?.length ? combineTrackFeeds(new Map([[track, value]])).contributions : [];
- const splitBound = rows.find(row => track === 'post-quantum-signatures' &&
-  row.id === 'pr-32-2038a7dd23a1-16bfcaeefbfd' && row.status === 'credited' && row.evidenceKind === 'formal');
- const proof = splitBound ?? rows.find(row => row.status === 'credited' && row.evidenceKind === 'formal');
+ const proof = rows.find(row => row.status === 'credited' && row.evidenceKind === 'formal');
  feature.hidden = !proof;
  feature.replaceChildren();
  if (proof) {
-  const heading = el('h2', splitBound ? 'Two signatures need at least 131 chains.' : proof.title);
-  feature.append(el('p','Proved in Lean','eyebrow'),heading);
-  if (splitBound) feature.append(el('p','For 256-bit digests on 16-position hash chains, 130 chains leave room for a forgery after two signatures in this model. Can 131 suffice?'));
+  const heading = el('h2', proof.title);
+  feature.append(el('p', initiativeIds.includes(track) ? 'Season 1 anchor · Proved in Lean' : 'Proved in Lean','eyebrow'),heading);
   feature.append(link('Read the proof and review',detailPath(track,proof.id),'text-link'));
  }
  recent.replaceChildren();
@@ -177,7 +262,22 @@ function renderTrackProgress(track, value) {
   item.append(meta,title,badge(row));
   recent.append(item);
  }
- if (!rows.length && value?.count === '0') recent.append(el('li','Be the first to submit a result for this track.','empty'));
+ const s0Count = BigInt(value?.season0Count ?? 0);
+ if (!rows.length && value?.count === '0') {
+  recent.append(el('li', initiativeIds.includes(track) ? 'Season 1 is open — be the first to submit a result for this track.' : 'Be the first to submit a result for this track.','empty'));
+ }
+ if (s0Count > 0n) {
+  const archiveItem = el('li', undefined, 'season0-archive-item');
+  const details = el('details', undefined, 'disclosure');
+  details.append(el('summary', 'Season 0 calibration archive (' + fmt(s0Count) + ' pre-launch ' + (s0Count === 1n ? 'record' : 'records') + ' preserved)'));
+  const box = el('div');
+  const desc = el('p', 'Pre-launch calibration submissions remain permanently recorded on chain and excluded from Season 1 standings. ');
+  desc.append(link('Open the Season 0 archive →', '#/contributions?track=' + track + '&season=0', 'text-link'));
+  box.append(desc);
+  details.append(box);
+  archiveItem.append(details);
+  recent.append(archiveItem);
+ }
 }
 function loadActivity(id, force = false) {
  const previous = attempted.get(id);
@@ -195,9 +295,10 @@ function loadActivity(id, force = false) {
 const viewMap={'/':['home','directory','research-highlights','research','graph','federation','leaderboard','how','agent'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
 let lastAgentRoute;
 function selectAgentTrack(id, task) {
- const track = agentTracks.find(item => item.id === id);
- $('agent-track').value = track?.id ?? '';
- $('agent-instructions').value = agentPrompt(track) + (task ? '\n\nStart with this question: ' + task.join('. ') : '');
+ const pq = id === initiativeScope;
+ const track = pq ? null : agentTracks.find(item => item.id === id);
+ $('agent-track').value = pq ? initiativeScope : (track?.id ?? '');
+ $('agent-instructions').value = agentPrompt(pq ? initiativeScope : track) + (task ? '\n\nStart with this question: ' + task.join('. ') : '');
  $('guide').href = track?.guide ?? platformGuide;
  $('copy-status').textContent = '';
 }
@@ -218,17 +319,33 @@ function route(){
   const params = new URLSearchParams(path.split('?')[1]);
   $('filter-track').value = scope;
   $('search').value = (params.get('q') ?? '').slice(0,160);
+  const pqScoped = scope === initiativeScope || initiativeIds.includes(scope);
+  const rawSeason = params.get('season');
+  $('filter-season').value = ['1','0','all'].includes(rawSeason) ? rawSeason : (pqScoped ? '1' : 'all');
   for (const [id,key] of [['filter-kind','kind'],['filter-status','status']]) {
    const value = params.get(key);
    $(id).value = [...$(id).options].some(o => o.value === value) ? value : 'all';
   }
   returnToFeed = '#' + path;
  }
- if (name === '/' && lastAgentRoute !== path) { $('filters').reset(); returnToFeed = null; }
+ if (name === '/' && lastAgentRoute !== path) { $('filters').reset(); $('filter-season').value = 'all'; returnToFeed = null; }
  const scopedFeed = scope && scope !== 'all';
- $('feed-heading').textContent = scopedFeed ? (scope === initiativeScope ? 'Ethereum post-quantum' : trackNames[scope]) + ' submissions' : 'Work in the open.';
+ const pqScoped = scope === initiativeScope || initiativeIds.includes(scope);
+ if ($('season-filter-wrap')) $('season-filter-wrap').hidden = Boolean(scope && scope !== 'all' && !pqScoped);
+ const seasonMode = pqScoped || scope === 'all' ? ($('filter-season')?.value ?? '1') : 'all';
+ const scopeLabel = scopedFeed ? (scope === initiativeScope ? 'Ethereum post-quantum' : trackNames[scope]) : '';
+ $('feed-heading').textContent = scopedFeed
+  ? (seasonMode === '0' ? 'Season 0 calibration archive' : pqScoped && seasonMode === '1' ? scopeLabel + ' · Season 1' : scopeLabel + ' submissions')
+  : (seasonMode === '0' ? 'Season 0 calibration archive' : 'Work in the open.');
  const intro = $('feed-intro');
- if (scope === initiativeScope) intro.replaceChildren(link('Back to the Ethereum initiative','/ethereum-pq/'));
+ if (seasonMode === '0') {
+  intro.replaceChildren(
+   el('span', 'Pre-launch calibration submissions (before 3 Dec 2026, 18:00 UTC) — permanently verified on chain and excluded from Season 1 standings. '),
+   link('Switch to Season 1 →', '#/contributions?track=' + (pqScoped ? scope : 'ethereum-pq') + '&season=1', 'text-link'),
+   el('span', ' · '),
+   link('Ethereum initiative', '/ethereum-pq/', 'text-link')
+  );
+ } else if (scope === initiativeScope) intro.replaceChildren(link('Back to the Ethereum initiative','/ethereum-pq/'));
  else if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
  else intro.textContent = 'Follow submissions, decisions and earned credit across the research tracks.';
  if (lastAgentRoute !== path && (agentRoute || name === '/')) {
@@ -290,18 +407,24 @@ window.addEventListener('hashchange',()=>{closeMenu();route();window.scrollTo(0,
 function badge(c){return el('span',c.stateLabel,'badge '+c.status);}
 function recordRow(c){
  const prUrl = 'https://github.com/MuncleUscles/' + c.track + '/pull/' + c.pr;
+ const archived = isSeason0Calibration(c.track, c.submittedAt);
  const row=el('article',undefined,'contribution-row'),state=el('div',undefined,'record-state'),body=el('div',undefined,'record-body'),points=el('div',undefined,'record-points');
- state.append(badge(c),link(trackNames[c.track], '#/problems/' + c.track, 'record-type'));
+ state.append(badge(c));
+ if(archived)state.append(el('span','Season 0 archive','badge season0'));
+ state.append(link(trackNames[c.track], '#/problems/' + c.track, 'record-type'));
  const title=el('h3');title.append(link(c.title,detailUrl(c.id,c.track)));body.append(title,el('p',c.claim.length>210?c.claim.slice(0,207)+'…':c.claim));
  const meta=el('div',undefined,'record-meta');meta.append(el('span',c.evidenceLabel),el('span',c.researchDirection),contributorLink(c.githubAuthorId));body.append(meta);
- points.append(el('strong',fmt(c.authorPoints)),el('span','original author points'),link('PR #'+c.pr,prUrl));
- if(snapshotFor(c.track)&&c.status==='credited'){const a=currentAttribution(c.id,c.track),localAllocation=a?.initial_allocations.find(row=>row.subject==='contributor');points.append(el('span',a?`${fmt(localAllocation?.points||'0')} currently attributed to local contributor`:'Current attribution not loaded','attribution-note'));}
+ points.append(el('strong',fmt(c.authorPoints)),el('span',archived?'Season 0 archive points':'original author points'),link('PR #'+c.pr,prUrl));
+ if(archived)points.append(el('span','Preserved on chain · excluded from Season 1 standings','attribution-note'));
+ else if(snapshotFor(c.track)&&c.status==='credited'){const a=currentAttribution(c.id,c.track),localAllocation=a?.initial_allocations.find(row=>row.subject==='contributor');points.append(el('span',a?`${fmt(localAllocation?.points||'0')} currently attributed to local contributor`:'Current attribution not loaded','attribution-note'));}
  row.append(state,body,points);return row;
 }
 
 const loadingPages = new Set(), pageErrors = new Map();
 function renderResearchHighlights(rows, covered) {
- const proofs = rows.filter(row => row.status === 'credited' && row.evidenceKind === 'formal').slice(0, 3);
+ const formal = rows.filter(row => row.status === 'credited' && row.evidenceKind === 'formal');
+ const active = formal.filter(row => !isSeason0Calibration(row.track, row.submittedAt));
+ const proofs = (active.length ? [...active, ...formal.filter(row => isSeason0Calibration(row.track, row.submittedAt))] : formal).slice(0, 3);
  const list = $('latest-proofs');
  list.replaceChildren(...proofs.map(proof => {
   const item = el('li');
@@ -357,14 +480,41 @@ function renderFeed(){
  }
  const primary = available.get('p-vs-np');
  $('older').hidden=nextEnd===0||primary?.rows.length >= Number(primary?.count)||!tracks.includes('p-vs-np');
- const rows=all.filter(c=>tracks.includes(c.track)&&(kind==='all'||kind===c.evidenceKind)&&(status==='all'||(status==='pending'?['submitted','provisional','challenged','approved'].includes(c.status):status===c.status))&&(!query||[trackNames[c.track],c.title,c.claim,c.researchDirection,c.wallet,contributorName(c.githubAuthorId)].join(' ').toLowerCase().includes(query)));
+ const pqFilterActive = selected === 'all' || selected === initiativeScope || initiativeIds.includes(selected);
+ if ($('season-filter-wrap')) $('season-filter-wrap').hidden = !pqFilterActive;
+ const season = pqFilterActive ? ($('filter-season')?.value ?? 'all') : 'all';
+ const trackRows = all.filter(c=>tracks.includes(c.track));
+ const totalS0InTracks = trackRows.filter(c => isSeason0Calibration(c.track, c.submittedAt)).length;
+ const rows=trackRows.filter(c=>{
+  const s0 = isSeason0Calibration(c.track, c.submittedAt);
+  if (season === '1' && s0) return false;
+  if (season === '0' && !s0) return false;
+  return (kind==='all'||kind===c.evidenceKind)&&(status==='all'||(status==='pending'?['submitted','provisional','challenged','approved'].includes(c.status):status===c.status))&&(!query||[trackNames[c.track],c.title,c.claim,c.researchDirection,c.wallet,contributorName(c.githubAuthorId)].join(' ').toLowerCase().includes(query));
+ });
  const selectedValue = available.get(selected);
  const trackSummaries = tracks.map(id=>available.get(id)).filter(value=>Array.isArray(value?.rows));
  const loaded = trackSummaries.length > 0;
  const coverage = trackSummaries.length === tracks.length ? 'all selected tracks' : trackSummaries.length + ' of ' + tracks.length + ' tracks';
  const requested = Number(new URLSearchParams(location.hash.split('?')[1]).get('page') ?? 1);
  const page = contributionPage(rows,requested);
- $('contributions').replaceChildren(...(page.items.length ? page.items.map(recordRow) : [el('p',loaded ? (selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
+ const archiveNotice = (() => {
+  if (!pqFilterActive) return [];
+  if (season === '0') {
+   const box = el('p', undefined, 'season-switch-note');
+   box.append(el('strong', 'Viewing Season 0 calibration archive'), el('span', ' — pre-launch submissions preserved permanently on chain and excluded from Season 1 standings. '), link('View current Season 1 submissions →', '#/contributions?track=' + (selected === 'all' ? 'ethereum-pq' : selected) + '&season=1', 'text-link'));
+   return [box];
+  }
+  if (season === '1' && totalS0InTracks > 0 && (selected === initiativeScope || initiativeIds.includes(selected))) {
+   const box = el('p', undefined, 'season-switch-note');
+   box.append(el('strong', 'Viewing Season 1 (current)'), el('span', ' — ' + totalS0InTracks + ' pre-launch calibration ' + (totalS0InTracks === 1 ? 'record is' : 'records are') + ' tucked in the '), link('Season 0 archive →', '#/contributions?track=post-quantum-signatures&season=0', 'text-link'));
+   return [box];
+  }
+  return [];
+ })();
+ const count = trackSummaries.reduce((n,value)=>n+BigInt(value.count),0n);
+ const known = trackSummaries.reduce((n,value)=>n+value.rows.length,0);
+ const partial = BigInt(known) < count || trackSummaries.length < tracks.length;
+ $('contributions').replaceChildren(...archiveNotice, ...(page.items.length ? page.items.map(recordRow) : [el('p',loaded ? (season === '0' ? (partial ? 'No Season 0 archive records in the loaded slice — load earlier records above.' : 'No pre-launch Season 0 archive records on this track.') : selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
  $('feed-pages').hidden = page.pages < 2;
  $('page-position').textContent = 'Page '+page.number+' of '+page.pages;
  for (const [id,number] of [['previous-page',page.number-1],['next-page',page.number+1]]) {
@@ -372,9 +522,6 @@ function renderFeed(){
   button.disabled = number < 1 || number > page.pages;
   button.onclick = () => { location.hash = feedLocation(number); };
  }
- const count = trackSummaries.reduce((n,value)=>n+BigInt(value.count),0n);
- const known = trackSummaries.reduce((n,value)=>n+value.rows.length,0);
- const partial = BigInt(known) < count || trackSummaries.length < tracks.length;
  const extent = partial ? ' · '+known+' of '+fmt(count)+' records loaded'+(tracks.length>1?' across '+coverage:'') : '';
  const range = page.items.length ? (page.start+1)+'–'+(page.start+page.items.length)+' of ' : '';
  $('results-count').textContent = loaded ? range+rows.length+' matching contribution'+(rows.length===1?'':'s')+extent : 'Reading research ledgers…';
@@ -389,7 +536,10 @@ function renderDetail(id,track){
  const e=raw.evidence, hasVerdict=primary?Boolean(raw.verdict):c.hasVerdict;
  const impactReason=primary?impacts.find(row=>row.downstream===id)?.reason:c.impactReason;
  const graph=graphFor(track);
- const head=el('div',undefined,'detail-header');head.append(link(trackNames[track],'#/problems/'+track),badge(c),contributorLink(c.githubAuthorId),el('span',c.evidenceLabel,'fine'),link('GitHub PR #'+c.pr,repository+'/pull/'+c.pr));
+ const head=el('div',undefined,'detail-header');head.append(link(trackNames[track],'#/problems/'+track),badge(c));
+ const archived = isSeason0Calibration(track, c.submittedAt);
+ if(archived)head.append(el('span','Season 0 archive','badge season0'));
+ head.append(contributorLink(c.githubAuthorId),el('span',c.evidenceLabel,'fine'),link('GitHub PR #'+c.pr,repository+'/pull/'+c.pr));
  const columns=el('div',undefined,'detail-grid'),left=el('div'),right=el('aside');
  const decision=block('The decision',c.reason);left.append(decision);
  if(c.status==='expired'&&!hasVerdict)decision.append(el('p','Closed without an agreed merit verdict or points. Withdrawal does not turn an undetermined consensus outcome into rejection or acceptance. A finalized undetermined review can be retried from the original wallet while the signed claim is current.'));
@@ -401,7 +551,8 @@ function renderDetail(id,track){
  if(!edges.length)connections.append(el('p','No declared dependencies or loaded downstream references.'));
  for(const edge of edges){const other=edge.source===id?edge.target:edge.source,otherNode=graph.nodes.find(n=>n.id===other),p=el('p',edge.source===id?'Builds on: ':'Used by: ');p.append(link(otherNode?.title||other,detailUrl(other,track)),el('span',` · ${edge.kind==='verified'?'verified direct proof use':'declared reference'}`));if(BigInt(edge.settledPoints)>0n)p.append(el('span',` · ${fmt(edge.settledPoints)} points to earlier work`));connections.append(p);}
  left.append(connections);
- const award=block('The point record');award.append(el('p',fmt(c.authorPoints)+' original author points','detail-score'));
+ const award=block('The point record');award.append(el('p',fmt(c.authorPoints)+(archived?' Season 0 archive points':' original author points'),'detail-score'));
+ if(archived)award.append(el('p','Submitted before Season 1 launch (3 Dec 2026, 18:00 UTC). Preserved permanently in the Season 0 calibration archive and excluded from Season 1 standings.'));
  award.append(el('p',c.awardBudget===null?'No settled award budget.':`${fmt(c.awardBudget)} points in the fixed result budget. ${fmt(c.returnedPoints)} unused reserved points returned to the author, already included above. ${fmt(c.settledImpactPoints)} allocated to earlier work. ${fmt(c.reservePoints)} remain reserved.`));
  if(impactReason)award.append(el('p',impactReason));right.append(award);
  if(data?.federation){award.append(el('p','This is the original award record. Later attribution corrections preserve its fixed pool and keep their own public history.'));right.append(attributionBlock(c.id,track));}
@@ -577,7 +728,7 @@ function renderFederation(){
 }
 function renderFederationLeaderboard(){
  const selected=$('ranking-track').value,tracks=selected==='all'?Object.keys(trackNames):[selected];
- const scopes=tracks.map(track=>({track,attribution:snapshotFor(track),research:researchFor(track)}));
+ const scopes=tracks.map(scopeForStandings);
  const {rows,missing}=trackStandings(scopes),tbody=$('leaderboard');
  tbody.replaceChildren();
  for(const row of rows){
@@ -587,10 +738,14 @@ function renderFederationLeaderboard(){
   tbody.append(tr);
  }
  if(!rows.length){
-  const tr=el('tr'),td=el('td',missing.length?'Waiting for complete, matching account and contribution totals for '+missing.map(id=>trackNames[id]).join(', ')+'.':'No points have been awarded on the selected ledgers.');
+  const emptyLabel = missing.length
+   ? 'Waiting for complete, matching account and contribution totals for '+missing.map(id=>trackNames[id]).join(', ')+'.'
+   : (initiativeIds.includes(selected) ? 'Season 1 starts fresh at zero; pre-launch calibration runs are preserved in the Season 0 archive.' : 'No points have been awarded on the selected ledgers.');
+  const tr=el('tr'),td=el('td',emptyLabel);
   td.colSpan=6;tr.append(td);tbody.append(tr);
  }
- $('ranking-status').textContent=missing.length?(selected==='all'?'Combined ranks appear when all track ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ');
+ const season1Note = tracks.some(t => initiativeIds.includes(t)) ? ' (Ethereum post-quantum tracks reflect Season 1 standings; Season 0 calibration runs archived)' : '';
+ $('ranking-status').textContent=missing.length?(selected==='all'?'Combined ranks appear when all track ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ') + season1Note;
  $('reserve-status').textContent=missing.length?'':fmt(scopes.reduce((sum,{attribution})=>sum+BigInt(attribution.state.total_reserved_points),0n))+' points reserved for earlier work in this selection.';
 }
 function renderLeaderboard(){
@@ -696,12 +851,27 @@ function feedLocation(page = 1) {
  for (const [key,id] of [['track','filter-track'],['status','filter-status'],['kind','filter-kind']]) {
   if ($(id).value !== 'all') params.set(key,$(id).value);
  }
+ const tr = $('filter-track').value;
+ const pqActive = tr === 'all' || tr === initiativeScope || initiativeIds.includes(tr);
+ if (pqActive) {
+  const s = $('filter-season').value;
+  const def = tr === 'all' ? 'all' : '1';
+  if (s !== def) params.set('season', s);
+ }
  if ($('search').value.trim()) params.set('q',$('search').value.trim());
  if (page > 1) params.set('page',String(page));
  return '#/contributions' + (params.size ? '?'+params : '');
 }
 $('filters').addEventListener('submit',event=>event.preventDefault());
-for(const id of ['search','filter-status','filter-kind','filter-track'])$(id).addEventListener('input',()=>{
+for(const id of ['search','filter-status','filter-kind','filter-track','filter-season'])$(id).addEventListener('input',(ev)=>{
+ if (ev.target.id === 'filter-track') {
+  const tr = $('filter-track').value;
+  if (tr === initiativeScope || initiativeIds.includes(tr)) {
+   if ($('filter-season').value === 'all') $('filter-season').value = '1';
+  } else {
+   $('filter-season').value = 'all';
+  }
+ }
  if(submissionsScope(location.hash.slice(1)) !== null) {
   const href = feedLocation();
   history.replaceState(null,'',href);

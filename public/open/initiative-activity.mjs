@@ -2,21 +2,31 @@ import deployments from './wallet-tracks.json' with {type:'json'};
 import newTracks from './ethereum-pq.json' with {type:'json'};
 
 export const initiativeIds = ['post-quantum-signatures', ...newTracks.map(track => track.id)];
+export const SEASON_1_CUTOFF = '2026-12-03T18:00:00Z';
+const SEASON_1_CUTOFF_MS = Date.parse(SEASON_1_CUTOFF);
+
+export function isSeason0Calibration(track, submittedAt) {
+  if (!initiativeIds.includes(track)) return false;
+  const at = Date.parse(submittedAt);
+  return Number.isFinite(at) && at < SEASON_1_CUTOFF_MS;
+}
+
 const validKey = key => typeof key === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$/.test(key);
 const validRow = row => row && validKey(row.id) && typeof row.author === 'string' && /^[1-9][0-9]*$/.test(row.author) &&
-  typeof row.creditedProof === 'boolean' && typeof row.final === 'boolean';
+  typeof row.creditedProof === 'boolean' && typeof row.final === 'boolean' && typeof row.season0 === 'boolean';
 const bound = (track, id) => track?.ledger === deployments[id].ledger && track.policy === deployments[id].policy;
 
-export function initiativeTotals(snapshot) {
-  if (snapshot?.version !== 1 || !Number.isFinite(Date.parse(snapshot.checkedAt))) return null;
+function countRows(snapshot, archived = false) {
+  if (snapshot?.version !== 2 || !Number.isFinite(Date.parse(snapshot.checkedAt))) return null;
   let submissions = 0, proofs = 0;
   const authors = new Set();
   for (const id of initiativeIds) {
     const track = snapshot.tracks?.[id];
     if (!bound(track,id) || !Array.isArray(track.rows) || !track.rows.every(validRow) ||
         new Set(track.rows.map(row => row.id)).size !== track.rows.length) return null;
-    submissions += track.rows.length;
     for (const row of track.rows) {
+      if (row.season0 !== archived) continue;
+      submissions++;
       authors.add(row.author);
       if (row.creditedProof) proofs++;
     }
@@ -24,9 +34,17 @@ export function initiativeTotals(snapshot) {
   return {submissions, contributors:authors.size, proofs};
 }
 
-function summary(id, author, kind, status) {
+export function initiativeTotals(snapshot) {
+  return countRows(snapshot, false);
+}
+
+export function initiativeSeason0Totals(snapshot) {
+  return countRows(snapshot, true);
+}
+
+function summary(id, author, kind, status, track, submittedAt) {
   const row = {id, author:String(author), creditedProof:kind === 'formal' && status === 'credited',
-    final:status === 'credited' || status === 'rejected'};
+    final:status === 'credited' || status === 'rejected', season0:isSeason0Calibration(track, submittedAt)};
   if (!validRow(row) || !['formal','research-note'].includes(kind) || !['submitted','provisional','challenged','approved','credited','rejected','expired'].includes(status))
     throw Error('Invalid initiative contribution');
   return row;
@@ -36,7 +54,7 @@ async function collectTrack(id, read, prior, feed) {
   const {ledger, policy} = deployments[id];
   const known = new Map((prior?.rows ?? []).filter(row => row.final).map(row => [row.id,row]));
   if (feed?.ledger === ledger) for (const r of feed.rows) {
-    const row = summary(r.id,r.githubAuthorId,r.evidenceKind,r.status);
+    const row = summary(r.id,r.githubAuthorId,r.evidenceKind,r.status,id,r.submittedAt);
     if (row.final) known.set(r.id,row);
   }
   const keys = new Set();
@@ -60,7 +78,7 @@ async function collectTrack(id, read, prior, feed) {
     if (e?.id !== key || e.branch !== 'research' || (e.evidence_kind === 'formal' && e.verification !== 'verified') || e.problem !== id || e.repository !== 'MuncleUscles/'+id ||
         e.contract?.toLowerCase() !== ledger.toLowerCase() || e.policy !== policy)
       throw Error('Initiative contribution belongs to another ledger');
-    rows.push(summary(key,e.github_author_id,e.evidence_kind,record.status));
+    rows.push(summary(key,e.github_author_id,e.evidence_kind,record.status,id,e.claim_comment_created_at));
   }
   return [id,{ledger,policy,rows}];
 }
@@ -68,18 +86,24 @@ async function collectTrack(id, read, prior, feed) {
 export async function collectInitiativeActivity(readers, previous, feeds = {}) {
   const cached = initiativeTotals(previous) ? previous.tracks : {};
   const tracks = await Promise.all(initiativeIds.map(id => collectTrack(id,readers[id],cached[id],feeds[id])));
-  return {version:1,checkedAt:new Date().toISOString(),tracks:Object.fromEntries(tracks)};
+  return {version:2,checkedAt:new Date().toISOString(),tracks:Object.fromEntries(tracks)};
 }
 
 export function activityMarkup(snapshot) {
-  const totals = initiativeTotals(snapshot);
-  if (!totals || !totals.submissions) return '';
-  const metrics = [[totals.submissions,'submission'],[totals.contributors,'contributor'],[totals.proofs,'credited Lean proof']];
-  const items = metrics.filter(([count]) => count).map(([count,label]) =>
-    '<div><dt>'+label+(count === 1 ? '' : 's')+'</dt><dd>'+count.toLocaleString('en-US')+'</dd></div>').join('');
+  const totals = initiativeTotals(snapshot), archive = initiativeSeason0Totals(snapshot);
+  if (!totals || (!totals.submissions && !archive?.submissions)) return '';
   const date = new Date(snapshot.checkedAt);
   const stamp = date.toLocaleString('en-GB',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC'});
-  return '<dl aria-label="Activity across the three Ethereum research tracks">'+items+'</dl><p>GenLayer Studio · <time datetime="'+date.toISOString()+'">'+stamp+' UTC</time></p>';
+  const archiveNote = archive?.submissions
+    ? ' · ' + archive.submissions.toLocaleString('en-US') + ' pre-launch ' + (archive.submissions === 1 ? 'record' : 'records') + ' in Season 0 archive'
+    : '';
+  if (!totals.submissions) {
+    return '<p>Season 1 open' + archiveNote + ' · GenLayer Studio · <time datetime="'+date.toISOString()+'">'+stamp+' UTC</time></p>';
+  }
+  const metrics = [[totals.submissions,'Season 1 submission'],[totals.contributors,'Season 1 contributor'],[totals.proofs,'credited Lean proof']];
+  const items = metrics.filter(([count]) => count).map(([count,label]) =>
+    '<div><dt>'+label+(count === 1 ? '' : 's')+'</dt><dd>'+count.toLocaleString('en-US')+'</dd></div>').join('');
+  return '<dl aria-label="Season 1 activity across the three Ethereum research tracks">'+items+'</dl><p>GenLayer Studio · <time datetime="'+date.toISOString()+'">'+stamp+' UTC</time>' + archiveNote + '</p>';
 }
 
 export async function publishedActivity(url) {
