@@ -105,7 +105,7 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.equal(fs.readFileSync(path.join(out, 'ethpq/CNAME'), 'utf8'), 'ethpq.org\n');
   assert.ok(html.includes('<link rel="canonical" href="https://ethpq.org/">'));
   assert.ok(html.includes('· ethpq — runs on pnp.fun</title>'));
-  assert.ok(html.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.svg" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
+  assert.ok(html.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
   assert.ok(html.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc123">'));
   assert.ok(html.includes('<script type="module" src="https://pnp.fun/initiative.js?v=abc123">'));
   assert.ok(html.includes('href="https://pnp.fun/#/agent/keccak-proving"'));
