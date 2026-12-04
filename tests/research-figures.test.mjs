@@ -232,6 +232,9 @@ test('the open list has one row for each problem in bounties.json, the largest f
   assert.ok(published >= 10);
   const html = openBoardMarkup(bounties, {base:'/'});
   assert.equal(html.split('<li class="problem open">').length - 1, published);
+  // Every row leads with a drawing, and the key to its dots comes once, above the list.
+  assert.equal(html.split('class="problem-figure').length - 1, published);
+  assert.equal(html.split('class="blueprint-key"').length - 1, 1);
   assert.ok(html.includes('<h3>Open: ' + published + ' problems</h3>') && !html.includes('goal-cell'));
   assert.ok(html.includes('href="/#/problems/keccak-proving"') && html.includes('href="/#/problems/pq-evm-blueprints"'));
   const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
@@ -239,21 +242,27 @@ test('the open list has one row for each problem in bounties.json, the largest f
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
   const size = id => pools.find(pool => pool.id === id).allocationUsd;
   for (let i = 1; i < order.length; i++) assert.ok(size(order[i - 1]) >= size(order[i]), order[i]);
-  assert.ok(html.includes('Record to beat: 38,400 AND gates'));
+  assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 33 and 53</span>') && html.includes('<span>One proof</span>'));
   // Titles come from a data file, so they are escaped; and no file means no block, not an empty one.
   assert.ok(openBoardMarkup({challenges:[{number:1, title:'<b>', repositories:['x/y'], subPools:[{id:'A', title:'a < b & "c"'}]}]}).includes('a &lt; b &amp; &quot;c&quot;'));
   assert.equal(openBoardMarkup(undefined), '');
   assert.equal(openBoardMarkup({challenges:[{number:1, title:'t', subPools:[]}]}), '');
 });
 
-test('a problem split into steps shows the drawing of its own steps, and one step is not drawn', () => {
+test('a problem split into steps shows the whole result with the steps of other problems faded', () => {
   const blueprint = {id:'bp one', nodes:[{id:'A', status:'ready'}, {id:'B', status:'pending', dependsOn:['A']}, {id:'C', status:'pending', dependsOn:['B']}]};
   const pool = extra => ({challenges:[{number:1, title:'t', repositories:['x/y'], subPools:[{id:'P', title:'p', ...extra}]}]});
   const drawn = openBoardMarkup(pool({nodes:[{nodeId:'A'}, {nodeId:'B'}]}), {base:'/', blueprints:[blueprint]});
-  assert.ok(drawn.includes('<a class="problem-steps" href="/open/blueprints/#bp%20one">') && drawn.includes('2 steps, 1 open to claim'));
-  assert.equal(drawn.split('<circle').length - 1, 2);
-  assert.ok(!openBoardMarkup(pool({blueprintNodes:['A']}), {blueprints:[blueprint]}).includes('problem-steps'));
-  assert.ok(!openBoardMarkup(pool({nodes:[{nodeId:'A'}, {nodeId:'B'}]})).includes('problem-steps'));
+  assert.ok(drawn.includes('<a class="problem-figure problem-steps" href="/open/blueprints/#bp%20one">') && drawn.includes('<span>2 steps, 1 open</span>'));
+  assert.equal(drawn.split('<circle').length - 1, 3);
+  assert.equal(drawn.split('step-faded').length - 1, 1);
+  assert.ok(openBoardMarkup(pool({blueprintNodes:['A']}), {blueprints:[blueprint]}).includes('<span>1 step, open to claim</span>'));
+  assert.ok(openBoardMarkup(pool({blueprintNodes:['C']}), {blueprints:[blueprint]}).includes('<span>1 step, waiting on earlier ones</span>'));
+  // With no blueprint to draw from, and no record in the data, a problem is the one proof it asks for.
+  const lone = openBoardMarkup(pool({nodes:[{nodeId:'A'}, {nodeId:'B'}]}));
+  assert.ok(!lone.includes('problem-steps') && lone.includes('<span>One proof</span>') && lone.split('<circle').length - 1 === 1);
+  // A record whose marks are missing or not numbers is not drawn as a ladder.
+  assert.ok(openBoardMarkup(pool({metric:'evm_gas', baselineTotalBlockGas:5, rungs:[{maxTotalBlockGas:'<svg>'}]})).includes('<span>One proof</span>'));
 });
 
 test('the hero offers one action, and the page says what is open before what is settled', () => {
@@ -270,7 +279,9 @@ test('the hero offers one action, and the page says what is open before what is 
   assert.ok(html.includes('<h3>Settled: 17 problems</h3>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="open-board"'), html.indexOf('class="settled-board"'));
-  assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 2 && openList.includes('open to claim') && !html.includes('blueprint-band'));
+  assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));
+  // Points are credit, not money: the page does not call the split a royalty or a payout.
+  assert.equal(/royalt|payout|management fee/i.test(html.replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
   // The settled list holds settled problems only; open ones are in the open list.
   const settled = html.slice(html.indexOf('class="settled-board"'), html.indexOf('class="record-gap"'));
   assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 17);

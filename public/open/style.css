@@ -678,28 +678,32 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
   .blueprint-card { grid-template-columns: 1fr; }
 }
 
-/* The record as two plain lists: open problems, then settled ones, one row per problem. A problem
-   that is split into steps shows the drawing of its steps at the end of its row. */
+/* The record as two lists: open problems, then settled ones. Each open problem leads with a small
+   drawing in the dots of the step drawings; each settled one with a single proved dot. Text is
+   kept small so the drawings carry the section. */
 .problem-list { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--rule); }
-.problem { display: grid; grid-template-columns: 4.4rem minmax(0,1fr) auto; gap: .3rem 1.25rem; align-items: center; padding: 1rem 0; border-top: 1px solid var(--rule); }
-.problem > .goal-mark, .problem-id { align-self: start; margin-top: .28rem; padding: 0; font: 600 .76rem/1.4 var(--sans); color: var(--muted); }
-.problem > .goal-mark.proved { color: var(--paper); }
-.problem-title { margin: 0; font: 500 1.08rem/1.35 var(--serif); color: var(--cream); text-wrap: pretty; overflow-wrap: anywhere; }
-.problem-meta { margin: .25rem 0 0; font-size: .8rem; line-height: 1.5; color: var(--muted); }
+.problem { display: grid; grid-template-columns: 10.5rem minmax(0,1fr); gap: .2rem 1.25rem; align-items: center; padding: .8rem 0; border-top: 1px solid var(--rule); }
+.problem-figure { display: flex; flex-direction: column; gap: .3rem; min-width: 0; color: var(--paper); font-size: .76rem; line-height: 1.3; text-decoration: none; }
+.problem-figure .blueprint-dag { max-width: 100%; height: auto; }
+.problem-steps:hover span, .problem-steps:focus-visible span { text-decoration: underline; }
+.blueprint-dag .step-faded { opacity: .3; }
+.problem-title { margin: 0; font-size: .86rem; line-height: 1.4; color: var(--cream); text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.problem-meta { margin: 0 0 .15rem; font-size: .72rem; line-height: 1.5; color: var(--muted); }
 .problem-meta a { color: inherit; text-decoration-color: var(--rule); }
 .problem-meta a:hover { text-decoration-color: currentColor; }
-.problem-steps { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; color: var(--muted); font-size: .78rem; text-decoration: none; }
-.problem-steps:hover span, .problem-steps:focus-visible span { text-decoration: underline; }
-.problem-steps .blueprint-dag { height: 3.5rem; width: auto; }
-.problem-record { font-size: .8rem; color: var(--paper); text-align: right; }
-.settled-list .problem { padding: .7rem 0; }
-.settled-list .problem-title { font: 400 .95rem/1.45 var(--sans); }
+.problem-id { font: 600 .72rem/1.4 var(--sans); color: var(--paper); }
+.open-board > h3, .settled-board > h3 { font-size: clamp(1.2rem,2vw,1.5rem); }
+.open-board > .blueprint-key { margin: .4rem 0 1rem; }
 .open-board > .goal-note { margin-top: .9rem; }
+.settled-list .problem { grid-template-columns: .7rem minmax(0,1fr); gap: .2rem .8rem; align-items: start; padding: .6rem 0; }
+.settled-list .problem-title { display: block; overflow: visible; }
+.settled-list .problem-meta { margin: .15rem 0 0; }
+.settled-dot { width: .7rem; height: .7rem; margin-top: .3rem; border-radius: 50%; background: var(--paper); box-sizing: border-box; }
+.settled-dot.refuted { background: linear-gradient(to top right, transparent 44%, var(--light,var(--paper)) 44% 56%, transparent 56%); border: 1.5px solid var(--light,var(--paper)); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 1000px) {
-  .settled-list { columns: 2; column-gap: clamp(2rem,4vw,3.5rem); }
-  .settled-list .problem { break-inside: avoid; }
+  .problem-list { columns: 2; column-gap: clamp(2rem,4vw,3.5rem); }
+  .problem { break-inside: avoid; }
 }
-@media (max-width: 640px) {
-  .problem { grid-template-columns: 3.4rem minmax(0,1fr); }
-  .problem-steps, .problem-record { grid-column: 2; align-items: flex-start; text-align: left; margin-top: .35rem; }
-}
+@media (min-width: 1500px) { .settled-list { columns: 3; } }
+@media (max-width: 480px) { .problem { grid-template-columns: 8rem minmax(0,1fr); gap: .2rem .9rem; } }
