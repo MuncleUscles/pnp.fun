@@ -51,7 +51,7 @@ test('the route sets the theme, the tab title and the agent button from the same
 test('the masthead carries both lockups and the theme shows one', () => {
   const masthead = html.slice(html.indexOf('<header class="masthead">'), html.indexOf('</header>'));
   assert.ok(masthead.includes('<a class="wordmark site-pnp" href="#/" aria-label="pnp.fun home">pnp.fun</a>'));
-  assert.ok(masthead.includes('<div class="lockup site-ethpq"><a class="wordmark" href="https://ethpq.org/" aria-label="ethpq home">ethpq</a><a class="run-on" href="#/">run on pnp.fun</a></div>'));
+  assert.ok(masthead.includes('<div class="lockup site-ethpq"><a class="wordmark" href="https://ethpq.org/" aria-label="ethpq home">ethpq</a><a class="run-on" href="#/">runs on pnp.fun</a></div>'));
   assert.match(css, /^\.site-ethpq \{ display: none; \}$/m);
   assert.match(css, /^:root\.theme-ethpq \.site-pnp, :root\.theme-ethpq \.pnp-only \{ display: none; \}$/m);
   assert.match(css, /^:root\.theme-ethpq \.site-ethpq \{ display: flex;/m);

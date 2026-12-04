@@ -37,8 +37,8 @@ const consensus = 'https://docs.genlayer.com/understand-genlayer-protocol/core-c
 const pnpSite = {name:'pnp.fun', lockup:'<a class="wordmark" href="/">pnp.fun</a>', illustration, art:[800, 800], icon:'<link rel="icon" href="/favicon.svg">',
   alt:'The pnp.fun monkey researcher studying a glowing atom'};
 // ethpq.org wears the initiative's own palette and illustration; style.css scopes both to this theme.
-const ethpqLockup = home => '<div class="lockup"><a class="wordmark" href="'+home+'">ethpq</a><a class="run-on" href="/">run on pnp.fun</a></div>';
-const ethpqSite = {name:'ethpq — run on pnp.fun', lockup:ethpqLockup('./'),
+const ethpqLockup = home => '<div class="lockup"><a class="wordmark" href="'+home+'">ethpq</a><a class="run-on" href="/">runs on pnp.fun</a></div>';
+const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'),
   theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 950], share:'/assets/ethpq-share.jpg', icon:'<link rel="icon" href="/assets/ethpq-icon.png" type="image/png">',
   alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond over his other hand'};
 // Initiative pages served from pnp.fun keep the ethpq look; their wordmark goes back to ethpq.org.
