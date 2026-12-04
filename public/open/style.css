@@ -722,7 +722,8 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 @container (min-width: 34rem) {
   .want-sub { font-size: min(4.2cqi, 2.4rem); }
 }
-.theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 927; }
+/* The hero drawing is a cut-out with its own torn edge, so it needs no fade at the sides. */
+.theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 917; -webkit-mask-image: none; mask-image: none; }
 
 /* The four questions sit two by two: only the right-hand card of a row carries the rule on its
    left, and the second row a rule above it. */
