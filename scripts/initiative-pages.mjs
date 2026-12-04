@@ -14,7 +14,7 @@ const initiative = '/ethereum-pq/';
 // The initiative's own address. Its page is built here and served there; set `moved` once
 // ethpq.org is answering, and pnp.fun/ethereum-pq/ becomes a redirect to it.
 const ethpq = 'https://ethpq.org/';
-const moved = false;
+const moved = true;
 const proposal = 'https://github.com/MuncleUscles/pnp.fun/issues/new?template=research-problem.yml';
 const illustration = '/assets/monkey-post-quantum-signatures-800.webp';
 const escape = text => text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -37,7 +37,9 @@ function page(canonical, title, description, body, commit, site = pnpSite) {
 <main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works">How research credit works</a></footer></body></html>`;
 }
 
-const redirect = to => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${ethpqSite.name}</title><link rel="canonical" href="${to}"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
+// Links to the old address are already in circulation, so the redirect keeps the preview card a
+// crawler would have read from the page: crawlers do not follow a refresh.
+const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${illustration}"><meta name="twitter:card" content="summary"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
 
 export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved}={}) {
  const plainTracks = [
@@ -117,7 +119,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const body = `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${hero}<section id="tracks"><h2>Four questions for the migration</h2>${bridge}<div class="front-grid initiative-tracks">${cards}</div></section>${bountiesSection}${record}${checks}${agentBox}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Season 1 research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>`;
  const log = `<div class="initiative-log"><p class="eyebrow">pnp.fun</p><h1>Research changelog</h1><p>New tracks, ways to contribute and changes to how work is reviewed. <a href="/changelog.json">Read as JSON</a></p>${updates.entries.map(e=>`<article><time datetime="${escape(e.date)}">${escape(e.date)}</time><h2><a href="${escape(e.url)}">${escape(e.title)}</a></h2><p>${escape(e.summary)}</p></article>`).join('')}</div>`;
  const home = siteLinks(page(ethpq,title,description,body,commit,ethpqSite), origin);
- const pages = [['/ethpq/',home],[initiative,redirected ? redirect(ethpq) : page(root+initiative,title,description,body,commit)],
+ const pages = [['/ethpq/',home],[initiative,redirected ? redirect(ethpq,title,description) : page(root+initiative,title,description,body,commit)],
    ['/changelog/',page(root+'/changelog/','Research changelog','Track launches and changes for pnp.fun contributors.',log,commit)]];
  // The folder that ethpq.org serves: this page, and the file that binds the domain to it.
  fs.mkdirSync(path.join(destination,'ethpq'),{recursive:true});
