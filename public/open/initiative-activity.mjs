@@ -100,7 +100,9 @@ export function activityMarkup(snapshot) {
   if (!totals.submissions) {
     return '<p>Season 1 open' + archiveNote + ' · GenLayer Studio · <time datetime="'+date.toISOString()+'">'+stamp+' UTC</time></p>';
   }
-  const metrics = [[totals.submissions,'Season 1 submission'],[totals.contributors,'Season 1 contributor'],[totals.proofs,'credited Lean proof']];
+  // Submissions are counted to know the season has started, but not shown: the count says nothing
+  // about what was achieved. Credited proofs and the people behind them do.
+  const metrics = [[totals.proofs,'credited Lean proof'],[totals.contributors,'Season 1 contributor']];
   const items = metrics.filter(([count]) => count).map(([count,label]) =>
     '<div><dt>'+label+(count === 1 ? '' : 's')+'</dt><dd>'+count.toLocaleString('en-US')+'</dd></div>').join('');
   return '<dl aria-label="Season 1 activity across the four Ethereum research tracks">'+items+'</dl><p>GenLayer Studio · <time datetime="'+date.toISOString()+'">'+stamp+' UTC</time>' + archiveNote + '</p>';
