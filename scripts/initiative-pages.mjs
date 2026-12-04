@@ -41,7 +41,7 @@ const ethpqLockup = home => '<div class="lockup"><a class="lockup-mark" href="'+
 // Every ethpq page carries the same header as the app does under this look: four links and the call to bring an agent.
 const ethpqNav = home => '<nav aria-label="Main navigation"><a href="'+home+'#tracks">Tracks</a><a href="/#/contributions?track=ethereum-pq">Submissions</a><a href="/#/leaderboard?track=ethereum-pq">Leaderboard</a><a href="/#/how-it-works?track=ethereum-pq">How it works</a><a href="https://github.com/MuncleUscles/pnp.fun">GitHub</a></nav><a class="button small" href="'+home+'#agent">My agent will help</a>';
 const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'), nav:ethpqNav(''), footer:'<a href="/changelog/">Changelog</a>',
-  theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 917], share:'/assets/ethpq-poster.jpg', icon:'<link rel="icon" href="/assets/ethpq-pq.png" type="image/png"><link rel="apple-touch-icon" href="/assets/ethpq-pq-180.png">',
+  theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 917], share:'/assets/ethpq-poster-2.jpg', icon:'<link rel="icon" href="/assets/ethpq-pq.png" type="image/png"><link rel="apple-touch-icon" href="/assets/ethpq-pq-180.png">',
   alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him'};
 // Initiative pages served from pnp.fun keep the ethpq look; their wordmark goes back to ethpq.org.
 const ethpqOnPnp = {...ethpqSite, lockup:ethpqLockup('https://ethpq.org/'), nav:ethpqNav('https://ethpq.org/')};
