@@ -77,7 +77,8 @@ test('public agent discovery lists separate guides and Studio destinations witho
  const index=load('agent.json'), previous=load('agents/p-vs-np.json');
  assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','verified-ethereum','yang-mills']);
  assert.equal(index.liveContract,undefined);
- const initiativeHtml=fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8');
+ const initiativeHtml=fs.readFileSync(path.join(f.output,'ethpq/index.html'),'utf8');
+ assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('url=https://ethpq.org/'));
  assert.ok(initiativeHtml.includes('og:image'));
  assert.ok(initiativeHtml.includes('/ethereum-pq/bounties.json'));
  assert.ok(initiativeHtml.includes('/open/blueprints/'));

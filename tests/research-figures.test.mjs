@@ -86,11 +86,11 @@ test('the bounds figure shows a settled value, a floor without a ceiling, and a 
 test('the Ethereum page publishes the record between the questions and the agent prompt', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-figures-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, creditedRecords([{track:'verified-ethereum', id:'pr-9-x-y', status:'credited'}]));
-  const html = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const at = text => { const i = html.indexOf(text); assert.ok(i > 0, text); return i; };
   assert.ok(at('id="tracks"') < at('id="record"') && at('id="record"') < at('id="checks"') && at('id="checks"') < at('id="agent"'));
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
-  assert.ok(html.includes('href="/#/contributions/verified-ethereum/pr-9-x-y"'));
+  assert.ok(html.includes('href="https://pnp.fun/#/contributions/verified-ethereum/pr-9-x-y"'));
   assert.ok(html.includes('<details class="pin-details" id="pins">'));
   assert.ok(html.includes('<h3>Judge</h3>') && html.includes('What it still trusts'));
   assert.ok(!html.includes('14 cubic cases left'));
@@ -110,7 +110,10 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.ok(html.includes('href="https://pnp.fun/#/agent/keccak-proving"'));
   assert.ok(html.includes('href="#tracks"') && html.includes('href="#agent"'));
   assert.equal(/(href|src)="\/(?!\/)/.test(html), false);
-  // Until ethpq.org answers, pnp.fun keeps serving the page itself.
+  // ethpq.org is the page's address now: pnp.fun/ethereum-pq/ only sends visitors there.
+  assert.ok(fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8').includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
+  // The move can be undone without losing the page on pnp.fun.
+  publishInitiativePages(out, 'abc123', undefined, true, undefined, undefined, {redirected:false});
   const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   assert.ok(onPnp.includes('<link rel="canonical" href="https://pnp.fun/ethereum-pq/">') && onPnp.includes('<a class="wordmark" href="/">pnp.fun</a>'));
   fs.rmSync(out, {recursive:true, force:true});
@@ -122,6 +125,9 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   const stub = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   assert.ok(stub.includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
   assert.ok(stub.includes("location.replace('https://ethpq.org/'+location.hash)"));
+  // A link shared before the move still gets its preview card.
+  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/monkey-post-quantum-signatures-800.webp">'));
+  assert.ok(stub.includes('<meta property="og:url" content="https://ethpq.org/">') && stub.includes('<meta property="og:title" content="Apes together migrate'));
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
   assert.ok(fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8').includes('goal-board'));
