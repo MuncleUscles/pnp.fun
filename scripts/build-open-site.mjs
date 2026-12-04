@@ -16,26 +16,28 @@ import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide,studioNetwork} from '../public/open/agent-guide.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
+import {loadPublishedData,PublishedDataUnavailable} from './published-data.mjs';
 // Keep the job credential outside the environment inherited by child processes.
 const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
 delete process.env.PNP_PROFILE_READ_TOKEN;
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const usage='Usage: build-open-site.mjs TRUSTED_PROBLEM OUTPUT [--snapshot | --preview for local layout only] [--protocol-checkout PATH] [--track-configs PATH]';
+const usage='Usage: build-open-site.mjs TRUSTED_PROBLEM OUTPUT [--snapshot | --published LAST_DEPLOYED_SITE | --preview for local layout only] [--protocol-checkout PATH] [--track-configs PATH]';
 
 export function parseOpenSiteArgs(argv,{actions=Boolean(process.env.GITHUB_ACTIONS)}={}){
  const [directory,destination,...options]=argv;
  if(!directory||!destination||directory.startsWith('--')||destination.startsWith('--'))throw Error(usage);
- let preview=false,snapshot=false,protocolCheckout,trackConfigs;
+ let preview=false,snapshot=false,published,protocolCheckout,trackConfigs;
  for(let index=0;index<options.length;index++){
   const option=options[index];
-  if(option==='--snapshot'&&!snapshot&&!preview)snapshot=true;
-  else if(option==='--preview'&&!preview&&!snapshot)preview=true;
+  if(option==='--snapshot'&&!snapshot&&!preview&&published===undefined)snapshot=true;
+  else if(option==='--preview'&&!preview&&!snapshot&&published===undefined)preview=true;
+  else if(option==='--published'&&published===undefined&&!snapshot&&!preview&&options[index+1]&&!options[index+1].startsWith('--'))published=options[++index];
   else if(option==='--protocol-checkout'&&protocolCheckout===undefined&&options[index+1]&&!options[index+1].startsWith('--'))protocolCheckout=options[++index];
   else if(option==='--track-configs'&&!trackConfigs&&options[index+1]&&!options[index+1].startsWith('--'))trackConfigs=options[++index];
   else throw Error(usage);
  }
  if(preview&&(actions||protocolCheckout!==undefined))throw Error(usage);
- return {directory,destination,preview,snapshot,protocolCheckout,...(trackConfigs?{trackConfigs}:{})};
+ return {directory,destination,preview,snapshot,...(published===undefined?{}:{published}),protocolCheckout,...(trackConfigs?{trackConfigs}:{})};
 }
 
 function rendererCommit(directory,{preview}){
@@ -62,27 +64,63 @@ export async function publishAccountSnapshot(capture, lastPublished) {
 
 // Presentation may ship independently. The problem's protocol pin still owns
 // all submission tools and snapshot capture; a renderer release never replaces it.
-export async function buildOpenSite({directory,destination,preview=false,snapshot=false,protocolCheckout,trackConfigs},{rendererRoot=root}={}){
- if(preview&&(snapshot||protocolCheckout!==undefined||process.env.GITHUB_ACTIONS))throw Error(usage);
+//
+// A build reads the ledgers (`snapshot`), or republishes the data of the last deployed site
+// (`published`, a directory holding that site). A push to main uses the second: it changes the
+// presentation, and the scheduled build keeps the data current. When the last deploy's data is
+// missing or was captured for a different configuration, the build reads the ledgers instead.
+export async function buildOpenSite({directory,destination,preview=false,snapshot=false,published,protocolCheckout,trackConfigs},{rendererRoot=root,publishedData=loadPublishedData}={}){
+ if(preview&&(snapshot||published!==undefined||protocolCheckout!==undefined||process.env.GITHUB_ACTIONS))throw Error(usage);
+ if(snapshot&&published!==undefined)throw Error(usage);
  const p=loadOpenProblem(directory),protocolRoot=protocolCheckout===undefined?rendererRoot:fs.realpathSync(protocolCheckout);
  if(!preview)verifyOpenCheckout(p,protocolRoot);
  const commit=rendererCommit(rendererRoot,{preview});
  const federationPath='.open-math/federation.json';
  const federation=fs.existsSync(path.join(p.root,federationPath));
  if(federation)validateFederationDeployment(parseProblemJSON(readProblemFile(p.root,federationPath)),p);
+ const platformSite = p.descriptor.repository === 'MuncleUscles/p-vs-np';
+ const trackActivity = {}, trackProblems = {};
+ if (trackConfigs) {
+  for (const id of Object.keys(otherTrackContracts)) {
+   const {descriptor, deployment, policy, policyHash} = loadOpenProblem(path.join(trackConfigs,id));
+   if (descriptor.id!==id || descriptor.repository!=='MuncleUscles/'+id || deployment.contract!==deployments[id].ledger || policyHash!==deployments[id].policy) throw Error('Unrecognized track configuration for '+id);
+   trackProblems[id]={descriptor,deployment,policy,policyHash,federation:true};
+  }
+ }
+ const githubAccounts=fs.existsSync(path.join(p.root,'.open-math/github-accounts.json'))
+  ? validateGitHubAccountsDeployment(parseProblemJSON(readProblemFile(p.root,'.open-math/github-accounts.json')),p) : undefined;
+ let reuse=null;
+ if(published!==undefined){
+  try{
+   if(!platformSite)throw new PublishedDataUnavailable('only pnp.fun keeps its last deploy');
+   reuse=publishedData({directory:published,problem:p,githubAccounts,federation,trackIds:Object.keys(otherTrackContracts),trackProblems});
+  }catch(error){
+   if(!(error instanceof PublishedDataUnavailable))throw error;
+   console.log((process.env.GITHUB_ACTIONS?'::notice::':'')+'Reading the ledgers, because the last deploy’s data cannot be republished: '+error.message);
+   snapshot=true;
+  }
+ }
  fs.mkdirSync(destination,{recursive:true});
+ const publish=name=>{
+  const file=path.join(destination,name);
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file,reuse.files[name]);
+ };
  fs.rmSync(path.join(destination,'federation-snapshot.json'),{force:true});
  fs.rmSync(path.join(destination,'ledger-snapshot.json'),{force:true});
- if(snapshot)execFileSync(process.execPath,[path.join(protocolRoot,'scripts/capture-open-ledger.mjs'),path.resolve(directory),path.resolve(destination,'ledger-snapshot.json')],{cwd:protocolRoot,stdio:'inherit'});
+ if(reuse)publish('ledger-snapshot.json');
+ else if(snapshot)execFileSync(process.execPath,[path.join(protocolRoot,'scripts/capture-open-ledger.mjs'),path.resolve(directory),path.resolve(destination,'ledger-snapshot.json')],{cwd:protocolRoot,stdio:'inherit'});
  const profileIds = new Set();
  let nativeProfiles = [];
  const includeAccounts = accounts => accounts.forEach(row => profileIds.add(row.github_author_id));
- let githubAccounts;
  fs.rmSync(path.join(destination,'github-accounts-snapshot.json'),{force:true});
  fs.rmSync(path.join(destination,'contributors.json'),{force:true});
- if(fs.existsSync(path.join(p.root,'.open-math/github-accounts.json'))){
-  githubAccounts=validateGitHubAccountsDeployment(parseProblemJSON(readProblemFile(p.root,'.open-math/github-accounts.json')),p);
-  if(snapshot){
+ if(githubAccounts){
+  if(reuse){
+   nativeProfiles = reuse.accounts.accounts;
+   includeAccounts(reuse.accounts.accounts);
+   publish('github-accounts-snapshot.json');
+  }else if(snapshot){
    const client=withStudioBatchPacing(clientFor());if(await client.getChainId()!==githubAccounts.chainId)throw Error('Wrong account ledger chain');
    const accounts=await publishAccountSnapshot(
     ()=>collectGitHubAccountsSnapshot({deployment:githubAccounts,read:(method,args=[])=>read(client,githubAccounts.contract,method,args)}),
@@ -97,7 +135,10 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    fs.writeFileSync(path.join(destination,'github-accounts-snapshot.json'),JSON.stringify(accounts)+'\n');
   }
  }
- if(snapshot&&federation){
+ if(reuse&&federation){
+  includeAccounts(reuse.federationSnapshot.accounts.rows);
+  publish('federation-snapshot.json');
+ }else if(snapshot&&federation){
   const {collectFederationSnapshot}=await import(pathToFileURL(path.join(protocolRoot,'src/federation-snapshot.mjs')).href);
   const client=withStudioBatchPacing(clientFor());if(Number(await client.getChainId())!==p.deployment.chainId)throw Error('Wrong federation ledger chain');
   const problem={...p,federation:true};
@@ -106,19 +147,24 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   includeAccounts(captured.accounts.rows);
   fs.writeFileSync(path.join(destination,'federation-snapshot.json'),JSON.stringify(captured)+'\n');
  }
- let initiativeActivity, initiativeFeeds;
- const trackActivity = {}, trackProblems = {};
- if (trackConfigs) {
-  for (const id of Object.keys(otherTrackContracts)) {
-   const {descriptor, deployment, policy, policyHash} = loadOpenProblem(path.join(trackConfigs,id));
-   if (descriptor.id!==id || descriptor.repository!=='MuncleUscles/'+id || deployment.contract!==deployments[id].ledger || policyHash!==deployments[id].policy) throw Error('Unrecognized track configuration for '+id);
-   trackProblems[id]={descriptor,deployment,policy,policyHash,federation:true};
+ let initiativeActivity, initiativeFeeds, previousSite = null;
+ if (reuse) {
+  Object.assign(trackActivity,reuse.trackActivity);
+  publish('contribution-archive.json');
+  initiativeFeeds = Object.fromEntries(withContributionHistory(new Map(Object.entries(trackActivity)),reuse.archive));
+  initiativeActivity = reuse.initiativeActivity;
+  for(const [id,captured] of Object.entries(reuse.trackFederations)){
+   includeAccounts(captured.accounts.rows);
+   publish('tracks/'+id+'/federation.json');
   }
- }
- if (snapshot && p.descriptor.repository === 'MuncleUscles/p-vs-np') {
+ } else if (snapshot && platformSite) {
+  try {
+   const response = await fetch('https://pnp.fun/problem.json',{signal:AbortSignal.timeout(8000)});
+   if (response.ok) previousSite = await response.json();
+  } catch { /* Every record is read again, and Studio and GitHub supply the names. */ }
   const {trackReads,read:primaryRead} = createDashboardReaders({client:clientFor(), contract:p.deployment.contract, trackContracts:otherTrackContracts});
   await Promise.all(Object.entries(trackReads).map(async ([id, readLedger]) => {
-   try { trackActivity[id] = await readTrackFeed(id, readLedger); }
+   try { trackActivity[id] = await readTrackFeed(id, readLedger, {unchangedPage:publishedFeedRows(previousSite,id)}); }
    catch (error) { console.warn('Could not publish activity for', id, error.message); }
   }));
   const primary = JSON.parse(fs.readFileSync(path.join(destination,'ledger-snapshot.json'),'utf8'));
@@ -143,13 +189,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   }
  }
  for (const feed of Object.values(initiativeFeeds ?? trackActivity)) for (const row of feed.rows) profileIds.add(row.githubAuthorId);
- let previousProfiles = [];
- if (snapshot && p.descriptor.repository === 'MuncleUscles/p-vs-np') {
-  try {
-   const response = await fetch('https://pnp.fun/problem.json',{signal:AbortSignal.timeout(8000)});
-   if (response.ok) previousProfiles = (await response.json()).profileLabels ?? [];
-  } catch { /* Studio and GitHub can both supply names independently. */ }
- }
+ const previousProfiles = reuse ? reuse.profileLabels : previousSite?.profileLabels ?? [];
  const profileLabels = await releaseProfileLabels(profileIds,nativeProfiles,profileRequest,Array.isArray(previousProfiles) ? previousProfiles : []);
  const resources = Object.entries(trackNames).map(([id,name]) => {
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
@@ -212,7 +252,6 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   version:5, objective:p.policy.objective, guide:`https://github.com/${p.descriptor.repository}/blob/main/AGENTS.md`,
   protocol:p.descriptor.protocol, liveContract:p.deployment.contract, ...shared,
  };
- const platformSite = p.descriptor.repository === 'MuncleUscles/p-vs-np';
  const manifest = platformSite ? {
   version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
   initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum']}],
@@ -221,7 +260,9 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify(manifest,null,2)+'\n');
  if (platformSite) {
   let progress = initiativeProgress(initiativeFeeds ?? {},profileLabels);
-  if (snapshot && !progress?.complete) {
+  if (reuse && !progress?.complete) {
+   if (reuse.progress?.complete && progressMarkup(reuse.progress)) progress = reuse.progress;
+  } else if (snapshot && !progress?.complete) {
    try {
     const response = await fetch('https://pnp.fun/ethereum-pq/progress.json',{signal:AbortSignal.timeout(8000)});
     const prior = response.ok && await response.json();
@@ -270,7 +311,13 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  fs.writeFileSync(path.join(destination,'.nojekyll'),'');
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});
  assertNoStudioKey(destination);
- return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',admission:'open',contract:p.deployment.contract,presentation};
+ return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',data:reuse?'last-deploy':snapshot?'ledger-read':'none',admission:'open',contract:p.deployment.contract,presentation};
+}
+
+// The newest page of a track, as the site last published it, for a ledger that is still the same.
+export function publishedFeedRows(site,id){
+ const feed=site?.trackActivity?.[id];
+ return feed?.ledger===deployments[id]?.ledger&&Array.isArray(feed.rows)?feed.rows:[];
 }
 
 // The Studio API key is only for reading ledgers while the site is built. Refuse to hand over a
