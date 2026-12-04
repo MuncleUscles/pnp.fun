@@ -4,10 +4,11 @@ import {readOperatorHistory,fetchHistoryPage} from './studio-history.mjs';
 import {rpcRateLimit} from '../src/rpc-errors.mjs';
 
 const INTERVAL_MS=3000;
-const KEYED_INTERVAL_MS=1000;
-// The gap between read starts. Anonymous jobs keep three seconds. A job with a Studio API key has a
-// higher per-minute allowance and uses one second; STUDIO_READ_INTERVAL_MS sets another gap from
-// 100 to 3000 ms. A page in a browser has no process and keeps three seconds.
+const KEYED_INTERVAL_MS=100;
+// The gap between read starts. Anonymous jobs keep three seconds. A job with a Studio API key
+// starts ten reads a second, 600 a minute, well inside the 2,000 a minute of the key this site
+// builds with; STUDIO_READ_INTERVAL_MS sets another gap from 100 to 3000 ms for a key with a lower
+// limit. A page in a browser has no process and keeps three seconds.
 export function studioReadInterval(env=globalThis.process?.env??{}){
  const set=env.STUDIO_READ_INTERVAL_MS;
  if(set!==undefined&&set!==''){

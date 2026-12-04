@@ -19,10 +19,10 @@ test('a Studio API key is sent as the last segment of the RPC address, and only 
   }
 });
 
-test('keyed jobs start reads one second apart, anonymous ones three, and the gap can be set', () => {
+test('keyed jobs start ten reads a second, anonymous ones one every three seconds, and the gap can be set', () => {
   assert.equal(studioReadInterval({}), 3000);
-  assert.equal(studioReadInterval({STUDIO_API_KEY: key}), 1000);
-  assert.equal(studioReadInterval({STUDIO_API_KEY: key, STUDIO_READ_INTERVAL_MS: ''}), 1000);
+  assert.equal(studioReadInterval({STUDIO_API_KEY: key}), 100);
+  assert.equal(studioReadInterval({STUDIO_API_KEY: key, STUDIO_READ_INTERVAL_MS: ''}), 100);
   assert.equal(studioReadInterval({STUDIO_API_KEY: key, STUDIO_READ_INTERVAL_MS: '250'}), 250);
   assert.equal(studioReadInterval({STUDIO_READ_INTERVAL_MS: '3000'}), 3000);
   for (const bad of ['0', '50', '3001', '1e3', '1000ms', '-500', ' 500']) assert.throws(() => studioReadInterval({STUDIO_READ_INTERVAL_MS: bad}), /100 to 3000/);
