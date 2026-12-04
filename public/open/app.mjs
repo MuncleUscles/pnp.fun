@@ -9,6 +9,8 @@ initWalletSubmission();
 import {showAppeal,leaveAppeal} from './appeals.mjs';
 import {initForecasts} from './forecasts.mjs';
 import researchTasks from './ethereum-pq.json' with {type:'json'};
+import researchGoals from './research-goals.json' with {type:'json'};
+import {creditedRecords,goalBoardMarkup,boundsFigureMarkup} from './research-figures.mjs';
 let forecastDesk;
 import {createClient} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
@@ -292,7 +294,7 @@ function loadActivity(id, force = false) {
   .finally(() => { attempt.pending = false; renderActivity(id, attempt.failed); updateTrackViews(); });
 }
 
-const viewMap={'/':['home','directory','research-highlights','research','graph','federation','leaderboard','how','agent'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
+const viewMap={'/':['home','directory','record','research-highlights','protocol','agent','vision'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
 let lastAgentRoute;
 function selectAgentTrack(id, task) {
  const pq = id === initiativeScope;
@@ -387,7 +389,7 @@ function route(){
  if(views.includes('research'))renderFeed();
  if(rankingRoute && data)renderLeaderboard();
  if(views.includes('graph')&&data)renderGraph();
- const names={'/submit':'Submit from your wallet','/':'Apes together prove.','/problems':'Research problems','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Forecast results','/how-it-works':'How it works','/agent':'Send an agent'};
+ const names={'/submit':'Submit from your wallet','/':'The open research protocol','/problems':'Research','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Forecast results','/how-it-works':'How the protocol works','/agent':'Send your agent'};
  document.title='pnp.fun — '+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||(scopedFeed && $('feed-heading').textContent)||names[name]||names['/']));
 }
 const menuToggle=document.querySelector('.menu-toggle');
@@ -420,6 +422,17 @@ function recordRow(c){
  row.append(state,body,points);return row;
 }
 
+// The goal board and bounds figure link to ledger records as the feeds arrive.
+let figureRecords = -1;
+function renderResearchFigures(rows) {
+ const credited = rows.filter(row => row.status === 'credited');
+ if (credited.length === figureRecords) return;
+ figureRecords = credited.length;
+ const lookup = creditedRecords(credited);
+ $('goal-board').innerHTML = goalBoardMarkup(researchGoals, {lookup});
+ $('keccak-bounds').innerHTML = boundsFigureMarkup(researchGoals.bounds['keccak-proving'], {lookup});
+}
+
 const loadingPages = new Set(), pageErrors = new Map();
 function renderResearchHighlights(rows, covered) {
  const formal = rows.filter(row => row.status === 'credited' && row.evidenceKind === 'formal');
@@ -447,6 +460,7 @@ function renderFeed(){
  const available = withContributionHistory(activity,contributionArchive);
  const {covered, contributions:all, total} = combineTrackFeeds(available);
  renderResearchHighlights(all, covered);
+ renderResearchFigures(all);
  const headline = $('directory-total');
  const fullCoverage = covered.length === Object.keys(trackNames).length;
  headline.hidden = covered.length === 0;
