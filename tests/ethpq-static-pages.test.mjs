@@ -64,6 +64,14 @@ test('blueprint index wears the ethpq look and links home to ethpq.org', () => {
   assert.ok(html.includes('Keccak Proving Optimization'));
   assert.equal(html.match(/<circle /g).length, nodes.length);
   assert.ok(html.includes('0 steps · 0 open to claim'), 'a manifest without nodes still lists');
-  assert.ok(html.includes('href="https://ethpq.org/#agent"'));
+  assert.ok(html.includes('href="https://ethpq.org/#record"'));
   assert.doesNotMatch(html, /Wave|Season/);
+});
+
+// Run as a command, the build starts on the entry line; a helper declared below that line is not
+// yet initialised when the build reaches it, and the deploy fails where the imported build passes.
+test('the build script keeps its command-line entry after every helper', () => {
+  const lines = fs.readFileSync(new URL('../scripts/build-open-site.mjs', import.meta.url), 'utf8').trimEnd().split('\n');
+  assert.ok(lines.at(-1).startsWith('if(process.argv[1]&&'));
+  assert.equal(lines.filter(line => line.includes('await buildOpenSite(')).length, 1);
 });

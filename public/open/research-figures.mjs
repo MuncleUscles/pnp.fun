@@ -117,7 +117,7 @@ function problemFigure(problem, blueprints, base) {
 }
 
 // The open problems as one list, the largest allocation in bounties.json first.
-export function openBoardMarkup(bounties, {base = '', terms = '#agent', blueprints = []} = {}) {
+export function openBoardMarkup(bounties, {base = '', blueprints = []} = {}) {
   const problems = openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
     .sort((a, b) => (Number(b.problem.allocationUsd) || 0) - (Number(a.problem.allocationUsd) || 0));
   if (!problems.length) return '';
@@ -125,8 +125,7 @@ export function openBoardMarkup(bounties, {base = '', terms = '#agent', blueprin
     `<li class="problem open">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-meta"><code class="problem-id">${escape(problem.id)}</code> · ${tracks.map(track => trackLink(track, base)).join(' · ')}</p><p class="problem-title">${escape(problem.title)}</p></div></li>`;
   return `<div class="open-board"><h3>Open: ${plural(problems.length, 'problem')}</h3>
 ${blueprintKey}
-<ol class="problem-list open-list">${problems.map(row).join('')}</ol>
-<p class="fine goal-note"><a href="${escape(terms)}">How each one is rewarded</a></p></div>`;
+<ol class="problem-list open-list">${problems.map(row).join('')}</ol></div>`;
 }
 
 function boundsRow(track, row, scale, focus, lookup, base) {
@@ -139,7 +138,7 @@ function boundsRow(track, row, scale, focus, lookup, base) {
   const {lower, upper} = row;
   let verdict, bar, ends, label;
   if (upper && upper.value === lower.value) {
-    verdict = `settled at exactly ${count(lower.value)}`;
+    verdict = `exactly ${count(lower.value)}`;
     label = `${name}: exactly ${count(lower.value)} AND gates.`;
     bar = `<span class="bounds-no" style="width:${share(lower.value)}%"></span><span class="bounds-yes" style="left:${share(lower.value)}%;right:0"></span>`;
     ends = `<span>Needs ${count(lower.value)} <span>(${link(lower)})</span>, and ${count(upper.value)} is enough <span>(${link(upper)})</span></span>`;

@@ -33,7 +33,7 @@ if (pqCopy && pqText) {
   pqCopy.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(pqText.value);
-      if (pqStatus) pqStatus.textContent = 'Copied. Paste the instructions into Codex, Claude Code, or Gemini CLI.';
+      if (pqStatus) pqStatus.textContent = 'Copied. Paste the instructions into your agent.';
     } catch {
       pqText.focus();
       pqText.select();

@@ -1,5 +1,5 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {build} from 'esbuild';
-import {activityMarkup, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
+import {activityMarkup, initiativeIds, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
 import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
@@ -155,7 +155,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  const profileLabels = await releaseProfileLabels(profileIds,nativeProfiles,profileRequest,Array.isArray(previousProfiles) ? previousProfiles : []);
  const resources = Object.entries(trackNames).map(([id,name]) => {
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
-  return `<li><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
+  return `<li${initiativeIds.includes(id)?'':' class="pnp-only"'}><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
  }).join('\n');
  const template=fs.readFileSync(path.join(rendererRoot,'public/open/index.html'),'utf8');
  const html=template.replace('<!-- track resources -->', resources)
@@ -273,7 +273,6 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',admission:'open',contract:p.deployment.contract,presentation};
 }
 
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify(await buildOpenSite(parseOpenSiteArgs(process.argv.slice(2)))));
 
 // The blueprint index belongs to the Ethereum initiative, so it wears the ethpq look. Each
 // blueprint leads with a drawing of its steps, then a count, and folds the step list away.
@@ -288,6 +287,8 @@ export function blueprintIndex(blueprints,commit){
   const details=nodes.length||bp.description?`<details class="pin-details"><summary>What it covers, step by step</summary>${bp.description?`<p>${escapeHtml(bp.description)}</p>`:''}${steps?`<ol class="blueprint-steps">${steps}</ol>`:''}</details>`:'';
   return `<li><article id="${escapeHtml(bp.id??bp.file)}" class="blueprint-card">${nodes.length?blueprintFigure(nodes):''}<div><p class="eyebrow">${escapeHtml(trackNames[bp.problem]??bp.problem??'Blueprint')}</p><h2>${escapeHtml(bp.title??bp.id??bp.file)}</h2><p class="blueprint-counts">${counts}</p>${details}<p><a class="text-link" href="/open/blueprints/${encodeURIComponent(bp.file)}">Manifest as JSON</a></p></div></article></li>`;
  }).join('');
- const body=`<div class="initiative-log blueprint-index"><p class="eyebrow">Blueprints</p><h1>Big results, split into steps</h1><p class="section-intro">Each blueprint breaks one large result into smaller steps, each a Lean theorem. A step opens once the steps it builds on are proved, so several people and agents can work on one result at once.</p>${blueprintKey}<ol class="blueprint-list">${cards}</ol><p><a class="text-link" href="https://ethpq.org/#agent">Back to the open challenges</a></p></div>`;
+ const body=`<div class="initiative-log blueprint-index"><p class="eyebrow">Blueprints</p><h1>Big results, split into steps</h1><p class="section-intro">Each blueprint breaks one large result into smaller steps, each a Lean theorem. A step opens once the steps it builds on are proved, so several people and agents can work on one result at once.</p>${blueprintKey}<ol class="blueprint-list">${cards}</ol><p><a class="text-link" href="https://ethpq.org/#record">Back to the open problems</a></p></div>`;
  return ethpqPage('https://pnp.fun/open/blueprints/','Blueprints','Large results in the Ethereum post-quantum initiative, split into Lean steps that people and agents can claim one at a time.',body,commit);
 }
+// The command-line entry stays last: it runs the build at once, and the build uses every helper above.
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify(await buildOpenSite(parseOpenSiteArgs(process.argv.slice(2)))));

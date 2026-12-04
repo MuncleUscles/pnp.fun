@@ -554,7 +554,7 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 }
 @media (max-width: 560px) {
   .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr); grid-template-areas: "title" "art" "pitch" "numbers"; grid-template-rows: auto; }
-  .initiative-hero > img { width: min(84%, 21rem); margin: .1rem auto .9rem; justify-self: center; }
+  .initiative-hero > img { width: min(100%, 24rem); margin: .1rem auto .9rem; justify-self: center; }
   .initiative-hero .actions .button { width: 100%; }
 }
 
@@ -724,6 +724,18 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 }
 /* The hero drawing is a cut-out with its own torn edge, so it needs no fade at the sides. */
 .theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 917; -webkit-mask-image: none; mask-image: none; }
+/* Wide screens: the drawing takes the larger share, starts level with the headline and runs down
+   to the numbers, which sit on its bottom edge. The headline is sized to fill its narrower column. */
+@media (min-width: 901px) {
+  .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr) minmax(0,1.32fr); grid-template-areas: "title art" "pitch art" "numbers art"; grid-template-rows: auto auto 1fr; column-gap: clamp(.5rem,1.5vw,1.5rem); }
+  .theme-ethpq .initiative-hero > img { align-self: start; }
+  .theme-ethpq .initiative-hero > .initiative-numbers { align-self: end; }
+  /* The text opens up as the drawing grows, so the two columns end together. */
+  .theme-ethpq .want-sub { margin-top: clamp(.7rem,1.4vw,1.4rem); }
+  .theme-ethpq .hero-lede { font-size: clamp(1.1rem,1.75vw,1.5rem); margin: clamp(1rem,1.9vw,1.7rem) 0 clamp(1.3rem,2.5vw,2.2rem); max-width: none; }
+  /* "Your agent." stays on one line and may run a few pixels past its column, into the clear margin of the drawing. */
+  .theme-ethpq .initiative-hero h1.want-headline { font-size: min(14.6cqi, 5.6rem); white-space: nowrap; max-width: none; }
+}
 
 /* The four questions sit two by two: only the right-hand card of a row carries the rule on its
    left, and the second row a rule above it. */

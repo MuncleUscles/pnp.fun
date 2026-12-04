@@ -72,7 +72,7 @@ test('goal text is escaped', () => {
 
 test('the bounds figure shows a settled value, a floor without a ceiling, and a gap', () => {
   const html = boundsFigureMarkup(goals.bounds['keccak-proving']);
-  assert.ok(html.includes('settled at exactly 1,600'));
+  assert.ok(html.includes('exactly 1,600'));
   assert.ok(html.includes('at least 1,602, no ceiling proved yet'));
   assert.ok(html.includes('36,799 gates unaccounted for'));
   assert.ok(html.includes('class="bounds-row focus"><p class="bounds-label"><strong>All 24 rounds</strong>'));
@@ -187,7 +187,7 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq">'));
   assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
   assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-share.jpg"><meta name="twitter:card" content="summary_large_image">'));
-  assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('monkey-ethpq'));
+  assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('ethpq-hero'));
   assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
   // The theme changes colours only where the page opts in.
   const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
