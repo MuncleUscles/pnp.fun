@@ -30,21 +30,21 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const plainTracks = [
   {
    id:'post-quantum-signatures',
-   eyebrow:'1. Sign the block · Does it fit?',
+   eyebrow:'1. Sign & aggregate · Wave 2 Open',
    name:'Post-Quantum Signature Aggregation',
-   summary:'Checking one hash-based signature takes hundreds of hash calls—multiplied across every validator in every block. Fewer hashes per signature means more validators Ethereum can keep. Find sharp verification-cost bounds on the constant-sum signature codes Ethereum is studying.',
+   summary:'After Wave 1 cleared all universal leanXMSS WOTS+C bounds overnight, Wave 2 targets SPHINCS- (C13: 3,704 B, ~127k gas) FORS+C security-size-gas Pareto bounds, k-of-n leanSPHINCS multisig compression, and EIP-8288 union-and-remove mempool aggregation (<25k gas toward ~4k).',
   },
   {
    id:'keccak-proving',
-   eyebrow:'2. Prove the hash faster · Is it fast enough?',
+   eyebrow:'2. Prove the hash & PCS · Wave 2 Open',
    name:'Keccak Proving Optimization',
-   summary:'The Ethereum Foundation recommended Keccak-256 for this stack. Almost all of the proof’s work is proving those hash calls in time for the next block. Narrow the gate-count and batching gap for full 24-round Keccak-f[1600] so proving keeps up with the chain.',
+   summary:'After 9 Wave 1 proofs settled round floors and RMFE cutoffs, Wave 2 opens quantitative circuit ladders across [1,601 .. 38,400] ANDs, settle-or-refute PolyRMFE 16 23 (14 cubic cases left), multi-block pad10*1 keccak256, and EIP-8288 + leanPCS (WHIR over KoalaBear) prover/verifier cost bounds.',
   },
   {
    id:'verified-ethereum',
-   eyebrow:'3. Prove the verifier follows the spec · Can it be trusted?',
+   eyebrow:'3. Verify PQAI & 8288 · Wave 2 Open',
    name:'Verified Ethereum',
-   summary:'When one verifier vouches for thousands of signatures at once, a single bug could accept forged signatures—and two clients reading the bytes differently could split the chain. Prove in Lean that leanVM’s transcript and verifier match the specification before it ships.',
+   summary:'After Wave 1 cleared all leanVM duplex-transcript goals, Wave 2 opens Ethereum’s PQAI & privacy stack: 3-mode forward-compatible leanSPHINCS accounts (EVM → EIP-8504 → EIP-8288), SETCODEFROM EOA retirement, EIP-8141 + FOCIL mempool isolation, k-of-n multisig rotation, and untrusted-builder EIP-8288 + leanPCS privacy pools.',
   },
  ];
  const cards = plainTracks.map(t => `<article><p class="eyebrow">${escape(t.eyebrow)}</p><h3><a href="/#/problems/${t.id}">${escape(t.name)}</a></h3><p>${escape(t.summary)}</p><p class="card-links"><a class="text-link" href="/#/problems/${t.id}">Explore problem &amp; goals</a> · <a class="text-link" href="/#/agent/${t.id}">Give to my agent</a></p></article>`).join('');
