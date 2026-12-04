@@ -1,0 +1,71 @@
+name: Refresh clock
+# GitHub delivers only a few of this repository's scheduled events a day, so the hourly refresh of
+# the site cannot depend on them. One run of this workflow waits behind the wait timer of the
+# refresh-clock environment, which uses no runner. When the timer ends, the run starts the next
+# wait and then the Pages workflow. The schedule below only restarts the chain if it ever stops.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '49 * * * *'
+permissions: {}
+jobs:
+  guard:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      start: ${{ steps.check.outputs.start }}
+      began: ${{ steps.check.outputs.began }}
+    steps:
+      - id: check
+        name: Start a wait only when none is running
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A failed lookup starts a wait: the concurrency group below still keeps one chain.
+          waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/refresh-clock.yml/runs?status=waiting&per_page=20" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)] | length") || waiting=0
+          if [ "$waiting" = 0 ]; then
+            echo start=true >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Another run is already waiting, so this one starts nothing."
+            echo start=false >> "$GITHUB_OUTPUT"
+          fi
+          echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
+  tick:
+    needs: guard
+    if: needs.guard.outputs.start == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: refresh-clock
+    concurrency:
+      group: refresh-clock
+      cancel-in-progress: false
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next wait, then refresh the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_BEGAN: ${{ needs.guard.outputs.began }}
+        run: |
+          # Without its wait timer the environment would let this workflow start itself in a
+          # tight loop, so a run that was not held for at least 50 minutes starts nothing.
+          if [ $(( $(date +%s) - WAIT_BEGAN )) -lt 3000 ]; then
+            echo "::error::The refresh-clock environment did not hold this run for its wait timer. The clock stops here."
+            exit 1
+          fi
+          start() {
+            for pause in 0 20 60; do
+              sleep "$pause"
+              if gh workflow run "$1" --repo "$GITHUB_REPOSITORY" --ref main; then return 0; fi
+            done
+            echo "::error::Could not start $1."
+            return 1
+          }
+          failed=0
+          start refresh-clock.yml || failed=1
+          start pages.yml || failed=1
+          exit "$failed"
