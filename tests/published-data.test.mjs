@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {loadPublishedData,PublishedDataUnavailable} from '../scripts/published-data.mjs';
+import {loadPublishedData,PublishedDataUnavailable,MAX_AGE} from '../scripts/published-data.mjs';
 import {fetchLastDeploy,lastPublishStarted,publishedNames,run} from '../github/fetch-last-deploy.mjs';
 import {readTrackFeed,readTrackPage,otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {initiativeIds} from '../public/open/initiative-activity.mjs';
@@ -23,7 +23,7 @@ function site(t,change=files=>files){
   'problem.json':{descriptor:problem.descriptor,deployment:problem.deployment,policyHash:problem.policyHash,policy:problem.policy,preview:false,
    presentation:{commit:'c'.repeat(40)},trackActivity:Object.fromEntries(trackIds.map(id=>[id,feed(id)])),trackProblems,
    profileLabels:[{id:'1',login:'ape'}],githubAccounts:{contract:'0x'+'4'.repeat(40)},federation:true},
-  'ledger-snapshot.json':{records:[]},
+  'ledger-snapshot.json':{records:[],completedAt:checkedAt},
   'github-accounts-snapshot.json':{accounts:[]},
   'federation-snapshot.json':{accounts:{rows:[]}},
   'contribution-archive.json':{version:1,tracks:{'p-vs-np':{...deployments['p-vs-np'],checkedAt,rows:[]}}},
@@ -38,7 +38,8 @@ function site(t,change=files=>files){
  }
  return directory;
 }
-const load=(directory,overrides={})=>loadPublishedData({directory,problem,githubAccounts:{contract:'0x'+'4'.repeat(40)},federation:true,trackIds,trackProblems,validators:pass,...overrides});
+const now=Date.parse(checkedAt)+30*60*1000;
+const load=(directory,overrides={})=>loadPublishedData({directory,problem,githubAccounts:{contract:'0x'+'4'.repeat(40)},federation:true,trackIds,trackProblems,validators:pass,now,...overrides});
 const without=name=>files=>({...files,[name]:undefined});
 const edit=(name,change)=>files=>({...files,[name]:change(structuredClone(files[name]))});
 
@@ -80,6 +81,15 @@ test('data captured for another configuration, or incomplete data, is refused',t
  refused(files=>files,/^ledger-snapshot\.json no longer matches this release: deployment or source pin mismatch$/,failing('ledger'));
  refused(files=>files,/^github-accounts-snapshot\.json no longer matches/,failing('accounts'));
  refused(files=>files,/^federation-snapshot\.json no longer matches/,failing('federation'));
+});
+
+test('a push republishes only recent data, and reads the ledgers once the last read is over an hour old',t=>{
+ const directory=site(t),at=Date.parse(checkedAt);
+ assert.equal(MAX_AGE,60*60*1000);
+ assert.ok(load(directory,{now:at+MAX_AGE}));
+ for(const overrides of [{now:at+MAX_AGE+1},{now:at+24*MAX_AGE},{now:at+1000,maxAge:999}])
+  assert.throws(()=>load(directory,overrides),error=>error instanceof PublishedDataUnavailable&&/last ledger read is more than an hour old/.test(error.message));
+ assert.throws(()=>load(site(t,edit('ledger-snapshot.json',snapshot=>({...snapshot,completedAt:'not a date'})))),/more than an hour old/);
 });
 
 test('the real snapshot checks run by default',t=>{
