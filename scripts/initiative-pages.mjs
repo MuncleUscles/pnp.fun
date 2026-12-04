@@ -71,7 +71,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    short:'Post-Quantum Signatures',
    line:'Smaller hash-based signatures, and more of them inside one proof.',
    question:'How small and cheap to verify can Ethereum’s hash-based signatures get, and how many fit inside one proof?',
-   summary:'With the leanXMSS WOTS+C bounds cleared (pr-97..pr-102) and pr-109 plus pr-111 delivered (3,288 B / 436 hashes beating SPHINCS- C13), the open work targets Challenge III-C’s < 3,000 B signature Pareto ladder (or sharp impossibility floor), k-of-n leanSPHINCS multisig compression, and EIP-8288 union-and-remove aggregation.',
+   summary:'A signature under 3,000 bytes, down from 3,288 today, or a proof that it cannot be done.',
   },
   {
    id:'keccak-proving',
@@ -80,7 +80,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    short:'Keccak Optimization',
    line:'Make Ethereum’s hash cheaper to prove.',
    question:'How cheaply can a proof system show that a Keccak hash was computed correctly?',
-   summary:'After pr-24 settled d*(16) = 24, pr-29 pushed the 2-round lower bound to 1,602 ANDs, and pr-31 proved multi-block pad10*1 keccak256, the open work is Challenge I across < 38,400 AND 24-round upper bounds, >= 3-round super-1,602 lower bounds, exact d*(32) width closure [33..53], and >= 128-bit KoalaBear^5 GKR/sumcheck.',
+   summary:'A full 24-round Keccak circuit with fewer than 38,400 AND gates, and a higher proven minimum for three rounds or more.',
   },
   {
    id:'verified-ethereum',
@@ -89,7 +89,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    short:'Verified Ethereum',
    line:'Check in Lean that the new designs do what their specifications say.',
    question:'Do the proposed post-quantum account and proof-verification designs do what their specifications say?',
-   summary:'Strictly targeting pinned leanVM@d3228718 & EthLib@212d502f conformance (no unanchored toy models): arbitrary-depth NodeStatement <-> EIP-8288 DepClaim96 DEPS_HASH conformance, 3-mode leanSPHINCS account equivalence, SETCODEFROM retirement, EIP-8141 + FOCIL non-interference, and PQ privacy pools.',
+   summary:'Lean proofs that the proof-aggregation tree, the hash-based accounts and the privacy pool match their specifications, checked against the real leanVM code.',
   },
   {
    id:'pq-evm-blueprints',
@@ -98,7 +98,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    short:'On-Chain Blueprints',
    line:'Fit a full-strength verifier on chain, and prove it holds against a quantum attacker.',
    question:'Can a batch verifier with full 128-bit security run on Ethereum for 1.5 million gas, down from 6.6 million, and do the signatures hold against a quantum attacker?',
-   summary:'Policy v7 (EthLib, QuantumFoundations, VCVio, PolyFun) + PnpTrunk checkpoints: drive >= 128-bit EVM batch verification from 6,644,467 gas (MCA-128, 128.22 bits, B* = 266) and 10,759,524 gas (Johnson-128, 128.61 bits, B* = 431) down to <= 1,500,000 gas (B* <= 64), prove QROM security of leanXMSS/leanSPHINCS, and refine the 4,814 B Yul wallet & < 25k-gas PqPrivacyPool8288.',
+   summary:'Cut the on-chain verifier from 6,644,467 gas to 1,500,000 or less, and prove the signatures secure against a quantum attacker.',
   },
  ];
  const cards = plainTracks.map(t => `<article id="track-${t.id}"><p class="eyebrow">${escape(t.eyebrow)}</p><h3><a href="/#/problems/${t.id}">${escape(t.name)}</a></h3><p class="track-question">${escape(t.question)}</p><p class="track-now"><strong>Open now.</strong> ${escape(t.summary)}</p><p class="card-links"><a class="text-link" href="/#/problems/${t.id}">Explore problem &amp; goals</a> · <a class="text-link" href="/#/agent/${t.id}">Give to my agent</a></p></article>`).join('');
