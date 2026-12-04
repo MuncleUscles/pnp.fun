@@ -244,8 +244,37 @@
   text-wrap: balance;
 }
 .initiative-promo .pq-headline { font-size: clamp(1.7rem, 7cqi, 3.1rem); text-decoration: none; }
-/* The headline is set in the face's real proportions and wraps where it needs to. */
-.pq-line, .pq-line > span { display: inline; }
+/* On the home page's card the headline is set in the face's real proportions. */
+.initiative-promo .pq-line, .initiative-promo .pq-line > span { display: inline; }
+/* The hero headline runs out of room as it goes: each phrase is set narrower than the one before
+   at the same cap height, like a sign painted without measuring first. A phrase never breaks
+   inside, and a line that does not fit in a wider fallback face wraps instead of overflowing. */
+.initiative-hero h1.pq-headline { font-size: min(14cqi, 4.4rem); line-height: 1.06; text-wrap: wrap; }
+.initiative-hero .pq-line { display: inline; }
+.initiative-hero .pq-line > span {
+  --width: 1;
+  display: inline-block;
+  white-space: nowrap;
+  font-size: calc(1em * var(--width));
+  transform: scaleY(calc(1 / var(--width)));
+  transform-origin: left .83em;
+}
+/* Narrow column: three lines, the first at full width. */
+.initiative-hero .pq-line:first-child > :first-child { display: block; width: fit-content; }
+.initiative-hero .pq-line:first-child > :last-child { --width: .76; }
+.initiative-hero .pq-line:last-child > :first-child { --width: .64; }
+.initiative-hero .pq-line:last-child > :nth-child(2) { --width: .59; }
+.initiative-hero .pq-line:last-child > :last-child { --width: .43; }
+/* Wide column: two lines, and the second holds twice the letters of the first. */
+@container (min-width: 34rem) {
+  .initiative-hero h1.pq-headline { font-size: min(9.1cqi, 5.4rem); }
+  .initiative-hero .pq-line { display: block; }
+  .initiative-hero .pq-line:first-child > :first-child { display: inline-block; }
+  .initiative-hero .pq-line:first-child > :last-child { --width: 1; }
+  .initiative-hero .pq-line:last-child > :first-child { --width: .7; }
+  .initiative-hero .pq-line:last-child > :nth-child(2) { --width: .55; }
+  .initiative-hero .pq-line:last-child > :last-child { --width: .39; }
+}
 .tracks-bridge { max-width: 56rem; margin-bottom: 1.75rem; color: var(--cream); }
 
 .initiative-promo { margin-top: 1.1rem; }
@@ -457,3 +486,97 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .check-lists li { padding: .75rem 0; border-top: 1px solid var(--rule); font-size: .94rem; line-height: 1.55; color: var(--muted); }
 .check-links { display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; margin: 1.4rem 0 0; }
 @media (max-width: 760px) { .check-lists { grid-template-columns: minmax(0,1fr); } }
+
+/* ethpq.org: the initiative's own palette. Indigo replaces rust; the ivory engraving and the
+   near-black ground stay. Everything here is scoped to the theme, so pnp.fun is unchanged. */
+:root.theme-ethpq {
+  --ink: #201f1c; --paper: #ead9b5; --rust: #5267b5; --rust-deep: #3f5196; --light: #a3b5e5;
+  --muted: #c2b8a2; --rule: rgba(234,217,181,.24);
+}
+.theme-ethpq .initiative-page .eyebrow, .theme-ethpq .run-on { color: var(--light); }
+.theme-ethpq .initiative-tracks .track-now strong, .theme-ethpq .goal-mark.refuted { color: var(--light); }
+.theme-ethpq .button:hover { background: var(--rust-deep); border-color: var(--rust-deep); }
+.theme-ethpq .agent-card .eyebrow, .theme-ethpq .agent-card a:hover { color: var(--rust-deep); }
+/* The engraving carries more detail than the atom did, so it gets more of the hero. */
+@media (min-width: 901px) { .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); } }
+
+/* The four tracks at a glance, straight under the hero: a drawing, a name and one line each.
+   Each tile leads to that track's question further down. */
+.track-strip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin-top: clamp(1.75rem,4vw,3.25rem); border-block: 1px solid var(--rule); }
+.track-strip > a { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; padding: 1.6rem 1.5rem 1.7rem; text-decoration: none; color: var(--paper); border-left: 1px solid var(--rule); }
+.track-strip > a:first-of-type { padding-left: 0; border-left: 0; }
+.track-strip > a:last-of-type { padding-right: 0; }
+.track-strip > a > svg { width: 4.75rem; height: 4.75rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
+.track-strip strong { display: block; font: 600 1.3rem/1.2 var(--serif); color: var(--cream); margin-bottom: .4rem; text-wrap: balance; }
+.track-strip span span { display: block; font-size: .9rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.track-strip > a:hover strong, .track-strip > a:focus-visible strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
+.track-hatches { position: absolute; }
+.initiative-tracks article { scroll-margin-top: 1.25rem; }
+@media (max-width: 1100px) {
+  .track-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .track-strip > a { grid-template-columns: 4rem minmax(0,1fr); padding: 1.4rem 1.4rem 1.4rem 0; border-left: 0; }
+  .track-strip > a:nth-of-type(even) { padding-left: 1.4rem; padding-right: 0; border-left: 1px solid var(--rule); }
+  .track-strip > a:nth-of-type(n+3) { border-top: 1px solid var(--rule); }
+  .track-strip > a > svg { width: 4rem; height: 4rem; }
+}
+@media (max-width: 600px) {
+  .track-strip { grid-template-columns: 1fr; }
+  .track-strip > a, .track-strip > a:nth-of-type(even) { grid-template-columns: 3.25rem minmax(0,1fr); padding: 1.1rem 0; border-left: 0; }
+  .track-strip > a + a { border-top: 1px solid var(--rule); }
+  .track-strip > a > svg { width: 3.25rem; height: 3.25rem; }
+}
+
+/* Hero layout, in three arrangements. Wide: title, pitch and numbers beside the illustration,
+   centred against it by the two spare rows. Middle widths: the title runs the full width and the
+   illustration sits beside the pitch. Phones: the illustration comes straight after the title. */
+.initiative-hero { grid-template-areas: ". art" "title art" "pitch art" "numbers art" ". art"; grid-template-rows: 1fr auto auto auto 1fr; column-gap: clamp(1.5rem,3vw,3rem); row-gap: 0; align-items: start; }
+.hero-title { grid-area: title; }
+.hero-pitch { grid-area: pitch; }
+.initiative-hero > .initiative-numbers { grid-area: numbers; }
+.initiative-hero > img { grid-area: art; align-self: center; }
+.initiative-hero .actions { gap: .9rem 1.6rem; }
+@media (max-width: 900px) {
+  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); grid-template-areas: "title title" "pitch art" "numbers numbers"; grid-template-rows: auto; }
+  .initiative-hero > img { width: 100%; margin: 0; }
+  .initiative-hero > .initiative-numbers { margin-top: .4rem; }
+}
+@media (max-width: 560px) {
+  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr); grid-template-areas: "title" "art" "pitch" "numbers"; }
+  .initiative-hero > img { width: min(84%, 21rem); margin: .1rem auto .9rem; justify-self: center; }
+  .initiative-hero .actions .button { width: 100%; }
+}
+
+/* What is open now: one dashed square per Wave 3 problem, in the board's own manner. */
+.open-board { margin-top: clamp(2rem,4vw,3rem); }
+.open-board > h3 { font: 500 clamp(1.5rem,2.6vw,2.1rem)/1.15 var(--serif); margin: 0 0 .5rem; }
+.open-board > .section-intro { margin: 0 0 1.2rem; }
+@media (min-width: 1101px) {
+  .open-tracks { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .open-tracks .goal-track { padding-right: 1.3rem; }
+  .open-tracks .goal-track + .goal-track { padding-left: 1.3rem; }
+}
+.open-tracks h4 { font: 500 1.02rem/1.3 var(--serif); margin: 0 0 .9rem; text-wrap: pretty; }
+.open-tracks .goal-tally span a { color: inherit; }
+.open-board .goal-cell.open { border-color: var(--paper); }
+.theme-ethpq .open-board .goal-cell.open { border-color: var(--light); }
+.open-board .goal-cell.open:hover, .open-board .goal-cell.open:focus-visible { background: rgba(234,217,181,.12); }
+@media (hover: hover) { .open-tracks .goal-tiers::after { content: 'Point at a square to read its problem.'; } }
+@media (max-width: 1100px) and (min-width: 861px) {
+  .open-tracks { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .open-tracks .goal-track:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .open-tracks .goal-track:nth-child(even) { border-left: 1px solid var(--rule); padding-left: 1.7rem; }
+  .open-tracks .goal-track:nth-child(n+3) { border-top: 1px solid var(--rule); }
+}
+
+/* The hero says what this is in two sentences; the first is the one to read. */
+.hero-lede { font-size: clamp(1.1rem,1.6vw,1.3rem); line-height: 1.5; color: var(--cream); max-width: 34rem; margin: .2rem 0 .7rem; text-wrap: pretty; }
+.initiative-hero .hero-pitch .section-intro { margin: 0 0 .5rem; max-width: 34rem; }
+.hero-note { margin: 0 0 1.1rem; }
+
+/* The source line under the hero numbers is not shown there; its <time> stays in the markup,
+   because the live refresh reads it to tell a newer count from an older one. */
+.initiative-hero .initiative-numbers p { display: none; }
+.open-board { margin-top: 1.4rem; }
+.settled-board { margin-top: clamp(2.5rem,5vw,4rem); }
+.settled-board > h3 { font: 500 clamp(1.5rem,2.6vw,2.1rem)/1.15 var(--serif); margin: 0 0 .5rem; }
+.settled-board > .section-intro { margin: 0 0 .4rem; max-width: 46rem; }

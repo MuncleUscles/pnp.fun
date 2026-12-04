@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import goals from '../public/open/research-goals.json' with {type:'json'};
-import {creditedRecords, goalTally, goalBoardMarkup, boundsFigureMarkup} from '../public/open/research-figures.mjs';
+import bounties from '../public/open/bounties.json' with {type:'json'};
+import {creditedRecords, goalTally, goalBoardMarkup, openProblems, openBoardMarkup, boundsFigureMarkup} from '../public/open/research-figures.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 import {siteLinks, siteUrl} from '../public/open/initiative-origin.mjs';
 
@@ -45,7 +46,7 @@ test('only credited records are found, by track and pull request', () => {
 test('the board counts proofs, refutations and open goals', () => {
   assert.deepEqual(goalTally(keccak.goals), {proved:8, refuted:1, open:1, settled:9, total:10});
   const html = goalBoardMarkup(goals);
-  assert.ok(html.includes('<strong>9 of 10</strong> goals settled <span>8 proofs, 1 refutation, 1 open</span>'));
+  assert.ok(html.includes('<strong>9</strong> settled <span>8 proofs, 1 refutation, 1 open</span>'));
   assert.equal(html.match(/class="goal-cell refuted" href/g).length, 2);
   assert.equal(html.match(/class="goal-cell open" href/g).length, 1);
   assert.ok(html.includes('4 Dec 2026'));
@@ -83,12 +84,13 @@ test('the bounds figure shows a settled value, a floor without a ceiling, and a 
   assert.equal(boundsFigureMarkup({rows:[]}), '');
 });
 
-test('the Ethereum page publishes the record between the questions and the agent prompt', () => {
+test('the Ethereum page goes from the record and its figures down to the bounty terms', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-figures-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, creditedRecords([{track:'verified-ethereum', id:'pr-9-x-y', status:'credited'}]));
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const at = text => { const i = html.indexOf(text); assert.ok(i > 0, text); return i; };
-  assert.ok(at('id="tracks"') < at('id="record"') && at('id="record"') < at('id="checks"') && at('id="checks"') < at('id="agent"'));
+  const order = ['record', 'checks', 'tracks', 'bounties', 'agent', 'progress'].map(id => at('id="' + id + '"'));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
   assert.ok(html.includes('href="https://pnp.fun/#/contributions/verified-ethereum/pr-9-x-y"'));
   assert.ok(html.includes('<details class="pin-details" id="pins">'));
@@ -108,7 +110,7 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.ok(html.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc123">'));
   assert.ok(html.includes('<script type="module" src="https://pnp.fun/initiative.js?v=abc123">'));
   assert.ok(html.includes('href="https://pnp.fun/#/agent/keccak-proving"'));
-  assert.ok(html.includes('href="#tracks"') && html.includes('href="#agent"'));
+  assert.ok(html.includes('id="bounties"') && html.includes('href="#agent"'));
   assert.equal(/(href|src)="\/(?!\/)/.test(html), false);
   // ethpq.org is the page's address now: pnp.fun/ethereum-pq/ only sends visitors there.
   assert.ok(fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8').includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
@@ -126,7 +128,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(stub.includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
   assert.ok(stub.includes("location.replace('https://ethpq.org/'+location.hash)"));
   // A link shared before the move still gets its preview card.
-  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/monkey-post-quantum-signatures-800.webp">'));
+  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/monkey-ethpq-800.webp">'));
   assert.ok(stub.includes('<meta property="og:url" content="https://ethpq.org/">') && stub.includes('<meta property="og:title" content="Apes together migrate'));
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
@@ -176,4 +178,82 @@ test('an older activity reading never replaces a newer one on the page', async (
   assert.equal(supersedes('2026-12-04T17:00:00Z', '2026-12-04T16:12:08.868Z'), true);
   assert.equal(supersedes('2026-12-04T15:33:08.903Z', '2026-12-04T16:12:08.868Z'), false);
   assert.equal(supersedes('not a date', '2026-12-04T16:12:08.868Z'), false);
+});
+
+test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its own', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-theme-'));
+  publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined, {redirected:false});
+  const ethpq = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
+  const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
+  assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq">'));
+  assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/monkey-ethpq-800.webp"'));
+  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/monkey-ethpq-800.webp">'));
+  assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('monkey-ethpq'));
+  assert.ok(fs.statSync(new URL('../public/open/assets/monkey-ethpq-800.webp', import.meta.url)).size > 10_000);
+  // The theme changes colours only where the page opts in.
+  const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes(':root.theme-ethpq {') && css.includes('--rust: #5267b5'));
+  assert.equal(css.match(/^:root\{[^}]*--rust:#c94d20/m)?.length, 1);
+  fs.rmSync(out, {recursive:true, force:true});
+});
+
+test('the hero headline keeps each phrase whole so the squeeze can narrow it', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-headline-'));
+  publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
+  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
+  const headline = /<h1 class="pq-headline">(.*?)<\/h1>/.exec(html)[1];
+  assert.deepEqual([...headline.matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]),
+    ['Apes together', 'migrate', 'Ethereum to', 'post-quantum', 'cryptography.']);
+  assert.equal(headline.replace(/<[^>]+>/g, ''), 'Apes together migrate Ethereum to post-quantum cryptography.');
+  fs.rmSync(out, {recursive:true, force:true});
+});
+
+test('the track strip under the hero has one drawn tile per track, each leading to its question', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-strip-'));
+  publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
+  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
+  const strip = /<nav class="track-strip"[^>]*>(.*?)<\/nav>/.exec(html)[1];
+  const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
+  assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints']);
+  for (const [, target, drawing, name, line] of tiles) {
+    assert.ok(html.includes('<article id="' + target + '">'), target);
+    assert.ok(drawing.includes('<path ') && !drawing.includes('undefined') && !drawing.includes('NaN'), name);
+    assert.ok(line.length > 20 && line.endsWith('.'), name);
+  }
+  // The hatching the drawings point at is defined once, on the page itself.
+  for (const id of ['pq-hatch', 'pq-dense']) assert.equal(html.split('<pattern id="' + id + '"').length, 2, id);
+  assert.ok(html.indexOf('class="track-strip"') < html.indexOf('id="record"'));
+  fs.rmSync(out, {recursive:true, force:true});
+});
+
+test('the record shows the open Wave 3 problems, one dashed square for each in bounties.json', () => {
+  const challenges = openProblems(bounties);
+  const published = bounties.challenges.reduce((sum, challenge) => sum + challenge.subPools.length, 0);
+  assert.equal(challenges.reduce((sum, challenge) => sum + challenge.problems.length, 0), published);
+  assert.ok(published >= 10);
+  const html = openBoardMarkup(bounties, {base:'/'});
+  assert.equal(html.split('class="goal-cell open"').length - 1, published);
+  assert.ok(html.includes('Open now: ' + published + ' problems in ' + bounties.challenges.length + ' Wave 3 challenges'));
+  assert.ok(html.includes('href="/#/problems/keccak-proving"') && html.includes('href="/#/problems/pq-evm-blueprints"'));
+  for (const challenge of bounties.challenges) for (const pool of challenge.subPools) assert.ok(html.includes('<code>' + pool.id + '</code>'), pool.id);
+  // Titles come from a data file, so they are escaped; and no file means no block, not an empty one.
+  assert.ok(openBoardMarkup({challenges:[{number:1, title:'<b>', repositories:['x/y'], subPools:[{id:'A', title:'a < b & "c"'}]}]}).includes('a &lt; b &amp; &quot;c&quot;'));
+  assert.equal(openBoardMarkup(undefined), '');
+  assert.equal(openBoardMarkup({challenges:[{number:1, title:'t', subPools:[]}]}), '');
+});
+
+test('the hero offers one action, and the page says what is open before what is settled', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-hero-'));
+  publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
+  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
+  const actions = /<div class="actions">(.*?)<\/div>/.exec(html.slice(html.indexOf('class="hero-pitch"')))[1];
+  assert.equal(actions.split('<a ').length - 1, 1);
+  assert.ok(actions.includes('class="button" href="#agent"'));
+  const at = text => { const i = html.indexOf(text); assert.ok(i > 0, text); return i; };
+  assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/monkey-ethpq-800.webp"') && at('<img src=') < at('class="hero-pitch"'));
+  assert.ok(at('class="open-board"') < at('class="goal-board"') && at('class="goal-board"') < at('class="bounds-figure"'));
+  // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
+  assert.ok(html.includes('Settled so far: 17 of the 18 opening goals') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(!html.includes('co-sponsor') && !html.includes('Co-Sponsorship'));
+  fs.rmSync(out, {recursive:true, force:true});
 });

@@ -65,12 +65,10 @@ function trackBoard(track, lookup, base) {
   const groups = tiers.map(tier => [tier, track.goals.filter(goal => goal.tier === tier)]).filter(([, goals]) => goals.length);
   const cells = groups.map(([tier, goals]) =>
     `<li class="goal-tier"><ol class="goal-cells">${goals.map(goal => cell(track, goal, lookup, base)).join('')}</ol><span class="goal-tier-name">${tier}</span></li>`).join('');
-  const next = track.openDirections
-    ? `<p class="goal-next"><a class="text-link" href="${base}#/problems/${escape(track.id)}">${plural(track.openDirections, 'direction')} open now</a></p>` : '';
   return `<article class="goal-track"><h3><a href="${base}#/problems/${escape(track.id)}">${escape(track.name)}</a></h3>
-<p class="goal-tally"><strong>${tally.settled} of ${tally.total}</strong> goals settled <span>${tallyText(tally)}</span></p>
+<p class="goal-tally"><strong>${tally.settled}</strong> settled <span>${tallyText(tally)}</span></p>
 <ol class="goal-tiers">${cells}</ol>
-<details class="goal-list"><summary>Read the ${plural(tally.total, 'goal')}</summary><ul>${track.goals.map(goal => listed(track, goal, lookup, base)).join('')}</ul></details>${next}</article>`;
+<details class="goal-list"><summary>Read the ${plural(tally.total, 'goal')}</summary><ul>${track.goals.map(goal => listed(track, goal, lookup, base)).join('')}</ul></details></article>`;
 }
 
 const legend = `<ul class="goal-legend"><li><span class="goal-cell proved"></span>Proved</li><li><span class="goal-cell refuted">¬</span>Refuted: the opposite was proved</li><li><span class="goal-cell open"></span>Open</li></ul>`;
@@ -80,6 +78,41 @@ export function goalBoardMarkup(data, {lookup, base = ''} = {}) {
   const as = new Date(data.transcribed + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
   return `<div class="goal-board">${legend}<div class="goal-tracks">${data.tracks.map(track => trackBoard(track, lookup, base)).join('')}</div>
 <p class="fine goal-note">Each square is one goal stated in Lean before anyone had settled it. Goals as listed in each track’s README on ${as}; follow a square to the proof that settled it.</p></div>`;
+}
+
+// What is open now. The opening goals are nearly all settled, so on their own they read as if the
+// work were done; the open work is the Wave 3 challenges, which the site publishes as
+// bounties.json. One dashed square per problem in that file, grouped by challenge.
+export function openProblems(bounties) {
+  return (Array.isArray(bounties?.challenges) ? bounties.challenges : []).map(challenge => ({
+    number: challenge.number,
+    title: challenge.title,
+    tracks: (challenge.repositories ?? []).map(name => String(name).split('/').pop()),
+    problems: (challenge.subPools ?? []).filter(pool => typeof pool?.id === 'string' && typeof pool?.title === 'string'),
+  })).filter(challenge => challenge.problems.length);
+}
+
+const roman = n => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n - 1] ?? String(n);
+
+export function openBoardMarkup(bounties, {base = '', terms = '#bounties'} = {}) {
+  const challenges = openProblems(bounties);
+  if (!challenges.length) return '';
+  const total = challenges.reduce((sum, challenge) => sum + challenge.problems.length, 0);
+  const column = challenge => {
+    const cells = challenge.problems.map(problem =>
+      `<li><a class="goal-cell open" href="${escape(terms)}" aria-label="${escape(problem.id + ', open: ' + problem.title)}"></a><span class="goal-tip" aria-hidden="true"><strong>Open · ${escape(problem.id)}</strong> ${escape(problem.title)}</span></li>`).join('');
+    const list = challenge.problems.map(problem =>
+      `<li><span class="goal-mark open">Open</span><span class="goal-plain">${escape(problem.title)}</span><span class="goal-source"><code>${escape(problem.id)}</code></span></li>`).join('');
+    const tracks = challenge.tracks.map(track => `<a href="${base}#/problems/${escape(track)}">${escape(track)}</a>`).join(', ');
+    return `<article class="goal-track"><h4>Challenge ${roman(challenge.number)}: ${escape(challenge.title)}</h4>
+<p class="goal-tally"><strong>${challenge.problems.length}</strong> open <span>Worked on in ${tracks}</span></p>
+<ol class="goal-tiers"><li class="goal-tier"><ol class="goal-cells">${cells}</ol></li></ol>
+<details class="goal-list"><summary>Read the ${plural(challenge.problems.length, 'problem')}</summary><ul>${list}</ul></details></article>`;
+  };
+  return `<div class="open-board"><h3>Open now: ${plural(total, 'problem')} in ${plural(challenges.length, 'Wave 3 challenge')}</h3>
+<p class="section-intro">Records to beat and proofs nobody has yet.</p>
+<div class="goal-tracks open-tracks">${challenges.map(column).join('')}</div>
+<p class="fine goal-note">Each dashed square is one open problem from the Wave 3 challenge list. <a href="${escape(terms)}">Read the terms</a>.</p></div>`;
 }
 
 // One row of the bounds figure: what is ruled out, what is known to be enough, and what is still unknown.
