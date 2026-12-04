@@ -127,7 +127,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(stub.includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
   assert.ok(stub.includes("location.replace('https://ethpq.org/'+location.hash)"));
   // A link shared before the move still gets its preview card.
-  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/monkey-ethpq-800.webp">'));
+  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-hero.webp">'));
   assert.ok(stub.includes('<meta property="og:url" content="https://ethpq.org/">') && stub.includes('<meta property="og:title" content="Apes together migrate'));
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
@@ -185,10 +185,10 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   const ethpq = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq">'));
-  assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/monkey-ethpq-800.webp"'));
-  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/monkey-ethpq-800.webp">'));
+  assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
+  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-hero.webp">'));
   assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('monkey-ethpq'));
-  assert.ok(fs.statSync(new URL('../public/open/assets/monkey-ethpq-800.webp', import.meta.url)).size > 10_000);
+  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
   // The theme changes colours only where the page opts in.
   const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
   assert.ok(css.includes(':root.theme-ethpq {') && css.includes('--rust: #5267b5'));
@@ -200,27 +200,27 @@ test('the hero headline keeps each phrase whole so the squeeze can narrow it', (
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-headline-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
-  const headline = /<h1 class="pq-headline">(.*?)<\/h1>/.exec(html)[1];
+  // The hero's own line is the recruiting one; the squeezed motto follows it as a paragraph.
+  assert.ok(html.includes('<h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p>'));
+  const headline = /<p class="pq-headline">(.*?)<\/p>/.exec(html)[1];
   assert.deepEqual([...headline.matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]),
     ['Apes together', 'migrate', 'Ethereum to', 'post-quantum', 'cryptography.']);
   assert.equal(headline.replace(/<[^>]+>/g, ''), 'Apes together migrate Ethereum to post-quantum cryptography.');
   fs.rmSync(out, {recursive:true, force:true});
 });
 
-test('the track strip under the hero has one drawn tile per track, each leading to its question', () => {
+test('the track strip under the hero has one illustrated tile per track, each leading to its question', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-strip-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const strip = /<nav class="track-strip"[^>]*>(.*?)<\/nav>/.exec(html)[1];
-  const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
+  const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><img src="https:\/\/pnp\.fun\/assets\/(ethpq-spot-[a-z-]+\.webp)" width="\d+" height="\d+" alt="" loading="lazy"><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
   assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints']);
   for (const [, target, drawing, name, line] of tiles) {
     assert.ok(html.includes('<article id="' + target + '">'), target);
-    assert.ok(drawing.includes('<path ') && !drawing.includes('undefined') && !drawing.includes('NaN'), name);
+    assert.ok(fs.existsSync(new URL('../public/open/assets/' + drawing, import.meta.url)) && drawing === 'ethpq-spot-' + target.slice(6) + '.webp', name);
     assert.ok(line.length > 20 && line.endsWith('.'), name);
   }
-  // The hatching the drawings point at is defined once, on the page itself.
-  for (const id of ['pq-hatch', 'pq-dense']) assert.equal(html.split('<pattern id="' + id + '"').length, 2, id);
   assert.ok(html.indexOf('class="track-strip"') < html.indexOf('id="record"'));
   fs.rmSync(out, {recursive:true, force:true});
 });
@@ -273,7 +273,7 @@ test('the hero offers one action, and the page says what is open before what is 
   assert.equal(actions.split('<a ').length - 1, 1);
   assert.ok(actions.includes('class="button" href="#agent"'));
   const at = text => { const i = html.indexOf(text); assert.ok(i > 0, text); return i; };
-  assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/monkey-ethpq-800.webp"') && at('<img src=') < at('class="hero-pitch"'));
+  assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/ethpq-hero.webp"') && at('<img src=') < at('class="hero-pitch"'));
   assert.ok(at('class="open-board"') < at('class="goal-board"') && at('class="goal-board"') < at('class="bounds-figure"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
   assert.ok(html.includes('<h3>Settled: 17 problems</h3>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));

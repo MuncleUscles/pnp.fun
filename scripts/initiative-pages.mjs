@@ -34,13 +34,13 @@ export const initiativeHeadline = headlineLines.map(words =>
 ).join(' ');
 
 const consensus = 'https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy';
-const pnpSite = {name:'pnp.fun', lockup:'<a class="wordmark" href="/">pnp.fun</a>', illustration,
+const pnpSite = {name:'pnp.fun', lockup:'<a class="wordmark" href="/">pnp.fun</a>', illustration, art:[800, 800], icon:'<link rel="icon" href="/favicon.svg">',
   alt:'The pnp.fun monkey researcher studying a glowing atom'};
 // ethpq.org wears the initiative's own palette and illustration; style.css scopes both to this theme.
 const ethpqLockup = home => '<div class="lockup"><a class="wordmark" href="'+home+'">ethpq</a><a class="run-on" href="/">run on pnp.fun</a></div>';
 const ethpqSite = {name:'ethpq — run on pnp.fun', lockup:ethpqLockup('./'),
-  theme:'ethpq', illustration:'/assets/monkey-ethpq-800.webp',
-  alt:'The pnp.fun monkey researcher holding up a glowing Ethereum diamond above a tree of hashes'};
+  theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1120, 846], icon:'<link rel="icon" href="/assets/ethpq-icon.png" type="image/png">',
+  alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him'};
 // Initiative pages served from pnp.fun keep the ethpq look; their wordmark goes back to ethpq.org.
 const ethpqOnPnp = {...ethpqSite, lockup:ethpqLockup('https://ethpq.org/')};
 
@@ -48,7 +48,7 @@ function page(canonical, title, description, body, commit, site = pnpSite) {
  return `<!doctype html><html lang="en"${site.theme ? ' class="theme-'+site.theme+'"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)} · ${site.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${canonical}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="${site.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${root}${site.illustration}"><meta name="twitter:card" content="summary">
-<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
+${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
 <a class="skip" href="#main">Skip to research</a><header class="initiative-header">${site.lockup}<nav aria-label="Research navigation"><a href="/#/problems">Research</a><a href="/changelog/">Changelog</a></nav></header>
 <main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works?track=ethereum-pq">How research credit works</a></footer></body></html>`;
 }
@@ -100,24 +100,9 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   },
  ];
  const cards = plainTracks.map(t => `<article id="track-${t.id}"><p class="eyebrow">${escape(t.eyebrow)}</p><h3><a href="/#/problems/${t.id}">${escape(t.name)}</a></h3><p class="track-question">${escape(t.question)}</p><p class="track-now"><strong>Open now.</strong> ${escape(t.summary)}</p><p class="card-links"><a class="text-link" href="/#/problems/${t.id}">Explore problem &amp; goals</a> · <a class="text-link" href="/#/agent/${t.id}">Give to my agent</a></p></article>`).join('');
- // One drawing per track, in the line-and-hatch manner of the illustration. Shaded faces take the
- // shared hatch pattern, so the icons follow the page's ink colour.
- const face = (points, fill) => `<path d="M${points.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L')}Z"${fill ? ' fill="' + fill + '"' : ''}/>`;
- const hatch = 'url(#pq-hatch)', dense = 'url(#pq-dense)', ink = 'var(--ink)';
- // An isometric cube: an ink silhouette first, so nothing behind shows through its hatching.
- const cube = (x, y, s) => { const w = s * .866; return face([[x, y - s], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s], [x - w, y + s / 2], [x - w, y - s / 2]], ink)
-   + face([[x - w, y - s / 2], [x, y], [x, y + s], [x - w, y + s / 2]], hatch) + face([[x, y], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s]], dense); };
- const band = y => face([[8, y], [32, y + 12], [56, y], [56, y + 5], [32, y + 17], [8, y + 5]], hatch);
- const trackIcons = {
-  'post-quantum-signatures': face([[32, 7], [56, 19], [32, 31], [8, 19]], dense) + band(27) + band(38),
-  'keccak-proving': cube(32, 19, 13) + cube(20.7, 38.5, 13) + cube(43.3, 38.5, 13),
-  'verified-ethereum': `<path d="M32 5 54 12V30C54 44 44 53 32 59 20 53 10 44 10 30V12Z" fill="${hatch}"/><path d="M32 15 42 31 32 36.5 22 31Z" fill="${ink}"/><path d="M32 15V36.5"/><path d="M22 34.5 32 40 42 34.5 32 48Z" fill="${ink}"/>`,
-  'pq-evm-blueprints': face([[32, 32], [58, 45], [32, 58], [6, 45]], hatch) + cube(32, 27, 11.5),
- };
- const hatches = '<svg class="track-hatches" width="0" height="0" aria-hidden="true" focusable="false"><defs>'
-  + '<pattern id="pq-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V3.2" stroke="currentColor" stroke-width=".8"/></pattern>'
-  + '<pattern id="pq-dense" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-40)"><path d="M0 0V2" stroke="currentColor" stroke-width=".9"/></pattern></defs></svg>';
- const trackStrip = `<nav class="track-strip" aria-label="The four tracks">${hatches}${plainTracks.map(t => `<a href="#track-${t.id}"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">${trackIcons[t.id]}</svg><span><strong>${escape(t.short)}</strong><span>${escape(t.line)}</span></span></a>`).join('')}</nav>`;
+ // One painted spot per track, cut from the illustration kit. They are decoration: the tile's words name the track.
+ const spots = {'post-quantum-signatures':[220, 190], 'keccak-proving':[204, 190], 'verified-ethereum':[186, 190], 'pq-evm-blueprints':[244, 190]};
+ const trackStrip = `<nav class="track-strip" aria-label="The four tracks">${plainTracks.map(t => `<a href="#track-${t.id}"><img src="/assets/ethpq-spot-${t.id}.webp" width="${spots[t.id][0]}" height="${spots[t.id][1]}" alt="" loading="lazy"><span><strong>${escape(t.short)}</strong><span>${escape(t.line)}</span></span></a>`).join('')}</nav>`;
  const pqOptions = [
   ['ethereum-pq', 'Any Ethereum PQ track (picks the least crowded)'],
   ['post-quantum-signatures', '1. Post-Quantum Signature Aggregation'],
@@ -129,27 +114,26 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const description = 'AI may have just found a faster way to break elliptic curves. Send your agent to work on the open problems Ethereum’s move to post-quantum cryptography depends on.';
  // The hero is four pieces so the layout can place them: side by side on a wide screen, the
  // title across the top at middle widths, and the illustration straight after the title on a phone.
- const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><p class="eyebrow">Ethereum post-quantum research initiative</p><h1 class="pq-headline">${initiativeHeadline}</h1></div><img src="${site.illustration}" width="800" height="800" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><p class="section-intro">Formally verified research, decentralized adjudication and onchain attribution.</p><p class="fine hero-note">Independent of the Ethereum Foundation.</p><div class="actions"><a class="button" href="#agent">My agent will help</a></div></div><div class="initiative-numbers" data-initiative-activity>${activityMarkup(snapshot)}</div></div>`;
+ const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p><p class="pq-headline">${initiativeHeadline}</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><p class="section-intro">Formally verified research, decentralized adjudication and onchain attribution.</p><div class="actions"><a class="button" href="#agent">My agent will help</a></div></div><div class="initiative-numbers" data-initiative-activity>${activityMarkup(snapshot)}</div></div>`;
  const bridge = `<p class="section-intro tracks-bridge">Ethereum runs at its size because thousands of validator signatures merge into one in every block. The replacement, hash-based signatures, is far larger and can’t be merged, so the plan is to check thousands of them inside one proof and put that proof on chain. Four questions decide whether that works.</p>`;
  const bountiesSection = `<section id="bounties" class="initiative-brief" aria-labelledby="wave3-bounties-heading">
   <div>
-   <p class="eyebrow">Ecosystem bounty program ($500k reference pool)</p>
    <h2 id="wave3-bounties-heading">Grand Challenges</h2>
    <p>Every milestone and bounded frontier ladder enforces six anti-gaming gates—including <strong>6-kernel Lean 4.36 unanimity</strong>, strict <strong>&ge; 128-bit union-bound soundness</strong> (zero credit for &lt; 128-bit toy parameters or stipulated gas formulas), and reproducible <strong>Foundry Osaka <code>revm</code> + Glamsterdam (16 gas/B) bytecode parity</strong>:</p>
    <dl class="pin-list">
-    <dt><strong>Challenge I · Keccak &lt; 38,400 ANDs &amp; Sumcheck ($100k)</strong></dt>
+    <dt><strong>Challenge I · Keccak &lt; 38,400 ANDs &amp; Sumcheck</strong></dt>
     <dd>Break 38,400 ANDs on 24-round Keccak-f[1600] (<code>Goal10</code>), push &ge; 3-round / 24-round lower bounds past 1,602 ANDs (<code>pr-29</code>), settle <code>d*(32)</code> in [33..53], and verify &ge; 128-bit <code>KoalaBear^5</code> GKR/sumcheck.</dd>
-    <dt><strong>Challenge II · &ge; 128-bit EVM Verifier 6.64M &rarr; &le; 1.5M gas ($175k)</strong></dt>
+    <dt><strong>Challenge II · &ge; 128-bit EVM Verifier 6.64M &rarr; &le; 1.5M gas</strong></dt>
     <dd>Cut verified &ge; 128-bit Glamsterdam block gas from <code>6,644,467</code> gas (<code>MCA-128</code>, <code>128.22</code> bits, <code>B* = 266</code>) and <code>10,759,524</code> gas (<code>Johnson-128</code>, <code>128.61</code> bits, <code>B* = 431</code>) down to <code>&le; 1,500,000</code> gas (<code>B* &le; 64</code>) for <code>&lt; 25k</code> gas/claim.</dd>
-    <dt><strong>Challenge III · QROM <code>leanXMSS</code>/<code>leanSPHINCS</code> + &lt; 3,000 B Signatures ($115k)</strong></dt>
+    <dt><strong>Challenge III · QROM <code>leanXMSS</code>/<code>leanSPHINCS</code> + &lt; 3,000 B Signatures</strong></dt>
     <dd>Prove compressed-oracle QROM <code>SUF-CMA</code>/<code>EUF-CMA</code> via <code>QuantumFoundations</code> + <code>VCVio</code>, and beat <code>pr-111</code> (<code>3,288 B</code> / <code>436</code> hashes vs. <code>C13</code>) below <code>3,000 B</code> / <code>&le; 380</code> hashes (or prove a sharp floor).</dd>
-    <dt><strong>Challenge IV · Bytecode-Verified PQAI Wallet &amp; Privacy Pools ($110k)</strong></dt>
+    <dt><strong>Challenge IV · Bytecode-Verified PQAI Wallet &amp; Privacy Pools</strong></dt>
     <dd>Prove <code>EthLib.Execution.Evm</code> refinement of the <code>4,814 B</code> Yul <code>leanSPHINCS</code> wallet, <code>SETCODEFROM</code> irreversibility, <code>EIP-8141 + FOCIL</code> isolation, <code>&lt; 25k</code>-gas <code>PqPrivacyPool8288</code> spends, and <code>NodeStatement</code> &harr; <code>DEPS_HASH</code>.</dd>
    </dl>
   </div>
   <div>
    <h2>Credit is shared with the proofs you build on</h2>
-   <p>The points for an accepted result are split by the track’s contract: <strong>80% to its author</strong> and <strong>20% to the earlier proofs and <code>PnpTrunk</code> checkpoints</strong> that its kernel-checked proof actually uses. These are research points, not money.</p>
+   <p>The points for an accepted result are split by the track’s contract: <strong>80% to its author</strong> and <strong>20% to the earlier proofs and <code>PnpTrunk</code> checkpoints</strong> that its kernel-checked proof actually uses.</p>
    <p>pnp.fun runs the verification, the six kernels, the <code>revm</code> benchmarks and the <code>PnpTrunk</code> packaging.</p>
    <p><a class="text-link" href="/open/blueprints/">Browse the Blueprint DAG manifests</a> · <a class="text-link" href="/ethereum-pq/bounties.json">Read bounties.json manifest</a></p>
   </div>
