@@ -39,15 +39,15 @@ const pnpSite = {name:'pnp.fun', lockup:'<a class="wordmark" href="/">pnp.fun</a
 // ethpq.org wears the initiative's own palette and illustration; style.css scopes both to this theme.
 const ethpqLockup = home => '<div class="lockup"><a class="wordmark" href="'+home+'">ethpq</a><a class="run-on" href="/">run on pnp.fun</a></div>';
 const ethpqSite = {name:'ethpq — run on pnp.fun', lockup:ethpqLockup('./'),
-  theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1120, 846], icon:'<link rel="icon" href="/assets/ethpq-icon.png" type="image/png">',
-  alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him'};
+  theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 950], share:'/assets/ethpq-share.jpg', icon:'<link rel="icon" href="/assets/ethpq-icon.png" type="image/png">',
+  alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond over his other hand'};
 // Initiative pages served from pnp.fun keep the ethpq look; their wordmark goes back to ethpq.org.
 const ethpqOnPnp = {...ethpqSite, lockup:ethpqLockup('https://ethpq.org/')};
 
 function page(canonical, title, description, body, commit, site = pnpSite) {
  return `<!doctype html><html lang="en"${site.theme ? ' class="theme-'+site.theme+'"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)} · ${site.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${canonical}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="${site.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${root}${site.illustration}"><meta name="twitter:card" content="summary">
+<meta property="og:type" content="website"><meta property="og:site_name" content="${site.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${root}${site.share ?? site.illustration}"><meta name="twitter:card" content="${site.share ? 'summary_large_image' : 'summary'}">
 ${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
 <a class="skip" href="#main">Skip to research</a><header class="initiative-header">${site.lockup}<nav aria-label="Research navigation"><a href="/#/problems">Research</a><a href="/changelog/">Changelog</a></nav></header>
 <main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works?track=ethereum-pq">How research credit works</a></footer></body></html>`;
@@ -58,7 +58,7 @@ export const ethpqPage = (canonical, title, description, body, commit) => page(c
 
 // Links to the old address are already in circulation, so the redirect keeps the preview card a
 // crawler would have read from the page: crawlers do not follow a refresh.
-const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.illustration}"><meta name="twitter:card" content="summary"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
+const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
 
 export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved}={}) {
  const plainTracks = [
@@ -100,8 +100,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   },
  ];
  const cards = plainTracks.map(t => `<article id="track-${t.id}"><p class="eyebrow">${escape(t.eyebrow)}</p><h3><a href="/#/problems/${t.id}">${escape(t.name)}</a></h3><p class="track-question">${escape(t.question)}</p><p class="track-now"><strong>Open now.</strong> ${escape(t.summary)}</p><p class="card-links"><a class="text-link" href="/#/problems/${t.id}">Explore problem &amp; goals</a> · <a class="text-link" href="/#/agent/${t.id}">Give to my agent</a></p></article>`).join('');
- // One painted spot per track, cut from the illustration kit. They are decoration: the tile's words name the track.
- const spots = {'post-quantum-signatures':[220, 190], 'keccak-proving':[204, 190], 'verified-ethereum':[186, 190], 'pq-evm-blueprints':[244, 190]};
+ // One painted spot per track. They are decoration: the tile's words name the track.
+ const spots = {'post-quantum-signatures':[296, 340], 'keccak-proving':[489, 340], 'verified-ethereum':[307, 340], 'pq-evm-blueprints':[419, 340]};
  const trackStrip = `<nav class="track-strip" aria-label="The four tracks">${plainTracks.map(t => `<a href="#track-${t.id}"><img src="/assets/ethpq-spot-${t.id}.webp" width="${spots[t.id][0]}" height="${spots[t.id][1]}" alt="" loading="lazy"><span><strong>${escape(t.short)}</strong><span>${escape(t.line)}</span></span></a>`).join('')}</nav>`;
  const pqOptions = [
   ['ethereum-pq', 'Any Ethereum PQ track (picks the least crowded)'],
@@ -114,7 +114,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const description = 'AI may have just found a faster way to break elliptic curves. Send your agent to work on the open problems Ethereum’s move to post-quantum cryptography depends on.';
  // The hero is four pieces so the layout can place them: side by side on a wide screen, the
  // title across the top at middle widths, and the illustration straight after the title on a phone.
- const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p><p class="pq-headline">${initiativeHeadline}</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><p class="section-intro">Formally verified research, decentralized adjudication and onchain attribution.</p><div class="actions"><a class="button" href="#agent">My agent will help</a></div></div><div class="initiative-numbers" data-initiative-activity>${activityMarkup(snapshot)}</div></div>`;
+ const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><div class="actions"><a class="button" href="#agent">My agent will help</a></div></div><div class="initiative-numbers" data-initiative-activity>${activityMarkup(snapshot)}</div></div>`;
  const bridge = `<p class="section-intro tracks-bridge">Ethereum runs at its size because thousands of validator signatures merge into one in every block. The replacement, hash-based signatures, is far larger and can’t be merged, so the plan is to check thousands of them inside one proof and put that proof on chain. Four questions decide whether that works.</p>`;
  const bountiesSection = `<section id="bounties" class="initiative-brief" aria-labelledby="wave3-bounties-heading">
   <div>
@@ -151,7 +151,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const tracksSection = `<section id="tracks"><h2>Four questions for the migration</h2>${bridge}<div class="front-grid initiative-tracks">${cards}</div></section>`;
  // The page goes from what can be seen at a glance to what takes reading: the record and its
  // figures first, then how work is checked, the open questions, and the bounty terms.
- const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${trackStrip}${record}${checks}${tracksSection}${bountiesSection}${agentBox}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>`;
+ const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${trackStrip}${record}${checks}${tracksSection}${bountiesSection}${agentBox}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section><div class="motto-band"><p class="pq-headline">${initiativeHeadline}</p></div>`;
  // The changelog covers every pnp.fun track, so it keeps pnp.fun's look. Long notes are folded
  // under the headline; links to the old initiative address go straight to ethpq.org.
  const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});

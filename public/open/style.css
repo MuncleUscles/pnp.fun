@@ -241,11 +241,11 @@
 .initiative-hero{display:grid;grid-template-columns: minmax(0,1.65fr) minmax(0,1fr);align-items:center;gap:2vw}.initiative-hero img,.initiative-promo img{display:block;width:100%;height:auto}.initiative-hero img{mix-blend-mode:lighten;-webkit-mask-image:linear-gradient(to bottom,transparent,black 4%,black 94%,transparent),linear-gradient(to right,transparent,black 4%,black 96%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(to bottom,transparent,black 4%,black 94%,transparent),linear-gradient(to right,transparent,black 4%,black 96%,transparent);mask-composite:intersect}.initiative-hero p.section-intro{max-width:46rem}.initiative-hero .button{margin-top:.65rem}.initiative-tracks article,.initiative-brief>div{min-width:0}.initiative-tracks h3{margin:.45rem 0}.initiative-tracks{grid-template-columns:repeat(2,minmax(0,1fr))}.initiative-tracks .eyebrow{font-size:.77rem}.initiative-tracks .text-link{display:inline-block;margin-top:.7rem}.initiative-brief{display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,6vw,5rem);border-top:1px solid #625a4a;padding-top:1.3rem}.initiative-promo{display:grid;grid-template-columns:minmax(0,1fr) clamp(6.5rem,15vw,12rem);align-items:center;gap:1rem;margin-top:2rem;padding:clamp(1rem,3.5vw,2.4rem);background:#efd7ad;color:#28251f;border-top:4px solid #c65025}.initiative-promo h3{font-size:clamp(1.85rem,4vw,3.5rem);line-height:1.05;margin:.35rem 0}.initiative-promo p{margin:.5rem 0}.initiative-promo .eyebrow{color:#793116}.initiative-promo a{color:inherit}.initiative-back{margin-inline-start:.85rem}.initiative-log{max-width:48rem}.initiative-log article{border-top:1px solid #625a4a;padding-block:1.5rem}.initiative-log h2{font-size:1.8rem;margin:.5rem 0}
 @media(max-width:700px){.initiative-hero,.initiative-tracks,.initiative-brief{grid-template-columns:1fr}.initiative-hero img{width:min(65%,15rem);margin:.5rem auto 0}.initiative-header nav{font-size:.87rem}.initiative-promo{grid-template-columns:minmax(0,1fr) 5rem}.initiative-back{display:block;margin:.75rem 0}.initiative-page section{margin-top:2.5rem}}
 
-.initiative-hero > div, .initiative-promo > div:first-child {
+.initiative-hero > div, .initiative-promo > div:first-child, .motto-band {
   container-type: inline-size;
   min-width: 0;
 }
-.initiative-hero .pq-headline, .initiative-promo .pq-headline {
+.motto-band .pq-headline, .initiative-promo .pq-headline {
   display: block;
   font-family: var(--serif);
   font-size: clamp(2.15rem, 10.5cqi, 5rem);
@@ -256,12 +256,13 @@
 .initiative-promo .pq-headline { font-size: clamp(1.7rem, 7cqi, 3.1rem); text-decoration: none; }
 /* On the home page's card the headline is set in the face's real proportions. */
 .initiative-promo .pq-line, .initiative-promo .pq-line > span { display: inline; }
-/* The hero headline runs out of room as it goes: each phrase is set narrower than the one before
+/* The motto that closes the page runs out of room as it goes: each phrase is set narrower than the one before
    at the same cap height, like a sign painted without measuring first. A phrase never breaks
    inside, and a line that does not fit in a wider fallback face wraps instead of overflowing. */
-.initiative-hero .pq-headline { font-size: min(8.4cqi, 2.2rem); line-height: 1.06; text-wrap: wrap; font-weight: 700; margin: 1.15rem 0 1.5rem; color: var(--paper); }
-.initiative-hero .pq-line { display: inline; }
-.initiative-hero .pq-line > span {
+.motto-band { margin-top: clamp(3rem,7vw,6rem); }
+.motto-band .pq-headline { font-size: min(8.4cqi, 2.2rem); line-height: 1.06; text-wrap: wrap; font-weight: 700; margin: 0; color: var(--paper); }
+.motto-band .pq-line { display: inline; }
+.motto-band .pq-line > span {
   --width: 1;
   display: inline-block;
   white-space: nowrap;
@@ -270,20 +271,20 @@
   transform-origin: left .83em;
 }
 /* Narrow column: three lines, the first at full width. */
-.initiative-hero .pq-line:first-child > :first-child { display: block; width: fit-content; }
-.initiative-hero .pq-line:first-child > :last-child { --width: .76; }
-.initiative-hero .pq-line:last-child > :first-child { --width: .64; }
-.initiative-hero .pq-line:last-child > :nth-child(2) { --width: .59; }
-.initiative-hero .pq-line:last-child > :last-child { --width: .43; }
+.motto-band .pq-line:first-child > :first-child { display: block; width: fit-content; }
+.motto-band .pq-line:first-child > :last-child { --width: .76; }
+.motto-band .pq-line:last-child > :first-child { --width: .64; }
+.motto-band .pq-line:last-child > :nth-child(2) { --width: .59; }
+.motto-band .pq-line:last-child > :last-child { --width: .43; }
 /* Wide column: two lines, and the second holds twice the letters of the first. */
 @container (min-width: 34rem) {
-  .initiative-hero .pq-headline { font-size: min(5.3cqi, 2.5rem); }
-  .initiative-hero .pq-line { display: block; }
-  .initiative-hero .pq-line:first-child > :first-child { display: inline-block; }
-  .initiative-hero .pq-line:first-child > :last-child { --width: 1; }
-  .initiative-hero .pq-line:last-child > :first-child { --width: .7; }
-  .initiative-hero .pq-line:last-child > :nth-child(2) { --width: .55; }
-  .initiative-hero .pq-line:last-child > :last-child { --width: .39; }
+  .motto-band .pq-headline { font-size: min(5.3cqi, 2.5rem); }
+  .motto-band .pq-line { display: block; }
+  .motto-band .pq-line:first-child > :first-child { display: inline-block; }
+  .motto-band .pq-line:first-child > :last-child { --width: 1; }
+  .motto-band .pq-line:last-child > :first-child { --width: .7; }
+  .motto-band .pq-line:last-child > :nth-child(2) { --width: .55; }
+  .motto-band .pq-line:last-child > :last-child { --width: .39; }
 }
 .tracks-bridge { max-width: 56rem; margin-bottom: 1.75rem; color: var(--cream); }
 
@@ -580,8 +581,7 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 }
 
 /* The hero says what this is in two sentences; the first is the one to read. */
-.hero-lede { font-size: clamp(1.1rem,1.6vw,1.3rem); line-height: 1.5; color: var(--cream); max-width: 34rem; margin: .2rem 0 .7rem; text-wrap: pretty; }
-.initiative-hero .hero-pitch .section-intro { margin: 0 0 1.1rem; max-width: 34rem; }
+.hero-lede { font-size: clamp(1.1rem,1.6vw,1.3rem); line-height: 1.5; color: var(--cream); max-width: 34rem; margin: 1rem 0 1.3rem; text-wrap: pretty; }
 
 /* The source line under the hero numbers is not shown there; its <time> stays in the markup,
    because the live refresh reads it to tell a newer count from an older one. */
@@ -707,8 +707,8 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 @media (min-width: 1500px) { .settled-list { columns: 3; } }
 @media (max-width: 480px) { .problem { grid-template-columns: 8rem minmax(0,1fr); gap: .2rem .9rem; } }
 
-/* The hero speaks in the poster's voice: the recruiting line stacked in two rows, what it is for,
-   then the squeezed motto. The break before "your" is set here so the heading stays one sentence. */
+/* The hero speaks in the poster's voice: the recruiting line stacked in two rows, then what it is
+   for. The break before "your" is set here so the heading stays one sentence. */
 .initiative-hero h1.want-headline { margin: 0; font: italic 700 min(12cqi, 5rem)/.94 var(--serif); letter-spacing: -.03em; text-transform: uppercase; color: var(--cream); width: fit-content; max-width: 100%; }
 .want-headline em { font-style: inherit; color: var(--light, var(--rust)); }
 .want-headline em::before { content: '\A'; white-space: pre; }
@@ -717,14 +717,4 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 @container (min-width: 34rem) {
   .want-sub { font-size: min(4.2cqi, 2.4rem); }
 }
-.theme-ethpq .initiative-hero > img { aspect-ratio: 1120 / 846; }
-
-/* Section illustrations from the kit, on ethpq pages only. They are decoration, so they come from
-   the stylesheet; each is blended into the page the way the hero art is. */
-.theme-ethpq #record::before, .theme-ethpq #checks::before, .theme-ethpq .initiative-leaders::before, .theme-ethpq .initiative-agent > div:first-child::after {
-  content: ''; display: block; width: clamp(7.5rem,17vw,13rem); background: center / contain no-repeat; mix-blend-mode: lighten;
-}
-.theme-ethpq #record::before { float: right; margin: -1rem 0 .5rem 1.5rem; aspect-ratio: 370 / 248; background-image: url(assets/ethpq-pose-chalkboard.webp); }
-.theme-ethpq #checks::before { float: right; margin: -1rem 0 .5rem 1.5rem; aspect-ratio: 342 / 230; background-image: url(assets/ethpq-pose-reading.webp); }
-.theme-ethpq .initiative-leaders::before { float: right; margin: -.5rem 0 .5rem 1rem; width: clamp(6.5rem,12vw,9.5rem); aspect-ratio: 376 / 252; background-image: url(assets/ethpq-pose-trophy.webp); }
-.theme-ethpq .initiative-agent > div:first-child::after { margin-top: 1.75rem; width: clamp(9rem,20vw,15rem); aspect-ratio: 356 / 230; background-image: url(assets/ethpq-pose-scroll.webp); }
+.theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 950; }
