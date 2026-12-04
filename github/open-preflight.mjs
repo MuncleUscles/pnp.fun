@@ -1,0 +1,318 @@
+#!/usr/bin/env node
+// Hosted zero-wallet PR preflight ("Open-Mathematics-Check").
+// Runs the exact isolated 6-kernel + 32,768-byte statement audit on an open PR
+// BEFORE the contributor signs a 9-minute claim or spends a Studio transaction.
+// Never uses VERIFIER_SIGNING_KEY / EXECUTOR_SIGNING_KEY and never registers on-chain.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {GitHub} from '../src/github.mjs';
+import {fetchGitHubIdentity} from '../src/github-identity.mjs';
+import {decodeOpenSubmission,openSubmissionBlobs,validateOpenArtifactBytes} from '../src/open-research.mjs';
+import {estimateBundleRisks} from '../src/full-lean.mjs';
+import {loadWorkflowOpenProblem} from './open-select.mjs';
+import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from './open-verify.mjs';
+import {createOpenNativeReader} from '../scripts/open-agent.mjs';
+
+const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
+export const PREFLIGHT_MARKER='<!-- open-mathematics-preflight -->';
+export const PREFLIGHT_CHECK_NAME='open-mathematics/preflight';
+export const MAX_PREFLIGHTS_PER_HOUR=5;
+
+export function parsePreflightTrigger(body){
+ if(typeof body!=='string'||body.length>500)return null;
+ const match=/^Open-Mathematics-Check(?::\s*([a-f0-9]{7,40}))?\s*$/i.exec(body.trim());
+ if(!match)return null;
+ return {requestedHead:match[1]?match[1].toLowerCase():null};
+}
+
+export function enforcePreflightRateLimit(comments,{prAuthorId,repoOwner,now=Date.now()}={}){
+ if(!Array.isArray(comments))return;
+ const windowStart=now-3600*1000;
+ const recent=comments.filter(c=>{
+  if(!c||typeof c.body!=='string'||!parsePreflightTrigger(c.body))return false;
+  if(repoOwner&&String(c.user?.login||'').toLowerCase()===repoOwner.toLowerCase())return false;
+  if(prAuthorId&&c.user?.id!==prAuthorId)return false;
+  const t=Date.parse(c.created_at||'');
+  return Number.isFinite(t)&&t>=windowStart;
+ });
+ if(recent.length>MAX_PREFLIGHTS_PER_HOUR){
+  throw Error(`Rate limit exceeded: at most ${MAX_PREFLIGHTS_PER_HOUR} Open-Mathematics-Check preflight runs per hour per PR.`);
+ }
+}
+
+async function readImmutableBlob(github,sha,maximum){
+ const b=await github.request(`/git/blobs/${sha}`);
+ const encodedLimit=Math.ceil(maximum/3)*4;
+ if(b.sha!==sha||b.encoding!=='base64'||typeof b.content!=='string'||
+    b.content.length>encodedLimit+Math.ceil(encodedLimit/30)+4||
+    !Number.isSafeInteger(b.size)||b.size<1||b.size>maximum)
+  throw Error(`Bounded immutable Git blob required (maximum ${maximum} bytes)`);
+ const bytes=Buffer.from(b.content,'base64');
+ const actual=createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+ if(bytes.length!==b.size||actual!==sha)throw Error('Immutable blob hash mismatch');
+ return bytes;
+}
+
+export async function inspectPreflightPR({github,problem,prNumber,requestedHead=null,commentUser=null,now=Date.now()}){
+ const d=problem.deployment,repoOwner=d.repository.split('/')[0];
+ const pr=await github.pr(prNumber);
+ if(pr.state!=='open'||pr.merged||pr.base?.ref!==d.branch||pr.base?.repo?.full_name!==d.repository)
+  throw Error(`PR #${prNumber} must be an open pull request targeting ${d.repository}:${d.branch}`);
+ if(commentUser){
+  const isOwner=String(commentUser.login||'').toLowerCase()===repoOwner.toLowerCase();
+  if(!isOwner&&commentUser.id!==pr.user?.id)
+   throw Error('Only the PR author (or repository owner) can trigger Open-Mathematics-Check');
+ }
+ if(requestedHead&&!String(pr.head?.sha||'').toLowerCase().startsWith(requestedHead))
+  throw Error(`PR head changed to ${String(pr.head?.sha||'').slice(0,12)}; comment Open-Mathematics-Check for the current head`);
+ const canonicalBase=await github.branchHead(d.branch);
+ if(pr.base.sha!==canonicalBase)
+  throw Error(`PR base (${pr.base.sha.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}). Rebase onto upstream/${d.branch} first.`);
+ await fetchGitHubIdentity({github,authorId:pr.user.id,login:pr.user.login,at:now,minimumAgeDays:d.minimumGitHubAccountAgeDays});
+
+ const comments=await github.request(`/issues/${prNumber}/comments?per_page=100`);
+ enforcePreflightRateLimit(comments,{prAuthorId:pr.user.id,repoOwner,now});
+
+ const [head,base]=await Promise.all([github.commit(pr.head.sha),github.commit(pr.base.sha)]);
+ if(head.sha!==pr.head.sha||base.sha!==pr.base.sha)throw Error('Immutable head/base commit binding required');
+ const [tree,baseTree]=await Promise.all([
+  github.request(`/git/trees/${head.tree.sha}?recursive=1`),
+  github.request(`/git/trees/${base.tree.sha}?recursive=1`),
+ ]);
+ if(tree.truncated!==false||baseTree.truncated!==false)throw Error('Complete immutable Git tree required');
+ const submissionEntry=tree.tree.find(e=>{
+  if(!/^research\/submissions\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(e.path))return false;
+  const prior=baseTree.tree.find(b=>b.path===e.path);
+  return !prior||prior.sha!==e.sha;
+ });
+ if(!submissionEntry)throw Error('PR must add one new research/submissions/<slug>.json file on current research base');
+ const files=openSubmissionBlobs({claim:{base:pr.base.sha,submission_path:submissionEntry.path},tree,baseTree,head});
+ const [recordBytes,artifactBytes]=await Promise.all([
+  readImmutableBlob(github,files.submissionSha,16000),
+  readImmutableBlob(github,files.artifactSha,files.artifactPath.endsWith('.md')?12000:32768),
+ ]);
+ const parsedRecord=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(recordBytes));
+ const submission=decodeOpenSubmission(recordBytes,{wallet:parsedRecord.attribution?.wallet,problem});
+ if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Submission artifact_path differs from changed artifact file');
+ const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
+ const bundle=submission.evidence.kind==='formal'?JSON.parse(artifactText):null;
+ const diagnostics=bundle?estimateBundleRisks(bundle,{policyVersion:problem.policy.version}):null;
+ return {
+  pr,
+  recordPath:submissionEntry.path,
+  artifactPath:files.artifactPath,
+  recordBytes,
+  artifactBytes,
+  artifactText,
+  submission,
+  bundle,
+  diagnostics,
+  existingComments:comments,
+ };
+}
+
+export async function syncPreflightComment({github,prNumber,body,comments=null}){
+ const list=comments||await github.request(`/issues/${prNumber}/comments?per_page=100`);
+ const existing=Array.isArray(list)?list.find(c=>typeof c?.body==='string'&&c.body.includes(PREFLIGHT_MARKER)):null;
+ if(existing?.id){
+  await github.request(`/issues/comments/${existing.id}`,{method:'PATCH',body:{body}});
+  return existing.id;
+ }
+ const created=await github.request(`/issues/${prNumber}/comments`,{method:'POST',body:{body}});
+ return created?.id??null;
+}
+
+export function formatPreflightComment({pr,recordPath,status,elapsedSeconds=null,formalStatementBytes=null,estimatedEvidenceBytes=null,verifiedDependencies=[],diagnostics=null,error=null,runUrl=null}){
+ const shortHead=String(pr.head?.sha||'').slice(0,12);
+ const runPart=runUrl?` · [Actions run](${runUrl})`:'';
+ const warnLines=(diagnostics?.warnings||[]).map(w=>`- **Static warning (\`${w.code}\`):** ${w.message}`).join('\n');
+ const warnSection=warnLines?`\n\n#### Static Risk Notes\n${warnLines}`:'';
+
+ if(status==='running'){
+  return `${PREFLIGHT_MARKER}
+### Preflight Check Running · head \`${shortHead}\`
+
+Running the exact isolated Lean 4.36 + 6-kernel + \`32,768\`-byte statement check on \`${recordPath}\` (**zero wallet signature or Studio gas used**, typically **2–5 min**, hard cap **18m 20s**)${runPart}.${warnSection}
+`;
+ }
+ if(status==='pass'||status==='note-pass'){
+  const metrics=status==='pass'
+   ?`- **6-kernel verification:** Passed (\`leanchecker\`, \`leanchecker-paranoid\`, \`lean4lean\`, \`nanoda\`, \`con-leche\`, \`con-ron\`)\n- **Elapsed verifier time:** **${elapsedSeconds}s** / 1,100s limit\n- **Rendered \`formal_statement\` size:** **${formalStatementBytes} / 32,768 bytes**${formalStatementBytes>22000?' *(approaching limit — keep concise if extending)*':''}\n- **Estimated native evidence size:** **~${estimatedEvidenceBytes} / 65,536 bytes**\n- **Verified proof-body dependencies:** ${verifiedDependencies.length?verifiedDependencies.map(id=>`\`${id}\``).join(', '):'none'}`
+   :`- **Research note format check:** Passed (notes are reviewed on merit by GenLayer Studio; no Lean kernel stage)`;
+  return `${PREFLIGHT_MARKER}
+### Preflight Passed — Ready to Sign & Submit · head \`${shortHead}\`
+
+${metrics}${runPart}
+
+#### Next step (sign & submit this exact revision)
+\`\`\`sh
+pnp sign ${pr.number} ${recordPath} > /tmp/public-claim.txt
+CLAIM_URL=$(gh pr comment ${pr.number} --repo ${pr.base.repo.full_name} --body-file /tmp/public-claim.txt)
+COMMENT_ID=\${CLAIM_URL##*#issuecomment-}
+pnp submit "$COMMENT_ID" --send
+\`\`\`${warnSection}
+`;
+ }
+ return `${PREFLIGHT_MARKER}
+### Preflight Failed (No Claim Signed · 0 Studio Gas Spent) · head \`${shortHead}\`
+
+${elapsedSeconds!==null?`- **Elapsed time before stop:** **${elapsedSeconds}s** / 1,100s limit\n`:''}- **What to do next:** Fix the issue below, push a new commit to this PR, and comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${pr.number} --wait\`) again before signing any claim.${runPart}
+
+\`\`\`text
+${String(error||'Preflight failed').slice(0,2600)}
+\`\`\`${warnSection}
+`;
+}
+
+function writeGitHubOutput(entries){
+ const out=process.env.GITHUB_OUTPUT;
+ if(!out)return;
+ for(const [k,v] of Object.entries(entries))fs.appendFileSync(out,`${k}=${v}\n`);
+}
+
+async function publishPreflightCheckRun(github,{headSha,status,conclusion,title,summary,detailsUrl}){
+ try{
+  await github.request('/check-runs',{method:'POST',body:{
+   name:PREFLIGHT_CHECK_NAME,
+   head_sha:headSha,
+   status,
+   ...(conclusion?{conclusion}:{}),
+   ...(detailsUrl?{details_url:detailsUrl}:{}),
+   output:{title,summary:String(summary).slice(0,60000)},
+  }});
+ }catch(err){
+  console.warn('Could not publish open-mathematics/preflight check-run:',err.message);
+ }
+}
+
+async function main(){
+ const mode=process.argv.includes('--verify')?'verify':'prepare';
+ const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
+ const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
+ const tempRoot=process.env.RUNNER_TEMP||os.tmpdir();
+ const planFile=path.join(tempRoot,'open-preflight-plan.json');
+ const runUrl=process.env.GITHUB_RUN_ID?`https://github.com/${d.repository}/actions/runs/${process.env.GITHUB_RUN_ID}`:null;
+
+ if(mode==='prepare'){
+  const event=process.env.GITHUB_EVENT_PATH?JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):{};
+  let prNumber=Number(process.env.PR_NUMBER||0),requestedHead=null,commentUser=null;
+  if(event.issue?.pull_request&&event.comment){
+   const parsed=parsePreflightTrigger(event.comment.body);
+   if(!parsed){writeGitHubOutput({ready:'false',needs_lean:'false'});return;}
+   prNumber=Number(event.issue.number);
+   requestedHead=parsed.requestedHead;
+   commentUser=event.comment.user;
+  }
+  if(!Number.isSafeInteger(prNumber)||prNumber<1)throw Error('Valid PR number required for preflight');
+  let prFallback=null;
+  try{
+   const inspected=await inspectPreflightPR({github,problem,prNumber,requestedHead,commentUser});
+   prFallback=inspected.pr;
+   const native=createOpenNativeReader(problem);
+   const resolved=await resolveOpenDependencies({
+    problem,submission:inspected.submission,artifactText:inspected.artifactText,github,
+    readRecord:id=>native('get',[id]),readInheritance:id=>native('get_inheritance',[id]),
+   });
+   if(inspected.submission.evidence.kind==='research-note'){
+    const body=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'note-pass',runUrl});
+    await syncPreflightComment({github,prNumber,body,comments:inspected.existingComments});
+    await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'completed',conclusion:'success',title:'Research-note format verified',summary:body,detailsUrl:runUrl});
+    writeGitHubOutput({ready:'true',needs_lean:'false'});
+    return;
+   }
+   const workDir=fs.mkdtempSync(path.join(tempRoot,'open-preflight-work-'));
+   const bundlePath=path.join(workDir,'candidate.json');
+   fs.writeFileSync(bundlePath,inspected.artifactBytes,{mode:0o600});
+   const manifestPath=writeOpenDependencyManifest(workDir,resolved);
+   fs.writeFileSync(planFile,JSON.stringify({
+    prNumber,
+    pr:{number:inspected.pr.number,head:{sha:inspected.pr.head.sha},base:{sha:inspected.pr.base.sha,repo:{full_name:d.repository}}},
+    recordPath:inspected.recordPath,
+    artifactBytesLength:inspected.artifactBytes.length,
+    declaredDependencies:inspected.submission.dependencies.map(dep=>dep.id),
+    diagnostics:inspected.diagnostics,
+    bundlePath,
+    manifestPath,
+   },null,2),{mode:0o600});
+   const runningBody=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'running',diagnostics:inspected.diagnostics,runUrl});
+   await syncPreflightComment({github,prNumber,body:runningBody,comments:inspected.existingComments});
+   await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'in_progress',title:'Running isolated 6-kernel preflight (~2–5m)',summary:runningBody,detailsUrl:runUrl});
+   writeGitHubOutput({ready:'true',needs_lean:'true'});
+  }catch(error){
+   const pr=prFallback||await github.pr(prNumber).catch(()=>null);
+   if(pr?.head?.sha){
+    const failBody=formatPreflightComment({pr,recordPath:'research/submissions/<slug>.json',status:'fail',error:error.message,runUrl});
+    await syncPreflightComment({github,prNumber,body:failBody}).catch(()=>{});
+    await publishPreflightCheckRun(github,{headSha:pr.head.sha,status:'completed',conclusion:'failure',title:'Preflight rejected before Lean run',summary:failBody,detailsUrl:runUrl});
+   }
+   writeGitHubOutput({ready:'false',needs_lean:'false'});
+   throw error;
+  }
+  return;
+ }
+
+ const plan=JSON.parse(fs.readFileSync(planFile,'utf8'));
+ const started=Date.now();
+ try{
+  const run=spawnSync('python3',[
+   '-B',path.join(PROTOCOL_ROOT,'scripts/verify_open.py'),
+   '--bundle',plan.bundlePath,
+   '--dependencies',plan.manifestPath,
+   '--policy',path.join(problem.root,problem.descriptor.policy.path),
+   '--policy-hash',problem.policyHash,
+   '--repository',d.repository,
+   '--head',plan.pr.head.sha,
+   '--base',plan.pr.base.sha,
+   '--protocol-commit',problem.descriptor.protocol.commit,
+  ],{
+   cwd:PROTOCOL_ROOT,encoding:'utf8',
+   timeout:(problem.policy.version===6||problem.policy.version===7)?1260000:120000,
+   maxBuffer:250000,
+   env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE},
+  });
+  const elapsedSeconds=Math.max(1,Math.round((Date.now()-started)/1000));
+  if(run.status!==0)throw Object.assign(Error(openVerifierFailure(run)),{elapsedSeconds});
+  const output=JSON.parse(run.stdout);
+  const formalStatementBytes=Buffer.byteLength(output.formal_statement||'','utf8');
+  const estimatedEvidenceBytes=plan.artifactBytesLength+formalStatementBytes+3000;
+  const usedSet=new Set(output.proof_body_uses||[]);
+  const unused=plan.declaredDependencies.filter(id=>!usedSet.has(id));
+  if(unused.length){
+   throw Object.assign(Error(`Declared dependency not referenced in reduced proof term (proof_body_uses): ${unused.join(', ')}. Either use the dependency directly in your proof or remove it from dependencies.`),{elapsedSeconds});
+  }
+  if(estimatedEvidenceBytes>65536){
+   throw Object.assign(Error(`Combined bundle (${plan.artifactBytesLength} B) + rendered formal_statement (${formalStatementBytes} B) + metadata exceeds the 65,536-byte contract limit.`),{elapsedSeconds});
+  }
+  const passBody=formatPreflightComment({
+   pr:plan.pr,recordPath:plan.recordPath,status:'pass',elapsedSeconds,
+   formalStatementBytes,estimatedEvidenceBytes,verifiedDependencies:output.proof_body_uses||[],
+   diagnostics:plan.diagnostics,runUrl,
+  });
+  await syncPreflightComment({github,prNumber:plan.prNumber,body:passBody});
+  await publishPreflightCheckRun(github,{
+   headSha:plan.pr.head.sha,status:'completed',conclusion:'success',
+   title:`6-kernel preflight passed (${elapsedSeconds}s · ${formalStatementBytes} / 32,768 B statement)`,
+   summary:passBody,detailsUrl:runUrl,
+  });
+ }catch(error){
+  const elapsedSeconds=error.elapsedSeconds??Math.max(1,Math.round((Date.now()-started)/1000));
+  const failBody=formatPreflightComment({
+   pr:plan.pr,recordPath:plan.recordPath,status:'fail',elapsedSeconds,
+   diagnostics:plan.diagnostics,error:error.message,runUrl,
+  });
+  await syncPreflightComment({github,prNumber:plan.prNumber,body:failBody}).catch(()=>{});
+  await publishPreflightCheckRun(github,{
+   headSha:plan.pr.head.sha,status:'completed',conclusion:'failure',
+   title:'6-kernel preflight failed',summary:failBody,detailsUrl:runUrl,
+  });
+  throw error;
+ }
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(fs.realpathSync(process.argv[1])).href){
+ main().catch(err=>{console.error(err.message);process.exitCode=1;});
+}

@@ -84,10 +84,14 @@ test('status explains a pre-registration failure without inventing a native verd
  const report={...entry,error:'Kernel rejected serialized proof',updatedAt:'2026-11-23T20:00:00Z'};
  const result=await readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async file=>{assert.equal(file,entry.report);return report;}});
  assert.equal(result.native,null);assert.equal(result.nativeState,'not-registered-at-read');assert.equal(result.worker.error,report.error);
- assert.equal(Object.hasOwn(result,'points'),false);assert.match(result.next,/not a native merit decision/);assert.match(result.next,/transaction may still be pending/);
+ assert.equal(result.worker.terminal,true);assert.equal(result.worker.category,'proof-or-bundle-invalid');
+ assert.equal(Object.hasOwn(result,'points'),false);assert.match(result.next,/not a native merit decision/);assert.match(result.next,/No retry is scheduled/);assert.doesNotMatch(result.next,/resume automatically/);
+ const stackOverflow=await readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>({...report,error:"Kernel nanoda rejected serialized proof: thread 'thread_1' (9) has overflowed its stack"})});
+ assert.equal(stackOverflow.worker.category,'checker-resource-limit');assert.equal(stackOverflow.worker.terminal,true);
+ assert.match(stackOverflow.next,/NOT been judged on merit/);assert.match(stackOverflow.next,/No retry is scheduled/);
  for(const status of ['verifying','registration-pending','submitted','credited']){
   const pending=await readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>({...report,status})});
-  assert.equal(pending.native,null);assert.equal(pending.worker.status,status);assert.equal(Object.hasOwn(pending,'points'),false);
+  assert.equal(pending.native,null);assert.equal(pending.worker.status,status);assert.equal(pending.worker.terminal,false);assert.match(pending.next,/transaction may still be pending/);assert.equal(Object.hasOwn(pending,'points'),false);
  }
  for(const patch of [{id:'different'},{pr:19},{repository:'foreign/repo'},{contract:'0x'+'2'.repeat(40)},{chainId:1},{head:'b'.repeat(40)},{status:'invented'}])
   await assert.rejects(readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>({...report,...patch})}),/scope/);
