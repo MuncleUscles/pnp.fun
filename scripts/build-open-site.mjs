@@ -4,6 +4,7 @@ import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
 import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
+import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
@@ -227,7 +228,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
     if (prior?.complete && progressMarkup(prior)) progress = prior;
    } catch { /* Publish available results when the previous board is unreachable. */ }
   }
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress);
+  const credited = creditedRecords(Object.entries(initiativeFeeds ?? {}).flatMap(([track,feed]) => (feed?.rows ?? []).map(row => ({...row,track}))));
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited);
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {
@@ -267,7 +269,20 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  }
  fs.writeFileSync(path.join(destination,'.nojekyll'),'');
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});
+ assertNoStudioKey(destination);
  return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',admission:'open',contract:p.deployment.contract,presentation};
+}
+
+// The Studio API key is only for reading ledgers while the site is built. Refuse to hand over a
+// site that contains it, and name the file without repeating the key.
+export function assertNoStudioKey(directory,key=process.env.STUDIO_API_KEY?.trim()){
+ if(!key)return;
+ const needle=Buffer.from(key);
+ for(const entry of fs.readdirSync(directory,{recursive:true,withFileTypes:true})){
+  if(!entry.isFile())continue;
+  const file=path.join(entry.parentPath??entry.path,entry.name);
+  if(fs.readFileSync(file).includes(needle))throw Error('The Studio API key was written into '+path.relative(directory,file)+'; refusing to publish');
+ }
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify(await buildOpenSite(parseOpenSiteArgs(process.argv.slice(2)))));

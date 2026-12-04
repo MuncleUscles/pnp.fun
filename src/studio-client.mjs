@@ -59,4 +59,4 @@ export function withStudioFees(client){
   return client;
 }
 
-export const createStudioClient=({account}={})=>withStudioFees(createClient({chain:studionet,...(account?{account}:{})}));
+export const createStudioClient=({account,endpoint}={})=>withStudioFees(createClient({chain:studionet,...(account?{account}:{}),...(endpoint?{endpoint}:{})}));

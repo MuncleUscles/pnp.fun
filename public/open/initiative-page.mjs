@@ -10,6 +10,7 @@ const {trackReads} = createDashboardReaders({client:createClient({chain:studione
 followInitiativeActivity(trackReads);
 
 import {progressMarkup} from './initiative-progress.mjs';
+import {siteUrl, siteLinks} from './initiative-origin.mjs';
 import {agentPrompt, agentTracks, platformGuide} from './agent-guide.mjs';
 
 const pqSelect = document.getElementById('pq-agent-track');
@@ -46,10 +47,10 @@ async function refreshProgress() {
   busy = true;
   lastRead = Date.now();
   try {
-    const response = await fetch('/ethereum-pq/progress.json',{cache:'no-cache',signal:AbortSignal.timeout(8000)});
+    const response = await fetch(siteUrl('/ethereum-pq/progress.json'),{cache:'no-cache',signal:AbortSignal.timeout(8000)});
     if (response.ok) {
       const markup = progressMarkup(await response.json());
-      if (markup) progress.innerHTML = markup;
+      if (markup) progress.innerHTML = siteLinks(markup);
     }
   } catch { /* The HTML still contains the published results. */ }
   finally { busy = false; }
