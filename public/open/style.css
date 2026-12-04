@@ -132,12 +132,12 @@
 /* Open in an agent app: outlined like the select, so the rust Copy button stays the one primary action. */
 .agent-card .open-in{margin:0 0 1.5rem}
 .agent-card .open-in-label{margin:0 0 .5rem;font-weight:700}
-.agent-card .open-in-apps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}
-.agent-card .open-in-app{display:flex;align-items:center;justify-content:center;min-height:44px;padding:.5rem .4rem;border:1px solid currentColor;color:var(--ink);font-weight:600;font-size:.9375rem;line-height:1.2;text-align:center;text-decoration:none;transition:background-color .12s,color .12s}
+/* Each button is as wide as its name and the row wraps, so no name is cut or pushed out of its box in a narrow card. */
+.agent-card .open-in-apps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem}
+.agent-card .open-in-app{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;padding:.5rem .95rem;border:1px solid currentColor;color:var(--ink);font-weight:600;font-size:.9375rem;line-height:1.2;white-space:nowrap;text-decoration:none;transition:background-color .12s,color .12s}
 .agent-card .open-in-app:hover{background:var(--ink);color:var(--paper)}
 .agent-card .open-in-app:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .agent-card .open-in-note{margin:.6rem 0 0;min-height:0;font-size:.8125rem}
-@media(max-width:520px){.agent-card .open-in-apps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.agent-card .open-in-app{transition:none}}
 .initiative-agent{border-top:1px solid #625a4a;padding-top:clamp(2rem,4.5vw,3.5rem);gap:clamp(1.75rem,4.5vw,4.5rem)}
 .initiative-agent h2{font-size:clamp(2rem,3.8vw,3.2rem);margin-bottom:1.1rem}
@@ -546,12 +546,13 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .initiative-hero > img { grid-area: art; align-self: center; }
 .initiative-hero .actions { gap: .9rem 1.6rem; }
 @media (max-width: 900px) {
-  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); grid-template-areas: "title title" "pitch art" "numbers numbers"; grid-template-rows: auto; }
+  /* The numbers stay under the button, beside the picture: put below the picture they sat a picture's height away from the button. */
+  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); grid-template-areas: "title title" ". art" "pitch art" "numbers art" ". art"; grid-template-rows: auto 1fr auto auto 1fr; }
   .initiative-hero > img { width: 100%; margin: 0; }
   .initiative-hero > .initiative-numbers { margin-top: .4rem; }
 }
 @media (max-width: 560px) {
-  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr); grid-template-areas: "title" "art" "pitch" "numbers"; }
+  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr); grid-template-areas: "title" "art" "pitch" "numbers"; grid-template-rows: auto; }
   .initiative-hero > img { width: min(84%, 21rem); margin: .1rem auto .9rem; justify-self: center; }
   .initiative-hero .actions .button { width: 100%; }
 }
@@ -594,3 +595,111 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 /* The two lists of what can be checked and what is still trusted are a click away, not in the way. */
 .pin-details + .pin-details { margin-top: 0; }
 .pin-details > .check-lists { margin: .2rem 0 1.4rem; }
+
+/* ethpq app pages. ethpq.org links into the app; on a route about its tracks app.mjs puts the
+   theme-ethpq class on <html>, so those pages carry the initiative's lockup and palette. Only the
+   lockup switch below applies outside the theme, and it shows pnp.fun exactly as before. */
+.site-ethpq { display: none; }
+:root.theme-ethpq .site-pnp, :root.theme-ethpq .pnp-only { display: none; }
+:root.theme-ethpq .site-ethpq { display: flex; justify-self: start; min-width: 0; }
+.site-footer .lockup { margin-bottom: 18px; }
+.site-footer .lockup .wordmark { margin-bottom: 0; }
+.masthead .lockup .wordmark { padding-bottom: 0; }
+.theme-ethpq .masthead nav a[aria-current=page] { border-bottom-color: var(--light); }
+.theme-ethpq .initiative-back { margin-inline-start: 0; }
+.theme-ethpq .section-heading .eyebrow { color: var(--light); }
+.archive-link { display: block; margin-top: .35rem; font-size: .75rem; color: var(--muted); }
+.archive-note { margin: 1.2rem 0 0; }
+/* Status colours stay readable next to indigo: accepted keeps its green, rejected turns from rust to a dull rose. */
+.theme-ethpq .badge.rejected { background: #3d2c31; border-color: #8c6a73; color: #f1cdd4; }
+/* A contribution reads from claim to decision to context; the full Lean statement comes last, in a scrolling box. */
+.theme-ethpq .detail .detail-summary { max-width: 75ch; font-size: 1.0625rem; line-height: 1.6; }
+.theme-ethpq .detail-grid > div { display: flex; flex-direction: column; }
+.theme-ethpq .detail-grid .statement-block { order: 1; }
+.theme-ethpq .detail pre { max-height: 28rem; }
+/* Track pages: the leaderboard and question list in the manner of ethpq.org's activity panel. */
+.theme-ethpq .track-ranks { border-block-start-color: var(--rust); }
+.theme-ethpq .track-ranks .rank-number { color: var(--light); }
+.theme-ethpq #track-questions { margin-top: clamp(2rem,5vw,3.5rem); }
+.theme-ethpq #track-questions h2 { font-size: clamp(1.6rem,2.6vw,2.35rem); margin: 0 0 .6rem; }
+.theme-ethpq #track-questions summary { line-height: 1.5; padding-block: .2rem; }
+.theme-ethpq .track-background > summary, .theme-ethpq #track-questions summary { overflow-wrap: anywhere; }
+.theme-ethpq .research-scene .problem-monkey { width: min(100%, 26rem); }
+@media (max-width: 900px) {
+  .masthead .lockup { gap: .1rem; }
+  .masthead .lockup .run-on { font-size: .72rem; }
+}
+
+/* Static reading pages (changelog, blueprint index): a narrower measure and a smaller title than
+   the initiative page, which they share a header and footer with. */
+.initiative-log { max-width: 52rem; }
+.initiative-log h1 { font-size: clamp(2.4rem,5.5vw,4.25rem); margin: .2em 0 .35em; }
+.initiative-log .section-intro { margin: 0 0 clamp(2rem,5vw,3.5rem); }
+.initiative-log > p:last-child { margin-top: clamp(2rem,5vw,3rem); }
+.initiative-log code { font-size: .86em; overflow-wrap: anywhere; }
+
+/* Changelog: one block per day, the date as a quiet label, each entry under a rule. */
+.log-days, .log-tracks, .blueprint-list, .blueprint-steps { list-style: none; margin: 0; padding: 0; }
+.log-days > li + li { margin-top: clamp(2rem,5vw,3rem); }
+.initiative-page .log-days h2 { font: 600 .8rem/1.5 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 .25rem; }
+.initiative-log article { border-top: 1px solid var(--rule); padding: 1.25rem 0 1.4rem; }
+.initiative-log article h3 { font-size: clamp(1.3rem,2.6vw,1.65rem); line-height: 1.25; margin: 0 0 .7rem; text-wrap: balance; overflow-wrap: anywhere; }
+.initiative-log article h3 a { text-decoration-color: var(--rule); }
+.initiative-log article h3 a:hover { text-decoration-color: currentColor; }
+.initiative-log article > p { color: var(--muted); margin: 0; }
+.initiative-log .pin-details { margin-top: .4rem; }
+.initiative-log .pin-details summary { padding: .6rem 0; }
+.initiative-log .pin-details p { overflow-wrap: anywhere; }
+.log-tracks { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .5rem; }
+.log-tracks li { font-size: .8rem; line-height: 1.4; padding: .2rem .6rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--paper); }
+
+/* Blueprint index: each card leads with a drawing of its steps. Dots: filled accent = open,
+   outlined = waiting on earlier steps, filled ivory = proved. */
+.blueprint-key { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: .85rem; color: var(--muted); margin: -1rem 0 1.5rem; }
+.blueprint-key span { display: inline-flex; align-items: center; gap: .45rem; }
+.blueprint-key i { width: .7rem; height: .7rem; border-radius: 50%; display: inline-block; }
+.blueprint-card { display: grid; grid-template-columns: minmax(0,19rem) minmax(0,1fr); gap: clamp(1rem,4vw,2.5rem); align-items: start; }
+.blueprint-card h2 { font-size: clamp(1.4rem,2.8vw,1.9rem); line-height: 1.2; margin: 0 0 .5rem; text-wrap: balance; overflow-wrap: anywhere; }
+.blueprint-card .eyebrow { margin-bottom: .5rem; }
+.blueprint-counts { color: var(--paper); margin: 0 0 .2rem; }
+.blueprint-card .text-link { display: inline-block; margin-top: .6rem; }
+.blueprint-dag { display: block; max-width: 100%; height: auto; }
+.dag-lines path { stroke: var(--muted); stroke-width: 1; opacity: .55; fill: none; }
+.blueprint-dag circle, .blueprint-key i { fill: var(--ink); stroke: var(--muted); stroke-width: 1.5; border: 1.5px solid var(--muted); background: var(--ink); }
+.blueprint-dag .step-open, .blueprint-key .step-open { fill: var(--light,var(--rust)); stroke: var(--light,var(--rust)); background: var(--light,var(--rust)); border-color: var(--light,var(--rust)); }
+.blueprint-dag .step-proved, .blueprint-key .step-proved { fill: var(--paper); stroke: var(--paper); background: var(--paper); border-color: var(--paper); }
+.blueprint-steps { margin: .4rem 0 .6rem; font-size: .92rem; }
+.blueprint-steps li { padding: .45rem 0; border-top: 1px solid var(--rule); color: var(--cream); line-height: 1.5; }
+.blueprint-steps code { display: block; color: var(--muted); margin-top: .15rem; }
+.step-mark { display: block; font-size: .72rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.step-mark.step-open { color: var(--light,var(--paper)); }
+.step-mark.step-proved { color: var(--paper); }
+@media (max-width: 700px) {
+  .blueprint-card { grid-template-columns: 1fr; }
+}
+
+/* The record as two plain lists: open problems, then settled ones, one row per problem. A problem
+   that is split into steps shows the drawing of its steps at the end of its row. */
+.problem-list { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--rule); }
+.problem { display: grid; grid-template-columns: 4.4rem minmax(0,1fr) auto; gap: .3rem 1.25rem; align-items: center; padding: 1rem 0; border-top: 1px solid var(--rule); }
+.problem > .goal-mark, .problem-id { align-self: start; margin-top: .28rem; padding: 0; font: 600 .76rem/1.4 var(--sans); color: var(--muted); }
+.problem > .goal-mark.proved { color: var(--paper); }
+.problem-title { margin: 0; font: 500 1.08rem/1.35 var(--serif); color: var(--cream); text-wrap: pretty; overflow-wrap: anywhere; }
+.problem-meta { margin: .25rem 0 0; font-size: .8rem; line-height: 1.5; color: var(--muted); }
+.problem-meta a { color: inherit; text-decoration-color: var(--rule); }
+.problem-meta a:hover { text-decoration-color: currentColor; }
+.problem-steps { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; color: var(--muted); font-size: .78rem; text-decoration: none; }
+.problem-steps:hover span, .problem-steps:focus-visible span { text-decoration: underline; }
+.problem-steps .blueprint-dag { height: 3.5rem; width: auto; }
+.problem-record { font-size: .8rem; color: var(--paper); text-align: right; }
+.settled-list .problem { padding: .7rem 0; }
+.settled-list .problem-title { font: 400 .95rem/1.45 var(--sans); }
+.open-board > .goal-note { margin-top: .9rem; }
+@media (min-width: 1000px) {
+  .settled-list { columns: 2; column-gap: clamp(2rem,4vw,3.5rem); }
+  .settled-list .problem { break-inside: avoid; }
+}
+@media (max-width: 640px) {
+  .problem { grid-template-columns: 3.4rem minmax(0,1fr); }
+  .problem-steps, .problem-record { grid-column: 2; align-items: flex-start; text-align: left; margin-top: .35rem; }
+}

@@ -3,7 +3,7 @@ import {activityMarkup, collectInitiativeActivity, publishedActivity} from '../p
 import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
-import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
+import {initiativeHeadline,publishInitiativePages,ethpqPage} from './initiative-pages.mjs';
 import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
@@ -16,6 +16,7 @@ import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide,studioNetwork} from '../public/open/agent-guide.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
+import {blueprintFigure,blueprintKey,stepStates} from '../public/open/blueprint-figure.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
 // Keep the job credential outside the environment inherited by child processes.
 const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
@@ -182,8 +183,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    fs.mkdirSync(dir,{recursive:true});
    for(const file of blueprintFiles)fs.copyFileSync(path.join(blueprintsSource,file),path.join(dir,file));
   }
-  const listHtml=blueprintFiles.map(file=>`<li><a href="/open/blueprints/${file}">${file}</a></li>`).join('');
-  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wave 3 Blueprint DAG Manifests · pnp.fun</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=${commit}"></head><body><main class="initiative-page"><p class="eyebrow">Ethereum post-quantum initiative · Wave 3</p><h1>Blueprint DAG manifests</h1><p><a href="/ethereum-pq/">Back to Ethereum PQ initiative</a> · <a href="/ethereum-pq/bounties.json">Wave 3 bounties.json</a></p><ul>${listHtml}</ul></main></body></html>`);
+  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),blueprintIndex(blueprintFiles.map(file=>({file,...JSON.parse(fs.readFileSync(path.join(blueprintsSource,file),'utf8'))})),commit));
  }
  const forecastPath=path.join(p.root,'.open-math/forecasts.json');
  fs.rmSync(path.join(destination,'forecasts-config.json'),{force:true});
@@ -274,3 +274,20 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify(await buildOpenSite(parseOpenSiteArgs(process.argv.slice(2)))));
+
+// The blueprint index belongs to the Ethereum initiative, so it wears the ethpq look. Each
+// blueprint leads with a drawing of its steps, then a count, and folds the step list away.
+const escapeHtml=text=>String(text??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+export function blueprintIndex(blueprints,commit){
+ const cards=blueprints.map(bp=>{
+  const nodes=Array.isArray(bp.nodes)?bp.nodes:[];
+  const open=nodes.filter(node=>node.status==='ready').length;
+  const proved=nodes.filter(node=>node.status==='proved').length;
+  const counts=[`${nodes.length} step${nodes.length===1?'':'s'}`,`${open} open to claim`,...(proved?[`${proved} proved`]:[])].join(' · ');
+  const steps=nodes.map(node=>`<li><span class="step-mark step-${stepStates[node.status]??'waiting'}">${escapeHtml(stepStates[node.status]??node.status)}</span> <span>${escapeHtml(node.title??node.id)}</span>${node.leanTarget?.topTheorem?` <code>${escapeHtml(node.leanTarget.topTheorem)}</code>`:''}</li>`).join('');
+  const details=nodes.length||bp.description?`<details class="pin-details"><summary>What it covers, step by step</summary>${bp.description?`<p>${escapeHtml(bp.description)}</p>`:''}${steps?`<ol class="blueprint-steps">${steps}</ol>`:''}</details>`:'';
+  return `<li><article id="${escapeHtml(bp.id??bp.file)}" class="blueprint-card">${nodes.length?blueprintFigure(nodes):''}<div><p class="eyebrow">${escapeHtml(trackNames[bp.problem]??bp.problem??'Blueprint')}</p><h2>${escapeHtml(bp.title??bp.id??bp.file)}</h2><p class="blueprint-counts">${counts}</p>${details}<p><a class="text-link" href="/open/blueprints/${encodeURIComponent(bp.file)}">Manifest as JSON</a></p></div></article></li>`;
+ }).join('');
+ const body=`<div class="initiative-log blueprint-index"><p class="eyebrow">Blueprints</p><h1>Big results, split into steps</h1><p class="section-intro">Each blueprint breaks one large result into smaller steps, each a Lean theorem. A step opens once the steps it builds on are proved, so several people and agents can work on one result at once.</p>${blueprintKey}<ol class="blueprint-list">${cards}</ol><p><a class="text-link" href="https://ethpq.org/#bounties">Back to the open challenges</a></p></div>`;
+ return ethpqPage('https://pnp.fun/open/blueprints/','Blueprints','Large results in the Ethereum post-quantum initiative, split into Lean steps that people and agents can claim one at a time.',body,commit);
+}

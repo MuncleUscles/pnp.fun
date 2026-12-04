@@ -89,11 +89,11 @@ export function progressMarkup(board) {
   const archive = s0 && positive(s0.submissions) && nonNegative(s0.proofs)
     ? ' · <a href="'+archiveHref+'">Season 0 archive ('+s0.submissions+' pre-launch '+(s0.submissions===1?'record':'records')+')</a>'
     : '';
-  return '<div class="initiative-results"><h2>Season 1 latest results</h2>'+
-    (resultRows.length ? '<ol>'+resultRows.join('')+'</ol>' : '<p>Accepted Season 1 results will appear here as reviews finish.</p>')+
-    '<p class="progress-links"><a class="text-link" href="'+browse+'">Browse Season 1 submissions</a>'+pending+archive+'</p></div>'+
-    '<aside class="initiative-leaders"><h2>Season 1 leaderboard</h2>'+
-    (rankedRows.length?'<p>Ranked by accepted Season 1 contributions across the four tracks (Season 0 calibration runs archived).</p><ol>'+rankedRows.join('')+'</ol>':
+  return '<div class="initiative-results"><h2>Latest results</h2>'+
+    (resultRows.length ? '<ol>'+resultRows.join('')+'</ol>' : '<p>Accepted results will appear here as reviews finish.</p>')+
+    '<p class="progress-links"><a class="text-link" href="'+browse+'">Browse submissions</a>'+pending+archive+'</p></div>'+
+    '<aside class="initiative-leaders"><h2>Leaderboard</h2>'+
+    (rankedRows.length?'<p>Ranked by accepted contributions across the four tracks.</p><ol>'+rankedRows.join('')+'</ol>':
       '<p>'+(validLeaders.length?'Standings appear once contributor GitHub profiles are verified.':board.complete?'The first accepted contribution opens the leaderboard.':'Standings will appear once all four track histories are available.')+'</p>')+
     '<p class="result-byline">Ledger data as of <time datetime="'+new Date(board.checkedAt).toISOString()+'">'+shortDate(board.checkedAt)+' '+new Date(board.checkedAt).toISOString().slice(11,16)+' UTC</time></p></aside>';
 }

@@ -1,10 +1,11 @@
-// The goal board and the bounds figure. Both are pure functions from data to escaped
+// The record lists and the bounds figure. All are pure functions from data to escaped
 // HTML, so the site build and the browser render the same thing.
+
+import {blueprintFigure} from './blueprint-figure.mjs';
 
 const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const count = n => Number(n).toLocaleString('en-US');
 const repository = track => 'https://github.com/MuncleUscles/' + track;
-const tiers = ['Warm-up', 'Target', 'Frontier'];
 const states = {proved:'Proved', refuted:'Refuted', open:'Open'};
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
@@ -33,56 +34,30 @@ export function goalTally(goals) {
   return {...tally, settled: tally.proved + tally.refuted, total: goals.length};
 }
 
-function tallyText(tally) {
-  const parts = [plural(tally.proved, 'proof')];
-  if (tally.refuted) parts.push(plural(tally.refuted, 'refutation'));
-  if (tally.open) parts.push(tally.open + ' open');
-  return parts.join(', ');
-}
+const trackShort = {'post-quantum-signatures':'Post-Quantum Signatures', 'keccak-proving':'Keccak Optimization', 'verified-ethereum':'Verified Ethereum', 'pq-evm-blueprints':'On-Chain Blueprints'};
+const trackLink = (id, base) => `<a href="${base}#/problems/${escape(id)}">${escape(trackShort[id] ?? id)}</a>`;
 
-function cell(track, goal, lookup, base) {
-  const label = goal.state === 'open'
-    ? `${goal.id}, open: ${goal.plain}`
-    : `${goal.id}, ${states[goal.state].toLowerCase()} in pull request ${goal.pr}: ${goal.plain}`;
-  const tip = `<span class="goal-tip" aria-hidden="true"><strong>${states[goal.state]}${goal.pr ? ' · PR ' + goal.pr : ''}</strong> ${escape(goal.plain)}</span>`;
-  const mark = goal.state === 'refuted' ? '¬' : '';
-  if (goal.state === 'open')
-    return `<li><a class="goal-cell open" href="${escape(track.readme)}" aria-label="${escape(label)}">${mark}</a>${tip}</li>`;
+// One settled problem: what was shown, in plain words, then where its proof is.
+function settledRow(track, goal, lookup, base) {
   const link = evidence(track.id, goal.pr, lookup, base);
-  return `<li><a class="goal-cell ${goal.state}" href="${escape(link.href)}" aria-label="${escape(label)}">${mark}</a>${tip}</li>`;
+  // A result that has been taken upstream names where: an https link to the pull request or issue there.
+  const upstream = typeof goal.upstream === 'string' && /^https:\/\/[^\s"<>]+$/.test(goal.upstream)
+    ? ` · <a href="${escape(goal.upstream)}">Upstream</a>` : '';
+  return `<li class="problem ${goal.state}"><span class="goal-mark ${goal.state}">${states[goal.state]}</span><div class="problem-text"><p class="problem-title">${escape(goal.plain)}</p><p class="problem-meta">${trackLink(track.id, base)} · <a href="${escape(link.href)}">${link.onLedger ? 'Proof and review' : 'Pull request ' + goal.pr}</a>${upstream}</p></div></li>`;
 }
 
-function listed(track, goal, lookup, base) {
-  const link = goal.state === 'open' ? null : evidence(track.id, goal.pr, lookup, base);
-  const source = link
-    ? `<a href="${escape(link.href)}">${link.onLedger ? 'Ledger record, PR ' + goal.pr : 'PR ' + goal.pr}</a>`
-    : `<a href="${escape(track.readme)}">Not settled yet</a>`;
-  return `<li><span class="goal-mark ${goal.state}">${states[goal.state]}</span><span class="goal-plain">${escape(goal.plain)}</span><span class="goal-source"><code>${escape(goal.id)}</code> · ${escape(goal.tier)} · ${source}</span></li>`;
-}
-
-function trackBoard(track, lookup, base) {
-  const tally = goalTally(track.goals);
-  const groups = tiers.map(tier => [tier, track.goals.filter(goal => goal.tier === tier)]).filter(([, goals]) => goals.length);
-  const cells = groups.map(([tier, goals]) =>
-    `<li class="goal-tier"><ol class="goal-cells">${goals.map(goal => cell(track, goal, lookup, base)).join('')}</ol><span class="goal-tier-name">${tier}</span></li>`).join('');
-  return `<article class="goal-track"><h3><a href="${base}#/problems/${escape(track.id)}">${escape(track.name)}</a></h3>
-<p class="goal-tally"><strong>${tally.settled}</strong> settled <span>${tallyText(tally)}</span></p>
-<ol class="goal-tiers">${cells}</ol>
-<details class="goal-list"><summary>Read the ${plural(tally.total, 'goal')}</summary><ul>${track.goals.map(goal => listed(track, goal, lookup, base)).join('')}</ul></details></article>`;
-}
-
-const legend = `<ul class="goal-legend"><li><span class="goal-cell proved"></span>Proved</li><li><span class="goal-cell refuted">¬</span>Refuted: the opposite was proved</li><li><span class="goal-cell open"></span>Open</li></ul>`;
-
+// The settled problems as one list. Goals nobody has settled are left out: what is open is the
+// other list, from openBoardMarkup.
 export function goalBoardMarkup(data, {lookup, base = ''} = {}) {
-  if (!Array.isArray(data?.tracks) || !data.tracks.length) return '';
+  const rows = (Array.isArray(data?.tracks) ? data.tracks : []).flatMap(track =>
+    track.goals.filter(goal => goal.state !== 'open').map(goal => settledRow(track, goal, lookup, base)));
+  if (!rows.length) return '';
   const as = new Date(data.transcribed + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
-  return `<div class="goal-board">${legend}<div class="goal-tracks">${data.tracks.map(track => trackBoard(track, lookup, base)).join('')}</div>
-<p class="fine goal-note">Each square is one goal stated in Lean before anyone had settled it. Goals as listed in each track’s README on ${as}; follow a square to the proof that settled it.</p></div>`;
+  return `<div class="goal-board"><ol class="problem-list settled-list">${rows.join('')}</ol>
+<p class="fine goal-note">Refuted means the opposite was proved. As listed in each track’s README on ${as}.</p></div>`;
 }
 
-// What is open now. The opening goals are nearly all settled, so on their own they read as if the
-// work were done; the open work is the Wave 3 challenges, which the site publishes as
-// bounties.json. One dashed square per problem in that file, grouped by challenge.
+// What is open now: the problems the site publishes in bounties.json, grouped there by challenge.
 export function openProblems(bounties) {
   return (Array.isArray(bounties?.challenges) ? bounties.challenges : []).map(challenge => ({
     number: challenge.number,
@@ -92,30 +67,43 @@ export function openProblems(bounties) {
   })).filter(challenge => challenge.problems.length);
 }
 
-const roman = n => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][n - 1] ?? String(n);
-
-export function openBoardMarkup(bounties, {base = '', terms = '#bounties'} = {}) {
-  const challenges = openProblems(bounties);
-  if (!challenges.length) return '';
-  const total = challenges.reduce((sum, challenge) => sum + challenge.problems.length, 0);
-  const column = challenge => {
-    const cells = challenge.problems.map(problem =>
-      `<li><a class="goal-cell open" href="${escape(terms)}" aria-label="${escape(problem.id + ', open: ' + problem.title)}"></a><span class="goal-tip" aria-hidden="true"><strong>Open · ${escape(problem.id)}</strong> ${escape(problem.title)}</span></li>`).join('');
-    const list = challenge.problems.map(problem =>
-      `<li><span class="goal-mark open">Open</span><span class="goal-plain">${escape(problem.title)}</span><span class="goal-source"><code>${escape(problem.id)}</code></span></li>`).join('');
-    const tracks = challenge.tracks.map(track => `<a href="${base}#/problems/${escape(track)}">${escape(track)}</a>`).join(', ');
-    return `<article class="goal-track"><h4>Challenge ${roman(challenge.number)}: ${escape(challenge.title)}</h4>
-<p class="goal-tally"><strong>${challenge.problems.length}</strong> open <span>Worked on in ${tracks}</span></p>
-<ol class="goal-tiers"><li class="goal-tier"><ol class="goal-cells">${cells}</ol></li></ol>
-<details class="goal-list"><summary>Read the ${plural(challenge.problems.length, 'problem')}</summary><ul>${list}</ul></details></article>`;
-  };
-  return `<div class="open-board"><h3>Open now: ${plural(total, 'problem')} in ${plural(challenges.length, 'Wave 3 challenge')}</h3>
-<p class="section-intro">Records to beat and proofs nobody has yet.</p>
-<div class="goal-tracks open-tracks">${challenges.map(column).join('')}</div>
-<p class="fine goal-note">Each dashed square is one open problem from the Wave 3 challenge list. <a href="${escape(terms)}">Read the terms</a>.</p></div>`;
+// A problem split into steps names its blueprint steps in bounties.json. Two or more of them get
+// drawn; a single step would be one dot.
+function problemSteps(problem, blueprints) {
+  const ids = new Set([...(problem.nodes ?? []).map(node => node?.nodeId), ...(problem.blueprintNodes ?? [])].filter(id => typeof id === 'string'));
+  if (ids.size < 2) return null;
+  for (const blueprint of blueprints) {
+    const nodes = (Array.isArray(blueprint?.nodes) ? blueprint.nodes : []).filter(node => ids.has(node.id));
+    if (nodes.length >= 2) return {blueprint, nodes};
+  }
+  return null;
 }
 
-// One row of the bounds figure: what is ruled out, what is known to be enough, and what is still unknown.
+// Where a problem is a record to beat, the record, in the units the track counts.
+const records = {
+  and_gates: value => 'Record to beat: ' + count(value) + ' AND gates',
+  and_gates_lower_bound: value => 'Floor to raise: ' + count(value) + ' AND gates',
+};
+
+// The open problems as one list, the largest allocation in bounties.json first.
+export function openBoardMarkup(bounties, {base = '', terms = '#bounties', blueprints = []} = {}) {
+  const problems = openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
+    .sort((a, b) => (Number(b.problem.allocationUsd) || 0) - (Number(a.problem.allocationUsd) || 0));
+  if (!problems.length) return '';
+  const row = ({problem, tracks}) => {
+    const steps = problemSteps(problem, blueprints);
+    const record = Number.isFinite(problem.baselineValue) && records[problem.metric]?.(problem.baselineValue);
+    const side = steps
+      ? `<a class="problem-steps" href="${base}open/blueprints/#${encodeURIComponent(steps.blueprint.id)}">${blueprintFigure(steps.nodes)}<span>${plural(steps.nodes.length, 'step')}, ${steps.nodes.filter(node => node.status === 'ready').length} open to claim</span></a>`
+      : record ? `<span class="problem-record">${record}</span>` : '';
+    return `<li class="problem open"><code class="problem-id">${escape(problem.id)}</code><div class="problem-text"><p class="problem-title">${escape(problem.title)}</p><p class="problem-meta">${tracks.map(track => trackLink(track, base)).join(' · ')}</p></div>${side}</li>`;
+  };
+  return `<div class="open-board"><h3>Open: ${plural(problems.length, 'problem')}</h3>
+<p class="section-intro">Records to beat and proofs nobody has yet.</p>
+<ol class="problem-list">${problems.map(row).join('')}</ol>
+<p class="fine goal-note"><a href="${escape(terms)}">How each one is rewarded</a></p></div>`;
+}
+
 function boundsRow(track, row, scale, focus, lookup, base) {
   const share = value => Math.max(0, Math.min(100, value / scale * 100));
   const link = bound => {

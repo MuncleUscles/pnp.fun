@@ -43,32 +43,31 @@ test('only credited records are found, by track and pull request', () => {
   assert.equal(lookup('verified-ethereum', 19), undefined);
 });
 
-test('the board counts proofs, refutations and open goals', () => {
+test('the settled list has one row for each settled goal and leaves the open ones out', () => {
   assert.deepEqual(goalTally(keccak.goals), {proved:8, refuted:1, open:1, settled:9, total:10});
+  const settled = goals.tracks.reduce((sum, track) => sum + goalTally(track.goals).settled, 0);
   const html = goalBoardMarkup(goals);
-  assert.ok(html.includes('<strong>9</strong> settled <span>8 proofs, 1 refutation, 1 open</span>'));
-  assert.equal(html.match(/class="goal-cell refuted" href/g).length, 2);
-  assert.equal(html.match(/class="goal-cell open" href/g).length, 1);
+  assert.equal(html.split('<li class="problem ').length - 1, settled);
+  assert.equal(html.split('<li class="problem refuted"').length - 1, 2);
+  assert.ok(!html.includes('class="problem open"') && !html.includes('goal-cell'));
   assert.ok(html.includes('4 Dec 2026'));
 });
 
 test('a settled goal links to its ledger record when one is loaded, otherwise to the pull request', () => {
   const lookup = creditedRecords([{track:'keccak-proving', id:'pr-19-f80d-d6c4', status:'credited'}]);
   const html = goalBoardMarkup(goals, {lookup, base:'/'});
-  assert.ok(html.includes('href="/#/contributions/keccak-proving/pr-19-f80d-d6c4"'));
-  assert.ok(html.includes('Ledger record, PR 19'));
-  assert.ok(html.includes('href="https://github.com/MuncleUscles/keccak-proving/pull/24"'));
+  assert.ok(html.includes('<a href="/#/contributions/keccak-proving/pr-19-f80d-d6c4">Proof and review</a>'));
+  assert.ok(html.includes('<a href="https://github.com/MuncleUscles/keccak-proving/pull/24">Pull request 24</a>'));
   assert.ok(!html.includes('/pull/19"'));
-  const open = /<a class="goal-cell open" href="([^"]+)"/.exec(html)[1];
-  assert.equal(open, keccak.readme);
+  assert.ok(html.includes('<a href="/#/problems/keccak-proving">Keccak Optimization</a>'));
 });
 
 test('goal text is escaped', () => {
-  const html = goalBoardMarkup({transcribed:'2026-12-04', tracks:[{id:'t', name:'<b>T</b>', readme:'https://example.org/"x', openDirections:0,
-    goals:[{id:'G<1>', tier:'Target', state:'open', plain:'a < b & "c" is open here'}]}]});
-  assert.ok(!html.includes('<b>T</b>') && !html.includes('G<1>') && !html.includes('"c"'));
-  assert.ok(html.includes('&lt;b&gt;T&lt;/b&gt;'));
+  const html = goalBoardMarkup({transcribed:'2026-12-04', tracks:[{id:'t<1>', name:'T', readme:'https://example.org/x',
+    goals:[{id:'G1', tier:'Target', state:'proved', pr:2, plain:'a < b & "c" holds'}]}]});
+  assert.ok(html.includes('a &lt; b &amp; &quot;c&quot; holds') && html.includes('t&lt;1&gt;') && !html.includes('t<1>'));
   assert.equal(goalBoardMarkup({tracks:[]}), '');
+  assert.equal(goalBoardMarkup({transcribed:'2026-12-04', tracks:[{id:'t', name:'T', goals:[{id:'G', tier:'Target', state:'open', plain:'q'}]}]}), '');
 });
 
 test('the bounds figure shows a settled value, a floor without a ceiling, and a gap', () => {
@@ -226,20 +225,35 @@ test('the track strip under the hero has one drawn tile per track, each leading 
   fs.rmSync(out, {recursive:true, force:true});
 });
 
-test('the record shows the open Wave 3 problems, one dashed square for each in bounties.json', () => {
+test('the open list has one row for each problem in bounties.json, the largest first', () => {
   const challenges = openProblems(bounties);
   const published = bounties.challenges.reduce((sum, challenge) => sum + challenge.subPools.length, 0);
   assert.equal(challenges.reduce((sum, challenge) => sum + challenge.problems.length, 0), published);
   assert.ok(published >= 10);
   const html = openBoardMarkup(bounties, {base:'/'});
-  assert.equal(html.split('class="goal-cell open"').length - 1, published);
-  assert.ok(html.includes('Open now: ' + published + ' problems in ' + bounties.challenges.length + ' Wave 3 challenges'));
+  assert.equal(html.split('<li class="problem open">').length - 1, published);
+  assert.ok(html.includes('<h3>Open: ' + published + ' problems</h3>') && !html.includes('goal-cell'));
   assert.ok(html.includes('href="/#/problems/keccak-proving"') && html.includes('href="/#/problems/pq-evm-blueprints"'));
-  for (const challenge of bounties.challenges) for (const pool of challenge.subPools) assert.ok(html.includes('<code>' + pool.id + '</code>'), pool.id);
+  const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
+  const pools = bounties.challenges.flatMap(challenge => challenge.subPools);
+  assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
+  const size = id => pools.find(pool => pool.id === id).allocationUsd;
+  for (let i = 1; i < order.length; i++) assert.ok(size(order[i - 1]) >= size(order[i]), order[i]);
+  assert.ok(html.includes('Record to beat: 38,400 AND gates'));
   // Titles come from a data file, so they are escaped; and no file means no block, not an empty one.
   assert.ok(openBoardMarkup({challenges:[{number:1, title:'<b>', repositories:['x/y'], subPools:[{id:'A', title:'a < b & "c"'}]}]}).includes('a &lt; b &amp; &quot;c&quot;'));
   assert.equal(openBoardMarkup(undefined), '');
   assert.equal(openBoardMarkup({challenges:[{number:1, title:'t', subPools:[]}]}), '');
+});
+
+test('a problem split into steps shows the drawing of its own steps, and one step is not drawn', () => {
+  const blueprint = {id:'bp one', nodes:[{id:'A', status:'ready'}, {id:'B', status:'pending', dependsOn:['A']}, {id:'C', status:'pending', dependsOn:['B']}]};
+  const pool = extra => ({challenges:[{number:1, title:'t', repositories:['x/y'], subPools:[{id:'P', title:'p', ...extra}]}]});
+  const drawn = openBoardMarkup(pool({nodes:[{nodeId:'A'}, {nodeId:'B'}]}), {base:'/', blueprints:[blueprint]});
+  assert.ok(drawn.includes('<a class="problem-steps" href="/open/blueprints/#bp%20one">') && drawn.includes('2 steps, 1 open to claim'));
+  assert.equal(drawn.split('<circle').length - 1, 2);
+  assert.ok(!openBoardMarkup(pool({blueprintNodes:['A']}), {blueprints:[blueprint]}).includes('problem-steps'));
+  assert.ok(!openBoardMarkup(pool({nodes:[{nodeId:'A'}, {nodeId:'B'}]})).includes('problem-steps'));
 });
 
 test('the hero offers one action, and the page says what is open before what is settled', () => {
@@ -253,7 +267,24 @@ test('the hero offers one action, and the page says what is open before what is 
   assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/monkey-ethpq-800.webp"') && at('<img src=') < at('class="hero-pitch"'));
   assert.ok(at('class="open-board"') < at('class="goal-board"') && at('class="goal-board"') < at('class="bounds-figure"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(html.includes('Settled so far: 17 of the 18 opening goals') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(html.includes('<h3>Settled: 17 problems</h3>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
+  const openList = html.slice(html.indexOf('class="open-board"'), html.indexOf('class="settled-board"'));
+  assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 2 && openList.includes('open to claim') && !html.includes('blueprint-band'));
+  // The settled list holds settled problems only; open ones are in the open list.
+  const settled = html.slice(html.indexOf('class="settled-board"'), html.indexOf('class="record-gap"'));
+  assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 17);
+  // No internal calendar words in the page's own copy; Season 0 is named only in the folded trust list and the archive link.
+  const copy = html.replace(/<textarea[\s\S]*?<\/textarea>/g, '').replace(/href="[^"]*"/g, '').replace(/<option[\s\S]*?<\/option>/g, '');
+  assert.equal(/Wave \d|Season 1/.test(copy), false, /[^<>]{0,40}(Wave \d|Season 1)[^<>]{0,40}/.exec(copy)?.[0]);
   assert.ok(!html.includes('co-sponsor') && !html.includes('Co-Sponsorship'));
   fs.rmSync(out, {recursive:true, force:true});
+});
+
+test('a settled goal can name where it went upstream, and only an https link is shown', () => {
+  const board = upstream => goalBoardMarkup({transcribed:'2026-12-04', tracks:[{id:'t', name:'T', readme:'https://example.org/r',
+    goals:[{id:'G1', tier:'Target', state:'proved', pr:3, plain:'p', upstream}, {id:'G2', tier:'Target', state:'open', plain:'q'}]}]});
+  assert.ok(board('https://github.com/leanEthereum/leanVM/pull/1').includes('<a href="https://github.com/leanEthereum/leanVM/pull/1">Upstream</a>'));
+  assert.ok(!board(undefined).includes('Upstream') && !board('javascript:alert(1)').includes('Upstream') && !board('https://x.y/"onload="z').includes('Upstream'));
+  assert.ok(!board(undefined).includes('class="problem open"') && !board(undefined).includes('>Open<'));
 });

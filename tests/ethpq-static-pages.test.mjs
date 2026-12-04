@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
+import {blueprintIndex} from '../scripts/build-open-site.mjs';
+import updates from '../public/open/changelog.json' with {type:'json'};
+
+const rendered = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ethpq-static-'));
+  publishInitiativePages(dir, 'abc123');
+  const read = slug => fs.readFileSync(path.join(dir, slug, 'index.html'), 'utf8');
+  return {changelog: read('changelog'), home: read('ethpq')};
+};
+
+test('changelog keeps the pnp.fun look and folds long notes', () => {
+  const {changelog} = rendered();
+  assert.match(changelog, /<html lang="en"><head>/, 'no theme class: the changelog covers every pnp.fun track');
+  assert.match(changelog, /<title>Research changelog · pnp\.fun<\/title>/);
+  assert.ok(changelog.includes('<a class="wordmark" href="/">pnp.fun</a>'));
+  assert.ok(changelog.includes('href="/changelog.json"'));
+  for (const entry of updates.entries) assert.ok(changelog.includes(entry.title.replaceAll('&', '&amp;')), entry.title);
+  for (const date of new Set(updates.entries.map(e => e.date))) assert.ok(changelog.includes(`<time datetime="${date}">`));
+  const long = updates.entries.filter(e => e.summary.length > 320).length;
+  assert.equal(changelog.match(/<summary>Full notes<\/summary>/g)?.length ?? 0, long);
+  assert.ok(!changelog.includes('href="https://pnp.fun/ethereum-pq/"'), 'initiative links skip the redirect');
+  assert.ok(changelog.includes('href="https://ethpq.org/"'));
+  assert.ok(changelog.includes('<li>Keccak Optimization</li>'));
+  assert.doesNotMatch(changelog.replace(/<main[\s\S]*<\/main>/, ''), /Wave|Season/);
+});
+
+test('ethpq.org keeps its relative wordmark link', () => {
+  const {home} = rendered();
+  assert.ok(home.includes('<html lang="en" class="theme-ethpq">'));
+  assert.ok(home.includes('<a class="wordmark" href="./">ethpq</a><a class="run-on" href="https://pnp.fun/">run on pnp.fun</a>'));
+});
+
+const nodes = [
+  {id:'A', title:'Spec <one>', status:'ready', dependsOn:[], leanTarget:{topTheorem:'W.a'}},
+  {id:'B', title:'Lemma', status:'pending', dependsOn:['A']},
+  {id:'C', title:'Done', status:'proved', dependsOn:['A']},
+  {id:'D', title:'Top', status:'pending', dependsOn:['B', 'C', 'missing']},
+];
+
+test('blueprint index wears the ethpq look and links home to ethpq.org', () => {
+  const html = blueprintIndex([
+    {file:'x&y.blueprint.json', id:'x', problem:'keccak-proving', title:'<script>alert(1)</script> & co', description:'Uses "quotes"', nodes},
+    {file:'bare.blueprint.json', id:'bare'},
+  ], 'abc123');
+  assert.ok(html.includes('<html lang="en" class="theme-ethpq">'));
+  assert.ok(html.includes('<a class="wordmark" href="https://ethpq.org/">ethpq</a><a class="run-on" href="/">run on pnp.fun</a>'));
+  assert.match(html, /<title>Blueprints · ethpq — run on pnp\.fun<\/title>/);
+  assert.ok(html.includes('<meta property="og:site_name" content="ethpq — run on pnp.fun">'));
+  assert.ok(html.includes('<link rel="canonical" href="https://pnp.fun/open/blueprints/">'));
+  assert.ok(html.includes('/assets/monkey-ethpq-800.webp'));
+  assert.ok(html.includes('href="/style.css?v=abc123"'));
+  assert.ok(!html.includes('<script>alert'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt; &amp; co'));
+  assert.ok(html.includes('Spec &lt;one&gt;'));
+  assert.ok(html.includes('Uses &quot;quotes&quot;'));
+  assert.ok(html.includes('href="/open/blueprints/x%26y.blueprint.json"'));
+  assert.ok(html.includes('4 steps · 1 open to claim · 1 proved'));
+  assert.ok(html.includes('Keccak Proving Optimization'));
+  assert.equal(html.match(/<circle /g).length, nodes.length);
+  assert.ok(html.includes('0 steps · 0 open to claim'), 'a manifest without nodes still lists');
+  assert.ok(html.includes('href="https://ethpq.org/#bounties"'));
+  assert.doesNotMatch(html, /Wave|Season/);
+});

@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {initiativeIds} from '../public/open/initiative-activity.mjs';
+import {initiativeScope} from '../public/open/problem-directory.mjs';
+
+const app = fs.readFileSync(new URL('../public/open/app.mjs', import.meta.url), 'utf8');
+const html = fs.readFileSync(new URL('../public/open/index.html', import.meta.url), 'utf8');
+const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
+
+// app.mjs runs against the page on import, so the route decision is lifted out of its source.
+function sourceOf(name) {
+  const start = app.indexOf('function ' + name + '(');
+  assert.ok(start >= 0, name + ' is defined');
+  return app.slice(start, app.indexOf('\n}\n', start) + 2);
+}
+const initiativeRoute = new Function('initiativeIds', 'initiativeScope', sourceOf('initiativeRoute') + 'return initiativeRoute;')(initiativeIds, initiativeScope);
+
+test('routes about the initiative wear the ethpq look, decided from the route alone', () => {
+  for (const id of initiativeIds) {
+    assert.equal(initiativeRoute('/problems/' + id), id);
+    assert.equal(initiativeRoute('/agent/' + id), id);
+    assert.equal(initiativeRoute('/agent/' + id + '?task=Anything'), id);
+    assert.equal(initiativeRoute('/contributions?track=' + id), id);
+    assert.equal(initiativeRoute('/contributions/' + id + '/pr-7-abc-def'), id);
+    assert.equal(initiativeRoute('/leaderboard?track=' + id), id);
+  }
+  for (const path of ['/agent/ethereum-pq', '/contributions?track=ethereum-pq&season=1', '/contributions?track=ethereum-pq&season=0&page=2',
+    '/leaderboard?track=ethereum-pq', '/submit?track=ethereum-pq', '/how-it-works?track=ethereum-pq']) {
+    assert.equal(initiativeRoute(path), initiativeScope, path);
+  }
+});
+
+test('pnp.fun content keeps the pnp.fun look', () => {
+  for (const path of ['/', '/problems', '/problems/p-vs-np', '/problems/yang-mills', '/agent', '/agent/p-vs-np', '/agent/yang-mills',
+    '/contributions', '/contributions?track=p-vs-np', '/contributions?track=all', '/contributions/yang-mills/pr-12-x-y',
+    '/leaderboard', '/leaderboard?track=yang-mills', '/submit', '/how-it-works', '/forecasts', '/appeals', '/graph', '/federation',
+    '/problems/ethereum-pq', '/contributions/ethereum-pq/pr-1', '/problems/not-a-track']) {
+    assert.equal(initiativeRoute(path), null, path);
+  }
+});
+
+test('the route sets the theme, the tab title and the agent button from the same decision', () => {
+  const route = sourceOf('route');
+  assert.match(route, /const initiative = initiativeRoute\(path\);\n applySiteTheme\(initiative\);/);
+  assert.match(route, /document\.title=\(initiative\?'ethpq — ':'pnp\.fun — '\)/);
+  assert.match(route, /\$\('header-agent'\)\.href = initiative \? '#\/agent\/' \+ initiative/);
+  assert.match(sourceOf('applySiteTheme'), /classList\.toggle\('theme-ethpq',Boolean\(initiative\)\)/);
+});
+
+test('the masthead carries both lockups and the theme shows one', () => {
+  const masthead = html.slice(html.indexOf('<header class="masthead">'), html.indexOf('</header>'));
+  assert.ok(masthead.includes('<a class="wordmark site-pnp" href="#/" aria-label="pnp.fun home">pnp.fun</a>'));
+  assert.ok(masthead.includes('<div class="lockup site-ethpq"><a class="wordmark" href="https://ethpq.org/" aria-label="ethpq home">ethpq</a><a class="run-on" href="#/">run on pnp.fun</a></div>'));
+  assert.match(css, /^\.site-ethpq \{ display: none; \}$/m);
+  assert.match(css, /^:root\.theme-ethpq \.site-pnp, :root\.theme-ethpq \.pnp-only \{ display: none; \}$/m);
+  assert.match(css, /^:root\.theme-ethpq \.site-ethpq \{ display: flex;/m);
+});
+
+test('links swapped in under the theme stay inside the initiative', () => {
+  const swapped = [...html.matchAll(/data-ethpq-href="([^"]+)"/g)].map(match => match[1]);
+  assert.ok(swapped.length >= 5);
+  for (const href of swapped) {
+    if (href.startsWith('https://ethpq.org/')) continue;
+    assert.ok(href.startsWith('#/'), href);
+    assert.equal(initiativeRoute(href.slice(1)), initiativeScope, href);
+  }
+});
+
+test('initiative copy on the track page drops internal wave and season labels', () => {
+  const brief = html.slice(html.indexOf('<div class="pqc-brief"'), html.indexOf('</section>', html.indexOf('<div class="pqc-brief"')));
+  assert.doesNotMatch(brief, /Wave \d|Season 1/);
+  for (const phrase of ['Season 1 anchor', 'Season 1 is open', 'Season 1 starts fresh', "' · Season 1'"]) assert.ok(!app.includes(phrase), phrase);
+});
+
+test('the home record shows what is open before what is settled', () => {
+  const record = html.slice(html.indexOf('id="record-view"'), html.indexOf('</section>', html.indexOf('id="record-view"')));
+  assert.ok(record.indexOf('id="open-board"') > 0 && record.indexOf('id="open-board"') < record.indexOf('id="goal-board"'));
+  assert.match(app, /\$\('open-board'\)\.innerHTML = openBoardMarkup\(bounties, \{terms:'https:\/\/ethpq\.org\/#bounties'\}\)/);
+});
