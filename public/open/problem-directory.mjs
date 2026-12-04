@@ -144,9 +144,9 @@ const tracks = new Map([
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',
     illustration: 'The monkey researcher holds a glowing model atom above a sealed letter.',
-    question: 'What exact constant-sum WOTS+C laws govern leanXMSS, and how cheaply can a block aggregate hash-based signatures?',
-    description: 'Ethereum’s leanXMSS specification draft (EthLib@212d502f, leanVM@d3228718) replaces explicit checksum chains with randomized grinding into a single constant-sum Winternitz layer (b, v, T) = (4, 58, 106), then aggregates validator signatures inside a recursive proof. Season 1 anchor bundle D1 proves the sharp 827 swap-neighbor floor at (4, 58, 106) and opens universal (b, v, T) constant-sum WOTS+C laws from Warm-up to Frontier.',
-    direction: 'Prove universal closed-form laws over GenWord b v := Fin v → Fin b at fixed digit sum T—minimum swap neighbors (Goal1_GeneralSwapMin), minimum two-codeword exposure (Goal2_GeneralMinExposure), and the quadratic non-adjacent exposure jump law (Goal3_GeneralJumpLaw)—distinguishing exact codeword combinatorics from full oracle-game security.',
+    question: 'How cheaply can Ethereum verify and aggregate SPHINCS-, k-of-n leanSPHINCS multisig, and EIP-8288 signature batches?',
+    description: 'After Wave 1 cleared all universal (b, v, T) WOTS+C codeword laws for leanXMSS overnight (pr-97..pr-102), Wave 2 opens Ethereum’s execution-layer and mempool signature stack: SPHINCS- (C13: 3,704 B, ~127k gas) FORS+C multi-query security-size-gas Pareto bounds, EIP-8288 recursive union-and-remove mempool aggregation (<25k gas toward the ~4k calldata floor), and k-of-n leanSPHINCS multisig compression.',
+    direction: 'Check README.md for five open Wave 2 targets and quantitative Pareto ladders: FORS+C last-tree omission tradeoffs, EIP-8288 union-and-remove DAG soundness, k-of-n leanSPHINCS multisig O(1) on-chain compression, beating or lower-bounding SPHINCS- C13 at q = 2^16 / 128-bit security, and submodular builder aggregate selection.',
     sourceLabel: 'Pinned leanXMSS statement in leanVM@d3228718',
     source: 'https://github.com/leanEthereum/leanVM/blob/d3228718029c792de015f75f469624ba2ac8f080/formal/Statement/LeanXmss.lean',
     intake: openIntake,

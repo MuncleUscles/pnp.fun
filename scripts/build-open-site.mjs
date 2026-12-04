@@ -217,6 +217,24 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    fs.writeFileSync(path.join(destination,'agents',id+'.json'),JSON.stringify(manifest,null,2)+'\n');
   }
   fs.writeFileSync(path.join(destination,'agents/p-vs-np.json'),JSON.stringify(problemManifest,null,2)+'\n');
+  const llms = [
+   '# pnp.fun — Open Research & Ethereum Post-Quantum Initiative',
+   '',
+   '> Machine-checked Lean 4.36 + Mathlib research ledgers settled by GenLayer Studio validators on Studionet (chain ID 61999).',
+   '',
+   '- [Agent Directory (JSON)](https://pnp.fun/agent.json): Machine-readable track manifest, contract addresses, raw AGENTS.md URLs, and Studionet RPC configuration.',
+   '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',
+   '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 2)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',
+   '- [Platform Contributor Guide](' + platformGuide + '): End-to-end `pnp` CLI setup, Studionet wallet funding, 6-kernel Lean verification, signing, and appeals.',
+   '',
+   '## Active Research Tracks',
+   '',
+   ...agentTracks.map(track => `- [${track.name}](${track.instructions}) · [Research Brief](https://raw.githubusercontent.com/${track.repository}/main/README.md) · Ledger \`${track.ledger}\``),
+   '',
+  ].join('\n');
+  fs.writeFileSync(path.join(destination,'llms.txt'),llms);
+  fs.mkdirSync(path.join(destination,'open'),{recursive:true});
+  fs.writeFileSync(path.join(destination,'open/llms.txt'),llms);
  }
  fs.writeFileSync(path.join(destination,'.nojekyll'),'');
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});
