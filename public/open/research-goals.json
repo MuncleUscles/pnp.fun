@@ -11,7 +11,10 @@
         {"id": "Goal1_GeneralSwapMin", "tier": "Warm-up", "state": "proved", "pr": 99, "plain": "The swap-neighbour minimum holds for every admissible leanXMSS parameter triple."},
         {"id": "Goal2_GeneralMinExposure", "tier": "Target", "state": "proved", "pr": 101, "plain": "The minimum exposure of two codewords, for every admissible parameter triple."},
         {"id": "Goal3_GeneralJumpLaw", "tier": "Frontier", "state": "proved", "pr": 102, "plain": "The jump law for the exposure of non-adjacent codewords."},
-        {"id": "GoalW2_4_BeatC13OrProveFloor", "tier": "Frontier", "state": "proved", "pr": 111, "plain": "A parameter set that beats the C13 baseline: 3,288 signature bytes and 436 verifier hashes."}
+        {"id": "GoalW2_4_BeatC13OrProveFloor", "tier": "Frontier", "state": "proved", "pr": 111, "plain": "A parameter set that beats the 3,704-byte baseline: 3,288 signature bytes and 436 verifier hashes."},
+        {"id": "GoalW2_3_ThresholdSoundness", "tier": "Frontier", "state": "proved", "pr": 117, "plain": "The sharp adaptive corruption bound for k-of-n hash-based threshold verification."},
+        {"id": "GoalW2_MultiExposure", "tier": "Frontier", "state": "proved", "pr": 118, "plain": "The exact minimum exposure across r reused constant-sum WOTS+C codewords."},
+        {"id": "GoalW2_4_Pareto3272", "tier": "Frontier", "state": "proved", "pr": 119, "plain": "A smaller and faster SPHINCS- parameter set: 3,272 signature bytes and 385 verifier hashes."}
       ]
     },
     {
@@ -27,8 +30,10 @@
         {"id": "Goal4_RoundTight", "tier": "Target", "state": "proved", "pr": 13, "plain": "One round needs at least 1,600 AND gates."},
         {"id": "Goal7_RmfeGapOne", "tier": "Target", "state": "proved", "pr": 14, "plain": "Packings with one spare coefficient stop at five channels."},
         {"id": "Goal5_TwoRounds", "tier": "Frontier", "state": "proved", "pr": 16, "plain": "Two rounds need at least 1,600 AND gates."},
-        {"id": "Goal8_Rmfe16Tight", "tier": "Frontier", "state": "refuted", "pr": 24, "plain": "A 16-channel packing of width 23 exists. Refuted: width 24 is optimal."},
+        {"id": "Goal8_Rmfe16Tight", "tier": "Frontier", "state": "refuted", "pr": 24, "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467", "plain": "A 16-channel packing of width 23 exists. Refuted: width 24 is optimal."},
         {"id": "Goal9_KeccakLower", "tier": "Frontier", "state": "proved", "pr": 19, "plain": "All 24 rounds need at least 1,601 AND gates."},
+        {"id": "GoalW3_Rmfe32_52", "tier": "Frontier", "state": "proved", "pr": 34, "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467", "plain": "32 binary products pack into width 52 (103 product coefficients), tightening leanVM issue 721."},
+        {"id": "GoalW3_Rmfe32_Lower50", "tier": "Frontier", "state": "proved", "pr": 35, "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467", "plain": "Every GF(2)-linear 32-channel packing needs at least 50 coefficients."},
         {"id": "Goal10_KeccakUpper", "tier": "Frontier", "state": "open", "plain": "All 24 rounds fit in 38,399 AND gates or fewer."}
       ]
     },
@@ -38,14 +43,37 @@
       "readme": "https://github.com/MuncleUscles/verified-ethereum#readme",
       "openDirections": 5,
       "goals": [
-        {"id": "GoalS1", "tier": "Warm-up", "state": "proved", "pr": 2, "plain": "The statement digest binds without the extra point-length premise."},
+        {"id": "GoalS1", "tier": "Warm-up", "state": "proved", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/1013", "plain": "The statement digest binds without the extra point-length premise."},
         {"id": "GoalT2", "tier": "Warm-up", "state": "refuted", "pr": 2, "plain": "Transcript operations are injective as written. Refuted at the four-scalar rate boundary."},
         {"id": "GoalT1", "tier": "Target", "state": "proved", "pr": 7, "plain": "The permutation inputs and the final queue determine the absorbed stream."},
-        {"id": "GoalT3", "tier": "Target", "state": "proved", "pr": 9, "plain": "An exact description of when two operation sequences give the same transcript."}
+        {"id": "GoalT3", "tier": "Target", "state": "proved", "pr": 9, "plain": "An exact description of when two operation sequences give the same transcript."},
+        {"id": "GoalW3_NodeTree", "tier": "Frontier", "state": "proved", "pr": 17, "plain": "The recursive NodeStatement tree binds every leaf execution statement."}
+      ]
+    },
+    {
+      "id": "pq-evm-blueprints",
+      "name": "Post-Quantum EVM & QROM Blueprints",
+      "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
+      "openDirections": 3,
+      "goals": [
+        {"id": "W3B.KoalaBearQuinticIrred", "tier": "Target", "state": "proved", "pr": 2, "plain": "KoalaBear is prime with 2-adicity 24, and X^5 + X^2 - 1 is irreducible over it."},
+        {"id": "W3A.PreimageInjective", "tier": "Target", "state": "proved", "pr": 4, "plain": "The signing preimage and 96-byte dependency tuple encodings are injective."},
+        {"id": "W3B.PackedU256ExtArith", "tier": "Frontier", "state": "proved", "pr": 7, "plain": "Packed 5-limb uint256 multiplication matches arithmetic in KoalaBear’s degree-5 extension."}
       ]
     }
   ],
   "bounds": {
+    "post-quantum-signatures": {
+      "quantity": "Signature size in bytes under the SPHINCS- study’s 128-bit security predicate (verifier <= 450 hashes, signer <= 10M hashes)",
+      "unit": "bytes",
+      "columnLabel": "Regime",
+      "note": "Each ceiling is checked in Lean under the SPHINCS- binomial FORS+C predicate; no global byte floor across all d >= 1 has been proved on the ledger yet.",
+      "rows": [
+        {"rounds": "q = 2^16", "label": "65,536 signatures (q = 2^16)", "lower": null, "upper": {"value": 3272, "pr": 119}},
+        {"rounds": "q = 2^20", "label": "1,048,576 signatures (q = 2^20)", "lower": null, "upper": {"value": 3688, "ref": "https://github.com/nconsigny/SPHINCs-/blob/main/docs/variants.md", "text": "C13"}}
+      ],
+      "figureRounds": "q = 2^16"
+    },
     "keccak-proving": {
       "quantity": "AND gates in an XOR-AND circuit for Keccak-f[1600]",
       "rows": [

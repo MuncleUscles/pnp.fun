@@ -116,10 +116,10 @@ function problemFigure(problem, blueprints, base) {
   return `<div class="problem-figure">${chain(['ready'])}<span>One proof</span></div>`;
 }
 
-// The open problems as one list, the largest allocation in bounties.json first.
+// The open problems as one list, the largest allocation in bounties.json first (featured problems lead ties).
 export function openBoardMarkup(bounties, {base = '', blueprints = []} = {}) {
   const problems = openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
-    .sort((a, b) => (Number(b.problem.allocationUsd) || 0) - (Number(a.problem.allocationUsd) || 0));
+    .sort((a, b) => (Number(b.problem.allocationUsd) || 0) - (Number(a.problem.allocationUsd) || 0) || (Number(Boolean(b.problem.featured)) - Number(Boolean(a.problem.featured))));
   if (!problems.length) return '';
   const row = ({problem, tracks}) =>
     `<li class="problem open">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-meta"><code class="problem-id">${escape(problem.id)}</code> · ${tracks.map(track => trackLink(track, base)).join(' · ')}</p><p class="problem-title">${escape(problem.title)}</p></div></li>`;
@@ -128,47 +128,57 @@ ${blueprintKey}
 <ol class="problem-list open-list">${problems.map(row).join('')}</ol></div>`;
 }
 
-function boundsRow(track, row, scale, focus, lookup, base) {
+function boundsRow(track, row, scale, focus, lookup, base, unit = 'AND gates') {
   const share = value => Math.max(0, Math.min(100, value / scale * 100));
   const link = bound => {
+    if (typeof bound.ref === 'string' && /^https:\/\/[^\s"<>]+$/.test(bound.ref))
+      return `<a href="${escape(bound.ref)}">${escape(bound.text ?? 'Spec')}</a>`;
     const to = evidence(track, bound.pr, lookup, base);
     return `<a href="${escape(to.href)}">PR&nbsp;${bound.pr}</a>`;
   };
-  const name = row.rounds === 1 ? 'One round' : row.rounds === 2 ? 'Two rounds' : 'All ' + row.rounds + ' rounds';
+  const name = row.label ?? (row.rounds === 1 ? 'One round' : row.rounds === 2 ? 'Two rounds' : 'All ' + row.rounds + ' rounds');
   const {lower, upper} = row;
   let verdict, bar, ends, label;
-  if (upper && upper.value === lower.value) {
+  if (lower && upper && upper.value === lower.value) {
     verdict = `exactly ${count(lower.value)}`;
-    label = `${name}: exactly ${count(lower.value)} AND gates.`;
+    label = `${name}: exactly ${count(lower.value)} ${unit}.`;
     bar = `<span class="bounds-no" style="width:${share(lower.value)}%"></span><span class="bounds-yes" style="left:${share(lower.value)}%;right:0"></span>`;
     ends = `<span>Needs ${count(lower.value)} <span>(${link(lower)})</span>, and ${count(upper.value)} is enough <span>(${link(upper)})</span></span>`;
-  } else if (upper) {
+  } else if (lower && upper) {
     verdict = `somewhere between ${count(lower.value)} and ${count(upper.value)}`;
-    label = `${name}: at least ${count(lower.value)} and at most ${count(upper.value)} AND gates. The ${count(upper.value - lower.value)} between are unknown.`;
-    bar = `<span class="bounds-no" style="width:${share(lower.value)}%"></span><span class="bounds-gap" style="left:${share(lower.value)}%;width:${share(upper.value - lower.value)}%"><span>${count(upper.value - lower.value)} gates unaccounted for</span></span><span class="bounds-yes" style="left:${share(upper.value)}%;right:0"></span>`;
+    label = `${name}: at least ${count(lower.value)} and at most ${count(upper.value)} ${unit}. The ${count(upper.value - lower.value)} between are unknown.`;
+    bar = `<span class="bounds-no" style="width:${share(lower.value)}%"></span><span class="bounds-gap" style="left:${share(lower.value)}%;width:${share(upper.value - lower.value)}%"><span>${count(upper.value - lower.value)} ${unit === 'AND gates' ? 'gates' : escape(unit)} unaccounted for</span></span><span class="bounds-yes" style="left:${share(upper.value)}%;right:0"></span>`;
     ends = `<span>At least ${count(lower.value)} <span>(${link(lower)})</span></span><span>At most ${count(upper.value)} <span>(${link(upper)})</span></span>`;
+  } else if (upper) {
+    verdict = `at most ${count(upper.value)}, no global floor proved yet`;
+    label = `${name}: at most ${count(upper.value)} ${unit}. No global lower bound is on the ledger yet.`;
+    bar = `<span class="bounds-gap" style="left:0;width:${share(upper.value)}%"><span>Floor open</span></span><span class="bounds-yes" style="left:${share(upper.value)}%;right:0"></span>`;
+    ends = `<span>No global floor on the ledger</span><span>At most ${count(upper.value)} <span>(${link(upper)})</span></span>`;
   } else {
     verdict = `at least ${count(lower.value)}, no ceiling proved yet`;
-    label = `${name}: at least ${count(lower.value)} AND gates. No upper bound is on the ledger.`;
+    label = `${name}: at least ${count(lower.value)} ${unit}. No upper bound is on the ledger.`;
     bar = `<span class="bounds-no" style="width:${share(lower.value)}%"></span><span class="bounds-gap unbounded" style="left:${share(lower.value)}%;right:0"></span>`;
     ends = `<span>At least ${count(lower.value)} <span>(${link(lower)})</span></span><span>No ceiling on the ledger</span>`;
   }
-  return `<div class="bounds-row${focus ? ' focus' : ''}"><p class="bounds-label"><strong>${name}</strong> ${verdict}</p>
+  return `<div class="bounds-row${focus ? ' focus' : ''}"><p class="bounds-label"><strong>${escape(name)}</strong> ${verdict}</p>
 <div class="bounds-bar" role="img" aria-label="${escape(label)}">${bar}</div><p class="bounds-ends">${ends}</p></div>`;
 }
 
 export function boundsFigureMarkup(bounds, {track = 'keccak-proving', lookup, base = ''} = {}) {
   if (!Array.isArray(bounds?.rows) || !bounds.rows.length) return '';
-  const top = Math.max(...bounds.rows.map(row => row.upper?.value ?? row.lower.value));
+  const unit = bounds.unit ?? 'AND gates';
+  const col = bounds.columnLabel ?? 'Rounds';
+  const note = bounds.note ?? 'Each row is its own Lean theorem: the two-round floor has not been carried over to 24 rounds.';
+  const top = Math.max(...bounds.rows.map(row => row.upper?.value ?? row.lower?.value ?? 0));
   const step = 10 ** Math.floor(Math.log10(top));
   const scale = Math.ceil(top * 1.02 / step) * step;
   const ticks = Array.from({length: scale / step + 1}, (_, i) => `<span style="left:${i * step / scale * 100}%">${count(i * step)}</span>`).join('');
-  const cellFor = bound => bound ? `${count(bound.value)} (PR ${bound.pr})` : 'None proved';
-  const table = bounds.rows.map(row => `<tr><th scope="row">${row.rounds}</th><td>${cellFor(row.lower)}</td><td>${cellFor(row.upper)}</td><td>${row.upper ? count(row.upper.value - row.lower.value) : 'Unbounded'}</td></tr>`).join('');
+  const cellFor = bound => bound ? `${count(bound.value)} (${bound.text ?? 'PR ' + bound.pr})` : 'None proved';
+  const table = bounds.rows.map(row => `<tr><th scope="row">${escape(String(row.rounds))}</th><td>${escape(cellFor(row.lower))}</td><td>${escape(cellFor(row.upper))}</td><td>${row.lower && row.upper ? count(row.upper.value - row.lower.value) : 'Unbounded'}</td></tr>`).join('');
   return `<figure class="bounds-figure"><div class="bounds-plot">
 <ul class="bounds-legend"><li><span class="bounds-no"></span>Proved too few</li><li><span class="bounds-gap"></span>Unknown</li><li><span class="bounds-yes"></span>Proved enough</li></ul>
-${bounds.rows.map(row => boundsRow(track, row, scale, row.rounds === bounds.figureRounds, lookup, base)).join('')}
-<div class="bounds-axis" aria-hidden="true">${ticks}</div><p class="bounds-unit">AND gates</p></div>
-<figcaption>${escape(bounds.quantity)}. Each row is its own Lean theorem: the two-round floor has not been carried over to 24 rounds.
-<details><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th scope="col">Rounds</th><th scope="col">At least</th><th scope="col">At most</th><th scope="col">Gap</th></tr></thead><tbody>${table}</tbody></table></div></details></figcaption></figure>`;
+${bounds.rows.map(row => boundsRow(track, row, scale, row.rounds === bounds.figureRounds, lookup, base, unit)).join('')}
+<div class="bounds-axis" aria-hidden="true">${ticks}</div><p class="bounds-unit">${escape(unit)}</p></div>
+<figcaption>${escape(bounds.quantity)}. ${escape(note)}
+<details><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th scope="col">${escape(col)}</th><th scope="col">At least</th><th scope="col">At most</th><th scope="col">Gap</th></tr></thead><tbody>${table}</tbody></table></div></details></figcaption></figure>`;
 }

@@ -152,8 +152,8 @@
     {
       "id": "W3B.GasRecord_Sub20kAmortized",
       "kind": "synthesis-record",
-      "title": "Quantitative Gas Frontier: <= 1.5M Block Gas (< 25k/Claim at B <= 64)",
-      "statementSummary": "Quantitative synthesis ratchet driving >= 128-bit Glamsterdam EVM batch verification block gas down from our 6,644,467-gas MCA-128 Solidity baseline below 1,500,000 total gas.",
+      "title": "Quantitative Gas Frontier: <= 1.5M WHIR PCS Verifier Block Gas (B* <= 60)",
+      "statementSummary": "Quantitative synthesis ratchet driving >= 128-bit Glamsterdam WHIR PCS batch-opening verification gas down from our 6,644,467-gas MCA-128 Solidity baseline to <= 1,500,000 total gas.",
       "leanTarget": {
         "modulePath": "lean/BatchGasRecord.lean",
         "topTheorem": "Whir8288.block_gas_bound"
