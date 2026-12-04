@@ -13,9 +13,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          # The merge commit and both parents, to list what the pull request changes.
+          fetch-depth: 2
+      - name: Decide whether this change can reach the Lean verifier
+        id: scope
+        run: |
+          needed=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
+            needed=$(git diff --no-renames --name-only 'HEAD^1' HEAD | bash github/full-lean-needed.sh) || needed=true
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          if [[ "$needed" == false ]]; then
+            echo "::notice::Not run: this pull request changes no file the Lean verifier is built or tested from."
+            echo "Not run: this pull request changes no file the Lean verifier is built or tested from." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build the trusted pinned Lean and Mathlib image
+        if: steps.scope.outputs.needed != 'false'
         run: bash github/build-full-lean.sh
       - name: Verify real proofs and adversarial inputs in isolation
+        if: steps.scope.outputs.needed != 'false'
         run: RUN_FULL_LEAN_DOCKER_TESTS=1 python3 -B -m unittest discover -s tests -p test_full_lean.py -v
   verify-v7:
     name: Lean, Mathlib and EthLib v7 proofs
@@ -28,9 +44,25 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          # The merge commit and both parents, to list what the pull request changes.
+          fetch-depth: 2
+      - name: Decide whether this change can reach the Lean verifier
+        id: scope
+        run: |
+          needed=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
+            needed=$(git diff --no-renames --name-only 'HEAD^1' HEAD | bash github/full-lean-needed.sh) || needed=true
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+          if [[ "$needed" == false ]]; then
+            echo "::notice::Not run: this pull request changes no file the Lean verifier is built or tested from."
+            echo "Not run: this pull request changes no file the Lean verifier is built or tested from." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build or pull the trusted pinned Lean, Mathlib and EthLib v7 image
+        if: steps.scope.outputs.needed != 'false'
         run: bash github/build-full-lean-v7.sh
         env:
           FULL_LEAN_V7_IMAGE: ${{ vars.FULL_LEAN_V7_IMAGE || '' }}
       - name: Verify real v7 proofs, upstream pins and reserved equations in isolation
+        if: steps.scope.outputs.needed != 'false'
         run: RUN_FULL_LEAN_V7_DOCKER_TESTS=1 python3 -B -m unittest discover -s tests -p test_full_lean.py -k FullLeanV7DockerTests -v
