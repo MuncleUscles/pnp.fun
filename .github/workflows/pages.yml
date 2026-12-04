@@ -96,6 +96,8 @@ jobs:
       - name: Build dashboard with a dated finalized-native snapshot
         env:
           PNP_PROFILE_READ_TOKEN: ${{ github.token }}
+          STUDIO_API_KEY: ${{ secrets.STUDIO_API_KEY }}
+          STUDIO_READ_INTERVAL_MS: ${{ vars.STUDIO_READ_INTERVAL_MS }}
         run: node scripts/build-open-site.mjs ../problem ../site --snapshot --protocol-checkout ../protocol --track-configs ../track-configs
         working-directory: renderer
       - name: Include the signed final forecast archive when published
