@@ -25,5 +25,11 @@
     "intake": "0x62F3d98501fb0C3F2fcf7388c707c0894de4139F",
     "policy": "a1caf2bcbd789eb796166c64dc213152786c9abe7b344162778ce2fe3a91bfca",
     "origin": "https://pnp.fun"
+  },
+  "pq-evm-blueprints": {
+    "ledger": "0x7529Ac80cf3e6F4E24525C6627512dEbB7bD81C4",
+    "intake": "0xF57518B5682a029664B3156a1c137268Fd412C5c",
+    "policy": "8349556fd9f8a5d61b48bf9bd1ed0604230ecf10564ccca318a6d2383c311d0a",
+    "origin": "https://pnp.fun"
   }
 }

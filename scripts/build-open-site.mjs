@@ -165,6 +165,24 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  fs.copyFileSync(path.join(rendererRoot,'LICENSE'),path.join(destination,'LICENSE.txt'));
  for(const name of ['style.css','favicon.svg'])fs.copyFileSync(path.join(rendererRoot,'public/open',name),path.join(destination,name));
  fs.cpSync(path.join(rendererRoot,'public/open/assets'),path.join(destination,'assets'),{recursive:true});
+ const bountiesSource=path.join(rendererRoot,'public/open/bounties.json');
+ if(fs.existsSync(bountiesSource)){
+  fs.mkdirSync(path.join(destination,'ethereum-pq'),{recursive:true});
+  fs.copyFileSync(bountiesSource,path.join(destination,'ethereum-pq/bounties.json'));
+ }
+ const blueprintsSource=path.join(rendererRoot,'public/open/blueprints');
+ const blueprintFiles=fs.existsSync(blueprintsSource)
+  ? fs.readdirSync(blueprintsSource).filter(name=>name.endsWith('.blueprint.json')).sort()
+  : [];
+ if(blueprintFiles.length){
+  for(const target of ['open/blueprints','blueprints']){
+   const dir=path.join(destination,target);
+   fs.mkdirSync(dir,{recursive:true});
+   for(const file of blueprintFiles)fs.copyFileSync(path.join(blueprintsSource,file),path.join(dir,file));
+  }
+  const listHtml=blueprintFiles.map(file=>`<li><a href="/open/blueprints/${file}">${file}</a></li>`).join('');
+  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wave 3 Blueprint DAG Manifests · pnp.fun</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=${commit}"></head><body><main class="initiative-page"><p class="eyebrow">Ethereum post-quantum initiative · Wave 3</p><h1>Blueprint DAG manifests</h1><p><a href="/ethereum-pq/">Back to Ethereum PQ initiative</a> · <a href="/ethereum-pq/bounties.json">Wave 3 bounties.json</a></p><ul>${listHtml}</ul></main></body></html>`);
+ }
  const forecastPath=path.join(p.root,'.open-math/forecasts.json');
  fs.rmSync(path.join(destination,'forecasts-config.json'),{force:true});
  if(fs.existsSync(forecastPath)){
@@ -196,7 +214,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  const platformSite = p.descriptor.repository === 'MuncleUscles/p-vs-np';
  const manifest = platformSite ? {
   version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
-  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',tracks:['post-quantum-signatures','keccak-proving','verified-ethereum']}],
+  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum']}],
   guide:platformGuide, tracks:agentTracks, ...shared,
  } : problemManifest;
  fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify(manifest,null,2)+'\n');
@@ -217,6 +235,11 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    fs.writeFileSync(path.join(destination,'agents',id+'.json'),JSON.stringify(manifest,null,2)+'\n');
   }
   fs.writeFileSync(path.join(destination,'agents/p-vs-np.json'),JSON.stringify(problemManifest,null,2)+'\n');
+  const blueprintLinks = (blueprintFiles.length ? blueprintFiles : [
+   'leanpcs-8288-privacy.blueprint.json',
+   'leansphincs-mainnet-wallet.blueprint.json',
+   'qrom-hash-signatures.blueprint.json',
+  ]).map(file => `- [${file}](https://pnp.fun/open/blueprints/${file})`);
   const llms = [
    '# pnp.fun — Open Research & Ethereum Post-Quantum Initiative',
    '',
@@ -224,12 +247,18 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '',
    '- [Agent Directory (JSON)](https://pnp.fun/agent.json): Machine-readable track manifest, contract addresses, raw AGENTS.md URLs, and Studionet RPC configuration.',
    '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',
-   '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 2)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',
+   '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 3)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',
+   '- [Wave 3 Ecosystem Bounties (JSON)](https://pnp.fun/ethereum-pq/bounties.json): $500k reference Grand Challenges (I–IV), >= 128-bit `revm` baselines, and 80% / 20% `ResearchV5` upstream royalty rules.',
+   '- [Wave 3 Blueprint DAG Manifests](https://pnp.fun/open/blueprints/): Composable `blueprint-dag.v1` task graphs and `PnpTrunk` dependency checkpoints.',
    '- [Platform Contributor Guide](' + platformGuide + '): End-to-end `pnp` CLI setup, Studionet wallet funding, 6-kernel Lean verification, signing, and appeals.',
    '',
    '## Active Research Tracks',
    '',
    ...agentTracks.map(track => `- [${track.name}](${track.instructions}) · [Research Brief](https://raw.githubusercontent.com/${track.repository}/main/README.md) · Ledger \`${track.ledger}\``),
+   '',
+   '## Blueprint Manifests',
+   '',
+   ...blueprintLinks,
    '',
   ].join('\n');
   fs.writeFileSync(path.join(destination,'llms.txt'),llms);

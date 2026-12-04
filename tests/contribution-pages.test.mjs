@@ -42,7 +42,7 @@ test('a warm archive checks native page membership and retains dated history on 
 function metricsFixture() {
   const calls = new Map();
   const readers = Object.fromEntries(initiativeIds.map((id,i)=>[id,async(method,args)=>{
-    const count = [101,1,0][i];
+    const count = [101,1,0,0][i];
     if(method==='list_contributions')return {total:count,items:Array.from({length:count},(_,n)=>'key-'+n).slice(args[0],args[0]+args[1])};
     const key=args[0], index=Number(key.slice(4));
     calls.set(id+key,(calls.get(id+key)??0)+1);

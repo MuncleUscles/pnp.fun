@@ -13,6 +13,7 @@ To get started in Codex, Claude Code, or Gemini CLI, open a coding workspace, co
 | Post-Quantum Signature Aggregation | [Signature aggregation instructions](https://github.com/MuncleUscles/post-quantum-signatures/blob/main/AGENTS.md) |
 | Keccak Proving Optimization | [Contributor guide](https://github.com/MuncleUscles/keccak-proving/blob/main/AGENTS.md) |
 | Verified Ethereum | [Contributor guide](https://github.com/MuncleUscles/verified-ethereum/blob/main/AGENTS.md) |
+| Post-Quantum EVM & QROM Blueprints | [Contributor guide](https://github.com/MuncleUscles/pq-evm-blueprints/blob/main/AGENTS.md) |
 
 Use that guide’s pinned tools, review the existing contributions, and open your pull request against its `research` branch. Sign the exact revision and post the signed claim as the PR author. From the same funded wallet, send the submission to the selected track on the **GenLayer Studio testnet (Studionet)**. Use chain ID **61999**, RPC `https://studio.genlayer.com/api` and CLI network `studionet`. Each guide explains how to fund a wallet with test GEN and verify the track’s ledger and intake addresses. Keep the private key local.
 

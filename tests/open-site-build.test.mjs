@@ -24,6 +24,8 @@ function fixture(t,repository='Owner/problem'){
  write(renderer,'public/open/style.css','body{color:black}');
  write(renderer,'public/open/favicon.svg','<svg xmlns="http://www.w3.org/2000/svg"/>');
  write(renderer,'public/open/assets/fixture.txt','Static presentation asset');
+ write(renderer,'public/open/bounties.json','{"schema":"pnp-ecosystem-bounties.v1"}\n');
+ write(renderer,'public/open/blueprints/leanpcs-8288-privacy.blueprint.json','{"id":"leanpcs-8288-privacy"}\n');
  write(renderer,'public/open/initiative-page.mjs','/* Standalone page fixture */');
  write(renderer,'public/open/app.mjs','document.title="Read-only renderer";');
  write(renderer,'scripts/capture-open-ledger.mjs','throw Error("Renderer must not capture a protocol snapshot");');
@@ -73,20 +75,33 @@ test('public agent discovery lists separate guides and Studio destinations witho
  await buildOpenSite({directory:f.problem,destination:f.output,protocolCheckout:f.protocol},{rendererRoot:f.renderer});
  const load=name=>JSON.parse(fs.readFileSync(path.join(f.output,name)));
  const index=load('agent.json'), previous=load('agents/p-vs-np.json');
- assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','verified-ethereum','yang-mills']);
+ assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','verified-ethereum','yang-mills']);
  assert.equal(index.liveContract,undefined);
- assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('og:image'));
+ const initiativeHtml=fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8');
+ assert.ok(initiativeHtml.includes('og:image'));
+ assert.ok(initiativeHtml.includes('/ethereum-pq/bounties.json'));
+ assert.ok(initiativeHtml.includes('/open/blueprints/'));
+ assert.ok(initiativeHtml.includes('6,644,467'));
+ assert.ok(initiativeHtml.includes('10,759,524'));
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'ethereum-pq/bounties.json'),'utf8')).schema,'pnp-ecosystem-bounties.v1');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'open/blueprints/leanpcs-8288-privacy.blueprint.json'),'utf8')).id,'leanpcs-8288-privacy');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'blueprints/leanpcs-8288-privacy.blueprint.json'),'utf8')).id,'leanpcs-8288-privacy');
+ const llmsRoot=fs.readFileSync(path.join(f.output,'llms.txt'),'utf8');
+ const llmsOpen=fs.readFileSync(path.join(f.output,'open/llms.txt'),'utf8');
+ assert.equal(llmsRoot,llmsOpen);
+ assert.ok(llmsRoot.includes('https://pnp.fun/ethereum-pq/bounties.json'));
+ assert.ok(llmsRoot.includes('https://pnp.fun/open/blueprints/leanpcs-8288-privacy.blueprint.json'));
  assert.equal(index.changelog, 'https://pnp.fun/changelog.json');
  assert.deepEqual(load('changelog.json').entries[0].tracks,index.initiatives[0].tracks);
  for(const id of index.initiatives[0].tracks) {
-  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('/#/agent/'+id));
-  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('MuncleUscles/'+id+'/pulls?state=open&amp;base=research'));
+  assert.ok(initiativeHtml.includes('/#/agent/'+id));
+  assert.ok(initiativeHtml.includes('MuncleUscles/'+id+'/pulls?state=open&amp;base=research'));
  }
- assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('Selection rule for balanced coverage'));
+ assert.ok(initiativeHtml.includes('Selection rule for balanced coverage'));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
- assert.equal(new Set(index.tracks.map(track=>track.intake)).size,5);
- assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,5);
+ assert.equal(new Set(index.tracks.map(track=>track.intake)).size,6);
+ assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,6);
  for(const track of index.tracks){
   assert.ok(track.guide.endsWith('/'+track.id+'/blob/main/AGENTS.md'));
   assert.ok(track.instructions.endsWith('/'+track.id+'/main/AGENTS.md'));
