@@ -457,3 +457,9 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .check-lists li { padding: .75rem 0; border-top: 1px solid var(--rule); font-size: .94rem; line-height: 1.55; color: var(--muted); }
 .check-links { display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; margin: 1.4rem 0 0; }
 @media (max-width: 760px) { .check-lists { grid-template-columns: minmax(0,1fr); } }
+
+.legal-page { max-width: 46rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 3rem) 1.25rem 4rem; }
+.legal-page h1 { margin: 2rem 0 .25rem; font: bold clamp(2.4rem, 7vw, 4rem)/1.05 var(--serif); }
+.legal-page h2 { margin: 2rem 0 .5rem; font: bold 1.65rem/1.2 var(--serif); }
+.legal-page p { margin: .6rem 0 1rem; line-height: 1.6; }
+.legal-page a { color: var(--cream); text-decoration: underline; text-underline-offset: .15em; }
