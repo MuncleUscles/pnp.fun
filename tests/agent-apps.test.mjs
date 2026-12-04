@@ -53,7 +53,8 @@ test('changing the instructions repoints every link', () => {
 
 test('both agent cards show the row between the instructions and Copy', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-agent-apps-'));
-  publishInitiativePages(out, 'abc123', undefined, true, undefined, undefined);
+  // The pnp.fun copy is a redirect once the page has moved; ask for the full page to check both.
+  publishInitiativePages(out, 'abc123', undefined, true, undefined, undefined, {redirected:false});
   for (const file of ['ethereum-pq/index.html', 'ethpq/index.html']) {
     const html = fs.readFileSync(path.join(out, file), 'utf8');
     const text = html.indexOf('id="pq-agent-instructions"'), row = html.indexOf('class="open-in"'), copy = html.indexOf('id="pq-copy"');

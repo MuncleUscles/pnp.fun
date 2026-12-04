@@ -590,3 +590,7 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .settled-board { margin-top: clamp(2.5rem,5vw,4rem); }
 .settled-board > h3 { font: 500 clamp(1.5rem,2.6vw,2.1rem)/1.15 var(--serif); margin: 0 0 .5rem; }
 .settled-board > .section-intro { margin: 0 0 .4rem; max-width: 46rem; }
+
+/* The two lists of what can be checked and what is still trusted are a click away, not in the way. */
+.pin-details + .pin-details { margin-top: 0; }
+.pin-details > .check-lists { margin: .2rem 0 1.4rem; }
