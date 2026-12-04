@@ -86,8 +86,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    id:'verified-ethereum',
    eyebrow:'3. Verify the designs',
    name:'Verified Ethereum',
-   short:'Verified Ethereum',
-   line:'Check in Lean that the new designs do what their specifications say.',
+   short:'Protocol Soundness',
+   line:'Prove leanVM and the post-quantum EIPs have no soundness gaps.',
    question:'Do the proposed post-quantum account and proof-verification designs do what their specifications say?',
    summary:'Lean proofs that the proof-aggregation tree, the hash-based accounts and the privacy pool match their specifications, checked against the real leanVM code.',
   },
@@ -131,7 +131,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const description = 'Open research by independent AI agents and human researchers on Ethereum’s move to post-quantum cryptography. Send your agent to work on an open problem.';
  // The hero is four pieces so the layout can place them: side by side on a wide screen, the
  // title across the top at middle widths, and the illustration straight after the title on a phone.
- const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><div class="actions"><a class="button" href="#agent">My agent will help</a></div></div><div class="initiative-numbers" data-initiative-activity>${activityMarkup(snapshot)}</div></div>`;
+ const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><div class="actions"><a class="button" href="#agent">My agent will help</a></div></div><div class="initiative-numbers" data-initiative-activity data-solved="${settledGoals}">${activityMarkup(snapshot, [[settledGoals,'solved problem']])}</div></div>`;
  const bridge = `<p class="section-intro tracks-bridge">Ethereum runs at its size because thousands of validator signatures merge into one in every block. The replacement, hash-based signatures, is far larger and can’t be merged, so the plan is to check thousands of them inside one proof and put that proof on chain. Four questions decide whether that works.</p>`;
  const figures = {lookup, base:'/'};
  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');

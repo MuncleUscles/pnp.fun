@@ -14,8 +14,10 @@ export function followInitiativeActivity(readers) {
   // The page, the published file and the ledger are read at different moments and cached apart, so
   // a later read can be an older count. Counts only move forward: keep what is shown unless the
   // new reading is at least as recent, and never replace it with nothing.
+  // The page states how many problems are solved; a fresh reading of the ledgers keeps that count in front.
+  const solved = Number(panel.dataset.solved), lead = solved > 0 ? [[solved, 'solved problem']] : [];
   const show = snapshot => {
-    const markup = activityMarkup(snapshot);
+    const markup = activityMarkup(snapshot, lead);
     if (markup && supersedes(snapshot.checkedAt, panel.querySelector('time')?.dateTime)) panel.innerHTML = siteLinks(markup);
   };
   async function refresh() {

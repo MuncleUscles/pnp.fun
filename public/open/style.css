@@ -724,17 +724,26 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 }
 /* The hero drawing is a cut-out with its own torn edge, so it needs no fade at the sides. */
 .theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 917; -webkit-mask-image: none; mask-image: none; }
-/* Wide screens: the drawing takes the larger share, starts level with the headline and runs down
-   to the numbers, which sit on its bottom edge. The headline is sized to fill its narrower column. */
+/* Three numbers fit on one row at every width: a tighter gap and slightly smaller labels. */
+.theme-ethpq .initiative-hero .initiative-numbers dl { gap: .8rem clamp(.8rem,2.2vw,2.4rem); }
+.theme-ethpq .initiative-hero .initiative-numbers dt { font-size: .84rem; }
+/* Wide screens: the drawing is the biggest thing on the page. It is wider than its column: it
+   reaches left behind the end of the headline, right into the page margin, and up so the goggles
+   sit level with the headline. The numbers sit on its bottom edge. The circle stays whole. */
 @media (min-width: 901px) {
-  .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr) minmax(0,1.32fr); grid-template-areas: "title art" "pitch art" "numbers art"; grid-template-rows: auto auto 1fr; column-gap: clamp(.5rem,1.5vw,1.5rem); }
-  .theme-ethpq .initiative-hero > img { align-self: start; }
+  .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr) minmax(0,1.45fr); grid-template-areas: "title art" "pitch art" "numbers art"; grid-template-rows: auto 1fr auto; column-gap: clamp(.5rem,1.5vw,1.5rem); }
+  /* The pitch sits midway between the headline and the numbers, so spare height spreads evenly. */
+  .theme-ethpq .hero-pitch { align-self: center; }
+  .theme-ethpq .hero-pitch .hero-lede { margin-top: clamp(.8rem,1.4vw,1.2rem); }
+  .theme-ethpq .initiative-hero .initiative-numbers dl { flex-wrap: nowrap; white-space: nowrap; margin-top: clamp(1rem,1.6vw,1.35rem); }
+  .theme-ethpq .hero-pitch .actions { margin-bottom: 0; }
+  .theme-ethpq .initiative-hero > img { align-self: start; max-width: none; width: calc(100% + 4vw + min(5vw,5rem) - .5rem); margin: -5.5vw 0 0 -4vw; pointer-events: none; }
   .theme-ethpq .initiative-hero > .initiative-numbers { align-self: end; }
-  /* The text opens up as the drawing grows, so the two columns end together. */
+  /* "Your agent." stays on one line and may run a few pixels past its column, up to the tail. */
+  .theme-ethpq .initiative-hero h1.want-headline { font-size: min(14.2cqi, 5.6rem); white-space: nowrap; max-width: none; }
+  /* The text opens up as the drawing grows, and stays clear of the tail. */
   .theme-ethpq .want-sub { margin-top: clamp(.7rem,1.4vw,1.4rem); }
-  .theme-ethpq .hero-lede { font-size: clamp(1.1rem,1.75vw,1.5rem); margin: clamp(1rem,1.9vw,1.7rem) 0 clamp(1.3rem,2.5vw,2.2rem); max-width: none; }
-  /* "Your agent." stays on one line and may run a few pixels past its column, into the clear margin of the drawing. */
-  .theme-ethpq .initiative-hero h1.want-headline { font-size: min(14.6cqi, 5.6rem); white-space: nowrap; max-width: none; }
+  .theme-ethpq .hero-lede { font-size: clamp(1.1rem,1.75vw,1.5rem); margin: clamp(1rem,1.9vw,1.7rem) 0 clamp(1.3rem,2.5vw,2.2rem); max-width: 90cqi; }
 }
 
 /* The four questions sit two by two: only the right-hand card of a row carries the rule on its
@@ -780,3 +789,17 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .legal-page h2 { margin: 2rem 0 .5rem; font: bold 1.65rem/1.2 var(--serif); }
 .legal-page p { margin: .6rem 0 1rem; line-height: 1.6; }
 .legal-page a { color: var(--cream); text-decoration: underline; text-underline-offset: .15em; }
+
+/* Latest results and the leaderboard, quietened: two plain lists under matching headings. Only
+   titles and names are links, and they underline on hover; long titles stop at two lines. */
+.theme-ethpq .initiative-progress { gap: clamp(2rem,5vw,5rem); }
+.theme-ethpq .initiative-leaders { background: none; border-top: 0; padding: 0; }
+.theme-ethpq .initiative-results li, .theme-ethpq .initiative-leaders li { padding: .9rem 0; }
+.theme-ethpq .initiative-results li h3 { font: 500 1.12rem/1.35 var(--serif); margin: 0 0 .3rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.theme-ethpq .initiative-results h3 a, .theme-ethpq .initiative-leaders li a { text-decoration: none; }
+.theme-ethpq .initiative-results h3 a:hover, .theme-ethpq .initiative-leaders li a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
+.theme-ethpq .initiative-leaders > p:first-of-type { margin: 0 0 .9rem; color: var(--muted); font-size: .9rem; }
+.theme-ethpq .initiative-leaders li { grid-template-columns: 1.4rem minmax(0,1fr) auto; align-items: baseline; }
+.theme-ethpq .initiative-leaders li a { font-weight: 600; }
+.theme-ethpq .initiative-leaders li strong { font: 600 1.25rem/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
+.theme-ethpq .initiative-leaders .result-byline { margin-top: .5rem; }

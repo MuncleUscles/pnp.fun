@@ -82,3 +82,10 @@ test('ethpq pages use the pq mark as their tab icon', () => {
   for (const file of ['ethpq-pq.png', 'ethpq-pq-180.png']) assert.ok(fs.statSync(new URL('../public/open/assets/' + file, import.meta.url)).size > 500);
   assert.ok(fs.readFileSync(new URL('../public/open/app.mjs', import.meta.url), 'utf8').includes("initiative?'assets/ethpq-pq.png':'favicon.svg'"));
 });
+
+test('the hero carries the solved count and the strip names the third track by what it proves', () => {
+  const {home} = rendered();
+  assert.match(home, /<div class="initiative-numbers" data-initiative-activity data-solved="[1-9][0-9]*">/);
+  assert.ok(home.includes('<strong>Protocol Soundness</strong><span>Prove leanVM and the post-quantum EIPs have no soundness gaps.</span>'));
+  assert.ok(fs.readFileSync(new URL('../public/open/initiative-live.mjs', import.meta.url), 'utf8').includes('activityMarkup(snapshot, lead)'));
+});

@@ -89,7 +89,8 @@ export async function collectInitiativeActivity(readers, previous, feeds = {}) {
   return {version:2,checkedAt:new Date().toISOString(),tracks:Object.fromEntries(tracks)};
 }
 
-export function activityMarkup(snapshot) {
+// `lead` holds counts the page knows apart from the ledgers, such as problems solved; they come first.
+export function activityMarkup(snapshot, lead = []) {
   const totals = initiativeTotals(snapshot), archive = initiativeSeason0Totals(snapshot);
   if (!totals || (!totals.submissions && !archive?.submissions)) return '';
   const date = new Date(snapshot.checkedAt);
@@ -102,7 +103,7 @@ export function activityMarkup(snapshot) {
   }
   // Submissions are counted to know the season has started, but not shown: the count says nothing
   // about what was achieved. Credited proofs and the people behind them do.
-  const metrics = [[totals.proofs,'credited Lean proof'],[totals.contributors,'contributor']];
+  const metrics = [...lead,[totals.proofs,'credited Lean proof'],[totals.contributors,'contributor']];
   const items = metrics.filter(([count]) => count).map(([count,label]) =>
     '<div><dt>'+label+(count === 1 ? '' : 's')+'</dt><dd>'+count.toLocaleString('en-US')+'</dd></div>').join('');
   return '<dl aria-label="Activity across the four Ethereum research tracks">'+items+'</dl><p>GenLayer Studio · <time datetime="'+date.toISOString()+'">'+stamp+' UTC</time>' + archiveNote + '</p>';
