@@ -44,7 +44,7 @@ test('only credited records are found, by track and pull request', () => {
 });
 
 test('the settled list has one row for each settled goal and leaves the open ones out', () => {
-  assert.deepEqual(goalTally(keccak.goals), {proved:8, refuted:1, open:1, settled:9, total:10});
+  assert.deepEqual(goalTally(keccak.goals), {proved:10, refuted:1, open:1, settled:11, total:12});
   const settled = goals.tracks.reduce((sum, track) => sum + goalTally(track.goals).settled, 0);
   const html = goalBoardMarkup(goals);
   assert.equal(html.split('<li class="problem ').length - 1, settled);
@@ -249,7 +249,7 @@ test('the open list has one row for each problem in bounties.json, the largest f
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
   const size = id => pools.find(pool => pool.id === id).allocationUsd;
   for (let i = 1; i < order.length; i++) assert.ok(size(order[i - 1]) >= size(order[i]), order[i]);
-  assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 33 and 53</span>') && html.includes('<span>One proof</span>'));
+  assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 50 and 52</span>') && html.includes('<span>One proof</span>'));
   // Titles come from a data file, so they are escaped; and no file means no block, not an empty one.
   assert.ok(openBoardMarkup({challenges:[{number:1, title:'<b>', repositories:['x/y'], subPools:[{id:'A', title:'a < b & "c"'}]}]}).includes('a &lt; b &amp; &quot;c&quot;'));
   assert.equal(openBoardMarkup(undefined), '');
@@ -283,7 +283,7 @@ test('the hero offers one action, and the page says what is open before what is 
   assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/ethpq-hero.webp"') && at('<img src=') < at('class="hero-pitch"'));
   assert.ok(at('class="open-board"') < at('class="goal-board"') && at('class="goal-board"') < at('class="bounds-figure"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 17 problems<\/h3>/.test(html) && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 26 problems<\/h3>/.test(html) && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="open-board"'), html.indexOf('class="settled-board"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));
@@ -291,7 +291,7 @@ test('the hero offers one action, and the page says what is open before what is 
   assert.equal(/royalt|payout|management fee/i.test(html.replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
   // The settled list holds settled problems only; open ones are in the open list.
   const settled = html.slice(html.indexOf('class="settled-board"'), html.indexOf('class="record-gap"'));
-  assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 17);
+  assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 26);
   // No internal calendar words in the page's own copy; Season 0 is named only in the folded trust list and the archive link.
   const copy = html.replace(/<textarea[\s\S]*?<\/textarea>/g, '').replace(/href="[^"]*"/g, '').replace(/<option[\s\S]*?<\/option>/g, '');
   assert.equal(/Wave \d|Season 1/.test(copy), false, /[^<>]{0,40}(Wave \d|Season 1)[^<>]{0,40}/.exec(copy)?.[0]);

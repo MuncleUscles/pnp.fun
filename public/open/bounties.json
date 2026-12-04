@@ -84,7 +84,7 @@
         "Institutional Multisig & Custody Providers"
       ],
       "benefits": [
-        "Escrows a targeted multi-node Blueprint subgraph (e.g., QROM security suite or 4,814 B leanSPHINCS AA/multisig bytecode refinement)",
+        "Escrows a targeted multi-node Blueprint subgraph (e.g., QROM security suite or EIP-8141/8504/8288/8479 protocol conformance)",
         "Receives Apache-2.0 / CC0-1.0 upstream-ready Lean 4.36 + EVM deliverables checked across all 6 kernels"
       ]
     },
@@ -122,8 +122,10 @@
         "keccak24RoundLowerRef": "MuncleUscles/keccak-proving#19",
         "polyRmfe16OptimalWidth": 24,
         "polyRmfe16Ref": "MuncleUscles/keccak-proving#24",
-        "polyRmfe32CurrentUpperWidth": 53,
-        "polyRmfe32CurrentLowerWidth": 33
+        "polyRmfe32CurrentUpperWidth": 52,
+        "polyRmfe32UpperRef": "MuncleUscles/keccak-proving#34",
+        "polyRmfe32CurrentLowerWidth": 50,
+        "polyRmfe32LowerRef": "MuncleUscles/keccak-proving#35"
       },
       "subPools": [
         {
@@ -157,13 +159,13 @@
         },
         {
           "id": "I-C",
-          "title": "Exact Optimal Width d*(32) for 32-Channel Binary Polynomial RMFE (leanVM#721)",
+          "title": "Exact Optimal Width d*(32) in {50, 51, 52} for 32-Channel Binary Polynomial RMFE (leanVM#721)",
           "payoutModel": "bounded-interval-closure",
           "allocationUsd": 15000,
           "metric": "poly_rmfe_32_width_gap",
-          "currentLowerWidth": 33,
-          "currentUpperWidth": 53,
-          "minStepDelta": 3
+          "currentLowerWidth": 50,
+          "currentUpperWidth": 52,
+          "minStepDelta": 1
         },
         {
           "id": "I-D",
@@ -275,11 +277,17 @@
       "allocationUsd": 115000,
       "verifiedBaselines": {
         "ethLibSecurityModel": "Classical ROM / Random Permutation (ethereum/EthLib@212d502f)",
-        "sphincsMinusC13SigBytes": 3704,
-        "sphincsMinusC13VerifierHashes": 450,
+        "upstreamParameterRepo": "nconsigny/EVM-SPHINCs-Parameters@00d4244949b27dd5e419d988037f55918b8aa7a6",
+        "upstreamThread": "https://ethresear.ch/t/sphincs-minus-efficient-stateless-post-quantum-signature-verification-on-the-evm/25165",
+        "sphincsMinusC7SigBytes": 3704,
+        "sphincsMinusC13OctSigBytes": 3688,
+        "sphincsMinusC7VerifierHashes": 450,
         "pr111ParetoSigBytes": 3288,
         "pr111ParetoVerifierHashes": 436,
-        "pr111Ref": "MuncleUscles/post-quantum-signatures#111"
+        "pr111Ref": "MuncleUscles/post-quantum-signatures#111",
+        "pr119ParetoSigBytes": 3272,
+        "pr119ParetoVerifierHashes": 385,
+        "pr119Ref": "MuncleUscles/post-quantum-signatures#119"
       },
       "subPools": [
         {
@@ -308,13 +316,14 @@
         },
         {
           "id": "III-C",
-          "title": "Sub-3,000 B Stateless/Few-Time Signature Pareto Frontier (q >= 2^16, >= 128-Bit) or Sharp Impossibility Floor",
+          "featured": true,
+          "title": "Featured: Exact Proven SPHINCS- Signature-Size Floor N* (Witness + Impossibility Below N* over Full Study Space d >= 1, ethresear.ch/t/25165)",
           "payoutModel": "pareto-frontier-or-impossibility-floor",
           "allocationUsd": 40000,
           "metric": "sig_bytes",
-          "baselineSigBytes": 3288,
-          "baselineVerifierHashes": 436,
-          "minByteStepDelta": 80,
+          "baselineSigBytes": 3272,
+          "baselineVerifierHashes": 385,
+          "minByteStepDelta": 64,
           "minHashStepDelta": 15,
           "rungs": [
             { "maxSigBytes": 3100, "maxVerifierHashes": 420, "payoutUsd": 10000 },

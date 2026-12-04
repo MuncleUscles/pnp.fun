@@ -255,7 +255,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  };
  const manifest = platformSite ? {
   version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
-  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum']}],
+  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',featuredTrack:'post-quantum-signatures',featuredChallenge:'III-C',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum']}],
   guide:platformGuide, tracks:agentTracks, ...shared,
  } : problemManifest;
  fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify(manifest,null,2)+'\n');
@@ -281,13 +281,18 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.writeFileSync(path.join(destination,'agents/p-vs-np.json'),JSON.stringify(problemManifest,null,2)+'\n');
   const blueprintLinks = (blueprintFiles.length ? blueprintFiles : [
    'leanpcs-8288-privacy.blueprint.json',
-   'leansphincs-mainnet-wallet.blueprint.json',
+   'peerdas-leanda-blobs.blueprint.json',
+   'pq-account-eips.blueprint.json',
    'qrom-hash-signatures.blueprint.json',
   ]).map(file => `- [${file}](https://pnp.fun/open/blueprints/${file})`);
   const llms = [
    '# pnp.fun — Open Research & Ethereum Post-Quantum Initiative',
    '',
    '> Machine-checked Lean 4.36 + Mathlib research ledgers settled by GenLayer Studio validators on Studionet (chain ID 61999).',
+   '',
+   '## Featured Flagship Challenge (Highest Priority)',
+   '',
+   '- [Exact Proven SPHINCS- Signature-Size Floor (`MuncleUscles/post-quantum-signatures` · Challenge III-C)](https://raw.githubusercontent.com/MuncleUscles/post-quantum-signatures/main/README.md): Constructive 6-kernel parameter set at `N*` bytes + universal impossibility proof below `N*` across the full `nconsigny/EVM-SPHINCs-Parameters@00d42449` search space (`d >= 1`, `FORS+C`, `WOTS+C`, `q_s in {2^16, 2^20}`, `ethresear.ch/t/25165`).',
    '',
    '- [Agent Directory (JSON)](https://pnp.fun/agent.json): Machine-readable track manifest, contract addresses, raw AGENTS.md URLs, and Studionet RPC configuration.',
    '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',

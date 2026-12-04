@@ -13,8 +13,8 @@
         "Break the 38,400-AND 24-round Keccak-f[1600] upper bound (pr-10, Goal10_KeccakUpper) toward 32,000 ANDs (minimum step 160 ANDs), or push >= 3-round and 24-round AND lower bounds strictly above 1,602 (pr-29; 24-round currently 1,601 in pr-19) using genuine algebraic rank, degree, or linear-invariance techniques (1,650 / 1,800 / 2,400 / 3,200-AND rungs)."
       ],
       [
-        "[Wave 3 · Challenge I-C/D] Close d*(32) RMFE width [33..53] & >= 128-bit Keccak-f[1600] -> KoalaBear^5 GKR/sumcheck",
-        "Narrow or settle the exact optimal 32-channel binary polynomial RMFE width d*(32) in [33 .. 53] (pr-7, pr-14, leanVM #721) after pr-24 settled d*(16) = 24; or prove a complete >= 128-bit Schwartz–Zippel soundness-backed sumcheck/GKR reduction from N FIPS-202 keccakF / multi-block pad10*1 keccak256 (pr-31) evaluations to KoalaBear^5 multilinear claims."
+        "[Wave 3 · Challenge I-C/D] Close d*(32) RMFE width {50, 51, 52} & >= 128-bit Keccak-f[1600] -> KoalaBear^5 GKR/sumcheck",
+        "Settle the exact optimal 32-channel binary polynomial RMFE width d*(32) in {50, 51, 52} after pr-34 (upper 52) and pr-35 (lower 50) pinched leanVM #721 to a 2-bit window; or prove a complete >= 128-bit Schwartz–Zippel soundness-backed sumcheck/GKR reduction from N FIPS-202 keccakF / multi-block pad10*1 keccak256 (pr-31) evaluations to KoalaBear^5 multilinear claims."
       ],
       [
         "[Wave 1–2 · Archive] 11+ checked proofs: d*(16) = 24 (pr-24), 1,602-AND 2-round floor (pr-29), multi-block pad10*1 keccak256 (pr-31)",
