@@ -186,6 +186,9 @@ class Research(gl.Contract):
     attribution_account_order: DynArray[str]
     attribution_account_seen: TreeMap[str, bool]
     federation_revision: u256
+    trunk_checkpoints: TreeMap[str, str]
+    trunk_epoch_order: DynArray[str]
+    trunk_entries: TreeMap[str, str]
 
     def __init__(self, config_json: str):
         config = strict_object(config_json, 32768)
@@ -579,7 +582,7 @@ class Research(gl.Contract):
             fail("trusted verifier required")
         e = strict_object(evidence_json, 65536)
         required = {"id", "problem", "policy", "protocol_commit", "worker_commit", "contract", "repository", "branch", "pr", "head", "base", "wallet", "claim_digest", "submission_hash", "github_author_id", "github_account_created_at", "github_account_type", "claim_comment_id", "claim_comment_created_at", "statement_hash", "proposition_hash", "artifact_hash", "verification", "claim", "kind", "research_direction", "provenance", "dependencies", "verified_dependencies", "formal_statement", "proof", "context", "evidence_kind", "artifact_path", "bundle_hash", "related_contributions"}
-        if set(e) != required:
+        if set(e) not in [required, required | {"verified_trunk_dependencies"}]:
             fail("exact open research evidence fields required")
         if e["problem"] != self.problem or e["repository"] != self.repository or e["branch"] != self.branch or e["policy"] != self.policy:
             fail("objective verification rejected")
@@ -625,12 +628,15 @@ class Research(gl.Contract):
                 fail("research notes must be explicitly nonformal")
         else:
             fail("known evidence kind required")
+        loaded_prior = {}
         for field, limit in [("dependencies", 8), ("related_contributions", 16)]:
             ids = e[field]
             if not isinstance(ids, list) or len(ids) > limit or any(not isinstance(value, str) or value == key for value in ids) or len(set(ids)) != len(ids):
                 fail("bounded prior contribution IDs required")
             for prior in ids:
-                if self._load(prior)["status"] != "credited":
+                if prior not in loaded_prior:
+                    loaded_prior[prior] = self._load(prior)
+                if loaded_prior[prior]["status"] != "credited":
                     fail("prior contributions must already be settled")
         used = e["verified_dependencies"]
         if not isinstance(used, list) or len(used) > 8:
@@ -639,10 +645,23 @@ class Research(gl.Contract):
         for use in used:
             if not isinstance(use, dict) or set(use) != {"id", "artifact_hash", "proof_body_use"} or not isinstance(use["id"], str) or use["id"] not in e["dependencies"] or use["id"] in seen or use["proof_body_use"] is not True:
                 fail("exact direct proof use required")
-            previous = self._load(use["id"])
+            previous = loaded_prior[use["id"]]
             if e["evidence_kind"] != "formal" or previous["evidence"]["evidence_kind"] != "formal" or use["artifact_hash"] != previous["evidence"]["artifact_hash"]:
                 fail("verified formal artifact reuse required")
             seen.append(use["id"])
+        trunk_used = e.get("verified_trunk_dependencies", [])
+        if not isinstance(trunk_used, list) or len(trunk_used) > 16:
+            fail("bounded verified trunk dependency use required")
+        seen_trunk = []
+        for use in trunk_used:
+            if not isinstance(use, dict) or set(use) != {"id", "epoch", "artifact_hash", "proof_body_use"} or not isinstance(use["id"], str) or use["id"] == key or use["id"] in seen or use["id"] in seen_trunk or type(use["epoch"]) is not int or use["epoch"] < 1 or not digest(use["artifact_hash"]) or use["proof_body_use"] is not True:
+                fail("exact verified trunk proof use required")
+            if e["evidence_kind"] != "formal" or use["id"] not in self.trunk_entries:
+                fail("verified formal trunk artifact reuse required")
+            trunk_entry = json.loads(self.trunk_entries[use["id"]])
+            if trunk_entry["epoch"] != use["epoch"] or trunk_entry["artifact_hash"] != use["artifact_hash"]:
+                fail("verified trunk artifact mismatch")
+            seen_trunk.append(use["id"])
         self._validate_provenance(e["provenance"])
         if self._duplicate(e):
             fail("statement or artifact already reserved credited or historical")
@@ -710,11 +729,19 @@ class Research(gl.Contract):
         challenged = r["status"] == "challenged"
         previous_verdict = r["verdict"]
         prior = []
+        seen_prior = set()
         for item in self._prior_ids(e):
-            if item != key:
+            if item != key and item not in seen_prior:
                 p = self._load(item)
                 if p["status"] == "credited":
                     prior.append({"id": item, "claim": p["evidence"]["claim"][:800], "statement_hash": p["evidence"]["statement_hash"], "formal_statement": p["evidence"]["formal_statement"][:2000], "evidence_kind": p["evidence"]["evidence_kind"], "artifact_hash": p["evidence"]["artifact_hash"]})
+                    seen_prior.add(item)
+        for use in e.get("verified_trunk_dependencies", []):
+            uid = use["id"]
+            if uid != key and uid not in seen_prior and uid in self.trunk_entries:
+                entry = json.loads(self.trunk_entries[uid])
+                prior.append({"id": uid, "claim": entry.get("claim", "")[:800], "statement_hash": entry["statement_hash"], "formal_statement": "", "evidence_kind": "formal", "artifact_hash": entry["artifact_hash"], "trunk_epoch": entry["epoch"]})
+                seen_prior.add(uid)
         duplicate = self._duplicate(e)
         # Authentication metadata remains on-chain, but cannot be a merit signal.
         identity_fields = ["wallet", "github_author_id", "github_account_created_at", "github_account_type", "claim_comment_id", "claim_comment_created_at"]
@@ -1075,12 +1102,23 @@ class Research(gl.Contract):
         if returned < 0 or int(self.total_reserved_points) < reserve:
             fail("impact reserve budget exceeded")
         recipients = []
+        loaded = {}
         for a in r["allocations"]:
-            previous = self._load(a["id"])
-            route = self._attribution_for_record(a["id"], previous)
+            uid = a["id"]
+            if uid in self.records:
+                if uid not in loaded:
+                    loaded[uid] = self._load(uid)
+                previous = loaded[uid]
+                route = self._attribution_for_record(uid, previous)
+            elif uid in self.trunk_entries:
+                entry = json.loads(self.trunk_entries[uid])
+                previous = {"evidence": {"wallet": entry["wallet"], "github_author_id": entry["github_author_id"]}}
+                route = self._trunk_attribution(uid, entry)
+            else:
+                fail("unknown contribution")
             for share in ten_band_split(int(a["points"]), route["impact_bands"]):
                 recipient = self._credit_routed_impact(previous, share["subject"], int(share["points"]))
-                recipients.append({"id": a["id"], "subject": share["subject"], "wallet": recipient, "points": share["points"]})
+                recipients.append({"id": uid, "subject": share["subject"], "wallet": recipient, "points": share["points"]})
         author = Address(d["evidence"]["wallet"])
         self.points[author] = u256(int(self.points.get(author, u256(0))) + returned)
         self.initial_points[author] = u256(int(self.initial_points.get(author, u256(0))) + returned)
@@ -1104,23 +1142,66 @@ class Research(gl.Contract):
         self._touch_federation()
         return r
 
+    def _trunk_attribution(self, key: str, entry: dict) -> dict:
+        bands = [{"subject": "contributor", "band": 10}]
+        return {"contribution": key, "revision": 0, "impact_bands": bands,
+                "route_hash": canonical_digest({"revision": 0, "bands": bands})}
+
     def _impact_eligible(self, d: dict) -> list:
         eligible = []
+        loaded = {}
         for use in d["evidence"].get("verified_dependencies", []):
-            previous = self._load(use["id"])
+            uid = use["id"]
+            if uid not in loaded:
+                loaded[uid] = self._load(uid)
+            previous = loaded[uid]
             if previous["status"] != "credited" or use["artifact_hash"] != previous["evidence"]["artifact_hash"]:
                 fail("settled exact dependency required")
-            eligible.append({"id": use["id"], "wallet": previous["evidence"]["wallet"], "evidence": previous["evidence"], "use": use})
+            eligible.append({"id": uid, "wallet": previous["evidence"]["wallet"], "evidence": previous["evidence"], "use": use})
+        seen_ids = {item["id"] for item in eligible}
+        for use in d["evidence"].get("verified_trunk_dependencies", []):
+            uid = use["id"]
+            if uid in seen_ids or uid not in self.trunk_entries:
+                fail("settled exact trunk dependency required")
+            entry = json.loads(self.trunk_entries[uid])
+            if entry["epoch"] != use["epoch"] or entry["artifact_hash"] != use["artifact_hash"]:
+                fail("settled exact trunk dependency required")
+            if uid in self.records:
+                if uid not in loaded:
+                    loaded[uid] = self._load(uid)
+                previous = loaded[uid]
+                if previous["status"] != "credited" or entry["artifact_hash"] != previous["evidence"]["artifact_hash"]:
+                    fail("settled exact trunk dependency required")
+                ev = previous["evidence"]
+                wallet_addr = ev["wallet"]
+            else:
+                wallet_addr = entry["wallet"]
+                ev = {"id": uid, "wallet": wallet_addr, "github_author_id": entry["github_author_id"],
+                      "artifact_hash": entry["artifact_hash"], "bundle_hash": entry["bundle_hash"],
+                      "statement_hash": entry["statement_hash"],
+                      "claim": entry.get("claim") or "Compacted Policy v8 trunk dependency.",
+                      "evidence_kind": "formal"}
+            eligible.append({"id": uid, "wallet": wallet_addr, "evidence": ev, "use": use, "trunk_epoch": entry["epoch"]})
+            seen_ids.add(uid)
         return eligible
 
     def _impact_routes(self, downstream: str, eligible: list, downstream_record=None) -> list:
         routes = []
+        loaded = {}
         for key in [downstream] + [item["id"] for item in eligible]:
             active = self.attribution_active.get(key, "")
             if active and self.get_attribution_case(active)["status"] != "expired":
                 fail("active attribution case blocks impact routing")
-            record = downstream_record if key == downstream and downstream_record is not None else self._load(key)
-            a = self._attribution_for_record(key, record)
+            if key == downstream and downstream_record is not None:
+                a = self._attribution_for_record(key, downstream_record)
+            elif key in self.records:
+                if key not in loaded:
+                    loaded[key] = self._load(key)
+                a = self._attribution_for_record(key, loaded[key])
+            elif key in self.trunk_entries:
+                a = self._trunk_attribution(key, json.loads(self.trunk_entries[key]))
+            else:
+                fail("unknown contribution")
             routes.append({"id": key, "revision": a["revision"], "route_hash": a["route_hash"]})
         return routes
 
@@ -1866,3 +1947,87 @@ For apply=false both lists are empty. No wallet selection, new budget, revocatio
                 fail("bounded named source authors required")
             if any(not isinstance(a, str) or not 1 <= len(a.strip()) <= 160 for a in source["authors"]):
                 fail("bounded named source authors required")
+
+    @gl.public.write
+    def register_trunk_checkpoint(self, manifest_json: str) -> str:
+        """Commit an epoch PnpTrunk .olean checkpoint for O(1) cross-epoch royalty routing."""
+        if gl.message.sender_address != self.verifier:
+            fail("trusted verifier required")
+        m = strict_object(manifest_json, 44000)
+        required = {"epoch", "merkle_root", "manifest_hash", "entries"}
+        if set(m) != required:
+            fail("exact trunk checkpoint manifest fields required")
+        epoch = m["epoch"]
+        if type(epoch) is not int or epoch < 1:
+            fail("positive integer trunk epoch required")
+        epoch_key = str(epoch)
+        if epoch_key in self.trunk_checkpoints:
+            fail("trunk checkpoint epoch already registered")
+        if not digest(m["merkle_root"]) or not digest(m["manifest_hash"]):
+            fail("exact trunk checkpoint digests required")
+        entries = m["entries"]
+        if not isinstance(entries, list) or not 1 <= len(entries) <= 128:
+            fail("bounded trunk checkpoint entry list required")
+        included_ids = []
+        entry_fields = {"id", "artifact_hash", "bundle_hash", "statement_hash", "wallet", "github_author_id"}
+        seen_ids = set()
+        loaded = {}
+        for item in entries:
+            if not isinstance(item, dict) or set(item) not in [entry_fields, entry_fields | {"claim"}]:
+                fail("exact trunk checkpoint entry fields required")
+            cid = item["id"]
+            if not matches(cid, r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}") or cid in seen_ids:
+                fail("unique valid trunk contribution id required")
+            seen_ids.add(cid)
+            if any(not digest(item[k]) for k in ["artifact_hash", "bundle_hash", "statement_hash"]):
+                fail("exact trunk entry digests required")
+            if not wallet(item["wallet"]) or type(item["github_author_id"]) is not int or item["github_author_id"] < 1:
+                fail("verified trunk author wallet and GitHub ID required")
+            claim_text = item.get("claim", "")
+            if not isinstance(claim_text, str) or len(claim_text) > 400:
+                fail("bounded optional trunk claim summary required")
+            if cid in self.records:
+                if cid not in loaded:
+                    loaded[cid] = self._load(cid)
+                rec = loaded[cid]
+                if rec["status"] != "credited" or rec["evidence"]["evidence_kind"] != "formal":
+                    fail("trunk checkpoint entry must reference settled formal contribution")
+                ev = rec["evidence"]
+                if item["artifact_hash"] != ev["artifact_hash"] or item["bundle_hash"] != ev["bundle_hash"] or item["wallet"].lower() != ev["wallet"].lower() or item["github_author_id"] != ev["github_author_id"]:
+                    fail("trunk checkpoint entry conflicts with settled record")
+            if cid in self.trunk_entries:
+                existing = json.loads(self.trunk_entries[cid])
+                if existing["artifact_hash"] != item["artifact_hash"] or existing["wallet"].lower() != item["wallet"].lower() or existing["github_author_id"] != item["github_author_id"]:
+                    fail("conflicting trunk checkpoint entry")
+            else:
+                compact = {"id": cid, "epoch": epoch, "merkle_root": m["merkle_root"],
+                           "artifact_hash": item["artifact_hash"], "bundle_hash": item["bundle_hash"],
+                           "statement_hash": item["statement_hash"], "wallet": item["wallet"],
+                           "github_author_id": item["github_author_id"], "claim": claim_text}
+                self.trunk_entries[cid] = json.dumps(compact, sort_keys=True)
+            included_ids.append(cid)
+        checkpoint = {"epoch": epoch, "merkle_root": m["merkle_root"], "manifest_hash": m["manifest_hash"],
+                      "included_ids": included_ids, "registered_at": now()}
+        self.trunk_checkpoints[epoch_key] = json.dumps(checkpoint, sort_keys=True)
+        self.trunk_epoch_order.append(epoch_key)
+        self._touch_federation()
+        return m["merkle_root"]
+
+    @gl.public.view
+    def get_trunk_checkpoint(self, epoch: int) -> dict:
+        if type(epoch) is not int or epoch < 1:
+            fail("positive integer trunk epoch required")
+        key = str(epoch)
+        if key not in self.trunk_checkpoints:
+            fail("unknown trunk checkpoint epoch")
+        return json.loads(self.trunk_checkpoints[key])
+
+    @gl.public.view
+    def get_trunk_entry(self, key: str) -> dict:
+        if key not in self.trunk_entries:
+            fail("unknown trunk entry")
+        return json.loads(self.trunk_entries[key])
+
+    @gl.public.view
+    def list_trunk_checkpoints(self) -> dict:
+        return {"epochs": [int(e) for e in self.trunk_epoch_order], "total": len(self.trunk_epoch_order)}

@@ -17,3 +17,20 @@ jobs:
         run: bash github/build-full-lean.sh
       - name: Verify real proofs and adversarial inputs in isolation
         run: RUN_FULL_LEAN_DOCKER_TESTS=1 python3 -B -m unittest discover -s tests -p test_full_lean.py -v
+  verify-v7:
+    name: Lean, Mathlib and EthLib v7 proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build or pull the trusted pinned Lean, Mathlib and EthLib v7 image
+        run: bash github/build-full-lean-v7.sh
+        env:
+          FULL_LEAN_V7_IMAGE: ${{ vars.FULL_LEAN_V7_IMAGE || '' }}
+      - name: Verify real v7 proofs, upstream pins and reserved equations in isolation
+        run: RUN_FULL_LEAN_V7_DOCKER_TESTS=1 python3 -B -m unittest discover -s tests -p test_full_lean.py -k FullLeanV7DockerTests -v
