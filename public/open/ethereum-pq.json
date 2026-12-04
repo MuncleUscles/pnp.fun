@@ -25,46 +25,46 @@
   {
     "id": "verified-ethereum",
     "name": "Verified Ethereum",
-    "short": "Prove the PQAI & 8288 stack",
-    "question": "Can we machine-check leanVM@d3228718 & EthLib@212d502f conformance across Ethereum’s PQAI account stack, FOCIL frames, and EIP-8288 + leanPCS settlement?",
-    "why": "Moving Ethereum accounts and privacy off elliptic curves relies on EIP-8141 Frames, SETCODEFROM permanent EOA retirement, leanSPHINCS AA/multisig wallets, FOCIL mempool isolation, and untrusted-builder EIP-8288 + leanPCS privacy settlement. After Wave 1 cleared all leanVM duplex-transcript goals (pr-2, pr-7, pr-9), Wave 3 strictly targets pinned leanVM@d3228718 & EthLib@212d502f conformance (rejecting unanchored toy models) alongside Challenge IV bytecode and privacy proofs.",
+    "short": "Protocol & EIP soundness",
+    "question": "Do Ethereum’s leanVM & EthLib verification code and draft post-quantum account & PeerDAS EIPs hold up without soundness gaps?",
+    "why": "Ethereum’s post-quantum upgrade combines upstream leanEthereum/leanVM@d3228718 and ethereum/EthLib@212d502f verification code with draft execution & data-availability EIPs: EIP-8141 (Frames), EIP-8504 (#12672 leanSPHINCS proof frames), EIP-8288 (recursive STARK dependency aggregation), EIP-8298 (SETCODEFROM 0xA7 EOA migration), and EIP-8479 (#12604 Post-Quantum PeerDAS / LeanDA). After clearing all initial leanVM duplex-transcript goals (pr-2, pr-7, pr-9) and recursive NodeStatement leaf-binding (pr-17), this track targets upstream verifier conformance and draft-EIP soundness proofs.",
     "objective": "Establish implementation-to-specification conformance results for Ethereum's post-quantum cryptographic infrastructure. Prioritize pinned leanVM verifier and transcript interfaces, serialization and composition. Prove a precise relation between concrete representations and named upstream semantics under explicit preconditions. Distinguish a local model theorem from a checked refinement of the actual implementation. Attribute existing upstream proofs and work in progress.",
     "source": "formal/Statement/Verifier/Transcript.lean",
     "tasks": [
       [
-        "[Wave 3 · Challenge IV-D] Arbitrary-depth leanVM@d3228718 NodeStatement tree <-> EIP-8288 DEPS_HASH conformance",
-        "Prove arbitrary-depth leanVM@d3228718 NodeStatement aggregation-tree binding and exact byte-level conformance (or concrete collision/ordering counterexamples + canonical bridge) against EIP-8288 DepClaim96 DEPS_HASH and EthLib@212d502f interfaces."
+        "[Challenge IV-A/B] Draft EIP-8141 + EIP-8504 (#12672) -> EIP-8288 forward compatibility & EIP-8298 (SETCODEFROM 0xA7) ECDSA retirement",
+        "Formalize the exact Python semantics of EIP-8504 / EIP-8288 mode-4 96-byte (0x10, data_hash, pk) proof frames (zero-data_hash -> compute_sig_hash(tx) substitution, deduplicate_and_sort, FRAMEPARAM/FRAMEDATACOPY + APPROVE) to prove unmodified-account forward compatibility (or expose multi-frame edge cases vs. #12710), and prove EIP-7702 -> SETCODEFROM (0xA7) -> EIP-3607 irreversible secp256k1 retirement."
       ],
       [
-        "[Wave 3 · Target] Pinned leanVM@d3228718 & EthLib@212d502f PQAI account, SETCODEFROM, & FOCIL conformance",
-        "Prove canonical 3-mode leanSPHINCS account equivalence (0x01 EVM SPHINCS- -> 0x02 EIP-8504 -> 0x03 EIP-8288), irreversible SETCODEFROM secp256k1 retirement, EIP-8141 + FOCIL mempool storage non-interference, and EIP-8288 commitment-nullifier privacy pool conformance (targeting < 25k gas/claim from the 6,644,467-gas MCA-128 / 10,759,524-gas Johnson-128 baselines toward <= 1,500,000 gas at B* <= 64)."
+        "[Challenge IV-D] Pinned leanVM@d3228718 & EthLib@212d502f serialization, 515-perm Sphincs, & EIP-8288 dependencies(block) conformance",
+        "Prove multi-stage leanVM duplex sponge composition (importing pr-7 / pr-9), Wire/OneEncoding.lean KoalaBear non-malleability, EthLib Sphincs/Verify.lean 515-permutation & ADRS tweak injectivity, and exact byte-level conformance (or concrete ordering/hash counterexamples + canonical adapter) between LeanVmGuest.lean statementPreimage and EIP-8288 dependencies(block)."
       ],
       [
-        "[Wave 1 · Archive] All initial leanVM duplex-transcript goals cleared overnight (pr-2, pr-7, pr-9)",
-        "Wave 1 proved strengthened NodeStatement digest binding without redundant point-length hypotheses and refuted naive 4-scalar boundary injectivity (pr-2), proved multi-chunk absorbed-stream recovery GoalT1 (pr-7), and proved the all-lengths duplex normalization characterization GoalT3 (pr-9)."
+        "[Settled] Initial leanVM duplex-transcript goals (pr-2, pr-7, pr-9) & recursive NodeStatement leaf-binding (pr-17)",
+        "Proved strengthened NodeStatement digest binding without redundant point-length hypotheses (surfacing leanVM#1013) and refuted naive 4-scalar boundary injectivity (pr-2), proved multi-chunk absorbed-stream recovery GoalT1 (pr-7), proved all-lengths duplex normalization GoalT3 (pr-9), and proved recursive NodeStatement tree leaf-binding (pr-17)."
       ]
     ]
   },
   {
     "id": "pq-evm-blueprints",
     "name": "Post-Quantum EVM & QROM Blueprints",
-    "short": "Blueprints, QROM & <25k EVM",
-    "question": "Can we prove >= 128-bit sub-25k-gas EVM batch verification, QROM security of leanXMSS/leanSPHINCS, and bytecode-verified PQAI wallets & privacy pools?",
-    "why": "Flagship Wave 3 Policy v7 track uniting ethereum/EthLib@212d502f, QuantumFoundations, VCVio, and PolyFun with PnpTrunk .olean checkpoints and composable Blueprint DAGs. Executable revm baselines measure 6,644,467 Glamsterdam gas (MCA-128, 128.22 bits, B* = 266) and 10,759,524 gas (Johnson-128, 128.61 bits, B* = 431), a 4,814 B Yul leanSPHINCS wallet, and a 4,138 B PqPrivacyPool8288—setting quantitative ladders down to <= 1,500,000 gas (B* <= 64) for < 25k gas/claim.",
+    "short": "On-chain verifier, QROM & PeerDAS",
+    "question": "Can a >= 128-bit batch verifier run on the EVM for <= 1.5M gas (down from our 6.64M Solidity baseline), and do EthLib signatures and EIP-8479 PeerDAS blobs hold in the QROM?",
+    "why": "Policy v7 track uniting ethereum/EthLib@212d502f (Cryptography, Execution.Evm, Consensus.DataAvailability), QuantumFoundations, VCVio, and PolyFun with composable Blueprint DAGs. Reproducible revm baselines measure 6,644,467 Glamsterdam gas (MCA-128, 128.22 bits, B* = 266) and 10,759,524 gas (Johnson-128, 128.61 bits, B* = 431) on our open-source LeanPcs8288Verifier.sol starting point—setting quantitative ladders down to <= 1,500,000 gas (B* <= 64, < 25k gas/claim) alongside QROM security and EIP-8479 (LeanDA) post-quantum PeerDAS & rollup blob settlement.",
     "objective": "Prove machine-checked security, opcode/bytecode refinement, and >=128-bit gas/complexity improvements across Ethereum's post-quantum execution, signature, and aggregation blueprints under Policy v7 (EthLib, QuantumFoundations, VCVio, PolyFun). Credit substantive advances on four fronts: (1) Verified >=128-bit post-quantum EVM batch verification (EIP-8288 + leanPCS/WHIR over KoalaBear^5 or successor PCS/SNARK verifiers) reducing Glamsterdam (16 gas/byte) block gas below the 6,644,467-gas MCA-128 (B*=266) and 10,759,524-gas Johnson-128 (B*=431) baselines toward <25,000 gas/claim at B<=64 (<1,500,000 total gas), backed by machine-checked soundness; (2) Quantum Random Oracle Model (QROM and compressed-oracle via QuantumFoundations + VCVio) unforgeability theorems, multi-round Fiat-Shamir bounds, and tight quantum query bounds for EthLib leanXMSS, leanSPHINCS, SPHINCS-, WOTS+C, and FORS+C; (3) End-to-end EVM bytecode, Yul, and EthLib.Execution.Evm opcode refinement and PQAI protocol security, covering EIP-8141 validation frames, SETCODEFROM permanent EOA retirement, FOCIL mempool storage non-interference, k-of-n threshold leanSPHINCS wallets (4,814 B baseline), and EIP-8288 commitment-nullifier post-quantum privacy pools; and (4) Composable Blueprint DAG and PnpTrunk checkpoint lemmas with exact dependency reuse, explicit upstream attribution, and strict separation of abstract cryptographic model assumptions from concrete opcode, wire-format, and gas-schedule refinement. Reject stipulated cost formulas, <128-bit toy soundness parameters, and unproved wrappers.",
     "source": "formal/Statement/Verifier.lean",
     "tasks": [
       [
-        "[Wave 3 · Challenge II] Sub-25k-gas >= 128-bit EIP-8288 + leanPCS EVM verifier ladder (6.64M / 10.76M -> <= 1.5M gas, B* <= 64)",
-        "Close the foundational W3-B LeanPcs8288Verifier Blueprint DAG (KoalaBearQuinticIrred, PackedU256ExtArith, WhirFoldSoundness, FiatShamirGrinding, VerifierBytecodeRefinement) and drive >= 128-bit Glamsterdam (16 gas/byte calldata) revm block gas down from 6,644,467 gas (MCA-128, 128.22 bits, B* = 266) and 10,759,524 gas (Johnson-128, 128.61 bits, B* = 431) through 4.5M -> 3.0M -> <= 1,500,000 gas (B* <= 64) -> < 1.0M gas with machine-checked soundness (zero < 128-bit toy parameters or unproved cost formulas)."
+        "[Challenge II] Sub-25k-gas >= 128-bit EVM batch verifier ladder (6.64M / 10.76M Solidity baseline -> <= 1.5M gas, B* <= 64)",
+        "Import credited KoalaBearQuinticIrred (pr-2) & PackedU256ExtArith (pr-7) to close WhirFoldSoundness, FiatShamirGrinding, VerifierBytecodeRefinement, & LeanStark8288RollupClaim, and drive >= 128-bit Glamsterdam (16 gas/byte) revm block gas down from our 6,644,467-gas MCA-128 (B* = 266) and 10,759,524-gas Johnson-128 (B* = 431) baselines through 4.5M -> 3.0M -> <= 1,500,000 gas (B* <= 64) -> < 1.0M gas."
       ],
       [
-        "[Wave 3 · Challenge III-A/B] QROM compressed-oracle unforgeability of leanXMSS, leanSPHINCS, & SPHINCS- via QuantumFoundations + VCVio",
-        "Lift EthLib@212d502f classical ROM proofs to Zhandry compressed-oracle QROM multi-key SUF-CMA for leanXMSS (4, 58, 106) and QROM EUF-CMA + quantum grinding extractability for ADRS-tweaked leanSPHINCS (515 perms) and SPHINCS- (FORS+C, z = 16), proving >= 128-bit concrete quantum security via QuantumFoundations + VCVio."
+        "[Challenge III-A/B] QROM compressed-oracle unforgeability of EthLib leanXMSS, leanSPHINCS, & SPHINCS- via QuantumFoundations + VCVio",
+        "Lift EthLib@212d502f classical ROM proofs to Zhandry compressed-oracle QROM multi-key SUF-CMA for leanXMSS (4, 58, 106) and QROM EUF-CMA + quantum grinding extractability for ADRS-tweaked leanSPHINCS (515 perms) and SPHINCS- (FORS+C, z = 16), proving >= 128-bit concrete quantum security."
       ],
       [
-        "[Wave 3 · Challenge IV-A/B/C] Bytecode-verified 4,814 B Yul leanSPHINCS AA/multisig wallet, SETCODEFROM, EIP-8141 + FOCIL, & < 25k-gas PqPrivacyPool8288",
-        "Prove opcode-level EthLib.Execution.Evm.runFrame refinement (Wave3.Wallet.validateFrame_refines_spec) for the 4,814 B wallet.yul runtime (283,775 gas 1-of-1, 545,801 2-of-3, 14,316–28,361 Mode 0x03), permanent SETCODEFROM secp256k1 retirement, EIP-8141 + FOCIL mempool frame isolation, and Wave3.Whir8288.pqPrivacyPool_conservation_and_nullifier_sound with < 25,000 Glamsterdam compute+calldata gas per 2-in-2-out PqPrivacyPool8288 spend."
+        "[Challenge IV-C & EIPs] Post-Quantum PeerDAS (EIP-8479 / LeanDA) & L1 Rollup Blob Settlement Replacing 0x0a KZG + EthLib.Execution.Evm EIP-8504/8288/8298",
+        "Extend EthLib.Consensus.DataAvailability.{Blob,Column,Sampling} + PolyFun Reed-Solomon to EIP-8479 (#12604) 128-column Keccak-256 Merkle variable-size blobs (2-512 KiB) and L1 rollup blob-opening verification replacing the 0x0a KZG precompile, or formalize EIP-8141/8504/8288/8298 over EthLib.Execution.Evm."
       ]
     ]
   }

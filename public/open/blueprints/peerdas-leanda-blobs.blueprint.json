@@ -1,0 +1,123 @@
+{
+  "schema": "blueprint-dag.v1",
+  "id": "peerdas-leanda-blobs",
+  "problem": "pq-evm-blueprints",
+  "workstream": "EIP-8479",
+  "title": "Post-Quantum PeerDAS & Rollup Blob Settlement (EIP-8479 / LeanDA)",
+  "description": "Formal verification and L1 rollup settlement blueprint for Ethereum's post-quantum data availability transition: EIP-8479 (#12604) variable-size (2-512 KiB) 128-column Keccak-256 Merkle blobs over EthLib.Consensus.DataAvailability and PolyFun Reed-Solomon codes, replacing BLS12-381 KZG commitments and the 0x0a point-evaluation precompile.",
+  "policyVersion": 7,
+  "trunkEpoch": 0,
+  "trunkCheckpointRef": null,
+  "upstreamPins": {
+    "toolchain": "leanprover/lean4:v4.36.0",
+    "ethlibCommit": "212d502f4cdecf59985e427a7c31e5a623be5416",
+    "supportingPackages": [
+      "Verified-zkEVM/PolyFun",
+      "Verified-zkEVM/VCVio"
+    ],
+    "eipSpecs": [
+      "ethereum/EIPs#12604 (EIP-8479 Post-Quantum PeerDAS / LeanDA)",
+      "EthLib.Consensus.DataAvailability.{Blob,Column,Custody,Sampling}"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "DAS.KeccakColumnSpec",
+      "kind": "spec",
+      "title": "EIP-8479 Variable-Size (2-512 KiB) 128-Column Keccak-256 Blob Commitment Spec",
+      "statementSummary": "Extends EthLib.Consensus.DataAvailability.{Blob,Column} with EIP-8479 power-of-two variable blob lengths (2^11..2^19 bytes), 128-column layout, and collision-resistant Keccak-256 column Merkle roots.",
+      "leanTarget": {
+        "modulePath": "lean/PeerDasLeanDaSpec.lean",
+        "topTheorem": "PeerDasLeanDaSpecs.keccakColumn_spec_sound"
+      },
+      "dependsOn": [],
+      "status": "ready",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "DAS.ReedSolomonSamplingSound",
+      "kind": "lemma",
+      "title": "PolyFun Reed-Solomon 128-Column Withholding & Custody Sampling Soundness",
+      "statementSummary": "Connects PolyFun systematic Reed-Solomon extension over KoalaBear to EthLib.Consensus.DataAvailability.Sampling, proving >= 128-bit availability soundness against adversarial column withholding.",
+      "leanTarget": {
+        "modulePath": "lean/ReedSolomonSampling.lean",
+        "topTheorem": "PeerDasLeanDaSpecs.peerdas_sampling_sound"
+      },
+      "dependsOn": [
+        "DAS.KeccakColumnSpec"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "DAS.LeanDa8288Folding",
+      "kind": "lemma",
+      "title": "EIP-8479 LEANSTARK (0x11) Blob Encoding Proof Folding into EIP-8288",
+      "statementSummary": "Proves binding and soundness of folding EIP-8479 blob Reed-Solomon encoding + Keccak Merkle consistency proofs into EIP-8141 / EIP-8288 block-level recursive STARK dependencies.",
+      "leanTarget": {
+        "modulePath": "lean/LeanDa8288Folding.lean",
+        "topTheorem": "PeerDasLeanDaSpecs.leanda_eip8288_folding_sound"
+      },
+      "dependsOn": [
+        "DAS.KeccakColumnSpec",
+        "DAS.ReedSolomonSamplingSound"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "DAS.RollupPointOpeningBridge",
+      "kind": "evm-refinement",
+      "title": "Post-Quantum L1 Rollup Blob-Slice & Dispute Opening Verifier (Replacing 0x0a KZG)",
+      "statementSummary": "Specifies and proves soundness of L1 EVM verification for rollup batch commitments and Optimistic/ZK dispute openings over EIP-8479 Keccak column Merkle paths + WHIR evaluation claims without pairings.",
+      "leanTarget": {
+        "modulePath": "lean/RollupBlobOpening.lean",
+        "topTheorem": "PeerDasLeanDaSpecs.rollup_blob_opening_refines_spec"
+      },
+      "dependsOn": [
+        "DAS.KeccakColumnSpec",
+        "DAS.ReedSolomonSamplingSound"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "DAS.RollupOpeningGasRecord",
+      "kind": "synthesis-record",
+      "title": "Quantitative EVM Gas Frontier: Post-Quantum L1 Rollup Blob Opening Verifier",
+      "statementSummary": "Quantitative synthesis ratchet minimizing Glamsterdam EVM execution + calldata gas to verify a post-quantum rollup blob slice/evaluation opening replacing the 50,000-gas 0x0a KZG precompile.",
+      "leanTarget": {
+        "modulePath": "lean/RollupOpeningGasRecord.lean",
+        "topTheorem": "PeerDasLeanDaSpecs.rollup_opening_gas_bound"
+      },
+      "dependsOn": [
+        "DAS.RollupPointOpeningBridge"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": {
+        "metric": "evm_gas",
+        "direction": "minimize",
+        "baselineValue": 450000,
+        "targetThreshold": 75000,
+        "currentBest": null,
+        "history": [],
+        "open": true
+      }
+    }
+  ]
+}

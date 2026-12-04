@@ -1,11 +1,11 @@
 {
   "schema": "blueprint-dag.v1",
   "id": "leanpcs-8288-privacy",
-  "problem": "keccak-proving",
+  "problem": "pq-evm-blueprints",
   "workstream": "W3-B",
-  "title": "leanPCS (WHIR over KoalaBear^5) & EIP-8288 PQ Privacy Pool Settlement",
-  "description": "Collaborative Lean 4 blueprint for KoalaBear quintic extension arithmetic packed in EVM uint256 registers, WHIR multilinear Reed-Solomon folding soundness, Fiat-Shamir Keccak transcript security, verify8288Batch bytecode refinement, malicious-builder soundness, and <20k amortized gas 2-in-2-out PQ privacy joinsplits.",
-  "policyVersion": 8,
+  "title": "leanPCS (WHIR over KoalaBear^5) & Sub-25k-Gas EIP-8288 Batch Verifier",
+  "description": "Collaborative Lean 4 blueprint for KoalaBear quintic extension arithmetic packed in EVM uint256 registers, WHIR multilinear Reed-Solomon folding soundness, Fiat-Shamir Keccak transcript security, verify8288Batch bytecode refinement, malicious-builder soundness, and LEANSTARK (0x11) rollup/application proof batching below 1.5M block gas.",
+  "policyVersion": 7,
   "trunkEpoch": 0,
   "trunkCheckpointRef": null,
   "upstreamPins": {
@@ -22,49 +22,54 @@
       "id": "W3B.KoalaBearQuinticIrred",
       "kind": "spec",
       "title": "KoalaBear Prime & Verified Quintic Irreducible Polynomial Spec",
-      "statementSummary": "Proves p = 2^31 - 2^24 + 1 = 2130706433 is prime with 2-adicity 24 and establishes an algebraically verified degree-5 irreducible polynomial over F_p via Frobenius GCD checks (fixing naive X^5 - 3 reducibility when 5 does not divide p-1).",
+      "statementSummary": "Proves p = 2^31 - 2^24 + 1 = 2130706433 is prime with 2-adicity 24 and proves irreducibility of X^5 + X^2 - 1 over F_p (credited in pq-evm-blueprints#2).",
       "leanTarget": {
         "modulePath": "lean/KoalaBearQuintic.lean",
-        "topTheorem": "Wave3.PCS.koalaBear_quintic_irreducible"
+        "topTheorem": "Whir8288.koalaBear_quintic_irreducible"
       },
       "dependsOn": [],
-      "status": "ready",
+      "status": "proved",
       "claim": null,
-      "settlement": null,
+      "settlement": {
+        "contributionId": "pr-2-d3ef11e1c6a4-9381e5a789cd",
+        "bundleHash": "c11c904ced67686f67cb1b73c8356b712e3ec9701eb387009eaeaeaa6b57465c"
+      },
       "decomposition": null,
       "ratchet": null
     },
     {
       "id": "W3B.PackedU256ExtArith",
       "kind": "lemma",
-      "title": "Packed uint256 (5x31-bit) F_{p^5} Arithmetic EVM Refinement",
-      "statementSummary": "Proves exact homomorphism between bit-packed uint256 five-limb EVM modular arithmetic (add/sub/mul/Frobenius) and the abstract F_{p^5} field ring without limb overflow.",
+      "title": "Packed uint256 (5x32-bit SWAR) F_{p^5} Arithmetic EVM Refinement",
+      "statementSummary": "Proves exact homomorphism between bit-packed uint256 five-limb EVM modular arithmetic (add/sub/mul modulo X^5 + X^2 - 1) and F_{p^5} without limb overflow (credited in pq-evm-blueprints#7).",
       "leanTarget": {
         "modulePath": "lean/PackedExtArith.lean",
-        "topTheorem": "Wave3.PCS.packedU256_mul_correct"
+        "topTheorem": "Whir8288.packedU256_mul_correct"
       },
       "dependsOn": [
         "W3B.KoalaBearQuinticIrred"
       ],
-      "status": "pending",
+      "status": "proved",
       "claim": null,
-      "settlement": null,
+      "settlement": {
+        "contributionId": "pr-7-7c409471d769-af2139ca6349"
+      },
       "decomposition": null,
       "ratchet": null
     },
     {
       "id": "W3B.WhirFoldSoundness",
       "kind": "lemma",
-      "title": "WHIR 2^k-ary Multilinear Reed-Solomon Folding & STIR Proximity Soundness",
-      "statementSummary": "Formalizes WHIR folding soundness error over F_{p^5} at 100+ bit post-quantum security using PolyFun and QuantumFoundations list-decoding bounds.",
+      "title": "WHIR 2^k-ary Multilinear Reed-Solomon Folding & Proximity Soundness",
+      "statementSummary": "Formalizes WHIR k=4 coset folding soundness error over F_{p^5} at >= 128-bit security (MCA-128 and Johnson-128 regimes) using PolyFun Reed-Solomon list-decoding bounds.",
       "leanTarget": {
         "modulePath": "lean/WhirSoundness.lean",
-        "topTheorem": "Wave3.PCS.whir_fold_soundness"
+        "topTheorem": "Whir8288.whir_fold_soundness"
       },
       "dependsOn": [
         "W3B.KoalaBearQuinticIrred"
       ],
-      "status": "pending",
+      "status": "ready",
       "claim": null,
       "settlement": null,
       "decomposition": null,
@@ -73,16 +78,16 @@
     {
       "id": "W3B.FiatShamirGrinding",
       "kind": "lemma",
-      "title": "Keccak-256 Fiat-Shamir Transcript & PoW Grinding Soundness",
-      "statementSummary": "Proves VCVio random-oracle binding of the canonical 96-byte DepClaim96 block commitment (depsHash) and WHIR challenge squeezing with PoW grinding security.",
+      "title": "Keccak-256 Fiat-Shamir Transcript & 22-Bit PoW Grinding Soundness",
+      "statementSummary": "Proves VCVio random-oracle binding of 96-byte EIP-8288 dependency commitments and multi-round WHIR challenge squeezing with 22-bit PoW grinding security.",
       "leanTarget": {
         "modulePath": "lean/FiatShamirGrinding.lean",
-        "topTheorem": "Wave3.PCS.fiatShamir_grinding_sound"
+        "topTheorem": "Whir8288.fiatShamir_grinding_sound"
       },
       "dependsOn": [
         "W3B.KoalaBearQuinticIrred"
       ],
-      "status": "pending",
+      "status": "ready",
       "claim": null,
       "settlement": null,
       "decomposition": null,
@@ -91,11 +96,11 @@
     {
       "id": "W3B.VerifierBytecodeRefinement",
       "kind": "evm-refinement",
-      "title": "verify8288Batch EVM Runtime Bytecode-to-WHIR Refinement",
-      "statementSummary": "Proves via EthLib.Execution.Evm.runFrame that verify8288Batch(depsHash, B, whirProof) faithfully executes F_{p^5} sumcheck, Merkle query openings, and out-of-domain checks against the WHIR verifier spec.",
+      "title": "LeanPcs8288Verifier EVM Runtime Bytecode-to-WHIR Refinement",
+      "statementSummary": "Proves via EthLib.Execution.Evm that LeanPcs8288Verifier faithfully executes F_{p^5} sumcheck, Merkle query openings, and OOD checks against the >= 128-bit WHIR verifier specification.",
       "leanTarget": {
         "modulePath": "lean/VerifierBytecodeRefinement.lean",
-        "topTheorem": "Wave3.PCS.verify8288Batch_refines_spec"
+        "topTheorem": "Whir8288.verify8288Batch_refines_spec"
       },
       "dependsOn": [
         "W3B.PackedU256ExtArith",
@@ -111,11 +116,11 @@
     {
       "id": "W3B.MaliciousBuilder8288Sound",
       "kind": "lemma",
-      "title": "Malicious Custom-Builder EIP-8288 Settlement Soundness",
-      "statementSummary": "Proves that an adversarial block builder cannot forge or omit any 96-byte DepClaim96 in depsHash when settled against verify8288Batch, and shows how FOCIL closes builder censorship.",
+      "title": "Adversarial Block-Builder EIP-8288 Dependency Table Soundness",
+      "statementSummary": "Proves that an adversarial block builder cannot forge, reorder past deduplicate_and_sort, or omit any 96-byte EIP-8288 dependency triple settled against the block verifier.",
       "leanTarget": {
         "modulePath": "lean/MaliciousBuilder8288.lean",
-        "topTheorem": "Wave3.PCS.malicious_builder_soundness"
+        "topTheorem": "Whir8288.malicious_builder_soundness"
       },
       "dependsOn": [
         "W3B.VerifierBytecodeRefinement"
@@ -127,13 +132,13 @@
       "ratchet": null
     },
     {
-      "id": "W3B.PqPrivacyPoolConservation",
+      "id": "W3B.LeanStark8288RollupClaim",
       "kind": "lemma",
-      "title": "2-in-2-out PQ Privacy Pool Value Conservation & Nullifier Uniqueness",
-      "statementSummary": "Proves strict balance conservation and double-spend impossibility for hash-based commitment-nullifier 2-in-2-out privacy spends settled via EIP-8288 modeTag 0x00000004.",
+      "title": "EIP-8288 LEANSTARK (0x11) Rollup & App Proof Claim Binding",
+      "statementSummary": "Proves zero cross-scheme confusion between LEANSPHINCS_SCHEME (0x10) signature triples and LEANSTARK_SCHEME (0x11) rollup/application STARK triples inside a shared EIP-8288 batch.",
       "leanTarget": {
-        "modulePath": "lean/PqPrivacyPool8288.lean",
-        "topTheorem": "Wave3.Privacy.pool_value_conservation"
+        "modulePath": "lean/LeanStark8288RollupClaim.lean",
+        "topTheorem": "Whir8288.leanStark_scheme_binding"
       },
       "dependsOn": [
         "W3B.VerifierBytecodeRefinement"
@@ -147,16 +152,16 @@
     {
       "id": "W3B.GasRecord_Sub20kAmortized",
       "kind": "synthesis-record",
-      "title": "Quantitative Gas Frontier: <20k Amortized EIP-8288 + leanPCS Batch Gas",
-      "statementSummary": "Quantitative synthesis ratchet driving amortized per-claim EIP-8288 + leanPCS verification gas from the ~8,000,000 standalone STARK baseline down below 20,000 gas at B >= 256.",
+      "title": "Quantitative Gas Frontier: <= 1.5M Block Gas (< 25k/Claim at B <= 64)",
+      "statementSummary": "Quantitative synthesis ratchet driving >= 128-bit Glamsterdam EVM batch verification block gas down from our 6,644,467-gas MCA-128 Solidity baseline below 1,500,000 total gas.",
       "leanTarget": {
         "modulePath": "lean/BatchGasRecord.lean",
-        "topTheorem": "Wave3.PCS.amortized_gas_bound"
+        "topTheorem": "Whir8288.block_gas_bound"
       },
       "dependsOn": [
         "W3B.VerifierBytecodeRefinement",
         "W3B.MaliciousBuilder8288Sound",
-        "W3B.PqPrivacyPoolConservation"
+        "W3B.LeanStark8288RollupClaim"
       ],
       "status": "pending",
       "claim": null,
@@ -165,8 +170,8 @@
       "ratchet": {
         "metric": "evm_gas",
         "direction": "minimize",
-        "baselineValue": 8000000,
-        "targetThreshold": 20000,
+        "baselineValue": 6644467,
+        "targetThreshold": 1500000,
         "currentBest": null,
         "history": [],
         "open": true
