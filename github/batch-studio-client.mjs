@@ -4,6 +4,18 @@ import {readOperatorHistory,fetchHistoryPage} from './studio-history.mjs';
 import {rpcRateLimit} from '../src/rpc-errors.mjs';
 
 const INTERVAL_MS=3000;
+const KEYED_INTERVAL_MS=1000;
+// The gap between read starts. Anonymous jobs keep three seconds. A job with a Studio API key has a
+// higher per-minute allowance and uses one second; STUDIO_READ_INTERVAL_MS sets another gap from
+// 100 to 3000 ms. A page in a browser has no process and keeps three seconds.
+export function studioReadInterval(env=globalThis.process?.env??{}){
+ const set=env.STUDIO_READ_INTERVAL_MS;
+ if(set!==undefined&&set!==''){
+  if(!/^[1-9][0-9]{2,3}$/.test(set)||Number(set)>INTERVAL_MS)throw Error('STUDIO_READ_INTERVAL_MS must be a whole number of milliseconds from 100 to 3000');
+  return Number(set);
+ }
+ return env.STUDIO_API_KEY?.trim()?KEYED_INTERVAL_MS:INTERVAL_MS;
+}
 const MAX_ATTEMPTS=3;
 const MAX_RETRY_MS=150000;
 const ADDRESS=/^0x[0-9a-f]{40}$/i;
@@ -14,7 +26,7 @@ function cooldown(error){
  return seconds*1000;
 }
 
-export function withStudioBatchPacing(client,{now=()=>Date.now(),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),historyPage=fetchHistoryPage}={}){
+export function withStudioBatchPacing(client,{now=()=>Date.now(),wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),historyPage=fetchHistoryPage,intervalMs=studioReadInterval()}={}){
  const originals={};
  for(const method of ['readContract','getTransaction','getChainId','request','writeContract']){
   if(typeof client?.[method]!=='function')throw Error('Studio batch client is missing '+method);
@@ -25,7 +37,7 @@ export function withStudioBatchPacing(client,{now=()=>Date.now(),wait=ms=>new Pr
   const slot=queue.then(async()=>{
    // Recheck after waiting: another read may have reported a shared cooldown.
    while(now()<nextStart)await wait(nextStart-now());
-   nextStart=now()+INTERVAL_MS;
+   nextStart=now()+intervalMs;
   });
   queue=slot.catch(()=>{});
   await slot;
