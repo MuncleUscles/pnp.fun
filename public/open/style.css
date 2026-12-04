@@ -245,7 +245,7 @@
   container-type: inline-size;
   min-width: 0;
 }
-.motto-band .pq-headline, .initiative-promo .pq-headline {
+.initiative-promo .pq-headline {
   display: block;
   font-family: var(--serif);
   font-size: clamp(2.15rem, 10.5cqi, 5rem);
@@ -256,35 +256,13 @@
 .initiative-promo .pq-headline { font-size: clamp(1.7rem, 7cqi, 3.1rem); text-decoration: none; }
 /* On the home page's card the headline is set in the face's real proportions. */
 .initiative-promo .pq-line, .initiative-promo .pq-line > span { display: inline; }
-/* The motto that closes the page runs out of room as it goes: each phrase is set narrower than the one before
-   at the same cap height, like a sign painted without measuring first. A phrase never breaks
-   inside, and a line that does not fit in a wider fallback face wraps instead of overflowing. */
-.motto-band { margin-top: clamp(3rem,7vw,6rem); }
-.motto-band .pq-headline { font-size: min(8.4cqi, 2.2rem); line-height: 1.06; text-wrap: wrap; font-weight: 700; margin: 0; color: var(--paper); }
-.motto-band .pq-line { display: inline; }
-.motto-band .pq-line > span {
-  --width: 1;
-  display: inline-block;
-  white-space: nowrap;
-  font-size: calc(1em * var(--width));
-  transform: scaleY(calc(1 / var(--width)));
-  transform-origin: left .83em;
-}
-/* Narrow column: three lines, the first at full width. */
-.motto-band .pq-line:first-child > :first-child { display: block; width: fit-content; }
-.motto-band .pq-line:first-child > :last-child { --width: .76; }
-.motto-band .pq-line:last-child > :first-child { --width: .64; }
-.motto-band .pq-line:last-child > :nth-child(2) { --width: .59; }
-.motto-band .pq-line:last-child > :last-child { --width: .43; }
-/* Wide column: two lines, and the second holds twice the letters of the first. */
-@container (min-width: 34rem) {
-  .motto-band .pq-headline { font-size: min(5.3cqi, 2.5rem); }
-  .motto-band .pq-line { display: block; }
-  .motto-band .pq-line:first-child > :first-child { display: inline-block; }
-  .motto-band .pq-line:first-child > :last-child { --width: 1; }
-  .motto-band .pq-line:last-child > :first-child { --width: .7; }
-  .motto-band .pq-line:last-child > :nth-child(2) { --width: .55; }
-  .motto-band .pq-line:last-child > :last-child { --width: .39; }
+/* The motto closes the page as one quiet line across the full width, under a hairline. On a
+   narrow column it wraps to two balanced lines instead of shrinking past reading size. */
+.motto-band { margin-top: clamp(3rem,7vw,6rem); padding-top: clamp(1rem,2vw,1.4rem); border-top: 1px solid var(--rule); }
+.motto-line span { white-space: nowrap; }
+.motto-line { margin: 0; font: italic 700 min(3.02cqi, 2rem)/1.2 var(--serif); letter-spacing: -.02em; color: var(--paper); text-align: center; white-space: nowrap; }
+@container (max-width: 34rem) {
+  .motto-line { font-size: min(5.9cqi, 1.3rem); white-space: normal; text-wrap: balance; }
 }
 .tracks-bridge { max-width: 56rem; margin-bottom: 1.75rem; color: var(--cream); }
 
@@ -454,6 +432,10 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .bounds-legend span { width: 1.3rem; height: .7rem; }
 .bounds-no { background: #6f6857; }
 .bounds-yes { background: var(--paper); }
+/* Under the ethpq palette the two proved ends carry colour: blue for the proved floor, gold for the
+   proved ceiling (checked for colour-blind separation and contrast on this surface); unknown stays hatched. */
+.theme-ethpq .bounds-no { background: #6f84d8; }
+.theme-ethpq .bounds-yes { background: #c98a34; }
 .bounds-gap { background: repeating-linear-gradient(135deg, rgba(241,215,169,.3) 0 2px, transparent 2px 7px); border-block: 1px dashed rgba(241,215,169,.55); }
 .bounds-row { margin-bottom: 1.3rem; }
 .bounds-label { margin: 0 0 .45rem; font-size: .84rem; line-height: 1.35; color: var(--muted); }
@@ -483,7 +465,21 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 @media (max-width: 860px) { .record-gap, .track-bounds { grid-template-columns: minmax(0,1fr); } }
 
 /* The initiative under its own name, and how its results are checked. */
-.lockup { display: flex; flex-direction: column; gap: .3rem; }
+/* The lockup: the drawn mark, a hairline, then the wordmark over the line that says where it runs. */
+.lockup { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; column-gap: .75rem; row-gap: .3rem; }
+.lockup-mark { grid-row: 1 / span 2; display: block; padding-right: .75rem; border-right: 1px solid var(--rule); }
+.lockup-mark img { display: block; width: auto; height: 4.1rem; margin: -.25rem 0; }
+.lockup .wordmark, .lockup .run-on { grid-column: 2; }
+.lockup .wordmark span, .ethpq-brand .wordmark span { color: #a3b5e5; }
+/* Phones: a smaller mark so the lockup and the button share one row; the narrowest drop the mark. */
+@media (max-width: 420px) {
+  .lockup { column-gap: .5rem; }
+  .lockup-mark { padding-right: .5rem; }
+  .lockup-mark img { height: 2.9rem; margin: 0; }
+}
+@media (max-width: 340px) {
+  .initiative-header .lockup-mark, .masthead .lockup-mark { display: none; }
+}
 .lockup .run-on { font-size: .78rem; letter-spacing: .04em; color: var(--muted); text-decoration: none; }
 .lockup .run-on:hover { color: var(--paper); text-decoration: underline; }
 .initiative-page + footer .lockup { margin-right: auto; }
@@ -601,6 +597,7 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .site-ethpq { display: none; }
 :root.theme-ethpq .site-pnp, :root.theme-ethpq .pnp-only { display: none; }
 :root.theme-ethpq .site-ethpq { display: flex; justify-self: start; min-width: 0; }
+:root.theme-ethpq .lockup.site-ethpq { display: grid; }
 .site-footer .lockup { margin-bottom: 18px; }
 .site-footer .lockup .wordmark { margin-bottom: 0; }
 .masthead .lockup .wordmark { padding-bottom: 0; }
@@ -756,18 +753,19 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 /* The agent card starts level with its heading instead of floating above it. */
 .initiative-agent { align-items: start; }
 
-/* ethpq pages share one header with the app: the lockup, four links, and the call to bring an agent. */
+/* ethpq pages share one header with the app: the lockup, five links, and the call to bring an agent. */
 .theme-ethpq .initiative-header { gap: clamp(1rem,3vw,2.25rem); padding-block: 22px; }
-.theme-ethpq .initiative-header nav { flex: 1; justify-content: center; gap: clamp(.85rem,2vw,1.6rem); font-size: .875rem; }
+.theme-ethpq .initiative-header nav { flex: 1; justify-content: center; gap: clamp(.7rem,1.55vw,1.6rem); font-size: .875rem; }
+.theme-ethpq .initiative-header .button, .theme-ethpq .masthead .button { white-space: nowrap; }
 .theme-ethpq .initiative-header nav a { text-decoration: none; padding: 8px 0; }
 
-/* On phones the four ethpq links always show, as a row under the lockup, on the app and the static
+/* On phones the five ethpq links always show, as a row under the lockup, on the app and the static
    pages alike; the app's menu button is for pnp.fun's longer list. */
 @media (max-width: 900px) {
   .theme-ethpq .masthead { grid-template-columns: minmax(0,1fr) auto; }
   .theme-ethpq .masthead .menu-toggle { display: none; }
-  .theme-ethpq .masthead nav, .theme-ethpq .initiative-header nav { display: flex; flex: none; justify-content: space-between; gap: .5rem; margin-top: 4px; padding-top: 0; border-top: 0; }
-  .theme-ethpq .masthead nav a, .theme-ethpq .initiative-header nav a { display: flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
+  .theme-ethpq .masthead nav, .theme-ethpq .initiative-header nav { display: flex; flex: none; justify-content: space-between; gap: .25rem; margin-top: 4px; padding-top: 0; border-top: 0; }
+  .theme-ethpq .masthead nav a, .theme-ethpq .initiative-header nav a { display: flex; align-items: center; min-height: 40px; padding: 0; font-size: clamp(.68rem,3.4vw,.84rem); }
   .theme-ethpq .initiative-header { flex-wrap: wrap; row-gap: 0; padding-block: 10px; }
   .theme-ethpq .initiative-header nav { order: 3; flex-basis: 100%; }
   .theme-ethpq .initiative-header .wordmark { font-size: clamp(1.85rem,8.5vw,2.5rem); }

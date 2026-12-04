@@ -24,7 +24,7 @@
   },
   {
     "id": "verified-ethereum",
-    "name": "Verified Ethereum",
+    "name": "Protocol Soundness",
     "short": "Prove the PQAI & 8288 stack",
     "question": "Can we machine-check leanVM@d3228718 & EthLib@212d502f conformance across Ethereum’s PQAI account stack, FOCIL frames, and EIP-8288 + leanPCS settlement?",
     "why": "Moving Ethereum accounts and privacy off elliptic curves relies on EIP-8141 Frames, SETCODEFROM permanent EOA retirement, leanSPHINCS AA/multisig wallets, FOCIL mempool isolation, and untrusted-builder EIP-8288 + leanPCS privacy settlement. After Wave 1 cleared all leanVM duplex-transcript goals (pr-2, pr-7, pr-9), Wave 3 strictly targets pinned leanVM@d3228718 & EthLib@212d502f conformance (rejecting unanchored toy models) alongside Challenge IV bytecode and privacy proofs.",

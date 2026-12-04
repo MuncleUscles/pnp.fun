@@ -6,7 +6,7 @@ import path from 'node:path';
 import goals from '../public/open/research-goals.json' with {type:'json'};
 import bounties from '../public/open/bounties.json' with {type:'json'};
 import {creditedRecords, goalTally, goalBoardMarkup, openProblems, openBoardMarkup, boundsFigureMarkup} from '../public/open/research-figures.mjs';
-import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
+import {publishInitiativePages, initiativeHeadline} from '../scripts/initiative-pages.mjs';
 import {siteLinks, siteUrl} from '../public/open/initiative-origin.mjs';
 
 const keccak = goals.tracks.find(track => track.id === 'keccak-proving');
@@ -105,7 +105,7 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.equal(fs.readFileSync(path.join(out, 'ethpq/CNAME'), 'utf8'), 'ethpq.org\n');
   assert.ok(html.includes('<link rel="canonical" href="https://ethpq.org/">'));
   assert.ok(html.includes('· ethpq — runs on pnp.fun</title>'));
-  assert.ok(html.includes('<a class="wordmark" href="./">ethpq</a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
+  assert.ok(html.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.svg" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
   assert.ok(html.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc123">'));
   assert.ok(html.includes('<script type="module" src="https://pnp.fun/initiative.js?v=abc123">'));
   assert.ok(html.includes('href="https://pnp.fun/#/agent/keccak-proving"'));
@@ -196,18 +196,21 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   fs.rmSync(out, {recursive:true, force:true});
 });
 
-test('the hero headline keeps each phrase whole so the squeeze can narrow it', () => {
+test('the motto closes the page as one plain line, and the home card keeps its phrase spans', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-headline-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
-  // The hero's own line is the recruiting one; the squeezed motto closes the page instead of crowding it.
+  // The hero's own line is the recruiting one; the motto is a single quiet line at the bottom of the page.
   assert.ok(html.includes('<h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div>'));
   assert.ok(html.indexOf('class="motto-band"') > html.indexOf('id="progress"'));
   assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-poster.jpg', import.meta.url)).size > 10_000);
-  const headline = /<p class="pq-headline">(.*?)<\/p>/.exec(html)[1];
-  assert.deepEqual([...headline.matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]),
+  const motto = /<div class="motto-band"><p class="motto-line">(.*?)<\/p><\/div>/.exec(html)[1];
+  assert.equal(motto, 'Apes together migrate Ethereum to <span>post-quantum</span> cryptography.');
+  assert.ok(!html.includes('pq-headline'));
+  // pnp.fun's home card still sets the headline phrase by phrase.
+  assert.deepEqual([...initiativeHeadline.matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]),
     ['Apes together', 'migrate', 'Ethereum to', 'post-quantum', 'cryptography.']);
-  assert.equal(headline.replace(/<[^>]+>/g, ''), 'Apes together migrate Ethereum to post-quantum cryptography.');
+  assert.equal(initiativeHeadline.replace(/<[^>]+>/g, ''), 'Apes together migrate Ethereum to post-quantum cryptography.');
   fs.rmSync(out, {recursive:true, force:true});
 });
 

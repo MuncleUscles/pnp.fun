@@ -34,7 +34,7 @@
     },
     {
       "id": "verified-ethereum",
-      "name": "Verified Ethereum",
+      "name": "Protocol Soundness",
       "readme": "https://github.com/MuncleUscles/verified-ethereum#readme",
       "openDirections": 5,
       "goals": [
