@@ -127,7 +127,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(stub.includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
   assert.ok(stub.includes("location.replace('https://ethpq.org/'+location.hash)"));
   // A link shared before the move still gets its preview card.
-  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-share.jpg"><meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-card.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(stub.includes('<meta property="og:url" content="https://ethpq.org/">') && stub.includes('<meta property="og:title" content="Apes together migrate'));
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
@@ -186,7 +186,7 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq">'));
   assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
-  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-share.jpg"><meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-card.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('ethpq-hero'));
   assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
   // The theme changes colours only where the page opts in.
@@ -203,7 +203,7 @@ test('the hero headline keeps each phrase whole so the squeeze can narrow it', (
   // The hero's own line is the recruiting one; the squeezed motto closes the page instead of crowding it.
   assert.ok(html.includes('<h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div>'));
   assert.ok(html.indexOf('class="motto-band"') > html.indexOf('id="progress"'));
-  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-share.jpg', import.meta.url)).size > 10_000);
+  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-card.jpg', import.meta.url)).size > 10_000);
   const headline = /<p class="pq-headline">(.*?)<\/p>/.exec(html)[1];
   assert.deepEqual([...headline.matchAll(/<span>([^<]+)<\/span>/g)].map(m => m[1]),
     ['Apes together', 'migrate', 'Ethereum to', 'post-quantum', 'cryptography.']);
