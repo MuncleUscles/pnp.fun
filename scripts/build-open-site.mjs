@@ -4,6 +4,7 @@ import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
 import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
+import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
@@ -209,7 +210,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
     if (prior?.complete && progressMarkup(prior)) progress = prior;
    } catch { /* Publish available results when the previous board is unreachable. */ }
   }
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress);
+  const credited = creditedRecords(Object.entries(initiativeFeeds ?? {}).flatMap(([track,feed]) => (feed?.rows ?? []).map(row => ({...row,track}))));
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited);
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {

@@ -1,4 +1,5 @@
 import {activityMarkup, collectInitiativeActivity, publishedActivity} from './initiative-activity.mjs';
+import {siteUrl, siteLinks} from './initiative-origin.mjs';
 
 export function followInitiativeActivity(readers) {
   const panel = document.querySelector('[data-initiative-activity]');
@@ -9,10 +10,10 @@ export function followInitiativeActivity(readers) {
     running = true;
     lastAttempt = Date.now();
     try {
-      previous ??= await publishedActivity('/ethereum-pq/activity.json');
-      if (previous) panel.innerHTML = activityMarkup(previous);
+      previous ??= await publishedActivity(siteUrl('/ethereum-pq/activity.json'));
+      if (previous) panel.innerHTML = siteLinks(activityMarkup(previous));
       previous = await collectInitiativeActivity(readers, previous);
-      panel.innerHTML = activityMarkup(previous);
+      panel.innerHTML = siteLinks(activityMarkup(previous));
     } catch { /* Keep the dated published totals when a Studio read is interrupted. */ }
     finally { running = false; }
   }

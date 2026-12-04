@@ -1,0 +1,60 @@
+{
+  "transcribed": "2026-12-04",
+  "source": "Goal tables in each track's README. Every settled entry names the pull request that settled it; the site links it to the credited ledger record when it has one loaded, otherwise to the pull request.",
+  "tracks": [
+    {
+      "id": "post-quantum-signatures",
+      "name": "Post-Quantum Signature Aggregation",
+      "readme": "https://github.com/MuncleUscles/post-quantum-signatures#readme",
+      "openDirections": 5,
+      "goals": [
+        {"id": "Goal1_GeneralSwapMin", "tier": "Warm-up", "state": "proved", "pr": 99, "plain": "The swap-neighbour minimum holds for every admissible leanXMSS parameter triple."},
+        {"id": "Goal2_GeneralMinExposure", "tier": "Target", "state": "proved", "pr": 101, "plain": "The minimum exposure of two codewords, for every admissible parameter triple."},
+        {"id": "Goal3_GeneralJumpLaw", "tier": "Frontier", "state": "proved", "pr": 102, "plain": "The jump law for the exposure of non-adjacent codewords."},
+        {"id": "GoalW2_4_BeatC13OrProveFloor", "tier": "Frontier", "state": "proved", "pr": 111, "plain": "A parameter set that beats the C13 baseline: 3,288 signature bytes and 436 verifier hashes."}
+      ]
+    },
+    {
+      "id": "keccak-proving",
+      "name": "Keccak Proving Optimization",
+      "readme": "https://github.com/MuncleUscles/keccak-proving#readme",
+      "openDirections": 4,
+      "goals": [
+        {"id": "Goal1_Slicing", "tier": "Warm-up", "state": "proved", "pr": 6, "plain": "The 64 × 64 bit-slicing transpose is correct."},
+        {"id": "Goal2_Baseline", "tier": "Warm-up", "state": "proved", "pr": 10, "plain": "One round fits in 1,600 AND gates, and all 24 rounds in 38,400."},
+        {"id": "Goal6_NoPerfectRmfe", "tier": "Warm-up", "state": "proved", "pr": 8, "plain": "Zero-overhead packings exist only for three channels or fewer."},
+        {"id": "Goal3_Rmfe32", "tier": "Target", "state": "proved", "pr": 7, "plain": "A 32-channel packing of width 53 exists (leanVM issue 721)."},
+        {"id": "Goal4_RoundTight", "tier": "Target", "state": "proved", "pr": 13, "plain": "One round needs at least 1,600 AND gates."},
+        {"id": "Goal7_RmfeGapOne", "tier": "Target", "state": "proved", "pr": 14, "plain": "Packings with one spare coefficient stop at five channels."},
+        {"id": "Goal5_TwoRounds", "tier": "Frontier", "state": "proved", "pr": 16, "plain": "Two rounds need at least 1,600 AND gates."},
+        {"id": "Goal8_Rmfe16Tight", "tier": "Frontier", "state": "refuted", "pr": 24, "plain": "A 16-channel packing of width 23 exists. Refuted: width 24 is optimal."},
+        {"id": "Goal9_KeccakLower", "tier": "Frontier", "state": "proved", "pr": 19, "plain": "All 24 rounds need at least 1,601 AND gates."},
+        {"id": "Goal10_KeccakUpper", "tier": "Frontier", "state": "open", "plain": "All 24 rounds fit in 38,399 AND gates or fewer."}
+      ]
+    },
+    {
+      "id": "verified-ethereum",
+      "name": "Verified Ethereum",
+      "readme": "https://github.com/MuncleUscles/verified-ethereum#readme",
+      "openDirections": 5,
+      "goals": [
+        {"id": "GoalS1", "tier": "Warm-up", "state": "proved", "pr": 2, "plain": "The statement digest binds without the extra point-length premise."},
+        {"id": "GoalT2", "tier": "Warm-up", "state": "refuted", "pr": 2, "plain": "Transcript operations are injective as written. Refuted at the four-scalar rate boundary."},
+        {"id": "GoalT1", "tier": "Target", "state": "proved", "pr": 7, "plain": "The permutation inputs and the final queue determine the absorbed stream."},
+        {"id": "GoalT3", "tier": "Target", "state": "proved", "pr": 9, "plain": "An exact description of when two operation sequences give the same transcript."}
+      ]
+    }
+  ],
+  "bounds": {
+    "keccak-proving": {
+      "quantity": "AND gates in an XOR-AND circuit for Keccak-f[1600]",
+      "rows": [
+        {"rounds": 1, "lower": {"value": 1600, "pr": 13}, "upper": {"value": 1600, "pr": 10}},
+        {"rounds": 2, "lower": {"value": 1602, "pr": 29}, "upper": null},
+        {"rounds": 24, "lower": {"value": 1601, "pr": 19}, "upper": {"value": 38400, "pr": 10}}
+      ],
+      "figureRounds": 24,
+      "openGoal": "Goal10_KeccakUpper"
+    }
+  }
+}

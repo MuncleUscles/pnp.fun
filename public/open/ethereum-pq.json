@@ -13,12 +13,12 @@
         "Formalize padded multi-block keccak256 (136-byte rate, 0x01..0x80 pad10*1) over 24-round Keccak-f[1600], prove block-stream injectivity and 2-block sponge lower bounds (>1,601 ANDs across 48 rounds), or prove KoalaBear (p = 2^31 − 2^24 + 1) primality/2-adicity and multilinear Reed–Solomon 2^k-ary WHIR folding soundness bounds."
       ],
       [
-        "[Wave 2 · Frontier Ladder] Close the [1,601 .. 38,400] AND-gate gap, settle PolyRMFE 16 23 (Goal8), or prove <25k-gas EIP-8288 + leanPCS bounds",
-        "Open quantitative record ladder: push 2-round, r-round, or 24-round Keccak-f[1600] AND lower bounds strictly above 1,601 (pr-19) or construct sub-38,400 circuits (Goal10_KeccakUpper); settle the 14 remaining cubic cases of PolyRMFE 16 23 (Goal8_Rmfe16Tight after pr-23); or formalize whole-operation Keccak + RMFE + WHIR batching from ~8M raw STARK gas below 25k amortized gas down to the ~4k leanSTARK calldata floor."
+        "[Wave 2 · Frontier Ladder] Close the [1,601 .. 38,400] AND-gate gap, settle the optimal 32-channel RMFE width d*(32), or prove <25k-gas EIP-8288 + leanPCS bounds",
+        "Open quantitative record ladder: push 2-round, r-round, or 24-round Keccak-f[1600] AND lower bounds strictly above 1,601 (pr-19) or construct sub-38,400 circuits (Goal10_KeccakUpper); settle the optimal 32-channel RMFE width d*(32), by building PolyRMFE 32 d for d ≤ 52 or pushing ¬ PolyRMFE 32 d above d ≥ 33 (pr-14), now that pr-24 refuted PolyRMFE 16 23; or formalize whole-operation Keccak + RMFE + WHIR batching from ~8M raw STARK gas below 25k amortized gas down to the ~4k leanSTARK calldata floor."
       ],
       [
         "[Wave 1 · Archive] 8 of 10 initial goals cleared overnight (pr-6..pr-23)",
-        "Wave 1 verified the 64×64 witness bit-slicing transpose (pr-6), PolyRMFE 32 53 from leanVM #721 (pr-7), sharp k ≤ 3 and (5, 6) RMFE cutoffs (pr-8, pr-14), the 38,400-AND baseline (pr-10), 1-round and 2-round 1,600-AND lower bounds (pr-13, pr-16), the 1,601-AND 24-round lower bound (pr-19), and reduced Goal8 to 14 cubic cases (pr-23)."
+        "Wave 1 verified the 64×64 witness bit-slicing transpose (pr-6), PolyRMFE 32 53 from leanVM #721 (pr-7), sharp k ≤ 3 and (5, 6) RMFE cutoffs (pr-8, pr-14), the 38,400-AND baseline (pr-10), 1-round and 2-round 1,600-AND lower bounds (pr-13, pr-16), the 1,601-AND 24-round lower bound (pr-19), and refuted Goal8: PolyRMFE 16 23 is impossible, so width 24 is optimal for 16 channels (pr-24)."
       ]
     ]
   },
