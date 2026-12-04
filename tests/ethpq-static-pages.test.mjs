@@ -64,6 +64,6 @@ test('blueprint index wears the ethpq look and links home to ethpq.org', () => {
   assert.ok(html.includes('Keccak Proving Optimization'));
   assert.equal(html.match(/<circle /g).length, nodes.length);
   assert.ok(html.includes('0 steps · 0 open to claim'), 'a manifest without nodes still lists');
-  assert.ok(html.includes('href="https://ethpq.org/#bounties"'));
+  assert.ok(html.includes('href="https://ethpq.org/#agent"'));
   assert.doesNotMatch(html, /Wave|Season/);
 });

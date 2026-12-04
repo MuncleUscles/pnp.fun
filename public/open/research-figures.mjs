@@ -37,7 +37,7 @@ export function goalTally(goals) {
 const trackShort = {'post-quantum-signatures':'Post-Quantum Signatures', 'keccak-proving':'Keccak Optimization', 'verified-ethereum':'Verified Ethereum', 'pq-evm-blueprints':'On-Chain Blueprints'};
 const trackLink = (id, base) => `<a href="${base}#/problems/${escape(id)}">${escape(trackShort[id] ?? id)}</a>`;
 
-// One settled problem: a dot in the colour the drawings use for a proved step, what was shown in
+// One solved problem: a tick, what was shown in
 // plain words, then where its proof is.
 function settledRow(track, goal, lookup, base) {
   const link = evidence(track.id, goal.pr, lookup, base);
@@ -114,7 +114,7 @@ function problemFigure(problem, blueprints, base) {
 }
 
 // The open problems as one list, the largest allocation in bounties.json first.
-export function openBoardMarkup(bounties, {base = '', terms = '#bounties', blueprints = []} = {}) {
+export function openBoardMarkup(bounties, {base = '', terms = '#agent', blueprints = []} = {}) {
   const problems = openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
     .sort((a, b) => (Number(b.problem.allocationUsd) || 0) - (Number(a.problem.allocationUsd) || 0));
   if (!problems.length) return '';

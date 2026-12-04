@@ -517,7 +517,7 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .track-strip > a { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; padding: 1.6rem 1.5rem 1.7rem; text-decoration: none; color: var(--paper); border-left: 1px solid var(--rule); }
 .track-strip > a:first-of-type { padding-left: 0; border-left: 0; }
 .track-strip > a:last-of-type { padding-right: 0; }
-.track-strip > a > img { height: 6.5rem; width: auto; max-width: 100%; object-fit: contain; object-position: left center; mix-blend-mode: lighten; }
+.track-strip > a > svg { width: 4.75rem; height: 4.75rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
 .track-strip strong { display: block; font: 600 1.3rem/1.2 var(--serif); color: var(--cream); margin-bottom: .4rem; text-wrap: balance; }
 .track-strip span span { display: block; font-size: .9rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .track-strip > a:hover strong, .track-strip > a:focus-visible strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
@@ -525,16 +525,16 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .initiative-tracks article { scroll-margin-top: 1.25rem; }
 @media (max-width: 1100px) {
   .track-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .track-strip > a { grid-template-columns: 5.5rem minmax(0,1fr); align-items: center; padding: 1.4rem 1.4rem 1.4rem 0; border-left: 0; }
+  .track-strip > a { grid-template-columns: 4rem minmax(0,1fr); padding: 1.4rem 1.4rem 1.4rem 0; border-left: 0; }
   .track-strip > a:nth-of-type(even) { padding-left: 1.4rem; padding-right: 0; border-left: 1px solid var(--rule); }
   .track-strip > a:nth-of-type(n+3) { border-top: 1px solid var(--rule); }
-  .track-strip > a > img { width: 5.5rem; height: auto; }
+  .track-strip > a > svg { width: 4rem; height: 4rem; }
 }
 @media (max-width: 600px) {
   .track-strip { grid-template-columns: 1fr; }
-  .track-strip > a, .track-strip > a:nth-of-type(even) { grid-template-columns: 4.5rem minmax(0,1fr); padding: 1.1rem 0; border-left: 0; }
+  .track-strip > a, .track-strip > a:nth-of-type(even) { grid-template-columns: 3.25rem minmax(0,1fr); padding: 1.1rem 0; border-left: 0; }
   .track-strip > a + a { border-top: 1px solid var(--rule); }
-  .track-strip > a > img { width: 4.5rem; height: auto; }
+  .track-strip > a > svg { width: 3.25rem; height: 3.25rem; }
 }
 
 /* Hero layout, in three arrangements. Wide: title, pitch and numbers beside the illustration,
@@ -694,11 +694,15 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .open-board > h3, .settled-board > h3 { font-size: clamp(1.2rem,2vw,1.5rem); }
 .open-board > .blueprint-key { margin: .4rem 0 1rem; }
 .open-board > .goal-note { margin-top: .9rem; }
-.settled-list .problem { grid-template-columns: .7rem minmax(0,1fr); gap: .2rem .8rem; align-items: start; padding: .6rem 0; }
+.settled-list .problem { grid-template-columns: 1.1rem minmax(0,1fr); gap: .2rem .7rem; align-items: start; padding: .6rem 0; }
 .settled-list .problem-title { display: block; overflow: visible; }
 .settled-list .problem-meta { margin: .15rem 0 0; }
-.settled-dot { width: .7rem; height: .7rem; margin-top: .3rem; border-radius: 50%; background: var(--paper); box-sizing: border-box; }
-.settled-dot.refuted { background: linear-gradient(to top right, transparent 44%, var(--light,var(--paper)) 44% 56%, transparent 56%); border: 1.5px solid var(--light,var(--paper)); }
+/* Every solved problem carries a tick, a refuted one too: its answer is in, and its row says which. */
+.settled-dot, .settled-board > h3::before { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--paper); }
+.settled-dot { margin-top: .08rem; }
+.settled-dot::after, .settled-board > h3::before { content: ''; }
+.settled-dot::after { width: .26rem; height: .5rem; border: solid var(--ink); border-width: 0 .13rem .13rem 0; transform: translateY(-.05rem) rotate(45deg); }
+.settled-board > h3::before { width: 1em; height: 1em; margin-right: .45em; vertical-align: -.12em; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.2 10.6l3.2 3.1 6.4-7.2' fill='none' stroke='%23201f1c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 1000px) {
   .problem-list { columns: 2; column-gap: clamp(2rem,4vw,3.5rem); }
@@ -718,3 +722,10 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
   .want-sub { font-size: min(4.2cqi, 2.4rem); }
 }
 .theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 950; }
+
+/* The four questions sit two by two: only the right-hand card of a row carries the rule on its
+   left, and the second row a rule above it. */
+@media (min-width: 761px) {
+  .initiative-tracks article:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .initiative-tracks article:nth-child(n+3) { border-top: 1px solid var(--rule); }
+}

@@ -83,12 +83,12 @@ test('the bounds figure shows a settled value, a floor without a ceiling, and a 
   assert.equal(boundsFigureMarkup({rows:[]}), '');
 });
 
-test('the Ethereum page goes from the record and its figures down to the bounty terms', () => {
+test('the Ethereum page goes from the record and its figures down to the agent card', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-figures-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, creditedRecords([{track:'verified-ethereum', id:'pr-9-x-y', status:'credited'}]));
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const at = text => { const i = html.indexOf(text); assert.ok(i > 0, text); return i; };
-  const order = ['record', 'checks', 'tracks', 'bounties', 'agent', 'progress'].map(id => at('id="' + id + '"'));
+  const order = ['record', 'checks', 'tracks', 'agent', 'progress'].map(id => at('id="' + id + '"'));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
   assert.ok(html.includes('href="https://pnp.fun/#/contributions/verified-ethereum/pr-9-x-y"'));
@@ -109,7 +109,7 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.ok(html.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc123">'));
   assert.ok(html.includes('<script type="module" src="https://pnp.fun/initiative.js?v=abc123">'));
   assert.ok(html.includes('href="https://pnp.fun/#/agent/keccak-proving"'));
-  assert.ok(html.includes('id="bounties"') && html.includes('href="#agent"'));
+  assert.ok(!html.includes('id="bounties"') && html.includes('href="#agent"'));
   assert.equal(/(href|src)="\/(?!\/)/.test(html), false);
   // ethpq.org is the page's address now: pnp.fun/ethereum-pq/ only sends visitors there.
   assert.ok(fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8').includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
@@ -211,18 +211,20 @@ test('the hero headline keeps each phrase whole so the squeeze can narrow it', (
   fs.rmSync(out, {recursive:true, force:true});
 });
 
-test('the track strip under the hero has one illustrated tile per track, each leading to its question', () => {
+test('the track strip under the hero has one drawn tile per track, each leading to its question', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-strip-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const strip = /<nav class="track-strip"[^>]*>(.*?)<\/nav>/.exec(html)[1];
-  const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><img src="https:\/\/pnp\.fun\/assets\/(ethpq-spot-[a-z-]+\.webp)" width="\d+" height="\d+" alt="" loading="lazy"><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
+  const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
   assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints']);
   for (const [, target, drawing, name, line] of tiles) {
     assert.ok(html.includes('<article id="' + target + '">'), target);
-    assert.ok(fs.existsSync(new URL('../public/open/assets/' + drawing, import.meta.url)) && drawing === 'ethpq-spot-' + target.slice(6) + '.webp', name);
+    assert.ok(drawing.includes('<path ') && !drawing.includes('undefined') && !drawing.includes('NaN'), name);
     assert.ok(line.length > 20 && line.endsWith('.'), name);
   }
+  // The hatching the drawings point at is defined once, on the page itself.
+  for (const id of ['pq-hatch', 'pq-dense']) assert.equal(html.split('<pattern id="' + id + '"').length, 2, id);
   assert.ok(html.indexOf('class="track-strip"') < html.indexOf('id="record"'));
   fs.rmSync(out, {recursive:true, force:true});
 });
@@ -278,7 +280,7 @@ test('the hero offers one action, and the page says what is open before what is 
   assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/ethpq-hero.webp"') && at('<img src=') < at('class="hero-pitch"'));
   assert.ok(at('class="open-board"') < at('class="goal-board"') && at('class="goal-board"') < at('class="bounds-figure"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(html.includes('<h3>Settled: 17 problems</h3>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(html.includes('<h3>Solved: 17 problems</h3>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="open-board"'), html.indexOf('class="settled-board"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));

@@ -322,7 +322,7 @@ function initiativeTrackPage(){
  const art=$('track-monkey');
  art.removeAttribute('srcset');art.src='assets/monkey-ethpq-800.webp';
  art.alt='The monkey researcher holding up a glowing Ethereum diamond above a tree of hashes.';
- for(const summary of document.querySelectorAll('#track-questions summary'))summary.textContent=summary.textContent.replace(/^\[(?:Wave [^·\]]*·\s*)?([^\]]*)\]\s*/,(_,label)=>label==='Archive'?'Settled: ':label+': ');
+ for(const summary of document.querySelectorAll('#track-questions summary'))summary.textContent=summary.textContent.replace(/^\[(?:Wave [^·\]]*·\s*)?([^\]]*)\]\s*/,(_,label)=>label==='Archive'?'Solved: ':label+': ');
 }
 function route(){
  const path=location.hash.slice(1)||'/';
@@ -439,10 +439,10 @@ function recordRow(c){
 }
 
 // The home page's record leads with what is open, as ethpq.org does, then what is settled.
-$('open-board').innerHTML = openBoardMarkup(bounties, {terms:'https://ethpq.org/#bounties'});
+$('open-board').innerHTML = openBoardMarkup(bounties, {terms:'https://ethpq.org/#agent'});
 {
  const settled = researchGoals.tracks.flatMap(track => track.goals).filter(goal => goal.state !== 'open').length;
- $('settled-heading').textContent = 'Settled: ' + settled + (settled === 1 ? ' problem' : ' problems');
+ $('settled-heading').textContent = 'Solved: ' + settled + (settled === 1 ? ' problem' : ' problems');
 }
 // The goal board and bounds figure link to ledger records as the feeds arrive.
 let figureRecords = -1;
