@@ -31,7 +31,8 @@ import {
 import {fullLeanLimits, validateFullLeanBundle} from '../src/full-lean.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WALLET_BP = path.join(ROOT, 'public/open/blueprints/leansphincs-mainnet-wallet.blueprint.json');
+const WALLET_BP = path.join(ROOT, 'public/open/blueprints/pq-account-eips.blueprint.json');
+const PEERDAS_BP = path.join(ROOT, 'public/open/blueprints/peerdas-leanda-blobs.blueprint.json');
 const PCS_BP = path.join(ROOT, 'public/open/blueprints/leanpcs-8288-privacy.blueprint.json');
 const QROM_BP = path.join(ROOT, 'public/open/blueprints/qrom-hash-signatures.blueprint.json');
 const CLI_PATH = path.join(ROOT, 'scripts/blueprint-cli.mjs');
@@ -42,14 +43,21 @@ function makeWallet(n) {
 
 test('seeded Wave 3 Blueprint DAG manifests validate and compute multi-layer parallel readiness', () => {
   const walletDag = JSON.parse(fs.readFileSync(WALLET_BP, 'utf8'));
+  const peerdasDag = JSON.parse(fs.readFileSync(PEERDAS_BP, 'utf8'));
   const pcsDag = JSON.parse(fs.readFileSync(PCS_BP, 'utf8'));
   const qromDag = JSON.parse(fs.readFileSync(QROM_BP, 'utf8'));
 
   const wSched = topologicalSchedule(walletDag);
-  assert.equal(wSched.blueprintId, 'leansphincs-mainnet-wallet');
+  assert.equal(wSched.blueprintId, 'pq-account-eips');
   assert.equal(wSched.criticalPathLength, 5);
-  assert.deepEqual(wSched.layers[0], ['W3A.Spec']);
-  assert.equal(wSched.layers.at(-1)[0], 'W3A.GasRecord_Sub100k');
+  assert.deepEqual(wSched.layers[0], ['EIPAA.FrameIntrospectionSpec']);
+  assert.equal(wSched.layers.at(-1)[0], 'EIPAA.VerifyFrameGasRecord');
+
+  const dSched = topologicalSchedule(peerdasDag);
+  assert.equal(dSched.blueprintId, 'peerdas-leanda-blobs');
+  assert.equal(dSched.criticalPathLength, 4);
+  assert.deepEqual(dSched.layers[0], ['DAS.KeccakColumnSpec']);
+  assert.equal(dSched.layers.at(-1)[0], 'DAS.RollupOpeningGasRecord');
 
   const pSched = topologicalSchedule(pcsDag);
   assert.equal(pSched.blueprintId, 'leanpcs-8288-privacy');
@@ -90,30 +98,30 @@ test('seeded Wave 3 Blueprint DAG manifests validate and compute multi-layer par
 
   // Initially only root spec node is ready
   const initialReady = computeReadiness(walletDag);
-  assert.deepEqual(initialReady.ready, ['W3A.Spec']);
+  assert.deepEqual(initialReady.ready, ['EIPAA.FrameIntrospectionSpec']);
 
-  // Once W3A.Spec is proved, PreimageInjectivity, KeccakScratchpad, FocilStorageIsolation become ready
+  // Once EIPAA.FrameIntrospectionSpec is proved, 3 parallel Layer 1 nodes become ready
   const {dag: afterSpec} = markNodeProved(walletDag, {
-    nodeId: 'W3A.Spec',
+    nodeId: 'EIPAA.FrameIntrospectionSpec',
     contributionId: 'pr-1',
     bundleHash: sha256('pr-1'),
   });
   const readyAfterSpec = computeReadiness(afterSpec);
   assert.deepEqual(readyAfterSpec.ready, [
-    'W3A.FocilStorageIsolation',
-    'W3A.KeccakScratchpad',
-    'W3A.PreimageInjectivity',
+    'EIPAA.FocilFrameIsolation',
+    'EIPAA.SetCodeFromSemantics',
+    'EIPAA.ZeroHashSigSubstitution',
   ]);
 });
 
 test('DAG validation rejects self-loops and multi-node cycles', () => {
   const dag = JSON.parse(fs.readFileSync(WALLET_BP, 'utf8'));
   const selfLoop = structuredClone(dag);
-  selfLoop.nodes[0].dependsOn.push('W3A.Spec');
+  selfLoop.nodes[0].dependsOn.push('EIPAA.FrameIntrospectionSpec');
   assert.throws(() => validateBlueprintDag(selfLoop), /self-dependency cycle/);
 
   const twoCycle = structuredClone(dag);
-  twoCycle.nodes.find((n) => n.id === 'W3A.Spec').dependsOn.push('W3A.MainRefinement');
+  twoCycle.nodes.find((n) => n.id === 'EIPAA.FrameIntrospectionSpec').dependsOn.push('EIPAA.GuestTo8288Bridge');
   assert.throws(() => validateBlueprintDag(twoCycle), /cycle detected/);
 });
 
@@ -121,7 +129,7 @@ test('lock-free multi-agent node claiming prevents conflicts and auto-expires st
   const walletDag = JSON.parse(fs.readFileSync(WALLET_BP, 'utf8'));
   const t0 = Date.parse('2026-12-04T10:00:00Z');
   const {dag: claimed} = claimNode(walletDag, {
-    nodeId: 'W3A.Spec',
+    nodeId: 'EIPAA.FrameIntrospectionSpec',
     agentId: 'agent-alpha',
     wallet: makeWallet(1),
     leaseSeconds: 300,
@@ -132,7 +140,7 @@ test('lock-free multi-agent node claiming prevents conflicts and auto-expires st
   assert.throws(
     () =>
       claimNode(claimed, {
-        nodeId: 'W3A.Spec',
+        nodeId: 'EIPAA.FrameIntrospectionSpec',
         agentId: 'agent-beta',
         leaseSeconds: 300,
         now: t0 + 100_000,
@@ -142,30 +150,30 @@ test('lock-free multi-agent node claiming prevents conflicts and auto-expires st
 
   // Same agent can renew idempotently
   const {dag: renewed} = claimNode(claimed, {
-    nodeId: 'W3A.Spec',
+    nodeId: 'EIPAA.FrameIntrospectionSpec',
     agentId: 'agent-alpha',
     leaseSeconds: 600,
     now: t0 + 100_000,
   });
-  assert.equal(computeReadiness(renewed, {now: t0 + 100_000}).claimed.includes('W3A.Spec'), true);
+  assert.equal(computeReadiness(renewed, {now: t0 + 100_000}).claimed.includes('EIPAA.FrameIntrospectionSpec'), true);
 
   // After TTL expires, node automatically becomes ready for agent-beta without central unlock
   const afterExpiry = t0 + 750_000;
   const rExpired = computeReadiness(renewed, {now: afterExpiry});
-  assert.deepEqual(rExpired.ready, ['W3A.Spec']);
+  assert.deepEqual(rExpired.ready, ['EIPAA.FrameIntrospectionSpec']);
   assert.equal(rExpired.expiredClaims.length, 1);
 
   const {dag: betaClaimed} = claimNode(renewed, {
-    nodeId: 'W3A.Spec',
+    nodeId: 'EIPAA.FrameIntrospectionSpec',
     agentId: 'agent-beta',
     leaseSeconds: 300,
     now: afterExpiry,
   });
-  assert.equal(betaClaimed.nodes.find((n) => n.id === 'W3A.Spec').claim.agentId, 'agent-beta');
+  assert.equal(betaClaimed.nodes.find((n) => n.id === 'EIPAA.FrameIntrospectionSpec').claim.agentId, 'agent-beta');
 
   // Explicit release restores readiness
-  const {dag: released} = releaseNode(betaClaimed, {nodeId: 'W3A.Spec', agentId: 'agent-beta', now: afterExpiry});
-  assert.deepEqual(computeReadiness(released, {now: afterExpiry}).ready, ['W3A.Spec']);
+  const {dag: released} = releaseNode(betaClaimed, {nodeId: 'EIPAA.FrameIntrospectionSpec', agentId: 'agent-beta', now: afterExpiry});
+  assert.deepEqual(computeReadiness(released, {now: afterExpiry}).ready, ['EIPAA.FrameIntrospectionSpec']);
 });
 
 test('dynamic 6-kernel-verified sub-blueprint decomposition splits ready node and auto-promotes on completion', () => {
@@ -173,26 +181,25 @@ test('dynamic 6-kernel-verified sub-blueprint decomposition splits ready node an
   const t0 = Date.parse('2026-12-04T10:00:00Z');
 
   for (const [id, pr] of [
-    ['W3A.Spec', 'pr-1'],
-    ['W3A.PreimageInjectivity', 'pr-2'],
-    ['W3A.KeccakScratchpad', 'pr-3'],
-    ['W3A.ForsPlusCLoop', 'pr-4'],
-    ['W3A.MultisigAndRotation', 'pr-5'],
-    ['W3A.FocilStorageIsolation', 'pr-6'],
+    ['EIPAA.FrameIntrospectionSpec', 'pr-1'],
+    ['EIPAA.ZeroHashSigSubstitution', 'pr-2'],
+    ['EIPAA.FocilFrameIsolation', 'pr-3'],
+    ['EIPAA.SetCodeFromSemantics', 'pr-4'],
+    ['EIPAA.IrreversibleEcdsaRetirement', 'pr-5'],
   ]) {
     dag = markNodeProved(dag, {nodeId: id, contributionId: pr, bundleHash: sha256(pr), now: t0}).dag;
   }
 
-  // W3A.WotsPlusCLoop is now ready; reject decomposition missing a kernel or using sorryAx
+  // EIPAA.ForwardCompat8504To8288 is now ready; reject decomposition missing a kernel or using sorryAx
   const subNodes = [
-    {id: 'W3A.WotsPlusCLoop.ChainStep', kind: 'lemma', title: 'Single WOTS+C step invariant'},
-    {id: 'W3A.WotsPlusCLoop.Accumulator', kind: 'lemma', title: '64-chain accumulator equivalence'},
+    {id: 'EIPAA.ForwardCompat8504To8288.WitnessSound', kind: 'lemma', title: 'EIP-8504 witness satisfaction'},
+    {id: 'EIPAA.ForwardCompat8504To8288.StarkSound', kind: 'lemma', title: 'EIP-8288 dependency satisfaction'},
   ];
 
   assert.throws(
     () =>
       decomposeNode(dag, {
-        targetNodeId: 'W3A.WotsPlusCLoop',
+        targetNodeId: 'EIPAA.ForwardCompat8504To8288',
         subNodes,
         kernelVerification: {
           verified: true,
@@ -210,7 +217,7 @@ test('dynamic 6-kernel-verified sub-blueprint decomposition splits ready node an
   assert.throws(
     () =>
       decomposeNode(dag, {
-        targetNodeId: 'W3A.WotsPlusCLoop',
+        targetNodeId: 'EIPAA.ForwardCompat8504To8288',
         subNodes,
         kernelVerification: {
           verified: true,
@@ -229,10 +236,10 @@ test('dynamic 6-kernel-verified sub-blueprint decomposition splits ready node an
   assert.throws(
     () =>
       decomposeNode(dag, {
-        targetNodeId: 'W3A.WotsPlusCLoop',
+        targetNodeId: 'EIPAA.ForwardCompat8504To8288',
         subNodes: [
-          {id: 'W3A.WotsPlusCLoop.Sub1', dependsOn: ['W3A.WotsPlusCLoop']},
-          {id: 'W3A.WotsPlusCLoop.Sub2'},
+          {id: 'EIPAA.ForwardCompat8504To8288.Sub1', dependsOn: ['EIPAA.ForwardCompat8504To8288']},
+          {id: 'EIPAA.ForwardCompat8504To8288.Sub2'},
         ],
         kernelVerification: {
           verified: true,
@@ -240,7 +247,7 @@ test('dynamic 6-kernel-verified sub-blueprint decomposition splits ready node an
           axioms: [...ALLOWED_AXIOMS],
           bridgeBundleHash: sha256('bridge-cycle'),
           statementHash: sha256('stmt-cycle'),
-          proofBodyUses: ['W3A.WotsPlusCLoop.Sub1', 'W3A.WotsPlusCLoop.Sub2'],
+          proofBodyUses: ['EIPAA.ForwardCompat8504To8288.Sub1', 'EIPAA.ForwardCompat8504To8288.Sub2'],
         },
         now: t0,
       }),
@@ -249,7 +256,7 @@ test('dynamic 6-kernel-verified sub-blueprint decomposition splits ready node an
 
   // Valid 6-kernel decomposition
   const {dag: decomposed, readySubNodes} = decomposeNode(dag, {
-    targetNodeId: 'W3A.WotsPlusCLoop',
+    targetNodeId: 'EIPAA.ForwardCompat8504To8288',
     subNodes,
     kernelVerification: {
       verified: true,
@@ -258,48 +265,48 @@ test('dynamic 6-kernel-verified sub-blueprint decomposition splits ready node an
       axioms: [...ALLOWED_AXIOMS],
       bridgeBundleHash: sha256('bridge-wots-ok'),
       statementHash: sha256('stmt-wots-ok'),
-      proofBodyUses: ['W3A.WotsPlusCLoop.ChainStep', 'W3A.WotsPlusCLoop.Accumulator'],
+      proofBodyUses: ['EIPAA.ForwardCompat8504To8288.WitnessSound', 'EIPAA.ForwardCompat8504To8288.StarkSound'],
     },
     now: t0,
   });
 
-  assert.deepEqual(readySubNodes, ['W3A.WotsPlusCLoop.ChainStep', 'W3A.WotsPlusCLoop.Accumulator']);
+  assert.deepEqual(readySubNodes, ['EIPAA.ForwardCompat8504To8288.WitnessSound', 'EIPAA.ForwardCompat8504To8288.StarkSound']);
   let readiness = computeReadiness(decomposed, {now: t0});
-  assert.equal(readiness.decomposed.includes('W3A.WotsPlusCLoop'), true);
-  assert.equal(readiness.blocked.includes('W3A.MainRefinement'), true);
+  assert.equal(readiness.decomposed.includes('EIPAA.ForwardCompat8504To8288'), true);
+  assert.equal(readiness.blocked.includes('EIPAA.GuestTo8288Bridge'), true);
 
-  // Proving Sub1 keeps WotsPlusCLoop decomposed and MainRefinement blocked
+  // Proving Sub1 keeps ForwardCompat8504To8288 decomposed and GuestTo8288Bridge blocked
   const afterSub1 = markNodeProved(decomposed, {
-    nodeId: 'W3A.WotsPlusCLoop.ChainStep',
+    nodeId: 'EIPAA.ForwardCompat8504To8288.WitnessSound',
     contributionId: 'pr-7',
     bundleHash: sha256('pr-7'),
     now: t0 + 1000,
   }).dag;
-  assert.equal(computeReadiness(afterSub1, {now: t0 + 1000}).blocked.includes('W3A.MainRefinement'), true);
+  assert.equal(computeReadiness(afterSub1, {now: t0 + 1000}).blocked.includes('EIPAA.GuestTo8288Bridge'), true);
 
-  // Proving Sub2 automatically promotes W3A.WotsPlusCLoop to proved and unlocks W3A.MainRefinement!
+  // Proving Sub2 automatically promotes ForwardCompat8504To8288 to proved and unlocks GuestTo8288Bridge!
   const afterSub2 = markNodeProved(afterSub1, {
-    nodeId: 'W3A.WotsPlusCLoop.Accumulator',
+    nodeId: 'EIPAA.ForwardCompat8504To8288.StarkSound',
     contributionId: 'pr-8',
     bundleHash: sha256('pr-8'),
     now: t0 + 2000,
   });
-  assert.deepEqual(afterSub2.promotedIds, ['W3A.WotsPlusCLoop']);
+  assert.deepEqual(afterSub2.promotedIds, ['EIPAA.ForwardCompat8504To8288']);
   readiness = computeReadiness(afterSub2.dag, {now: t0 + 2000});
-  assert.equal(readiness.proved.includes('W3A.WotsPlusCLoop'), true);
-  assert.deepEqual(readiness.ready, ['W3A.MainRefinement']);
+  assert.equal(readiness.proved.includes('EIPAA.ForwardCompat8504To8288'), true);
+  assert.deepEqual(readiness.ready, ['EIPAA.GuestTo8288Bridge']);
 });
 
 test('quantitative synthesis-record ratchets enforce strict frontier improvement across evm_gas, and_gates, sig_bytes', () => {
   let dag = JSON.parse(fs.readFileSync(WALLET_BP, 'utf8'));
   const t0 = Date.parse('2026-12-04T11:00:00Z');
 
-  // Cannot submit synthesis record before MainRefinement is proved
+  // Cannot submit synthesis record before GuestTo8288Bridge is proved
   assert.throws(
     () =>
       submitSynthesisRecord(dag, {
-        nodeId: 'W3A.GasRecord_Sub100k',
-        value: 99000,
+        nodeId: 'EIPAA.VerifyFrameGasRecord',
+        value: 7500,
         contributionId: 'pr-early',
         bundleHash: sha256('pr-early'),
         now: t0,
@@ -309,24 +316,23 @@ test('quantitative synthesis-record ratchets enforce strict frontier improvement
 
   // Prove all upstream nodes
   for (const id of [
-    'W3A.Spec',
-    'W3A.PreimageInjectivity',
-    'W3A.KeccakScratchpad',
-    'W3A.WotsPlusCLoop',
-    'W3A.ForsPlusCLoop',
-    'W3A.MultisigAndRotation',
-    'W3A.FocilStorageIsolation',
-    'W3A.MainRefinement',
+    'EIPAA.FrameIntrospectionSpec',
+    'EIPAA.ZeroHashSigSubstitution',
+    'EIPAA.SetCodeFromSemantics',
+    'EIPAA.FocilFrameIsolation',
+    'EIPAA.ForwardCompat8504To8288',
+    'EIPAA.IrreversibleEcdsaRetirement',
+    'EIPAA.GuestTo8288Bridge',
   ]) {
     dag = markNodeProved(dag, {nodeId: id, contributionId: `pr-${id}`, bundleHash: sha256(id), now: t0}).dag;
   }
 
-  // Tie or regressing against baseline 127,000 is rejected
+  // Tie or regressing against baseline 28,000 is rejected
   assert.throws(
     () =>
       submitSynthesisRecord(dag, {
-        nodeId: 'W3A.GasRecord_Sub100k',
-        value: 127000,
+        nodeId: 'EIPAA.VerifyFrameGasRecord',
+        value: 28000,
         contributionId: 'pr-tie',
         bundleHash: sha256('pr-tie'),
         now: t0,
@@ -334,36 +340,36 @@ test('quantitative synthesis-record ratchets enforce strict frontier improvement
     /does not strictly beat/,
   );
 
-  // Intermediate improvement (112,400 < 127,000) updates frontier but does not cross 100k threshold yet
+  // Intermediate improvement (14,400 < 28,000) updates frontier but does not cross 8k threshold yet
   const r1 = submitSynthesisRecord(dag, {
-    nodeId: 'W3A.GasRecord_Sub100k',
-    value: 112400,
+    nodeId: 'EIPAA.VerifyFrameGasRecord',
+    value: 14400,
     contributionId: 'pr-101',
     bundleHash: sha256('pr-101'),
     author: 'alice',
     now: t0 + 1000,
   });
   assert.equal(r1.thresholdMet, false);
-  assert.equal(r1.currentBest.value, 112400);
+  assert.equal(r1.currentBest.value, 14400);
   assert.equal(r1.dag.nodes.at(-1).status, 'ready');
 
-  // Non-strict improvement (112,400) rejected
+  // Non-strict improvement (14,400) rejected
   assert.throws(
     () =>
       submitSynthesisRecord(r1.dag, {
-        nodeId: 'W3A.GasRecord_Sub100k',
-        value: 112400,
+        nodeId: 'EIPAA.VerifyFrameGasRecord',
+        value: 14400,
         contributionId: 'pr-dup',
         bundleHash: sha256('pr-dup'),
         now: t0 + 2000,
       }),
-    /does not strictly beat currentBest 112400/,
+    /does not strictly beat currentBest 14400/,
   );
 
-  // Sub-100k record (94,200) crosses threshold -> status proved, frontier still ratchetable
+  // Sub-8k record (7,400) crosses threshold -> status proved, frontier still ratchetable
   const r2 = submitSynthesisRecord(r1.dag, {
-    nodeId: 'W3A.GasRecord_Sub100k',
-    value: 94200,
+    nodeId: 'EIPAA.VerifyFrameGasRecord',
+    value: 7400,
     contributionId: 'pr-102',
     bundleHash: sha256('pr-102'),
     author: 'bob',
@@ -372,16 +378,16 @@ test('quantitative synthesis-record ratchets enforce strict frontier improvement
   assert.equal(r2.thresholdMet, true);
   assert.equal(r2.dag.nodes.at(-1).status, 'proved');
 
-  // Even tighter record (88,500) updates open frontier
+  // Even tighter record (6,900) updates open frontier
   const r3 = submitSynthesisRecord(r2.dag, {
-    nodeId: 'W3A.GasRecord_Sub100k',
-    value: 88500,
+    nodeId: 'EIPAA.VerifyFrameGasRecord',
+    value: 6900,
     contributionId: 'pr-103',
     bundleHash: sha256('pr-103'),
     author: 'carol',
     now: t0 + 4000,
   });
-  assert.equal(r3.currentBest.value, 88500);
+  assert.equal(r3.currentBest.value, 6900);
   assert.equal(r3.dag.nodes.at(-1).ratchet.history.length, 3);
 
   // Also test maximize (and_gates lower bound) and sig_bytes minimize
@@ -502,12 +508,12 @@ test('blueprint-cli.mjs executes validate, schedule, claim, decompose, ratchet, 
   fs.copyFileSync(WALLET_BP, dagCopy);
 
   const schedOut = JSON.parse(execFileSync('node', [CLI_PATH, 'schedule', '--manifest', dagCopy], {encoding: 'utf8'}));
-  assert.deepEqual(schedOut.ready, ['W3A.Spec']);
+  assert.deepEqual(schedOut.ready, ['EIPAA.FrameIntrospectionSpec']);
 
   const claimOut = JSON.parse(
     execFileSync(
       'node',
-      [CLI_PATH, 'claim', '--manifest', dagCopy, '--node', 'W3A.Spec', '--agent', 'w3-agent-1', '--write'],
+      [CLI_PATH, 'claim', '--manifest', dagCopy, '--node', 'EIPAA.FrameIntrospectionSpec', '--agent', 'w3-agent-1', '--write'],
       {encoding: 'utf8'},
     ),
   );
@@ -523,7 +529,7 @@ test('blueprint-cli.mjs executes validate, schedule, claim, decompose, ratchet, 
         '--manifest',
         dagCopy,
         '--node',
-        'W3A.Spec',
+        'EIPAA.FrameIntrospectionSpec',
         '--contribution',
         'pr-1',
         '--bundle-hash',

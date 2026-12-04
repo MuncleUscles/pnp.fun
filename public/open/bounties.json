@@ -54,7 +54,7 @@
       "CHALLENGE-I-KECCAK": 100000,
       "CHALLENGE-II-128BIT-EVM-VERIFIER": 175000,
       "CHALLENGE-III-QROM-AND-SIG-PARETO": 115000,
-      "CHALLENGE-IV-PQAI-WALLET-AND-PRIVACY": 110000
+      "CHALLENGE-IV-EIP-CONFORMANCE-AND-PEERDAS": 110000
     }
   },
   "coSponsorshipTiers": [
@@ -213,15 +213,16 @@
       "subPools": [
         {
           "id": "II-A",
-          "title": "Foundational W3-B LeanPcs8288Verifier 128-Bit Soundness & Bytecode Refinement Blueprint",
+          "title": "LeanPcs8288Verifier 128-Bit WHIR Soundness, Bytecode Refinement, & LEANSTARK (0x11) Batching",
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 45000,
           "nodes": [
             { "nodeId": "W3B.KoalaBearQuinticIrred", "payoutUsd": 5000 },
             { "nodeId": "W3B.PackedU256ExtArith", "payoutUsd": 8000 },
-            { "nodeId": "W3B.WhirFoldSoundness", "payoutUsd": 12000 },
-            { "nodeId": "W3B.FiatShamirGrinding", "payoutUsd": 8000 },
-            { "nodeId": "W3B.VerifierBytecodeRefinement", "payoutUsd": 12000 }
+            { "nodeId": "W3B.WhirFoldSoundness", "payoutUsd": 10000 },
+            { "nodeId": "W3B.FiatShamirGrinding", "payoutUsd": 6000 },
+            { "nodeId": "W3B.VerifierBytecodeRefinement", "payoutUsd": 10000 },
+            { "nodeId": "W3B.LeanStark8288RollupClaim", "payoutUsd": 6000 }
           ]
         },
         {
@@ -324,65 +325,69 @@
       ]
     },
     {
-      "id": "CHALLENGE-IV-PQAI-WALLET-AND-PRIVACY",
+      "id": "CHALLENGE-IV-EIP-CONFORMANCE-AND-PEERDAS",
       "number": 4,
-      "title": "Bytecode-Verified PQAI Account Stack & Post-Quantum Privacy Pools",
+      "title": "Draft Post-Quantum Account EIPs (8141/8504/8288/8298) & PeerDAS Rollup Blobs (EIP-8479)",
       "repositories": [
-        "MuncleUscles/pq-evm-blueprints",
-        "MuncleUscles/verified-ethereum"
+        "MuncleUscles/verified-ethereum",
+        "MuncleUscles/pq-evm-blueprints"
       ],
       "allocationUsd": 110000,
       "verifiedBaselines": {
-        "w3aWalletRuntimeBytes": 4814,
-        "w3aWalletMode1C13Revm1of1Gas": 283775,
-        "w3aWalletMode1C13Revm2of3Gas": 545801,
-        "w3aWalletMode3Eip8288FrameGasRange": [14316, 28361],
-        "pqPrivacyPoolRuntimeBytes": 4138,
-        "pqPrivacyPoolDepositRevmExecGas": 281216,
-        "pqPrivacyPoolSpend2In2OutRevmExecGas": 138197,
-        "pqPrivacyPoolGlamsterdamBatchedMcaB256Gas": 40015,
-        "pqPrivacyPoolGlamsterdamBatchedTarget1500kB256Gas": 19920
+        "normativeSphincsModule": "EthLib.Cryptography.Sphincs (ethereum/EthLib@212d502f, 515 Keccak-f[1600] perms)",
+        "normativePeerDasModules": "EthLib.Consensus.DataAvailability.{Blob,Column,Custody,Sampling}",
+        "upstreamDraftEips": [
+          "EIP-8141 (Frame Transaction)",
+          "EIP-8504 (ethereum/EIPs#12672: leanSPHINCS Proof Frames)",
+          "EIP-8288 (In-Mempool Signature & STARK Aggregation, PRs #12657, #12710, #12787)",
+          "EIP-8298 (SETCODEFROM 0xA7 Code Reuse & EOA Migration)",
+          "EIP-8479 (ethereum/EIPs#12604: Post-Quantum PeerDAS & Variable-Size Blobs / LeanDA)"
+        ]
       },
       "subPools": [
         {
           "id": "IV-A",
-          "title": "Opcode-Level EthLib.Execution.Evm Refinement of 4,814 B LeanSphincsWallet (W3A.* Blueprint)",
+          "title": "EIP-8141 + EIP-8504 (#12672) -> EIP-8288 Account Forward-Compatibility & Frame Introspection",
           "payoutModel": "blueprint-dag-nodes",
-          "allocationUsd": 40000,
-          "topTheorem": "Wave3.Wallet.validateFrame_refines_spec",
+          "allocationUsd": 35000,
+          "topTheorem": "EipAccountSpecs.forward_compat_8504_8288",
           "nodes": [
-            { "nodeId": "W3A.PreimageInjectivity", "payoutUsd": 4000 },
-            { "nodeId": "W3A.KeccakScratchpad", "payoutUsd": 6000 },
-            { "nodeId": "W3A.WotsPlusCLoop", "payoutUsd": 7000 },
-            { "nodeId": "W3A.ForsPlusCLoop", "payoutUsd": 7000 },
-            { "nodeId": "W3A.MultisigAndRotation", "payoutUsd": 6000 },
-            { "nodeId": "W3A.MainRefinement", "payoutUsd": 10000 }
+            { "nodeId": "EIPAA.FrameIntrospectionSpec", "payoutUsd": 8000 },
+            { "nodeId": "EIPAA.ZeroHashSigSubstitution", "payoutUsd": 9000 },
+            { "nodeId": "EIPAA.FocilFrameIsolation", "payoutUsd": 8000 },
+            { "nodeId": "EIPAA.ForwardCompat8504To8288", "payoutUsd": 10000 }
           ]
         },
         {
           "id": "IV-B",
-          "title": "SETCODEFROM Permanent secp256k1 Retirement & EIP-8141 + FOCIL Mempool Non-Interference",
-          "payoutModel": "blueprint-milestone",
+          "title": "EIP-8298 (SETCODEFROM 0xA7) + EIP-7702 Irreversible ECDSA Retirement over EthLib.Execution.Evm",
+          "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 25000,
-          "blueprintNodes": [
-            "W3A.FocilStorageIsolation"
+          "nodes": [
+            { "nodeId": "EIPAA.SetCodeFromSemantics", "payoutUsd": 12000 },
+            { "nodeId": "EIPAA.IrreversibleEcdsaRetirement", "payoutUsd": 13000 }
           ]
         },
         {
           "id": "IV-C",
-          "title": "Verified PqPrivacyPool8288 Value Conservation, Nullifier Soundness, & Sub-25k-Gas Settlement",
-          "payoutModel": "blueprint-milestone-plus-gas-target",
-          "allocationUsd": 25000,
-          "topTheorem": "Wave3.Whir8288.pqPrivacyPool_conservation_and_nullifier_sound",
-          "targetBatchedSpendComputeAndCalldataGas": 25000
+          "title": "Post-Quantum PeerDAS (EIP-8479 / LeanDA) & L1 Rollup Blob-Opening Verifier Replacing 0x0a KZG",
+          "payoutModel": "blueprint-dag-nodes",
+          "allocationUsd": 30000,
+          "topTheorem": "PeerDasLeanDaSpecs.rollup_blob_opening_refines_spec",
+          "nodes": [
+            { "nodeId": "DAS.KeccakColumnSpec", "payoutUsd": 6000 },
+            { "nodeId": "DAS.ReedSolomonSamplingSound", "payoutUsd": 8000 },
+            { "nodeId": "DAS.LeanDa8288Folding", "payoutUsd": 7000 },
+            { "nodeId": "DAS.RollupPointOpeningBridge", "payoutUsd": 9000 }
+          ]
         },
         {
           "id": "IV-D",
-          "title": "Arbitrary-Depth leanVM NodeStatement Aggregation Tree <-> EIP-8288 DEPS_HASH Conformance",
+          "title": "leanVM LeanVmGuest.lean statementPreimage <-> EIP-8288 dependencies(block) Conformance",
           "payoutModel": "blueprint-milestone",
           "allocationUsd": 20000,
           "blueprintNodes": [
-            "W3B.MaliciousBuilder8288Sound"
+            "EIPAA.GuestTo8288Bridge"
           ]
         }
       ]

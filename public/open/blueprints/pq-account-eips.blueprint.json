@@ -1,0 +1,176 @@
+{
+  "schema": "blueprint-dag.v1",
+  "id": "pq-account-eips",
+  "problem": "verified-ethereum",
+  "workstream": "EIP-AA",
+  "title": "Post-Quantum Account & Aggregation EIPs (EIP-8141, 8504, 8288, 8298)",
+  "description": "Formal verification of Ethereum's draft post-quantum account and aggregation specifications over EthLib.Execution.Evm and EthLib.Cryptography.Sphincs: EIP-8141 frame introspection, EIP-8504 (#12672) leanSPHINCS proof frames, EIP-8288 recursive STARK dependency aggregation, and EIP-8298 (SETCODEFROM 0xA7) + EIP-7702 irreversible ECDSA retirement.",
+  "policyVersion": 7,
+  "trunkEpoch": 0,
+  "trunkCheckpointRef": null,
+  "upstreamPins": {
+    "toolchain": "leanprover/lean4:v4.36.0",
+    "ethlibCommit": "212d502f4cdecf59985e427a7c31e5a623be5416",
+    "leanVmCommit": "d3228718029c792de015f75f469624ba2ac8f080",
+    "eipSpecs": [
+      "ethereum/EIPs:EIPS/eip-8141.md",
+      "ethereum/EIPs#12672 (eip-8504)",
+      "ethereum/EIPs:EIPS/eip-8288.md (#12657, #12710, #12787)",
+      "ethereum/EIPs:EIPS/eip-8298.md (SETCODEFROM 0xA7)"
+    ]
+  },
+  "nodes": [
+    {
+      "id": "EIPAA.FrameIntrospectionSpec",
+      "kind": "spec",
+      "title": "EIP-8141 + EIP-8504 (#12672) Mode-4 Proof Frame & Introspection Spec",
+      "statementSummary": "Formalizes EIP-8141 VERIFY/SENDER/DEFAULT frames alongside EIP-8504/8288 mode-4 frames (96*k-byte (0^31 || 0x10, data_hash, pk) triples), FRAMEPARAM, FRAMEDATACOPY, and APPROVE semantics over EthLib.Execution.Evm.",
+      "leanTarget": {
+        "modulePath": "lean/PqAccountEipsSpec.lean",
+        "topTheorem": "EipAccountSpecs.frameIntrospection_well_formed"
+      },
+      "dependsOn": [],
+      "status": "ready",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "EIPAA.ZeroHashSigSubstitution",
+      "kind": "lemma",
+      "title": "Zero-data_hash -> compute_sig_hash(tx) Substitution & Deduplication Soundness",
+      "statementSummary": "Proves non-malleability and cross-frame replay safety when dependencies(tx) substitutes compute_sig_hash(tx) for bytes(32) while FRAMEDATACOPY still reads raw zeros, comparing mode-4 frames (#12672) against signature-list declarations (#12710).",
+      "leanTarget": {
+        "modulePath": "lean/ZeroHashSubstitution.lean",
+        "topTheorem": "EipAccountSpecs.zeroHash_substitution_sound"
+      },
+      "dependsOn": [
+        "EIPAA.FrameIntrospectionSpec"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "EIPAA.SetCodeFromSemantics",
+      "kind": "lemma",
+      "title": "EIP-8298 (SETCODEFROM 0xA7) Pending-codeHash & Frame Rollback Semantics",
+      "statementSummary": "Extends EthLib.Execution.Evm.Delegation (EIP-7702) with EIP-8298 SETCODEFROM(source): DELEGATECALL/CALLCODE rejection, child-frame revert discard, and CREATE non-empty return exceptional halt.",
+      "leanTarget": {
+        "modulePath": "lean/SetCodeFromSemantics.lean",
+        "topTheorem": "EipAccountSpecs.setCodeFrom_frame_invariants"
+      },
+      "dependsOn": [
+        "EIPAA.FrameIntrospectionSpec"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "EIPAA.FocilFrameIsolation",
+      "kind": "lemma",
+      "title": "EIP-8141 VERIFY Frame & EIP-7805 FOCIL Inclusion Non-Interference",
+      "statementSummary": "Proves exact EVM opcode and state-access conditions under which an EIP-8141 VERIFY frame reading mode-4 triples via FRAMEDATACOPY cannot be invalidated by arbitrary prefix transactions in a FOCIL block.",
+      "leanTarget": {
+        "modulePath": "lean/FocilFrameIsolation.lean",
+        "topTheorem": "EipAccountSpecs.focil_verify_non_interference"
+      },
+      "dependsOn": [
+        "EIPAA.FrameIntrospectionSpec"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "EIPAA.ForwardCompat8504To8288",
+      "kind": "lemma",
+      "title": "Unmodified-Account Forward Compatibility from EIP-8504 to EIP-8288 (#12787)",
+      "statementSummary": "Proves that an EIP-8141 smart account validating (0x10, bytes(32), pk) via FRAMEPARAM/FRAMEDATACOPY + APPROVE achieves identical authorization soundness under EIP-8504 EthLib.Cryptography.Sphincs.verify witnesses and EIP-8288 recursive STARK block dependencies.",
+      "leanTarget": {
+        "modulePath": "lean/ForwardCompat8504To8288.lean",
+        "topTheorem": "EipAccountSpecs.forward_compat_8504_8288"
+      },
+      "dependsOn": [
+        "EIPAA.ZeroHashSigSubstitution",
+        "EIPAA.FocilFrameIsolation"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "EIPAA.IrreversibleEcdsaRetirement",
+      "kind": "lemma",
+      "title": "EIP-7702 -> SETCODEFROM -> EIP-3607 Irreversible secp256k1 Retirement",
+      "statementSummary": "Proves that once an EOA migrates via EIP-7702 + SETCODEFROM to non-empty immutable account code, EIP-3607 and EIP-7702 permanently block ECDSA transaction origination and re-delegation against a quantum attacker holding the secp256k1 private key.",
+      "leanTarget": {
+        "modulePath": "lean/IrreversibleEcdsaRetirement.lean",
+        "topTheorem": "EipAccountSpecs.ecdsa_retirement_irreversible"
+      },
+      "dependsOn": [
+        "EIPAA.SetCodeFromSemantics"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "EIPAA.GuestTo8288Bridge",
+      "kind": "evm-refinement",
+      "title": "leanVM LeanVmGuest.lean statementPreimage <-> EIP-8288 dependencies(block) Conformance",
+      "statementSummary": "Composes EIP-8504/8288 forward compatibility and SETCODEFROM account migration with a byte-level conformance bridge (and exact divergence characterization) between leanEthereum/leanVM LeanVmGuest.lean and EIP-8288 dependencies(block).",
+      "leanTarget": {
+        "modulePath": "lean/GuestTo8288Bridge.lean",
+        "topTheorem": "EipAccountSpecs.leanVm_eip8288_conformance"
+      },
+      "dependsOn": [
+        "EIPAA.ForwardCompat8504To8288",
+        "EIPAA.IrreversibleEcdsaRetirement"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "EIPAA.VerifyFrameGasRecord",
+      "kind": "synthesis-record",
+      "title": "Quantitative EVM Gas Frontier: Multi-Signer EIP-8504/8288 VERIFY Frame Introspection",
+      "statementSummary": "Quantitative synthesis ratchet minimizing worst-case Glamsterdam EVM execution gas for k-of-n threshold proof-frame introspection via FRAMEPARAM/FRAMEDATACOPY.",
+      "leanTarget": {
+        "modulePath": "lean/VerifyFrameGasRecord.lean",
+        "topTheorem": "EipAccountSpecs.verifyFrame_gas_bound"
+      },
+      "dependsOn": [
+        "EIPAA.GuestTo8288Bridge"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": {
+        "metric": "evm_gas",
+        "direction": "minimize",
+        "baselineValue": 28000,
+        "targetThreshold": 8000,
+        "currentBest": null,
+        "history": [],
+        "open": true
+      }
+    }
+  ]
+}
