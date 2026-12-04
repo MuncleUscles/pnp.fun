@@ -21,6 +21,7 @@ import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
 import {clientFor,read,clean,sleep,FinalizedExecutionError} from './runtime.mjs';
+import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const terminal=new Set(['invalid','expired']);
@@ -337,6 +338,111 @@ export async function prepareWalletWork({intake,candidate,report,requestedRetry,
  return submitted;
 }
 
+export function formatOpenTrackingComment({report,problem,candidate}){
+ const d=problem.deployment,claim=candidate.claim,commentId=candidate.commentId;
+ const marker=`<!-- open-mathematics-status:${commentId} -->`;
+ const shortHead=String(claim.head||'').slice(0,12);
+ const runLink=report.run?`[Worker Actions run](${report.run})`:'Worker Actions run';
+ const reportLink=`[Archived report](https://github.com/${d.repository}/blob/evidence/reports/${report.id}.json)`;
+ const reviewHash=report.reviewLinkHash||Object.entries(report.transactions||{})
+  .filter(([k])=>k.startsWith('adjudicate-r')).map(([,v])=>v?.hash).find(Boolean);
+ const reviewLink=reviewHash?` · [Live Studio review & appeal](https://pnp.fun/#/appeals/${reviewHash})`:'';
+ const errorText=String(report.error??report.registrationRejection?.reason??'').trim();
+
+ let headline,whoActsNext,stage1,stage2,stage3,stage4;
+ if(report.status==='credited'){
+  const pts=report.record?.credited_points||'0';
+  const reservePaid=report.impact?.paid_points&&report.impact.paid_points!=='0'?` (+ ${report.impact.paid_points} pts routed to upstream dependencies)`:'';
+  headline=`**Merged & credited!** \`${report.id}\` merged to \`${d.branch}\` and credited **${pts} research points** to \`${claim.wallet}\`${reservePaid}.`;
+  whoActsNext='**Complete** — no further action needed.';
+  stage1='Passed';stage2='Accepted';stage3='Cleared';stage4=`Merged & credited (${pts} pts)`;
+ }else if(report.status==='rejected'&&report.record?.status==='rejected'){
+  headline='**Review complete — not accepted (0 points).** Independent verification passed, and GenLayer Studio validators rejected this submission on merit/novelty. **No retry is scheduled.**';
+  whoActsNext='**Your agent / you** — review the validator verdict reason below before deciding whether a genuinely distinct approach warrants a new PR.';
+  stage1='Passed';stage2='Rejected on merit';stage3='Skipped';stage4='Closed (0 pts)';
+ }else if(report.status==='invalid'||report.status==='expired'||(report.status==='rejected'&&!report.record)){
+  const classified=classifyOpenWorkerStatus(report);
+  if(classified.category==='checker-resource-limit'){
+   headline='**Submission received. Verification stopped: an independent checker hit a resource, stack, timeout, or 32 KB statement limit.** Your proof **has NOT been judged on merit** (0 penalty), and **no retry is scheduled**.';
+   whoActsNext=`**Your agent** — simplify large \`decide\`/\`omega\`/\`Rat\` proof terms or move helper definitions out of your \`theorem\` signature, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) on this PR to verify all 6 kernels for free before signing, then push a new commit and post + submit a fresh signed claim.`;
+   stage1='Stopped (checker resource/size limit — proof not judged)';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
+  }else if(classified.category==='expired'){
+   headline='**Submission expired before merge.** The PR head or canonical `research` base moved while this claim was open. **No retry is scheduled.**';
+   whoActsNext=`**Your agent** — rebase onto \`upstream/${d.branch}\`, optionally run \`pnp preflight ${claim.pr} --wait\`, and sign + submit the new revision.`;
+   stage1=report.attestation?'Passed':'Stopped';stage2=report.record?'Expired':'Not started';stage3='Expired';stage4='Expired (no retry)';
+  }else{
+   headline='**Submission received. Verification stopped: proof or bundle check failed.** Your submission stopped before GenLayer merit review, and **no retry is scheduled**.';
+   whoActsNext=`**Your agent** — fix the error reported below, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) to verify before signing, push a new commit, and submit a fresh signed claim.`;
+   stage1='Failed';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
+  }
+ }else if(report.blockedConsensus){
+  headline='**6-kernel verification passed, but GenLayer Studio consensus finalized UNDETERMINED.** Your proof passed Lean and all 6 kernels; validators did not reach consensus in this round.';
+  const retryCmd=reviewHash?`\`pnp retry ${commentId} ${reviewHash} --send\``:`\`pnp retry ${commentId} <FAILED_REVIEW_TX_HASH> --send\``;
+  whoActsNext=`**Your agent / wallet** — if this PR head and \`${d.branch}\` base are still current, run ${retryCmd} from wallet \`${claim.wallet}\` to request another Studio review round (do **not** edit your original signed comment).`;
+  stage1='Passed';stage2='Undetermined (awaiting wallet retry)';stage3='Pending';stage4='Pending';
+ }else if(report.temporaryFailure){
+  headline='**Temporary network/RPC hiccup.** Progress is journaled and **resumes automatically** on the scheduled recovery worker (~15 min).';
+  whoActsNext=`**Platform worker (automatic)** — keep your original signed claim comment unedited. To wake recovery immediately, comment \`Open-Mathematics-Process: ${commentId}\`.`;
+  stage1=report.attestation?'Passed':'Resuming';stage2=report.record?'In progress':'Queued';stage3='Pending';stage4='Pending';
+ }else if(report.record?.status==='provisional'){
+  const until=Number.isFinite(Number(report.record.deadline))?new Date(Number(report.record.deadline)*1000).toISOString():'shortly';
+  headline=`**Accepted provisionally (${report.record.award_budget||'?'} pts budget).** Waiting out the **5-minute** challenge window (until \`${until}\`) before merging to \`${d.branch}\` and settling points.`;
+  whoActsNext='**Platform worker (automatic)** — keep this PR open and unedited while the 5-minute window finishes.';
+  stage1='Passed';stage2=`Accepted (${report.record.award_budget||'?'} pts budget)`;stage3=`Active until ${until}`;stage4='Queued after window';
+ }else if(report.record?.status==='approved'){
+  headline='**Approved!** Merging into `' + d.branch + '` and settling research points on GenLayer Studionet (~1–2 min).';
+  whoActsNext='**Platform worker (automatic)** — confirming merge and point allocation.';
+  stage1='Passed';stage2='Approved';stage3='Cleared';stage4='In progress (~1–2 min)';
+ }else if(report.attestation){
+  headline='**6-kernel Lean verification passed!** GenLayer Studio validators are reviewing merit and novelty (typically **1–3 min**).';
+  whoActsNext=reviewHash?`**Watch optional appeal window:** [Open live Studio review](https://pnp.fun/#/appeals/${reviewHash}) while validators finalize.`:'**Platform worker (automatic)** — registering verified evidence and starting GenLayer Studio review.';
+  stage1='Passed';stage2='In progress (~1–3 min)';stage3='Next (5 min)';stage4='Pending';
+ }else{
+  headline='**Submission received.** Running isolated Lean 4.36 + 6-kernel verification (typically **2–5 min**, hard cap **18m 20s**).';
+  whoActsNext='**Platform worker (automatic)** — keep your original signed claim comment unedited while all 6 kernels run.';
+  stage1='Running (~2–5 min, 18m 20s cap)';stage2='Next (~1–3 min)';stage3='Pending (5 min)';stage4='Pending';
+ }
+
+ const reasonBlock=errorText||(report.record?.status==='rejected'?report.record?.verdict?.reason:'');
+ const trimmedReason=reasonBlock?`\n\n<details open><summary><strong>Diagnostic / verdict detail</strong></summary>\n\n\`\`\`text\n${String(reasonBlock).slice(0,2400)}\n\`\`\`\n</details>`:'';
+
+ return `${marker}
+### Submission Tracker · \`${report.id}\` (head \`${shortHead}\`)
+
+${headline}
+
+| Stage | Typical time | Status |
+| --- | --- | --- |
+| 1. Isolated Lean 4.36 + 6-kernel check | ~2–5 min (18m 20s max) | ${stage1} |
+| 2. GenLayer Studio merit review | ~1–3 min | ${stage2} |
+| 3. Public challenge window | 5 min | ${stage3} |
+| 4. Canonical \`${d.branch}\` merge & credit | ~1 min | ${stage4} |
+
+- **Who acts next:** ${whoActsNext}
+- **Links:** ${runLink} · ${reportLink}${reviewLink} · CLI: \`pnp status ${claim.pr}\`${trimmedReason}
+`;
+}
+
+export async function syncOpenTrackingComment({github,prNumber,commentId,body,state}){
+ const marker=`<!-- open-mathematics-status:${commentId} -->`;
+ if(state.lastBody===body)return state.trackingCommentId;
+ if(state.trackingCommentId===null){
+  const comments=await github.request(`/issues/${prNumber}/comments?per_page=100`);
+  if(Array.isArray(comments)){
+   const existing=comments.find(c=>c?.id!==commentId&&typeof c?.body==='string'&&c.body.includes(marker));
+   if(existing?.id)state.trackingCommentId=existing.id;
+  }
+ }
+ if(state.trackingCommentId){
+  await github.request(`/issues/comments/${state.trackingCommentId}`,{method:'PATCH',body:{body}});
+ }else{
+  const created=await github.request(`/issues/${prNumber}/comments`,{method:'POST',body:{body}});
+  if(created?.id)state.trackingCommentId=created.id;
+ }
+ state.lastBody=body;
+ return state.trackingCommentId;
+}
+
 async function main(){
  const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
  const rawCommentId=process.env.CLAIM_COMMENT_ID,commentId=Number(rawCommentId);
@@ -372,6 +478,7 @@ async function main(){
  if(!exactOpenReport(candidate,report,d)||!report.transactions||typeof report.transactions!=='object'||
   Array.isArray(report.transactions))throw Error('Report binding mismatch');
  if(terminal.has(report.status)||(report.status==='rejected'&&report.completedAt))throw Error('This exact claim has a terminal outcome');
+ const trackingState={trackingCommentId:null,lastBody:null};
  async function save(){
   report.updatedAt=new Date().toISOString();
   report.run=`https://github.com/${d.repository}/actions/runs/${process.env.GITHUB_RUN_ID}`;
@@ -394,6 +501,14 @@ async function main(){
    needsResume:!report.completedAt&&!report.blockedConsensus&&!terminal.has(report.status)&&report.status!=='dependency-audit-pending',
   });
   await putFile('index.json',index);
+  if(!candidate.recoveryOnly){
+   try{
+    const body=formatOpenTrackingComment({report,problem,candidate});
+    await syncOpenTrackingComment({github,prNumber:claim.pr,commentId,body,state:trackingState});
+   }catch(commentError){
+    console.warn('Could not sync PR tracking comment:',safeError(commentError));
+   }
+  }
  }
  const verifierKey=process.env.VERIFIER_SIGNING_KEY,executorKey=process.env.EXECUTOR_SIGNING_KEY;
  if(!verifierKey||!executorKey||createAccount(verifierKey).address.toLowerCase()!==d.verifier.toLowerCase()||
