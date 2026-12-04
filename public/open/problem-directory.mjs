@@ -51,10 +51,15 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
   const problem = options.problem ?? {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
     contract: deployments[id].ledger}, policyHash: deployments[id].policy};
   const reused = new Map(), records = [], impacts = [];
+  const settled = row => row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'));
   for (const key of items) {
     const row = options.previous?.get(key);
-    if (row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'))) reused.set(key,row);
+    if (settled(row)) reused.set(key,row);
   }
+  // A page whose every record is already settled and saved needs no read beyond its list. One
+  // new or open record reads the whole page again, so its links to the others stay resolved.
+  const saved = new Map((options.unchangedPage ?? []).map(row => [row.id,row]));
+  if (items.every(key => settled(saved.get(key)))) return {offset, rows:items.map(key => saved.get(key))};
   for (const key of items) {
     if (reused.has(key)) continue;
     const record = await read('get', [key]), impact = await read('get_impact', [key]);
@@ -76,9 +81,9 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
   return {offset, rows:items.map(key => byId.get(key))};
 }
 
-export async function readTrackFeed(id, read) {
+export async function readTrackFeed(id, read, options = {}) {
   const summary = await readTrackActivity(id, read);
-  return {...summary, ...await readTrackPage(id, read, summary)};
+  return {...summary, ...await readTrackPage(id, read, summary, undefined, options)};
 }
 
 export function combineTrackFeeds(activity) {
