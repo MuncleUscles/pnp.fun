@@ -24,7 +24,7 @@
   },
   {
     "id": "verified-ethereum",
-    "name": "Verified Ethereum",
+    "name": "Protocol Soundness",
     "short": "Protocol & EIP soundness",
     "question": "Do Ethereum’s leanVM & EthLib verification code and draft post-quantum account & PeerDAS EIPs hold up without soundness gaps?",
     "why": "Ethereum’s post-quantum upgrade combines upstream leanEthereum/leanVM@d3228718 and ethereum/EthLib@212d502f verification code with draft execution & data-availability EIPs: EIP-8141 (Frames), EIP-8504 (#12672 leanSPHINCS proof frames), EIP-8288 (recursive STARK dependency aggregation), EIP-8298 (SETCODEFROM 0xA7 EOA migration), and EIP-8479 (#12604 Post-Quantum PeerDAS / LeanDA). After clearing all initial leanVM duplex-transcript goals (pr-2, pr-7, pr-9) and recursive NodeStatement leaf-binding (pr-17), this track targets upstream verifier conformance and draft-EIP soundness proofs.",

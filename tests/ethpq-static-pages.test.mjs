@@ -33,7 +33,7 @@ test('changelog keeps the pnp.fun look and folds long notes', () => {
 test('ethpq.org keeps its relative wordmark link', () => {
   const {home} = rendered();
   assert.ok(home.includes('<html lang="en" class="theme-ethpq">'));
-  assert.ok(home.includes('<a class="wordmark" href="./">ethpq</a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
+  assert.ok(home.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
 });
 
 const nodes = [
@@ -49,7 +49,7 @@ test('blueprint index wears the ethpq look and links home to ethpq.org', () => {
     {file:'bare.blueprint.json', id:'bare'},
   ], 'abc123');
   assert.ok(html.includes('<html lang="en" class="theme-ethpq">'));
-  assert.ok(html.includes('<a class="wordmark" href="https://ethpq.org/">ethpq</a><a class="run-on" href="/">runs on pnp.fun</a>'));
+  assert.ok(html.includes('<a class="lockup-mark" href="https://ethpq.org/" tabindex="-1" aria-hidden="true"><img src="/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="https://ethpq.org/" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="/">runs on pnp.fun</a>'));
   assert.match(html, /<title>Blueprints · ethpq — runs on pnp\.fun<\/title>/);
   assert.ok(html.includes('<meta property="og:site_name" content="ethpq — runs on pnp.fun">'));
   assert.ok(html.includes('<link rel="canonical" href="https://pnp.fun/open/blueprints/">'));
@@ -81,4 +81,11 @@ test('ethpq pages use the pq mark as their tab icon', () => {
   assert.ok(rendered().home.includes('<link rel="icon" href="https://pnp.fun/assets/ethpq-pq.png" type="image/png"><link rel="apple-touch-icon" href="https://pnp.fun/assets/ethpq-pq-180.png">'));
   for (const file of ['ethpq-pq.png', 'ethpq-pq-180.png']) assert.ok(fs.statSync(new URL('../public/open/assets/' + file, import.meta.url)).size > 500);
   assert.ok(fs.readFileSync(new URL('../public/open/app.mjs', import.meta.url), 'utf8').includes("initiative?'assets/ethpq-pq.png':'favicon.svg'"));
+});
+
+test('the hero carries the solved count and the strip names the third track by what it proves', () => {
+  const {home} = rendered();
+  assert.match(home, /<div class="initiative-numbers" data-initiative-activity data-solved="[1-9][0-9]*">/);
+  assert.ok(home.includes('<strong>Protocol Soundness</strong><span>Prove leanVM and the post-quantum EIPs have no soundness gaps.</span>'));
+  assert.ok(fs.readFileSync(new URL('../public/open/initiative-live.mjs', import.meta.url), 'utf8').includes('activityMarkup(snapshot, lead)'));
 });

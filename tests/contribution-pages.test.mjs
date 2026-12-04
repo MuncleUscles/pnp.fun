@@ -60,6 +60,8 @@ test('initiative counts deduplicate people across ledgers, traverse all pages an
   assert.equal(initiativeTotals({...first,version:1}),null);
   assert.deepEqual(initiativeTotals(first),{submissions:102,contributors:4,proofs:99});
   assert.match(activityMarkup(first),/credited Lean proofs/);
+  // Counts the page knows apart from the ledgers come first.
+  assert.match(activityMarkup(first,[[17,'solved problem']]),/<dl[^>]*><div><dt>solved problems<\/dt><dd>17<\/dd><\/div><div><dt>credited Lean proof/);
   const next=await collectInitiativeActivity(readers,first);
   assert.deepEqual(initiativeTotals(next),initiativeTotals(first));
   assert.equal(calls.get(initiativeIds[0]+'key-2'),2);
