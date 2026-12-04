@@ -50,7 +50,7 @@ test('blueprint index wears the ethpq look and links home to ethpq.org', () => {
   ], 'abc123');
   assert.ok(html.includes('<html lang="en" class="theme-ethpq">'));
   assert.ok(html.includes('<a class="wordmark" href="https://ethpq.org/">ethpq</a><a class="run-on" href="/">runs on pnp.fun</a>'));
-  assert.match(html, /<title>Blueprints · ethpq — run on pnp\.fun<\/title>/);
+  assert.match(html, /<title>Blueprints · ethpq — runs on pnp\.fun<\/title>/);
   assert.ok(html.includes('<meta property="og:site_name" content="ethpq — runs on pnp.fun">'));
   assert.ok(html.includes('<link rel="canonical" href="https://pnp.fun/open/blueprints/">'));
   assert.ok(html.includes('/assets/ethpq-share.jpg'));
