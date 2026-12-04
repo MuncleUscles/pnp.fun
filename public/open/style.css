@@ -775,3 +775,8 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .ethpq-brand .button { color: #fff; }
 .ethpq-brand .button:hover { background: var(--rust-deep); border-color: var(--rust-deep); }
 .initiative-promo.ethpq-brand .button:focus-visible, .initiative-promo.ethpq-brand .text-link:focus-visible { outline-color: var(--light); }
+.legal-page { max-width: 46rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 3rem) 1.25rem 4rem; }
+.legal-page h1 { margin: 2rem 0 .25rem; font: bold clamp(2.4rem, 7vw, 4rem)/1.05 var(--serif); }
+.legal-page h2 { margin: 2rem 0 .5rem; font: bold 1.65rem/1.2 var(--serif); }
+.legal-page p { margin: .6rem 0 1rem; line-height: 1.6; }
+.legal-page a { color: var(--cream); text-decoration: underline; text-underline-offset: .15em; }

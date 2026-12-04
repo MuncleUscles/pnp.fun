@@ -206,7 +206,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
                     .replace('href="style.css"', `href="style.css?v=${commit}"`);
  fs.writeFileSync(path.join(destination,'index.html'),html);
  fs.copyFileSync(path.join(rendererRoot,'LICENSE'),path.join(destination,'LICENSE.txt'));
- for(const name of ['style.css','favicon.svg'])fs.copyFileSync(path.join(rendererRoot,'public/open',name),path.join(destination,name));
+ for(const name of ['style.css','favicon.svg','terms.html'])fs.copyFileSync(path.join(rendererRoot,'public/open',name),path.join(destination,name));
  fs.cpSync(path.join(rendererRoot,'public/open/assets'),path.join(destination,'assets'),{recursive:true});
  const bountiesSource=path.join(rendererRoot,'public/open/bounties.json');
  if(fs.existsSync(bountiesSource)){
@@ -247,7 +247,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   changelog:'https://pnp.fun/changelog.json',
   admission:'open', rewards:'Native nontransferable contribution and later-impact points',
   wallet:'Send submissions and eligible retries from the wallet that signed the claim on the GenLayer Studio testnet.',
-  network:studioNetwork, agentCommand:'pnp', transactionClient:'genlayer-js', submissionPage:'https://pnp.fun/#/submit', review,
+  network:studioNetwork, agentCommand:'pnp', transactionClient:'genlayer-js', submissionPage:'https://pnp.fun/#/submit', terms:'https://pnp.fun/terms.html', review,
  };
  const problemManifest = {
   version:5, objective:p.policy.objective, guide:`https://github.com/${p.descriptor.repository}/blob/main/AGENTS.md`,
