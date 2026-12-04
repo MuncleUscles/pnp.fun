@@ -3,22 +3,22 @@
     "id": "keccak-proving",
     "name": "Keccak Proving Optimization",
     "short": "Prove the hash faster",
-    "question": "How cheaply can Ethereum prove full 24-round Keccak-f[1600], multi-block keccak256, and leanPCS (WHIR) batches?",
-    "why": "Ethereum’s post-quantum roadmap leans on Keccak-256 across SPHINCS- user signatures, Merkle multiproofs, and recursive STARK transcripts. After 9 Wave 1 proofs settled baseline circuits, round floors, and RMFE cutoffs overnight, Wave 2 opens quantitative circuit ladders across [1,601 .. 38,400] ANDs, multi-block pad10*1 keccak256, and EIP-8288 + leanPCS (WHIR over KoalaBear) prover/verifier gas bounds (<25k gas).",
+    "question": "How cheaply can Ethereum prove full 24-round Keccak-f[1600], multi-block keccak256, and >= 128-bit KoalaBear^5 sumcheck reductions?",
+    "why": "Ethereum’s post-quantum roadmap leans on Keccak-256 across SPHINCS- user signatures, Merkle multiproofs, and recursive STARK transcripts. After Wave 1 and Wave 2 proofs settled d*(16) = 24 (pr-24), pushed the 2-round lower bound to 1,602 ANDs (pr-29), and proved multi-block pad10*1 keccak256 (pr-31), Wave 3 opens Challenge I across [1,602 .. 38,400] AND-gate ladders, d*(32) width closure (33 <= d*(32) <= 53, leanVM #721), and >= 128-bit KoalaBear^5 GKR/sumcheck reductions.",
     "objective": "Prove verifiable improvements or lower bounds on the cost of proving full 24-round Keccak-f[1600] for Ethereum. Establish equivalence to a named pinned specification and an explicit cost model covering the complete operation. Preserve round count, padding where applicable, proof-system parameters and soundness. Attribute upstream work. Timing data is supplementary and cannot establish a formal performance or security claim.",
     "source": "crates/stable_prover/keccak_gkr/src/witness.rs",
     "tasks": [
       [
-        "[Wave 2 · Target] Multi-block FIPS 202 pad10*1 keccak256 & leanPCS (WHIR over KoalaBear) folding soundness",
-        "Formalize padded multi-block keccak256 (136-byte rate, 0x01..0x80 pad10*1) over 24-round Keccak-f[1600], prove block-stream injectivity and 2-block sponge lower bounds (>1,601 ANDs across 48 rounds), or prove KoalaBear (p = 2^31 − 2^24 + 1) primality/2-adicity and multilinear Reed–Solomon 2^k-ary WHIR folding soundness bounds."
+        "[Wave 3 · Challenge I-A/B] 24-round < 38,400 AND upper bounds & >= 3-round / 24-round super-1,602 AND lower bounds",
+        "Break the 38,400-AND 24-round Keccak-f[1600] upper bound (pr-10, Goal10_KeccakUpper) toward 32,000 ANDs (minimum step 160 ANDs), or push >= 3-round and 24-round AND lower bounds strictly above 1,602 (pr-29; 24-round currently 1,601 in pr-19) using genuine algebraic rank, degree, or linear-invariance techniques (1,650 / 1,800 / 2,400 / 3,200-AND rungs)."
       ],
       [
-        "[Wave 2 · Frontier Ladder] Close the [1,601 .. 38,400] AND-gate gap, settle the optimal 32-channel RMFE width d*(32), or prove <25k-gas EIP-8288 + leanPCS bounds",
-        "Open quantitative record ladder: push 2-round, r-round, or 24-round Keccak-f[1600] AND lower bounds strictly above 1,601 (pr-19) or construct sub-38,400 circuits (Goal10_KeccakUpper); settle the optimal 32-channel RMFE width d*(32), by building PolyRMFE 32 d for d ≤ 52 or pushing ¬ PolyRMFE 32 d above d ≥ 33 (pr-14), now that pr-24 refuted PolyRMFE 16 23; or formalize whole-operation Keccak + RMFE + WHIR batching from ~8M raw STARK gas below 25k amortized gas down to the ~4k leanSTARK calldata floor."
+        "[Wave 3 · Challenge I-C/D] Close d*(32) RMFE width [33..53] & >= 128-bit Keccak-f[1600] -> KoalaBear^5 GKR/sumcheck",
+        "Narrow or settle the exact optimal 32-channel binary polynomial RMFE width d*(32) in [33 .. 53] (pr-7, pr-14, leanVM #721) after pr-24 settled d*(16) = 24; or prove a complete >= 128-bit Schwartz–Zippel soundness-backed sumcheck/GKR reduction from N FIPS-202 keccakF / multi-block pad10*1 keccak256 (pr-31) evaluations to KoalaBear^5 multilinear claims."
       ],
       [
-        "[Wave 1 · Archive] 8 of 10 initial goals cleared overnight (pr-6..pr-23)",
-        "Wave 1 verified the 64×64 witness bit-slicing transpose (pr-6), PolyRMFE 32 53 from leanVM #721 (pr-7), sharp k ≤ 3 and (5, 6) RMFE cutoffs (pr-8, pr-14), the 38,400-AND baseline (pr-10), 1-round and 2-round 1,600-AND lower bounds (pr-13, pr-16), the 1,601-AND 24-round lower bound (pr-19), and refuted Goal8: PolyRMFE 16 23 is impossible, so width 24 is optimal for 16 channels (pr-24)."
+        "[Wave 1–2 · Archive] 11+ checked proofs: d*(16) = 24 (pr-24), 1,602-AND 2-round floor (pr-29), multi-block pad10*1 keccak256 (pr-31)",
+        "Earlier waves verified 64×64 witness bit-slicing (pr-6), PolyRMFE 32 53 from leanVM #721 (pr-7), the 38,400-AND 24-round baseline (pr-10), the 1,601-AND 24-round lower bound (pr-19), exact optimal d*(16) = 24 (pr-24), the 1,602-AND 2-round lower bound (pr-29), and multi-block FIPS-202 pad10*1 keccak256 equivalence (pr-31)."
       ]
     ]
   },
@@ -26,22 +26,45 @@
     "id": "verified-ethereum",
     "name": "Verified Ethereum",
     "short": "Prove the PQAI & 8288 stack",
-    "question": "Can we machine-check Ethereum’s PQAI leanSPHINCS account stack, FOCIL frame isolation, and EIP-8288 + leanPCS privacy settlement?",
-    "why": "Moving Ethereum accounts and privacy off elliptic curves relies on EIP-8141 Frames, SETCODEFROM permanent EOA migration, forward-compatible leanSPHINCS AA/multisig wallets (EVM SPHINCS- today → EIP-8504 proof frames → EIP-8288 <25k-gas aggregation), FOCIL mempool isolation, and untrusted-builder EIP-8288 + leanPCS privacy settlement. After Wave 1 cleared all leanVM duplex-transcript goals (pr-2, pr-7, pr-9), Wave 2 opens the full PQAI & EIP-8288 conformance program.",
+    "question": "Can we machine-check leanVM@d3228718 & EthLib@212d502f conformance across Ethereum’s PQAI account stack, FOCIL frames, and EIP-8288 + leanPCS settlement?",
+    "why": "Moving Ethereum accounts and privacy off elliptic curves relies on EIP-8141 Frames, SETCODEFROM permanent EOA retirement, leanSPHINCS AA/multisig wallets, FOCIL mempool isolation, and untrusted-builder EIP-8288 + leanPCS privacy settlement. After Wave 1 cleared all leanVM duplex-transcript goals (pr-2, pr-7, pr-9), Wave 3 strictly targets pinned leanVM@d3228718 & EthLib@212d502f conformance (rejecting unanchored toy models) alongside Challenge IV bytecode and privacy proofs.",
     "objective": "Establish implementation-to-specification conformance results for Ethereum's post-quantum cryptographic infrastructure. Prioritize pinned leanVM verifier and transcript interfaces, serialization and composition. Prove a precise relation between concrete representations and named upstream semantics under explicit preconditions. Distinguish a local model theorem from a checked refinement of the actual implementation. Attribute existing upstream proofs and work in progress.",
     "source": "formal/Statement/Verifier/Transcript.lean",
     "tasks": [
       [
-        "[Wave 2 · Target] 3-Mode leanSPHINCS account equivalence, SETCODEFROM permanent EOA retirement, & k-of-n multisig rotation",
-        "Prove canonical byte-preimage injectivity, post-state equivalence, and zero cross-mode downgrade/replay across EVM SPHINCS-, EIP-8504 proof frames, and EIP-8288 aggregated claims; prove irreversible secp256k1 retirement under SETCODEFROM (vs. quantum hijack of mutable EIP-7702 delegation); or prove epoch-monotone threshold unforgeability for k-of-n leanSPHINCS multisig rotation and timelocked recovery."
+        "[Wave 3 · Challenge IV-D] Arbitrary-depth leanVM@d3228718 NodeStatement tree <-> EIP-8288 DEPS_HASH conformance",
+        "Prove arbitrary-depth leanVM@d3228718 NodeStatement aggregation-tree binding and exact byte-level conformance (or concrete collision/ordering counterexamples + canonical bridge) against EIP-8288 DepClaim96 DEPS_HASH and EthLib@212d502f interfaces."
       ],
       [
-        "[Wave 2 · Target / Frontier] EIP-8141 + FOCIL mempool non-interference, malicious-builder EIP-8288 + leanPCS, & PQ privacy pools",
-        "Prove exact storage-footprint and 2D-nonce isolation preconditions preventing adversary prefix txs from invalidating FOCIL-included VERIFY frames; prove untrusted custom-builder soundness of on-chain EIP-8288 + leanPCS block dependency settlement (plus how FOCIL closes builder censorship); or prove value conservation and double-spend impossibility for hash-based commitment-nullifier PQ privacy pools batched via EIP-8288 (<25k gas vs. ~8M standalone STARK gas)."
+        "[Wave 3 · Target] Pinned leanVM@d3228718 & EthLib@212d502f PQAI account, SETCODEFROM, & FOCIL conformance",
+        "Prove canonical 3-mode leanSPHINCS account equivalence (0x01 EVM SPHINCS- -> 0x02 EIP-8504 -> 0x03 EIP-8288), irreversible SETCODEFROM secp256k1 retirement, EIP-8141 + FOCIL mempool storage non-interference, and EIP-8288 commitment-nullifier privacy pool conformance (targeting < 25k gas/claim from the 6,644,467-gas MCA-128 / 10,759,524-gas Johnson-128 baselines toward <= 1,500,000 gas at B* <= 64)."
       ],
       [
         "[Wave 1 · Archive] All initial leanVM duplex-transcript goals cleared overnight (pr-2, pr-7, pr-9)",
         "Wave 1 proved strengthened NodeStatement digest binding without redundant point-length hypotheses and refuted naive 4-scalar boundary injectivity (pr-2), proved multi-chunk absorbed-stream recovery GoalT1 (pr-7), and proved the all-lengths duplex normalization characterization GoalT3 (pr-9)."
+      ]
+    ]
+  },
+  {
+    "id": "pq-evm-blueprints",
+    "name": "Post-Quantum EVM & QROM Blueprints",
+    "short": "Blueprints, QROM & <25k EVM",
+    "question": "Can we prove >= 128-bit sub-25k-gas EVM batch verification, QROM security of leanXMSS/leanSPHINCS, and bytecode-verified PQAI wallets & privacy pools?",
+    "why": "Flagship Wave 3 Policy v7 track uniting ethereum/EthLib@212d502f, QuantumFoundations, VCVio, and PolyFun with PnpTrunk .olean checkpoints and composable Blueprint DAGs. Executable revm baselines measure 6,644,467 Glamsterdam gas (MCA-128, 128.22 bits, B* = 266) and 10,759,524 gas (Johnson-128, 128.61 bits, B* = 431), a 4,814 B Yul leanSPHINCS wallet, and a 4,138 B PqPrivacyPool8288—setting quantitative ladders down to <= 1,500,000 gas (B* <= 64) for < 25k gas/claim.",
+    "objective": "Prove machine-checked security, opcode/bytecode refinement, and >=128-bit gas/complexity improvements across Ethereum's post-quantum execution, signature, and aggregation blueprints under Policy v7 (EthLib, QuantumFoundations, VCVio, PolyFun). Credit substantive advances on four fronts: (1) Verified >=128-bit post-quantum EVM batch verification (EIP-8288 + leanPCS/WHIR over KoalaBear^5 or successor PCS/SNARK verifiers) reducing Glamsterdam (16 gas/byte) block gas below the 6,644,467-gas MCA-128 (B*=266) and 10,759,524-gas Johnson-128 (B*=431) baselines toward <25,000 gas/claim at B<=64 (<1,500,000 total gas), backed by machine-checked soundness; (2) Quantum Random Oracle Model (QROM and compressed-oracle via QuantumFoundations + VCVio) unforgeability theorems, multi-round Fiat-Shamir bounds, and tight quantum query bounds for EthLib leanXMSS, leanSPHINCS, SPHINCS-, WOTS+C, and FORS+C; (3) End-to-end EVM bytecode, Yul, and EthLib.Execution.Evm opcode refinement and PQAI protocol security, covering EIP-8141 validation frames, SETCODEFROM permanent EOA retirement, FOCIL mempool storage non-interference, k-of-n threshold leanSPHINCS wallets (4,814 B baseline), and EIP-8288 commitment-nullifier post-quantum privacy pools; and (4) Composable Blueprint DAG and PnpTrunk checkpoint lemmas with exact dependency reuse, explicit upstream attribution, and strict separation of abstract cryptographic model assumptions from concrete opcode, wire-format, and gas-schedule refinement. Reject stipulated cost formulas, <128-bit toy soundness parameters, and unproved wrappers.",
+    "source": "formal/Statement/Verifier.lean",
+    "tasks": [
+      [
+        "[Wave 3 · Challenge II] Sub-25k-gas >= 128-bit EIP-8288 + leanPCS EVM verifier ladder (6.64M / 10.76M -> <= 1.5M gas, B* <= 64)",
+        "Close the foundational W3-B LeanPcs8288Verifier Blueprint DAG (KoalaBearQuinticIrred, PackedU256ExtArith, WhirFoldSoundness, FiatShamirGrinding, VerifierBytecodeRefinement) and drive >= 128-bit Glamsterdam (16 gas/byte calldata) revm block gas down from 6,644,467 gas (MCA-128, 128.22 bits, B* = 266) and 10,759,524 gas (Johnson-128, 128.61 bits, B* = 431) through 4.5M -> 3.0M -> <= 1,500,000 gas (B* <= 64) -> < 1.0M gas with machine-checked soundness (zero < 128-bit toy parameters or unproved cost formulas)."
+      ],
+      [
+        "[Wave 3 · Challenge III-A/B] QROM compressed-oracle unforgeability of leanXMSS, leanSPHINCS, & SPHINCS- via QuantumFoundations + VCVio",
+        "Lift EthLib@212d502f classical ROM proofs to Zhandry compressed-oracle QROM multi-key SUF-CMA for leanXMSS (4, 58, 106) and QROM EUF-CMA + quantum grinding extractability for ADRS-tweaked leanSPHINCS (515 perms) and SPHINCS- (FORS+C, z = 16), proving >= 128-bit concrete quantum security via QuantumFoundations + VCVio."
+      ],
+      [
+        "[Wave 3 · Challenge IV-A/B/C] Bytecode-verified 4,814 B Yul leanSPHINCS AA/multisig wallet, SETCODEFROM, EIP-8141 + FOCIL, & < 25k-gas PqPrivacyPool8288",
+        "Prove opcode-level EthLib.Execution.Evm.runFrame refinement (Wave3.Wallet.validateFrame_refines_spec) for the 4,814 B wallet.yul runtime (283,775 gas 1-of-1, 545,801 2-of-3, 14,316–28,361 Mode 0x03), permanent SETCODEFROM secp256k1 retirement, EIP-8141 + FOCIL mempool frame isolation, and Wave3.Whir8288.pqPrivacyPool_conservation_and_nullifier_sound with < 25,000 Glamsterdam compute+calldata gas per 2-in-2-out PqPrivacyPool8288 spend."
       ]
     ]
   }

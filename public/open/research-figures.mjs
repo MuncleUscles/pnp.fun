@@ -66,7 +66,7 @@ function trackBoard(track, lookup, base) {
   const cells = groups.map(([tier, goals]) =>
     `<li class="goal-tier"><ol class="goal-cells">${goals.map(goal => cell(track, goal, lookup, base)).join('')}</ol><span class="goal-tier-name">${tier}</span></li>`).join('');
   const next = track.openDirections
-    ? `<p class="goal-next"><a class="text-link" href="${base}#/problems/${escape(track.id)}">${plural(track.openDirections, 'direction')} open in Wave 2</a></p>` : '';
+    ? `<p class="goal-next"><a class="text-link" href="${base}#/problems/${escape(track.id)}">${plural(track.openDirections, 'direction')} open now</a></p>` : '';
   return `<article class="goal-track"><h3><a href="${base}#/problems/${escape(track.id)}">${escape(track.name)}</a></h3>
 <p class="goal-tally"><strong>${tally.settled} of ${tally.total}</strong> goals settled <span>${tallyText(tally)}</span></p>
 <ol class="goal-tiers">${cells}</ol>

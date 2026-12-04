@@ -286,7 +286,7 @@ export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
   let output;
   try{
    output=await execVerifier(process.execPath,['github/open-verify.mjs',file],{
-    cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version===6?1260000:120000,maxBuffer:250000,
+    cwd:protocolRoot,encoding:'utf8',timeout:(problem.policy.version===6||problem.policy.version===7)?1260000:120000,maxBuffer:250000,
     env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
      GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
      OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,

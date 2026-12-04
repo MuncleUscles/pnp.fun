@@ -1,0 +1,310 @@
+{
+  "schema": "blueprint-dag.v1",
+  "id": "qrom-hash-signatures",
+  "problem": "post-quantum-signatures",
+  "workstream": "W3-C",
+  "title": "QROM Unforgeability of leanXMSS & leanSPHINCS over EthLib + QuantumFoundations + VCVio",
+  "description": "End-to-end machine-checked Quantum Random Oracle Model (QROM) security blueprint using Zhandry compressed random oracles over QuantumFoundations, VCVio, and EthLib: ket-query recording invariance, WOTS+C chain-inversion and FORS+C multi-target quantum query bounds, hypertree QROM hybrid reduction without rewinding blowup, leanXMSS (4,58,106) QROM EUF-CMA, leanSPHINCS (4,64,128) & SPHINCS- C13 QROM SUF-CMA, and EIP-8288 batch QROM composition.",
+  "policyVersion": 7,
+  "trunkEpoch": 0,
+  "trunkCheckpointRef": null,
+  "upstreamPins": {
+    "toolchain": "leanprover/lean4:v4.36.0",
+    "ethlibCommit": "212d502f4cdecf59985e427a7c31e5a623be5416",
+    "vcvioCommit": "de1c84d6a948a3f7f6b379d94dd4358904188b34",
+    "quantumFoundationsCommit": "5ecbeec205ce3e9e4a5b7cb900c181884856ba19",
+    "polyFunCommit": "7f64d8b21a0e52d5f84b1a9477e9e65e44edf429",
+    "xmssSpec": "EthLib.Cryptography.Xmss",
+    "sphincsSpec": "EthLib.Cryptography.Sphincs"
+  },
+  "nodes": [
+    {
+      "id": "W3C.CompressedOracleSpec",
+      "kind": "spec",
+      "title": "Zhandry Compressed Random Oracle State & Unitary Ket-Query Spec",
+      "statementSummary": "Formalizes Zhandry's sparse compressed Fourier/standard database state over QuantumFoundations Hilbert spaces, unitary ket-query evaluation O_comp |x, y, D> -> |x, y xor H(x), D'>, and bridge adapters to VCVio OracleComp.",
+      "leanTarget": {
+        "modulePath": "lean/QromCompressedOracle.lean",
+        "topTheorem": "Wave3.Qrom.compressedOracle_unitary"
+      },
+      "dependsOn": [],
+      "status": "ready",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.TweakableHashDomainSep",
+      "kind": "spec",
+      "title": "EthLib Tweakable Hash (Th) & ADRS Prefix Injectivity Spec",
+      "statementSummary": "Proves injective bit-level domain separation across WOTS+C chain, FORS+C leaf/root, XMSS tree node, PRF, and message-randomizer ADRS tweaks in EthLib.Cryptography.Xmss and EthLib.Cryptography.Sphincs so distinct tweaks act on independent compressed-oracle coordinates.",
+      "leanTarget": {
+        "modulePath": "lean/TweakableHashDomainSep.lean",
+        "topTheorem": "Wave3.Qrom.tweakEncoding_injective"
+      },
+      "dependsOn": [],
+      "status": "ready",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.KetQueryRecordingInvariance",
+      "kind": "lemma",
+      "title": "Ket-Query Recording Invariance & Support Rank Growth Lemma",
+      "statementSummary": "Proves Zhandry's compressed-oracle recording invariance: classical signing queries commute with purified ket-queries, each quantum query grows database support size by at most 1, and unrecorded outputs remain uniform conditioned on D.",
+      "leanTarget": {
+        "modulePath": "lean/KetQueryInvariance.lean",
+        "topTheorem": "Wave3.Qrom.ketQuery_recording_invariance"
+      },
+      "dependsOn": [
+        "W3C.CompressedOracleSpec"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.ZhandryMultiTargetSearchBound",
+      "kind": "lemma",
+      "title": "Multi-Target Quantum Preimage & Collision Recording Bound",
+      "statementSummary": "Establishes tight compressed-oracle transition amplitude bounds O((q + 1)^2 * k / 2^n) for multi-target preimage extraction and O((q + 1)^3 / 2^n) for tweak-respecting collision detection across n-bit hash outputs.",
+      "leanTarget": {
+        "modulePath": "lean/MultiTargetQuantumBound.lean",
+        "topTheorem": "Wave3.Qrom.multiTarget_preimage_bound"
+      },
+      "dependsOn": [
+        "W3C.CompressedOracleSpec",
+        "W3C.TweakableHashDomainSep"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.PrfKetIndistinguishability",
+      "kind": "lemma",
+      "title": "Quantum-Accessible Secret-Seed PRF & Randomizer Indistinguishability",
+      "statementSummary": "Proves that replacing secret-seed PRF leaf/randomizer evaluations PRF(skSeed, pkSeed, adrs) in classical signing oracles with independent lazy classical random tables incurs at most O(q_H * 2^(-n/2)) distinguishing advantage against q_H ket-queries.",
+      "leanTarget": {
+        "modulePath": "lean/PrfKetIndistinguishability.lean",
+        "topTheorem": "Wave3.Qrom.secretSeedPrf_ket_indist"
+      },
+      "dependsOn": [
+        "W3C.CompressedOracleSpec",
+        "W3C.TweakableHashDomainSep"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.OneWayToHidingBridge",
+      "kind": "lemma",
+      "title": "Semi-Classical One-Way-to-Hiding (O2H) Punctured Oracle Bridge",
+      "statementSummary": "Formalizes Ambainis-Hamburg-Unruh semi-classical O2H over VCVio + QuantumFoundations, bounding adaptive reprogramming advantage when embedding challenge digests into active signing paths.",
+      "leanTarget": {
+        "modulePath": "lean/OneWayToHiding.lean",
+        "topTheorem": "Wave3.Qrom.semiclassical_o2h_bound"
+      },
+      "dependsOn": [
+        "W3C.KetQueryRecordingInvariance",
+        "W3C.PrfKetIndistinguishability"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.WotsPlusCChainInversionBound",
+      "kind": "lemma",
+      "title": "WOTS+C Target-Sum Chain-Inversion Quantum Query Bound",
+      "statementSummary": "Proves that for checksum-free WOTS+C chains (w=4, v=58/64, T=106/128 and C13 w=8, v=43, T=151), any forgery advancing a chain strictly prior to the signed digit must record an intermediate tweak-specific preimage in the compressed oracle state D.",
+      "leanTarget": {
+        "modulePath": "lean/WotsPlusCQromBound.lean",
+        "topTheorem": "Wave3.Qrom.wotsPlusC_chain_inversion_bound"
+      },
+      "dependsOn": [
+        "W3C.KetQueryRecordingInvariance",
+        "W3C.ZhandryMultiTargetSearchBound"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.ForsPlusCMultiTargetBound",
+      "kind": "lemma",
+      "title": "FORS+C Forced-Zero Last-Tree & k-Leaf Multi-Target QROM Bound",
+      "statementSummary": "Proves QROM few-time unforgeability and PoW grinding loss for FORS+C ((k=24, a=10) and C13 (k=8, a=16, z=16)), bounding the probability that q_H ket-queries and q_S classical signatures cover all k target leaves plus z forced-zero grinding bits.",
+      "leanTarget": {
+        "modulePath": "lean/ForsPlusCQromBound.lean",
+        "topTheorem": "Wave3.Qrom.forsPlusC_multiTarget_bound"
+      },
+      "dependsOn": [
+        "W3C.KetQueryRecordingInvariance",
+        "W3C.ZhandryMultiTargetSearchBound"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.MerkleSubtreeExtractorQrom",
+      "kind": "lemma",
+      "title": "Single-Tree XMSS Merkle Authentication QROM Witness Extractor",
+      "statementSummary": "Extracts either a compressed-database tweakable-hash second preimage on an internal Merkle node or a WOTS+C chain-inversion witness from any valid authentication path diverging from the honest XMSS tree.",
+      "leanTarget": {
+        "modulePath": "lean/MerkleExtractorQrom.lean",
+        "topTheorem": "Wave3.Qrom.merkleSubtree_qrom_extract"
+      },
+      "dependsOn": [
+        "W3C.OneWayToHidingBridge",
+        "W3C.WotsPlusCChainInversionBound"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.HypertreeQromHybridReduction",
+      "kind": "lemma",
+      "title": "Multi-Layer Hypertree QROM Hybrid Reduction (No Rewinding Blowup)",
+      "statementSummary": "Composes d-layer XMSS hypertree authentication with FORS+C leaf binding via compressed-database inspection rather than classical rewinding, preserving linear reduction tightness across hypertree layers.",
+      "leanTarget": {
+        "modulePath": "lean/HypertreeQromHybrid.lean",
+        "topTheorem": "Wave3.Qrom.hypertree_hybrid_reduction"
+      },
+      "dependsOn": [
+        "W3C.OneWayToHidingBridge",
+        "W3C.WotsPlusCChainInversionBound",
+        "W3C.ForsPlusCMultiTargetBound"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.LeanXmss458106QromEufCma",
+      "kind": "lemma",
+      "title": "leanXMSS (4, 58, 106) Stateful QROM EUF-CMA Security Theorem",
+      "statementSummary": "Establishes concrete QROM EUF-CMA unforgeability for EthLib's leanXMSS (w=4, v=58, T=106, lifetime 2^32) against adversaries making q_H quantum random-oracle queries and q_S <= 2^32 synchronized slot signing queries.",
+      "leanTarget": {
+        "modulePath": "lean/LeanXmssQromEufCma.lean",
+        "topTheorem": "Wave3.Qrom.leanXmss_4_58_106_qrom_euf_cma"
+      },
+      "dependsOn": [
+        "W3C.PrfKetIndistinguishability",
+        "W3C.MerkleSubtreeExtractorQrom"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.LeanSphincs464128QromSufCma",
+      "kind": "lemma",
+      "title": "leanSPHINCS (4, 64, 128) Stateless QROM SUF-CMA Security Theorem",
+      "statementSummary": "Proves concrete stateless QROM SUF-CMA security (with unique signature randomness binding) for EthLib.Cryptography.Sphincs (w=4, 64 chains, T=128) at >=128-bit quantum query security.",
+      "leanTarget": {
+        "modulePath": "lean/LeanSphincsQromSufCma.lean",
+        "topTheorem": "Wave3.Qrom.leanSphincs_4_64_128_qrom_suf_cma"
+      },
+      "dependsOn": [
+        "W3C.PrfKetIndistinguishability",
+        "W3C.HypertreeQromHybridReduction"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.SphincsMinusC13QromSufCma",
+      "kind": "lemma",
+      "title": "SPHINCS- C13 (w=8, v=43, k=8, a=16, z=16) Stateless QROM SUF-CMA Theorem",
+      "statementSummary": "Proves concrete stateless QROM SUF-CMA security for Ethereum's compact in-EVM SPHINCS- C13 parameter set, accounting for 16-bit WOTS+C + 16-bit FORS+C grinding against Grover search.",
+      "leanTarget": {
+        "modulePath": "lean/SphincsMinusC13QromSufCma.lean",
+        "topTheorem": "Wave3.Qrom.sphincsMinus_c13_qrom_suf_cma"
+      },
+      "dependsOn": [
+        "W3C.PrfKetIndistinguishability",
+        "W3C.HypertreeQromHybridReduction"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.Eip8288BatchQromComposition",
+      "kind": "evm-refinement",
+      "title": "EIP-8288 Multi-Signer DepClaim96 Batch QROM Composition",
+      "statementSummary": "Proves multi-key QROM non-malleability and batch soundness when B mixed leanXMSS / leanSPHINCS / SPHINCS- C13 authorizations are aggregated into an EIP-8288 depsHash commitment and verified via Keccak Fiat-Shamir WHIR transcripts.",
+      "leanTarget": {
+        "modulePath": "lean/Eip8288BatchQrom.lean",
+        "topTheorem": "Wave3.Qrom.eip8288_batch_qrom_sound"
+      },
+      "dependsOn": [
+        "W3C.LeanXmss458106QromEufCma",
+        "W3C.LeanSphincs464128QromSufCma",
+        "W3C.SphincsMinusC13QromSufCma"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": null
+    },
+    {
+      "id": "W3C.SigBytesRecord_128BitQrom",
+      "kind": "synthesis-record",
+      "title": "Quantitative Signature-Size Frontier: >=128-Bit QROM SUF-CMA (< 3,000 Bytes)",
+      "statementSummary": "Quantitative synthesis ratchet minimizing stateless hash-based signature byte size with a machine-checked >=128-bit QROM SUF-CMA proof over EthLib + QuantumFoundations, starting from the 3,704-byte SPHINCS- C13 baseline toward <=2,976 bytes.",
+      "leanTarget": {
+        "modulePath": "lean/QromSigBytesRecord.lean",
+        "topTheorem": "Wave3.Qrom.qrom_suf_cma_sigBytes_bound"
+      },
+      "dependsOn": [
+        "W3C.SphincsMinusC13QromSufCma",
+        "W3C.Eip8288BatchQromComposition"
+      ],
+      "status": "pending",
+      "claim": null,
+      "settlement": null,
+      "decomposition": null,
+      "ratchet": {
+        "metric": "sig_bytes",
+        "direction": "minimize",
+        "baselineValue": 3704,
+        "targetThreshold": 2976,
+        "currentBest": null,
+        "history": [],
+        "open": true
+      }
+    }
+  ]
+}

@@ -150,3 +150,15 @@ test('the Pages workflow publishes ethpq.org after pnp.fun, with a pinned action
   assert.doesNotMatch(yaml, /^\s+[A-Z_]+: \$\{\{ secrets\.ETHPQ_DEPLOY_KEY \}\}/m);
   for (const [, ref] of yaml.matchAll(/uses: [\w\/-]+@(\S+)/g)) assert.match(ref, /^[a-f0-9]{40}$/);
 });
+
+test('a claim is bound to its track deployment, never to the site the page is served from', () => {
+  // ethpq.org is a second front door. Claims signed in the pnp.fun app must keep the domain of the
+  // track's deployed contract, so nothing here may take it from the page's own address.
+  const wallet = fs.readFileSync('public/open/wallet-submission.mjs', 'utf8');
+  assert.match(wallet, /domain:deployment\.origin/);
+  assert.doesNotMatch(wallet, /domain:\s*(globalThis\.)?location\./);
+  for (const file of ['initiative-page.mjs', 'initiative-live.mjs', 'initiative-origin.mjs']) {
+    const source = fs.readFileSync(path.join('public/open', file), 'utf8');
+    assert.doesNotMatch(source, /validateClaim|signTypedData|personal_sign|wallet-submission/, file);
+  }
+});
