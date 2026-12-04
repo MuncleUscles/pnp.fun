@@ -12,6 +12,7 @@ followInitiativeActivity(trackReads);
 import {progressMarkup} from './initiative-progress.mjs';
 import {siteUrl, siteLinks} from './initiative-origin.mjs';
 import {agentPrompt, agentTracks, platformGuide} from './agent-guide.mjs';
+import {setAgentAppLinks} from './agent-apps.mjs';
 
 const pqSelect = document.getElementById('pq-agent-track');
 const pqText = document.getElementById('pq-agent-instructions');
@@ -23,6 +24,7 @@ if (pqSelect && pqText) {
     const id = pqSelect.value;
     const track = agentTracks.find(item => item.id === id);
     pqText.value = id === 'ethereum-pq' ? agentPrompt('ethereum-pq') : agentPrompt(track);
+    setAgentAppLinks(pqText.closest('.agent-card'), pqText.value);
     if (pqGuide) pqGuide.href = track?.guide ?? platformGuide;
     if (pqStatus) pqStatus.textContent = '';
   });
@@ -31,7 +33,7 @@ if (pqCopy && pqText) {
   pqCopy.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(pqText.value);
-      if (pqStatus) pqStatus.textContent = 'Copied. Paste the instructions into Codex, Claude Code, or Gemini CLI.';
+      if (pqStatus) pqStatus.textContent = 'Copied. Paste the instructions into your agent.';
     } catch {
       pqText.focus();
       pqText.select();

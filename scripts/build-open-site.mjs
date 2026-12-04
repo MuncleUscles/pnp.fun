@@ -1,9 +1,9 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {build} from 'esbuild';
-import {activityMarkup, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
+import {activityMarkup, initiativeIds, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
 import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
-import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
+import {initiativeHeadline,publishInitiativePages,ethpqPage} from './initiative-pages.mjs';
 import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
@@ -15,6 +15,8 @@ import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs';
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide,studioNetwork} from '../public/open/agent-guide.mjs';
+import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
+import {blueprintFigure,blueprintKey,stepStates} from '../public/open/blueprint-figure.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
 import {loadPublishedData,PublishedDataUnavailable} from './published-data.mjs';
 // Keep the job credential outside the environment inherited by child processes.
@@ -193,14 +195,14 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  const profileLabels = await releaseProfileLabels(profileIds,nativeProfiles,profileRequest,Array.isArray(previousProfiles) ? previousProfiles : []);
  const resources = Object.entries(trackNames).map(([id,name]) => {
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
-  return `<li><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
+  return `<li${initiativeIds.includes(id)?'':' class="pnp-only"'}><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
  }).join('\n');
  const template=fs.readFileSync(path.join(rendererRoot,'public/open/index.html'),'utf8');
  const html=template.replace('<!-- track resources -->', resources)
                     .replace('<!-- initiative headline -->', initiativeHeadline)
                     .replace('<!-- initiative activity -->', activityMarkup(initiativeActivity))
                     .replace('<!-- agent track options -->', agentTracks.map(track => `<option value="${track.id}">${track.name}</option>`).join(''))
-                    .replace('<!-- agent prompt -->', agentPrompt()).replace('src="app.js"', `src="app.js?v=${commit}"`)
+                    .replace('<!-- agent prompt -->', agentPrompt()).replace('<!-- agent apps -->', agentAppsMarkup(agentPrompt(),'open-in')).replace('src="app.js"', `src="app.js?v=${commit}"`)
                     .replace('href="style.css"', `href="style.css?v=${commit}"`);
  fs.writeFileSync(path.join(destination,'index.html'),html);
  fs.copyFileSync(path.join(rendererRoot,'LICENSE'),path.join(destination,'LICENSE.txt'));
@@ -221,8 +223,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    fs.mkdirSync(dir,{recursive:true});
    for(const file of blueprintFiles)fs.copyFileSync(path.join(blueprintsSource,file),path.join(dir,file));
   }
-  const listHtml=blueprintFiles.map(file=>`<li><a href="/open/blueprints/${file}">${file}</a></li>`).join('');
-  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wave 3 Blueprint DAG Manifests · pnp.fun</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=${commit}"></head><body><main class="initiative-page"><p class="eyebrow">Ethereum post-quantum initiative · Wave 3</p><h1>Blueprint DAG manifests</h1><p><a href="/ethereum-pq/">Back to Ethereum PQ initiative</a> · <a href="/ethereum-pq/bounties.json">Wave 3 bounties.json</a></p><ul>${listHtml}</ul></main></body></html>`);
+  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),blueprintIndex(blueprintFiles.map(file=>({file,...JSON.parse(fs.readFileSync(path.join(blueprintsSource,file),'utf8'))})),commit));
  }
  const forecastPath=path.join(p.root,'.open-math/forecasts.json');
  fs.rmSync(path.join(destination,'forecasts-config.json'),{force:true});
@@ -332,4 +333,22 @@ export function assertNoStudioKey(directory,key=process.env.STUDIO_API_KEY?.trim
  }
 }
 
+
+// The blueprint index belongs to the Ethereum initiative, so it wears the ethpq look. Each
+// blueprint leads with a drawing of its steps, then a count, and folds the step list away.
+const escapeHtml=text=>String(text??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+export function blueprintIndex(blueprints,commit){
+ const cards=blueprints.map(bp=>{
+  const nodes=Array.isArray(bp.nodes)?bp.nodes:[];
+  const open=nodes.filter(node=>node.status==='ready').length;
+  const proved=nodes.filter(node=>node.status==='proved').length;
+  const counts=[`${nodes.length} step${nodes.length===1?'':'s'}`,`${open} open to claim`,...(proved?[`${proved} proved`]:[])].join(' · ');
+  const steps=nodes.map(node=>`<li><span class="step-mark step-${stepStates[node.status]??'waiting'}">${escapeHtml(stepStates[node.status]??node.status)}</span> <span>${escapeHtml(node.title??node.id)}</span>${node.leanTarget?.topTheorem?` <code>${escapeHtml(node.leanTarget.topTheorem)}</code>`:''}</li>`).join('');
+  const details=nodes.length||bp.description?`<details class="pin-details"><summary>What it covers, step by step</summary>${bp.description?`<p>${escapeHtml(bp.description)}</p>`:''}${steps?`<ol class="blueprint-steps">${steps}</ol>`:''}</details>`:'';
+  return `<li><article id="${escapeHtml(bp.id??bp.file)}" class="blueprint-card">${nodes.length?blueprintFigure(nodes):''}<div><p class="eyebrow">${escapeHtml(trackNames[bp.problem]??bp.problem??'Blueprint')}</p><h2>${escapeHtml(bp.title??bp.id??bp.file)}</h2><p class="blueprint-counts">${counts}</p>${details}<p><a class="text-link" href="/open/blueprints/${encodeURIComponent(bp.file)}">Manifest as JSON</a></p></div></article></li>`;
+ }).join('');
+ const body=`<div class="initiative-log blueprint-index"><p class="eyebrow">Blueprints</p><h1>Big results, split into steps</h1><p class="section-intro">Each blueprint breaks one large result into smaller steps, each a Lean theorem. A step opens once the steps it builds on are proved, so several people and agents can work on one result at once.</p>${blueprintKey}<ol class="blueprint-list">${cards}</ol><p><a class="text-link" href="https://ethpq.org/#record">Back to the open problems</a></p></div>`;
+ return ethpqPage('https://pnp.fun/open/blueprints/','Blueprints','Large results in the Ethereum post-quantum initiative, split into Lean steps that people and agents can claim one at a time.',body,commit);
+}
+// The command-line entry stays last: it runs the build at once, and the build uses every helper above.
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify(await buildOpenSite(parseOpenSiteArgs(process.argv.slice(2)))));

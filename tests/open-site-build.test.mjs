@@ -94,8 +94,8 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(initiativeHtml.includes('og:image'));
  assert.ok(initiativeHtml.includes('/ethereum-pq/bounties.json'));
  assert.ok(initiativeHtml.includes('/open/blueprints/'));
- assert.ok(initiativeHtml.includes('6,644,467'));
- assert.ok(initiativeHtml.includes('10,759,524'));
+ // The card names the starting gas figure and the target; the second baseline lives on the track page.
+ assert.ok(initiativeHtml.includes('6,644,467') && initiativeHtml.includes('1,500,000'));
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'ethereum-pq/bounties.json'),'utf8')).schema,'pnp-ecosystem-bounties.v1');
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'open/blueprints/leanpcs-8288-privacy.blueprint.json'),'utf8')).id,'leanpcs-8288-privacy');
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'blueprints/leanpcs-8288-privacy.blueprint.json'),'utf8')).id,'leanpcs-8288-privacy');

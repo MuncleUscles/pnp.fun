@@ -4,13 +4,15 @@ import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipati
 import deployments from './wallet-tracks.json' with {type:'json'};
 import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,initiativeScope,submissionTracks,trackNames,otherTrackContracts} from './problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide} from './agent-guide.mjs';
+import {setAgentAppLinks} from './agent-apps.mjs';
 import {initWalletSubmission} from './wallet-submission.mjs';
 initWalletSubmission();
 import {showAppeal,leaveAppeal} from './appeals.mjs';
 import {initForecasts} from './forecasts.mjs';
 import researchTasks from './ethereum-pq.json' with {type:'json'};
 import researchGoals from './research-goals.json' with {type:'json'};
-import {creditedRecords,goalBoardMarkup,boundsFigureMarkup} from './research-figures.mjs';
+import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark} from './research-figures.mjs';
+import bounties from './bounties.json' with {type:'json'};
 let forecastDesk;
 import {createClient} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
@@ -22,6 +24,11 @@ import {buildResearchView} from '../../src/open-research-view.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot,githubAccountsCoverage,githubAccountsSnapshotLabel,chooseGitHubAccountsView,GITHUB_ACCOUNTS_BYTE_LIMIT} from '../../src/github-accounts.mjs';
 import {collectFederationSnapshot,validateFederationSnapshot,federationCoverage,chooseFederationView,FEDERATION_BYTE_LIMIT} from '../../src/federation-snapshot.mjs';
 const $=id=>document.getElementById(id);
+// Away from pnp.fun (a preview, a fork's site) the initiative page is the copy this build wrote
+// beside the app, so links to it stay on the site being looked at.
+const ethpqHome = location.hostname === 'pnp.fun' ? 'https://ethpq.org/' : new URL('ethpq/', document.baseURI).pathname;
+if (ethpqHome !== 'https://ethpq.org/') for (const node of document.querySelectorAll('[href^="https://ethpq.org/"],[data-ethpq-href^="https://ethpq.org/"]'))
+ for (const name of ['href', 'data-ethpq-href']) if (node.getAttribute(name)?.startsWith('https://ethpq.org/')) node.setAttribute(name, node.getAttribute(name).replace('https://ethpq.org/', ethpqHome));
 const el=(tag,value,cls)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;if(cls)node.className=cls;return node;};
 const link=(label,href,cls)=>{const node=el('a',label,cls);node.href=href;return node;};
 const fmt=value=>BigInt(value).toLocaleString('en-US');
@@ -71,7 +78,7 @@ let contributionArchive = null, returnToFeed = null;
 const attempted = new Map();
 const secondaryAttribution=new Map(), refreshingAttribution=new Set();
 for(const picker of document.querySelectorAll('[data-track-options]')){
- if(picker.id==='filter-track')picker.add(new Option('Ethereum post-quantum initiative',initiativeScope));
+ if(picker.id==='filter-track'||picker.id==='ranking-track')picker.add(new Option('Ethereum post-quantum initiative',initiativeScope));
  for(const [id,name] of Object.entries(trackNames))picker.add(new Option(name,id));
 }
 const trackRepo=track=>'https://github.com/MuncleUscles/'+track;
@@ -182,17 +189,17 @@ function renderActivity(id, unavailable = false) {
  const value = raw ? season1TrackSummary(id, raw) : undefined;
  const s0Count = BigInt(value?.season0Count ?? 0);
  const label = value
-  ? (initiativeIds.includes(id) && value.count === '0' && s0Count > 0n
-     ? 'Season 1 open · ' + fmt(s0Count) + ' in Season 0 archive'
-     : activityLabel(value) + (s0Count > 0n ? ' · ' + fmt(s0Count) + ' Season 0 archived' : ''))
+  ? activityLabel(value)
   : data?.preview ? 'Local preview' : unavailable ? 'Activity unavailable' : 'Reading ledger…';
  const nodes = [...document.querySelectorAll('[data-activity]')].filter(node => node.dataset.activity === id);
  if (location.hash === '#/problems/' + id && Object.hasOwn(trackNames,id)) {
   renderTrackProgress(id,value);
   if (value) {
-   const date = el('time','Ledger checked ' + new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) + (s0Count > 0n ? ' · Season 1 view (' + fmt(s0Count) + ' Season 0 calibration records archived)' : ''));
+   const date = el('time','Ledger checked ' + new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
    date.dateTime=value.checkedAt;
    $('track-status').replaceChildren(date);
+   // The one place a track page mentions its pre-launch records: last, in small print.
+   if (s0Count > 0n) $('track-status').append(link('Season 0 archive: ' + fmt(s0Count) + ' pre-launch ' + (s0Count === 1n ? 'record' : 'records'), '#/contributions?track=' + id + '&season=0', 'archive-link'));
   } else $('track-status').textContent=label;
  }
  for (const node of nodes) {
@@ -218,7 +225,7 @@ function renderVisibleTrackRanks() {
  }
  const status = $('track-rank-state');
  status.hidden = ranked.rows.length > 0;
- status.textContent = ranked.missing.length ? 'Waiting for matching research and credit totals.' : (initiativeIds.includes(track) ? 'Season 1 starts fresh at zero; the first credited Season 1 result opens this leaderboard.' : 'The first credited contribution will open the leaderboard.');
+ status.textContent = ranked.missing.length ? 'Waiting for matching research and credit totals.' : 'The first credited contribution will open the leaderboard.';
  $('track-rank-all').href = '#/leaderboard?track=' + track;
 }
 function renderTrackProgress(track, value) {
@@ -234,7 +241,7 @@ function renderTrackProgress(track, value) {
  totals.replaceChildren(); totals.hidden=!metrics.length;
  for (const metric of metrics) {
   const pair=el('div');
-  pair.append(el('dt',(initiativeIds.includes(track) && metric.label.startsWith('submission') ? 'Season 1 ' + metric.label : metric.label)),el('dd',fmt(metric.value)+(metric.lowerBound?'+':'')));
+  pair.append(el('dt',metric.label),el('dd',fmt(metric.value)+(metric.lowerBound?'+':'')));
   totals.append(pair);
  }
  renderVisibleTrackRanks();
@@ -247,7 +254,7 @@ function renderTrackProgress(track, value) {
  feature.replaceChildren();
  if (proof) {
   const heading = el('h2', proof.title);
-  feature.append(el('p', initiativeIds.includes(track) ? 'Season 1 anchor · Proved in Lean' : 'Proved in Lean','eyebrow'),heading);
+  feature.append(el('p','Proved in Lean','eyebrow'),heading);
   feature.append(link('Read the proof and review',detailPath(track,proof.id),'text-link'));
  }
  recent.replaceChildren();
@@ -264,22 +271,7 @@ function renderTrackProgress(track, value) {
   item.append(meta,title,badge(row));
   recent.append(item);
  }
- const s0Count = BigInt(value?.season0Count ?? 0);
- if (!rows.length && value?.count === '0') {
-  recent.append(el('li', initiativeIds.includes(track) ? 'Season 1 is open — be the first to submit a result for this track.' : 'Be the first to submit a result for this track.','empty'));
- }
- if (s0Count > 0n) {
-  const archiveItem = el('li', undefined, 'season0-archive-item');
-  const details = el('details', undefined, 'disclosure');
-  details.append(el('summary', 'Season 0 calibration archive (' + fmt(s0Count) + ' pre-launch ' + (s0Count === 1n ? 'record' : 'records') + ' preserved)'));
-  const box = el('div');
-  const desc = el('p', 'Pre-launch calibration submissions remain permanently recorded on chain and excluded from Season 1 standings. ');
-  desc.append(link('Open the Season 0 archive →', '#/contributions?track=' + track + '&season=0', 'text-link'));
-  box.append(desc);
-  details.append(box);
-  archiveItem.append(details);
-  recent.append(archiveItem);
- }
+ if (!rows.length && value?.count === '0') recent.append(el('li','Be the first to submit a result for this track.','empty'));
 }
 function loadActivity(id, force = false) {
  const previous = attempted.get(id);
@@ -302,6 +294,7 @@ function selectAgentTrack(id, task) {
  $('agent-track').value = pq ? initiativeScope : (track?.id ?? '');
  $('agent-instructions').value = agentPrompt(pq ? initiativeScope : track) + (task ? '\n\nStart with this question: ' + task.join('. ') : '');
  $('guide').href = track?.guide ?? platformGuide;
+ setAgentAppLinks($('agent-view'), $('agent-instructions').value);
  $('copy-status').textContent = '';
 }
 $('agent-track').addEventListener('change', event => {
@@ -309,14 +302,49 @@ $('agent-track').addEventListener('change', event => {
  selectAgentTrack(id);
  if (location.hash.startsWith('#/agent')) location.hash = id ? '/agent/' + id : '/agent';
 });
+// ethpq.org's links land here. A route about one of its tracks, or about all four, wears its look:
+// decided from the route alone, so a reload or a shared link looks the same. Returns the track or scope.
+function initiativeRoute(path){
+ const [name,query]=path.split('?'),[,section,id]=name.split('/'),track=new URLSearchParams(query).get('track');
+ const ours=value=>value===initiativeScope||initiativeIds.includes(value)?value:null;
+ if(section==='problems'||section==='contributions'&&id)return initiativeIds.includes(id)?id:null;
+ if(section==='agent'&&id)return ours(id);
+ return ['contributions','leaderboard','submit','how-it-works'].includes(section)&&!id?ours(track):null;
+}
+// Links marked data-ethpq-href point back into the initiative while its look is on.
+function applySiteTheme(initiative){
+ document.documentElement.classList.toggle('theme-ethpq',Boolean(initiative));
+ for(const node of document.querySelectorAll('[data-ethpq-href],[data-ethpq-label]')){
+  node.dataset.pnpLabel??=node.textContent;
+  node.textContent=initiative?node.dataset.ethpqLabel??node.dataset.pnpLabel:node.dataset.pnpLabel;
+  if(!node.dataset.ethpqHref)continue;
+  node.dataset.pnpHref??=node.getAttribute('href');
+  node.setAttribute('href',initiative?node.dataset.ethpqHref:node.dataset.pnpHref);
+ }
+ // Under the ethpq look the track pickers offer the initiative and its four tracks only.
+ for(const id of ['filter-track','ranking-track'])for(const option of $(id).options){
+  if(option.value===initiativeScope)option.text=initiative?'All four tracks':'Ethereum post-quantum initiative';
+  else option.hidden=option.disabled=Boolean(initiative)&&!initiativeIds.includes(option.value);
+ }
+ for(const [option,plain,pq] of [[0,'Season 1 (current)','Current'],[1,'Season 0 archive (pre-launch)','Season 0 archive'],[2,'All seasons','Both']])$('filter-season').options[option].text=initiative?pq:plain;
+}
+// The initiative's tracks share its illustration, and their question lists drop the internal wave labels.
+function initiativeTrackPage(){
+ const art=$('track-monkey');
+ art.removeAttribute('srcset');art.src='assets/ethpq-hero.webp';
+ art.alt='A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him.';
+ for(const summary of document.querySelectorAll('#track-questions summary'))summary.textContent=summary.textContent.replace(/^\[(?:Wave [^·\]]*·\s*)?([^\]]*)\]\s*/,(_,label)=>label==='Archive'?'Solved: ':label+': ');
+}
 function route(){
  const path=location.hash.slice(1)||'/';
  const agentRoute = path === '/agent' || path.startsWith('/agent/');
  const scope = submissionsScope(path);
  const rankingRoute = path.split('?')[0] === '/leaderboard';
  const rankTrack = rankingRoute ? new URLSearchParams(path.split('?')[1]).get('track') : null;
- if (rankingRoute && lastAgentRoute !== path) $('ranking-track').value = Object.hasOwn(trackNames,rankTrack) ? rankTrack : 'all';
- const name = agentRoute ? '/agent' : scope !== null ? '/contributions' : rankingRoute ? '/leaderboard' : path;
+ if (rankingRoute && lastAgentRoute !== path) $('ranking-track').value = Object.hasOwn(trackNames,rankTrack) || rankTrack === initiativeScope ? rankTrack : 'all';
+ const name = agentRoute ? '/agent' : scope !== null ? '/contributions' : rankingRoute ? '/leaderboard' : path.split('?')[0];
+ const initiative = initiativeRoute(path);
+ applySiteTheme(initiative);
  if (scope !== null && lastAgentRoute !== path) {
   const params = new URLSearchParams(path.split('?')[1]);
   $('filter-track').value = scope;
@@ -337,17 +365,15 @@ function route(){
  const seasonMode = pqScoped || scope === 'all' ? ($('filter-season')?.value ?? '1') : 'all';
  const scopeLabel = scopedFeed ? (scope === initiativeScope ? 'Ethereum post-quantum' : trackNames[scope]) : '';
  $('feed-heading').textContent = scopedFeed
-  ? (seasonMode === '0' ? 'Season 0 calibration archive' : pqScoped && seasonMode === '1' ? scopeLabel + ' · Season 1' : scopeLabel + ' submissions')
+  ? (seasonMode === '0' ? 'Season 0 calibration archive' : scopeLabel + ' submissions')
   : (seasonMode === '0' ? 'Season 0 calibration archive' : 'Work in the open.');
  const intro = $('feed-intro');
  if (seasonMode === '0') {
   intro.replaceChildren(
-   el('span', 'Pre-launch calibration submissions (before 3 Dec 2026, 18:00 UTC) — permanently verified on chain and excluded from Season 1 standings. '),
-   link('Switch to Season 1 →', '#/contributions?track=' + (pqScoped ? scope : 'ethereum-pq') + '&season=1', 'text-link'),
-   el('span', ' · '),
-   link('Ethereum initiative', '/ethereum-pq/', 'text-link')
+   el('span', 'Calibration runs from before 3 Dec 2026, 18:00 UTC. They stay on chain and earn no standing. '),
+   link('Back to current submissions', '#/contributions?track=' + (pqScoped ? scope : 'ethereum-pq'), 'text-link')
   );
- } else if (scope === initiativeScope) intro.replaceChildren(link('Back to the Ethereum initiative','/ethereum-pq/'));
+ } else if (scope === initiativeScope) intro.textContent = 'Every result sent to the four tracks, with its decision and credit.';
  else if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
  else intro.textContent = 'Follow submissions, decisions and earned credit across the research tracks.';
  if (lastAgentRoute !== path && (agentRoute || name === '/')) {
@@ -371,13 +397,14 @@ function route(){
  const directory=name==='/problems';
  const isAppeal=name==='/appeals'||name.startsWith('/appeals/');
  if(isAppeal)showAppeal(name.slice('/appeals/'.length));else leaveAppeal();
- $('header-agent').href = agentTracks.some(item => item.id === trackId) ? '#/agent/' + trackId : '#/agent';
+ $('header-agent').href = initiative ? '#/agent/' + initiative : agentTracks.some(item => item.id === trackId) ? '#/agent/' + trackId : '#/agent';
  const isDetail=name.startsWith('/contributions/'),views=isAppeal?['appeals']:track?['track']:isDetail?['detail']:(viewMap[name]||viewMap['/']);
  document.querySelectorAll('.view').forEach(node=>node.hidden=!views.includes(node.id.replace('-view',''))||(node.id==='federation-view'&&!data?.federation));
- document.querySelectorAll('.masthead nav a').forEach(node=>{if(node.getAttribute('href')==='#'+name || (name.startsWith('/problems/') && node.getAttribute('href')==='#/problems'))node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');});
+ document.querySelectorAll('.masthead nav a').forEach(node=>{if(node.getAttribute('href').split('?')[0]==='#'+name || (name.startsWith('/problems/') && node.getAttribute('href')==='#/problems'))node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');});
  $('pnp-ledger-view').hidden = name!=='/problems/p-vs-np';
  if (track) {
   showProblemTrack(trackId, track);
+  if (initiative) initiativeTrackPage();
   loadActivity(trackId);
  } else if (trackId === 'p-vs-np') {
   renderActivity(trackId, currentView?.mode === 'unavailable');
@@ -389,8 +416,10 @@ function route(){
  if(views.includes('research'))renderFeed();
  if(rankingRoute && data)renderLeaderboard();
  if(views.includes('graph')&&data)renderGraph();
+ // Under the ethpq look a tab is named as the header names its page.
+ const ethpqNames={'/leaderboard':'Leaderboard','/contributions':'Submissions','/how-it-works':'How it works'};
  const names={'/submit':'Submit from your wallet','/':'The open research protocol','/problems':'Research','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Forecast results','/how-it-works':'How the protocol works','/agent':'Send your agent'};
- document.title='pnp.fun — '+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||(scopedFeed && $('feed-heading').textContent)||names[name]||names['/']));
+ document.title=(initiative?'ethpq — ':'pnp.fun — ')+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||(scopedFeed && $('feed-heading').textContent)||(initiative&&ethpqNames[name]||names[name])||names['/']));
 }
 const menuToggle=document.querySelector('.menu-toggle');
 const mainNavigation=document.getElementById('main-navigation');
@@ -417,11 +446,17 @@ function recordRow(c){
  const title=el('h3');title.append(link(c.title,detailUrl(c.id,c.track)));body.append(title,el('p',c.claim.length>210?c.claim.slice(0,207)+'…':c.claim));
  const meta=el('div',undefined,'record-meta');meta.append(el('span',c.evidenceLabel),el('span',c.researchDirection),contributorLink(c.githubAuthorId));body.append(meta);
  points.append(el('strong',fmt(c.authorPoints)),el('span',archived?'Season 0 archive points':'original author points'),link('PR #'+c.pr,prUrl));
- if(archived)points.append(el('span','Preserved on chain · excluded from Season 1 standings','attribution-note'));
+ if(archived)points.append(el('span','Preserved on chain · excluded from current standings','attribution-note'));
  else if(snapshotFor(c.track)&&c.status==='credited'){const a=currentAttribution(c.id,c.track),localAllocation=a?.initial_allocations.find(row=>row.subject==='contributor');points.append(el('span',a?`${fmt(localAllocation?.points||'0')} currently attributed to local contributor`:'Current attribution not loaded','attribution-note'));}
  row.append(state,body,points);return row;
 }
 
+// The home page's record leads with what is open, as ethpq.org does, then what is settled.
+$('open-board').innerHTML = openBoardMarkup(bounties);
+{
+ const settled = researchGoals.tracks.flatMap(track => track.goals).filter(goal => goal.state !== 'open').length;
+ $('settled-heading').innerHTML = solvedMark + 'Solved: ' + settled + (settled === 1 ? ' problem' : ' problems');
+}
 // The goal board and bounds figure link to ledger records as the feeds arrive.
 let figureRecords = -1;
 function renderResearchFigures(rows) {
@@ -451,7 +486,8 @@ function renderResearchHighlights(rows, covered) {
 for (const track of researchTasks) {
  const [title] = track.tasks[0];
  const item = el('li');
- item.append(el('span', track.name, 'eyebrow'), link(title, '#/agent/' + track.id + '?' + new URLSearchParams({task:title})));
+ // The bracketed prefix is the track's internal label; the link still carries the whole title so the agent page finds the task.
+ item.append(el('span', track.name, 'eyebrow'), link(title.replace(/^\[[^\]]*\]\s*/, ''), '#/agent/' + track.id + '?' + new URLSearchParams({task:title})));
  $('next-proof-tasks').append(item);
 }
 
@@ -513,14 +549,10 @@ function renderFeed(){
  const page = contributionPage(rows,requested);
  const archiveNotice = (() => {
   if (!pqFilterActive) return [];
-  if (season === '0') {
-   const box = el('p', undefined, 'season-switch-note');
-   box.append(el('strong', 'Viewing Season 0 calibration archive'), el('span', ' — pre-launch submissions preserved permanently on chain and excluded from Season 1 standings. '), link('View current Season 1 submissions →', '#/contributions?track=' + (selected === 'all' ? 'ethereum-pq' : selected) + '&season=1', 'text-link'));
-   return [box];
-  }
+  // The heading and intro already say when the archive is shown. Otherwise one small link, after the list.
   if (season === '1' && totalS0InTracks > 0 && (selected === initiativeScope || initiativeIds.includes(selected))) {
-   const box = el('p', undefined, 'season-switch-note');
-   box.append(el('strong', 'Viewing Season 1 (current)'), el('span', ' — ' + totalS0InTracks + ' pre-launch calibration ' + (totalS0InTracks === 1 ? 'record is' : 'records are') + ' tucked in the '), link('Season 0 archive →', '#/contributions?track=post-quantum-signatures&season=0', 'text-link'));
+   const box = el('p', undefined, 'fine archive-note');
+   box.append(link('Season 0 archive: ' + totalS0InTracks + ' pre-launch ' + (totalS0InTracks === 1 ? 'record' : 'records'), '#/contributions?track=' + selected + '&season=0', 'archive-link'));
    return [box];
   }
   return [];
@@ -528,7 +560,7 @@ function renderFeed(){
  const count = trackSummaries.reduce((n,value)=>n+BigInt(value.count),0n);
  const known = trackSummaries.reduce((n,value)=>n+value.rows.length,0);
  const partial = BigInt(known) < count || trackSummaries.length < tracks.length;
- $('contributions').replaceChildren(...archiveNotice, ...(page.items.length ? page.items.map(recordRow) : [el('p',loaded ? (season === '0' ? (partial ? 'No Season 0 archive records in the loaded slice — load earlier records above.' : 'No pre-launch Season 0 archive records on this track.') : selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]));
+ $('contributions').replaceChildren(...(page.items.length ? page.items.map(recordRow) : [el('p',loaded ? (season === '0' ? (partial ? 'No Season 0 archive records in the loaded slice — load earlier records above.' : 'No pre-launch Season 0 archive records on this track.') : selectedValue?.count === '0' ? 'This track has no registered submissions yet.' : 'No matching contributions in the loaded records.') : 'Waiting for research records.','empty')]), ...archiveNotice);
  $('feed-pages').hidden = page.pages < 2;
  $('page-position').textContent = 'Page '+page.number+' of '+page.pages;
  for (const [id,number] of [['previous-page',page.number-1],['next-page',page.number+1]]) {
@@ -557,7 +589,7 @@ function renderDetail(id,track){
  const columns=el('div',undefined,'detail-grid'),left=el('div'),right=el('aside');
  const decision=block('The decision',c.reason);left.append(decision);
  if(c.status==='expired'&&!hasVerdict)decision.append(el('p','Closed without an agreed merit verdict or points. Withdrawal does not turn an undetermined consensus outcome into rejection or acceptance. A finalized undetermined review can be retried from the original wallet while the signed claim is current.'));
- if(c.formalStatement){const statement=block('The exact submitted statement');statement.append(el('pre',c.formalStatement),el('p','Lean verification covers this statement and its definitions. Its scope is the statement shown here.'));left.append(statement);}
+ if(c.formalStatement){const statement=block('The exact submitted statement');statement.classList.add('statement-block');statement.append(el('pre',c.formalStatement),el('p','Lean verification covers this statement and its definitions. Its scope is the statement shown here.'));left.append(statement);}
  for(const [key,title] of [['novelty','Claimed novelty'],['attribution','Prior work & attribution'],['limitations','Stated limitations']])if(c.context[key])left.append(block(title,c.context[key]));
  const connections=block('Research connections');
  const edges=graph.edges.filter(edge=>edge.source===id||edge.target===id);
@@ -566,7 +598,7 @@ function renderDetail(id,track){
  for(const edge of edges){const other=edge.source===id?edge.target:edge.source,otherNode=graph.nodes.find(n=>n.id===other),p=el('p',edge.source===id?'Builds on: ':'Used by: ');p.append(link(otherNode?.title||other,detailUrl(other,track)),el('span',` · ${edge.kind==='verified'?'verified direct proof use':'declared reference'}`));if(BigInt(edge.settledPoints)>0n)p.append(el('span',` · ${fmt(edge.settledPoints)} points to earlier work`));connections.append(p);}
  left.append(connections);
  const award=block('The point record');award.append(el('p',fmt(c.authorPoints)+(archived?' Season 0 archive points':' original author points'),'detail-score'));
- if(archived)award.append(el('p','Submitted before Season 1 launch (3 Dec 2026, 18:00 UTC). Preserved permanently in the Season 0 calibration archive and excluded from Season 1 standings.'));
+ if(archived)award.append(el('p','Submitted before launch (3 Dec 2026, 18:00 UTC). Preserved permanently in the Season 0 calibration archive and excluded from current standings.'));
  award.append(el('p',c.awardBudget===null?'No settled award budget.':`${fmt(c.awardBudget)} points in the fixed result budget. ${fmt(c.returnedPoints)} unused reserved points returned to the author, already included above. ${fmt(c.settledImpactPoints)} allocated to earlier work. ${fmt(c.reservePoints)} remain reserved.`));
  if(impactReason)award.append(el('p',impactReason));right.append(award);
  if(data?.federation){award.append(el('p','This is the original award record. Later attribution corrections preserve its fixed pool and keep their own public history.'));right.append(attributionBlock(c.id,track));}
@@ -741,7 +773,7 @@ function renderFederation(){
  $('federation-corrections').replaceChildren(...(corrected.length?corrected.map(row=>{const box=attributionBlock(row.record.evidence.id,track);box.prepend(link(row.record.evidence.id,detailUrl(row.record.evidence.id,track)));return box;}):[el('p','No corrected contributions in the loaded local page. Earlier corrections may lie outside this page.','empty')]));
 }
 function renderFederationLeaderboard(){
- const selected=$('ranking-track').value,tracks=selected==='all'?Object.keys(trackNames):[selected];
+ const selected=$('ranking-track').value,tracks=submissionTracks(selected);
  const scopes=tracks.map(scopeForStandings);
  const {rows,missing}=trackStandings(scopes),tbody=$('leaderboard');
  tbody.replaceChildren();
@@ -754,12 +786,11 @@ function renderFederationLeaderboard(){
  if(!rows.length){
   const emptyLabel = missing.length
    ? 'Waiting for complete, matching account and contribution totals for '+missing.map(id=>trackNames[id]).join(', ')+'.'
-   : (initiativeIds.includes(selected) ? 'Season 1 starts fresh at zero; pre-launch calibration runs are preserved in the Season 0 archive.' : 'No points have been awarded on the selected ledgers.');
+   : 'No points have been awarded on the selected ledgers.';
   const tr=el('tr'),td=el('td',emptyLabel);
   td.colSpan=6;tr.append(td);tbody.append(tr);
  }
- const season1Note = tracks.some(t => initiativeIds.includes(t)) ? ' (Ethereum post-quantum tracks reflect Season 1 standings; Season 0 calibration runs archived)' : '';
- $('ranking-status').textContent=missing.length?(selected==='all'?'Combined ranks appear when all track ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ') + season1Note;
+ $('ranking-status').textContent=missing.length?(selected==='all'||selected===initiativeScope?'Combined ranks appear when all track ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ');
  $('reserve-status').textContent=missing.length?'':fmt(scopes.reduce((sum,{attribution})=>sum+BigInt(attribution.state.total_reserved_points),0n))+' points reserved for earlier work in this selection.';
 }
 function renderLeaderboard(){

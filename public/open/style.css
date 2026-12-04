@@ -129,6 +129,16 @@
 .agent-card label[for="agent-track"],.agent-card label[for="pq-agent-track"]{display:block;margin-bottom:.5rem;font-weight:700}
 .agent-card select{width:100%;min-height:44px;background:var(--paper);color:var(--ink);border:1px solid currentColor;padding:.5rem;font:inherit}
 .agent-card #copy-status:empty,.agent-card #pq-copy-status:empty{display:none}
+/* Open in an agent app: outlined like the select, so the rust Copy button stays the one primary action. */
+.agent-card .open-in{margin:0 0 1.5rem}
+.agent-card .open-in-label{margin:0 0 .5rem;font-weight:700}
+/* Each button is as wide as its name and the row wraps, so no name is cut or pushed out of its box in a narrow card. */
+.agent-card .open-in-apps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem}
+.agent-card .open-in-app{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;padding:.5rem .95rem;border:1px solid currentColor;color:var(--ink);font-weight:600;font-size:.9375rem;line-height:1.2;white-space:nowrap;text-decoration:none;transition:background-color .12s,color .12s}
+.agent-card .open-in-app:hover{background:var(--ink);color:var(--paper)}
+.agent-card .open-in-app:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.agent-card .open-in-note{margin:.6rem 0 0;min-height:0;font-size:.8125rem}
+@media(prefers-reduced-motion:reduce){.agent-card .open-in-app{transition:none}}
 .initiative-agent{border-top:1px solid #625a4a;padding-top:clamp(2rem,4.5vw,3.5rem);gap:clamp(1.75rem,4.5vw,4.5rem)}
 .initiative-agent h2{font-size:clamp(2rem,3.8vw,3.2rem);margin-bottom:1.1rem}
 .initiative-agent>div>p:not(.eyebrow){max-width:48ch}
@@ -231,11 +241,11 @@
 .initiative-hero{display:grid;grid-template-columns: minmax(0,1.65fr) minmax(0,1fr);align-items:center;gap:2vw}.initiative-hero img,.initiative-promo img{display:block;width:100%;height:auto}.initiative-hero img{mix-blend-mode:lighten;-webkit-mask-image:linear-gradient(to bottom,transparent,black 4%,black 94%,transparent),linear-gradient(to right,transparent,black 4%,black 96%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(to bottom,transparent,black 4%,black 94%,transparent),linear-gradient(to right,transparent,black 4%,black 96%,transparent);mask-composite:intersect}.initiative-hero p.section-intro{max-width:46rem}.initiative-hero .button{margin-top:.65rem}.initiative-tracks article,.initiative-brief>div{min-width:0}.initiative-tracks h3{margin:.45rem 0}.initiative-tracks{grid-template-columns:repeat(2,minmax(0,1fr))}.initiative-tracks .eyebrow{font-size:.77rem}.initiative-tracks .text-link{display:inline-block;margin-top:.7rem}.initiative-brief{display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,6vw,5rem);border-top:1px solid #625a4a;padding-top:1.3rem}.initiative-promo{display:grid;grid-template-columns:minmax(0,1fr) clamp(6.5rem,15vw,12rem);align-items:center;gap:1rem;margin-top:2rem;padding:clamp(1rem,3.5vw,2.4rem);background:#efd7ad;color:#28251f;border-top:4px solid #c65025}.initiative-promo h3{font-size:clamp(1.85rem,4vw,3.5rem);line-height:1.05;margin:.35rem 0}.initiative-promo p{margin:.5rem 0}.initiative-promo .eyebrow{color:#793116}.initiative-promo a{color:inherit}.initiative-back{margin-inline-start:.85rem}.initiative-log{max-width:48rem}.initiative-log article{border-top:1px solid #625a4a;padding-block:1.5rem}.initiative-log h2{font-size:1.8rem;margin:.5rem 0}
 @media(max-width:700px){.initiative-hero,.initiative-tracks,.initiative-brief{grid-template-columns:1fr}.initiative-hero img{width:min(65%,15rem);margin:.5rem auto 0}.initiative-header nav{font-size:.87rem}.initiative-promo{grid-template-columns:minmax(0,1fr) 5rem}.initiative-back{display:block;margin:.75rem 0}.initiative-page section{margin-top:2.5rem}}
 
-.initiative-hero > div, .initiative-promo > div:first-child {
+.initiative-hero > div, .initiative-promo > div:first-child, .motto-band {
   container-type: inline-size;
   min-width: 0;
 }
-.initiative-hero h1.pq-headline, .initiative-promo .pq-headline {
+.motto-band .pq-headline, .initiative-promo .pq-headline {
   display: block;
   font-family: var(--serif);
   font-size: clamp(2.15rem, 10.5cqi, 5rem);
@@ -244,8 +254,38 @@
   text-wrap: balance;
 }
 .initiative-promo .pq-headline { font-size: clamp(1.7rem, 7cqi, 3.1rem); text-decoration: none; }
-/* The headline is set in the face's real proportions and wraps where it needs to. */
-.pq-line, .pq-line > span { display: inline; }
+/* On the home page's card the headline is set in the face's real proportions. */
+.initiative-promo .pq-line, .initiative-promo .pq-line > span { display: inline; }
+/* The motto that closes the page runs out of room as it goes: each phrase is set narrower than the one before
+   at the same cap height, like a sign painted without measuring first. A phrase never breaks
+   inside, and a line that does not fit in a wider fallback face wraps instead of overflowing. */
+.motto-band { margin-top: clamp(3rem,7vw,6rem); }
+.motto-band .pq-headline { font-size: min(8.4cqi, 2.2rem); line-height: 1.06; text-wrap: wrap; font-weight: 700; margin: 0; color: var(--paper); }
+.motto-band .pq-line { display: inline; }
+.motto-band .pq-line > span {
+  --width: 1;
+  display: inline-block;
+  white-space: nowrap;
+  font-size: calc(1em * var(--width));
+  transform: scaleY(calc(1 / var(--width)));
+  transform-origin: left .83em;
+}
+/* Narrow column: three lines, the first at full width. */
+.motto-band .pq-line:first-child > :first-child { display: block; width: fit-content; }
+.motto-band .pq-line:first-child > :last-child { --width: .76; }
+.motto-band .pq-line:last-child > :first-child { --width: .64; }
+.motto-band .pq-line:last-child > :nth-child(2) { --width: .59; }
+.motto-band .pq-line:last-child > :last-child { --width: .43; }
+/* Wide column: two lines, and the second holds twice the letters of the first. */
+@container (min-width: 34rem) {
+  .motto-band .pq-headline { font-size: min(5.3cqi, 2.5rem); }
+  .motto-band .pq-line { display: block; }
+  .motto-band .pq-line:first-child > :first-child { display: inline-block; }
+  .motto-band .pq-line:first-child > :last-child { --width: 1; }
+  .motto-band .pq-line:last-child > :first-child { --width: .7; }
+  .motto-band .pq-line:last-child > :nth-child(2) { --width: .55; }
+  .motto-band .pq-line:last-child > :last-child { --width: .39; }
+}
 .tracks-bridge { max-width: 56rem; margin-bottom: 1.75rem; color: var(--cream); }
 
 .initiative-promo { margin-top: 1.1rem; }
@@ -458,6 +498,283 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .check-links { display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; margin: 1.4rem 0 0; }
 @media (max-width: 760px) { .check-lists { grid-template-columns: minmax(0,1fr); } }
 
+/* ethpq.org: the initiative's own palette. Indigo replaces rust; the ivory engraving and the
+   near-black ground stay. Everything here is scoped to the theme, so pnp.fun is unchanged. */
+:root.theme-ethpq, .ethpq-brand {
+  --ink: #201f1c; --paper: #ead9b5; --rust: #5267b5; --rust-deep: #3f5196; --light: #a3b5e5;
+  --muted: #c2b8a2; --rule: rgba(234,217,181,.24);
+}
+.theme-ethpq .initiative-page .eyebrow, .theme-ethpq .run-on { color: var(--light); }
+.theme-ethpq .initiative-tracks .track-now strong, .theme-ethpq .goal-mark.refuted { color: var(--light); }
+.theme-ethpq .button:hover { background: var(--rust-deep); border-color: var(--rust-deep); }
+.theme-ethpq .agent-card .eyebrow, .theme-ethpq .agent-card a:hover { color: var(--rust-deep); }
+/* The engraving carries more detail than the atom did, so it gets more of the hero. */
+@media (min-width: 901px) { .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); } }
+
+/* The four tracks at a glance, straight under the hero: a drawing, a name and one line each.
+   Each tile leads to that track's question further down. */
+.track-strip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin-top: clamp(1.75rem,4vw,3.25rem); border-block: 1px solid var(--rule); }
+.track-strip > a { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; padding: 1.6rem 1.5rem 1.7rem; text-decoration: none; color: var(--paper); border-left: 1px solid var(--rule); }
+.track-strip > a:first-of-type { padding-left: 0; border-left: 0; }
+.track-strip > a:last-of-type { padding-right: 0; }
+.track-strip > a > svg { width: 4.75rem; height: 4.75rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
+.track-strip strong { display: block; font: 600 1.3rem/1.2 var(--serif); color: var(--cream); margin-bottom: .4rem; text-wrap: balance; }
+.track-strip span span { display: block; font-size: .9rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.track-strip > a:hover strong, .track-strip > a:focus-visible strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
+.track-hatches { position: absolute; }
+.initiative-tracks article { scroll-margin-top: 1.25rem; }
+@media (max-width: 1100px) {
+  .track-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .track-strip > a { grid-template-columns: 4rem minmax(0,1fr); padding: 1.4rem 1.4rem 1.4rem 0; border-left: 0; }
+  .track-strip > a:nth-of-type(even) { padding-left: 1.4rem; padding-right: 0; border-left: 1px solid var(--rule); }
+  .track-strip > a:nth-of-type(n+3) { border-top: 1px solid var(--rule); }
+  .track-strip > a > svg { width: 4rem; height: 4rem; }
+}
+@media (max-width: 600px) {
+  .track-strip { grid-template-columns: 1fr; }
+  .track-strip > a, .track-strip > a:nth-of-type(even) { grid-template-columns: 3.25rem minmax(0,1fr); padding: 1.1rem 0; border-left: 0; }
+  .track-strip > a + a { border-top: 1px solid var(--rule); }
+  .track-strip > a > svg { width: 3.25rem; height: 3.25rem; }
+}
+
+/* Hero layout, in three arrangements. Wide: title, pitch and numbers beside the illustration,
+   centred against it by the two spare rows. Middle widths: the title runs the full width and the
+   illustration sits beside the pitch. Phones: the illustration comes straight after the title. */
+.initiative-hero { grid-template-areas: ". art" "title art" "pitch art" "numbers art" ". art"; grid-template-rows: 1fr auto auto auto 1fr; column-gap: clamp(1.5rem,3vw,3rem); row-gap: 0; align-items: start; }
+.hero-title { grid-area: title; }
+.hero-pitch { grid-area: pitch; }
+.initiative-hero > .initiative-numbers { grid-area: numbers; }
+.initiative-hero > img { grid-area: art; align-self: center; }
+.initiative-hero .actions { gap: .9rem 1.6rem; }
+@media (max-width: 900px) {
+  /* The numbers stay under the button, beside the picture: put below the picture they sat a picture's height away from the button. */
+  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); grid-template-areas: "title title" ". art" "pitch art" "numbers art" ". art"; grid-template-rows: auto 1fr auto auto 1fr; }
+  .initiative-hero > img { width: 100%; margin: 0; }
+  .initiative-hero > .initiative-numbers { margin-top: .4rem; }
+}
+@media (max-width: 560px) {
+  .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr); grid-template-areas: "title" "art" "pitch" "numbers"; grid-template-rows: auto; }
+  .initiative-hero > img { width: min(100%, 24rem); margin: .1rem auto .9rem; justify-self: center; }
+  .initiative-hero .actions .button { width: 100%; }
+}
+
+/* What is open now: one dashed square per Wave 3 problem, in the board's own manner. */
+.open-board { margin-top: clamp(2rem,4vw,3rem); }
+.open-board > h3 { font: 500 clamp(1.5rem,2.6vw,2.1rem)/1.15 var(--serif); margin: 0 0 .5rem; }
+.open-board > .section-intro { margin: 0 0 1.2rem; }
+@media (min-width: 1101px) {
+  .open-tracks { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .open-tracks .goal-track { padding-right: 1.3rem; }
+  .open-tracks .goal-track + .goal-track { padding-left: 1.3rem; }
+}
+.open-tracks h4 { font: 500 1.02rem/1.3 var(--serif); margin: 0 0 .9rem; text-wrap: pretty; }
+.open-tracks .goal-tally span a { color: inherit; }
+.open-board .goal-cell.open { border-color: var(--paper); }
+.theme-ethpq .open-board .goal-cell.open { border-color: var(--light); }
+.open-board .goal-cell.open:hover, .open-board .goal-cell.open:focus-visible { background: rgba(234,217,181,.12); }
+@media (hover: hover) { .open-tracks .goal-tiers::after { content: 'Point at a square to read its problem.'; } }
+@media (max-width: 1100px) and (min-width: 861px) {
+  .open-tracks { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .open-tracks .goal-track:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .open-tracks .goal-track:nth-child(even) { border-left: 1px solid var(--rule); padding-left: 1.7rem; }
+  .open-tracks .goal-track:nth-child(n+3) { border-top: 1px solid var(--rule); }
+}
+
+/* The hero says what this is in two sentences; the first is the one to read. */
+.hero-lede { font-size: clamp(1.1rem,1.6vw,1.3rem); line-height: 1.5; color: var(--cream); max-width: 34rem; margin: 1rem 0 1.3rem; text-wrap: pretty; }
+
+/* The source line under the hero numbers is not shown there; its <time> stays in the markup,
+   because the live refresh reads it to tell a newer count from an older one. */
+.initiative-hero .initiative-numbers p { display: none; }
+.open-board { margin-top: 1.4rem; }
+.settled-board { margin-top: clamp(2.5rem,5vw,4rem); }
+.settled-board > h3 { font: 500 clamp(1.5rem,2.6vw,2.1rem)/1.15 var(--serif); margin: 0 0 .5rem; }
+.settled-board > .section-intro { margin: 0 0 .4rem; max-width: 46rem; }
+
+/* The two lists of what can be checked and what is still trusted are a click away, not in the way. */
+.pin-details + .pin-details { margin-top: 0; }
+.pin-details > .check-lists { margin: .2rem 0 1.4rem; }
+
+/* ethpq app pages. ethpq.org links into the app; on a route about its tracks app.mjs puts the
+   theme-ethpq class on <html>, so those pages carry the initiative's lockup and palette. Only the
+   lockup switch below applies outside the theme, and it shows pnp.fun exactly as before. */
+.site-ethpq { display: none; }
+:root.theme-ethpq .site-pnp, :root.theme-ethpq .pnp-only { display: none; }
+:root.theme-ethpq .site-ethpq { display: flex; justify-self: start; min-width: 0; }
+.site-footer .lockup { margin-bottom: 18px; }
+.site-footer .lockup .wordmark { margin-bottom: 0; }
+.masthead .lockup .wordmark { padding-bottom: 0; }
+.theme-ethpq .masthead nav a[aria-current=page] { border-bottom-color: var(--light); }
+.theme-ethpq .initiative-back { margin-inline-start: 0; }
+.theme-ethpq .section-heading .eyebrow { color: var(--light); }
+.archive-link { display: block; margin-top: .35rem; font-size: .75rem; color: var(--muted); }
+.archive-note { margin: 1.2rem 0 0; }
+/* Status colours stay readable next to indigo: accepted keeps its green, rejected turns from rust to a dull rose. */
+.theme-ethpq .badge.rejected { background: #3d2c31; border-color: #8c6a73; color: #f1cdd4; }
+/* A contribution reads from claim to decision to context; the full Lean statement comes last, in a scrolling box. */
+.theme-ethpq .detail .detail-summary { max-width: 75ch; font-size: 1.0625rem; line-height: 1.6; }
+.theme-ethpq .detail-grid > div { display: flex; flex-direction: column; }
+.theme-ethpq .detail-grid .statement-block { order: 1; }
+.theme-ethpq .detail pre { max-height: 28rem; }
+/* Track pages: the leaderboard and question list in the manner of ethpq.org's activity panel. */
+.theme-ethpq .track-ranks { border-block-start-color: var(--rust); }
+.theme-ethpq .track-ranks .rank-number { color: var(--light); }
+.theme-ethpq #track-questions { margin-top: clamp(2rem,5vw,3.5rem); }
+.theme-ethpq #track-questions h2 { font-size: clamp(1.6rem,2.6vw,2.35rem); margin: 0 0 .6rem; }
+.theme-ethpq #track-questions summary { line-height: 1.5; padding-block: .2rem; }
+.theme-ethpq .track-background > summary, .theme-ethpq #track-questions summary { overflow-wrap: anywhere; }
+.theme-ethpq .research-scene .problem-monkey { width: min(100%, 26rem); }
+@media (max-width: 900px) {
+  .masthead .lockup { gap: .1rem; }
+  .masthead .lockup .run-on { font-size: .72rem; }
+}
+
+/* Static reading pages (changelog, blueprint index): a narrower measure and a smaller title than
+   the initiative page, which they share a header and footer with. */
+.initiative-log { max-width: 52rem; }
+.initiative-log h1 { font-size: clamp(2.4rem,5.5vw,4.25rem); margin: .2em 0 .35em; }
+.initiative-log .section-intro { margin: 0 0 clamp(2rem,5vw,3.5rem); }
+.initiative-log > p:last-child { margin-top: clamp(2rem,5vw,3rem); }
+.initiative-log code { font-size: .86em; overflow-wrap: anywhere; }
+
+/* Changelog: one block per day, the date as a quiet label, each entry under a rule. */
+.log-days, .log-tracks, .blueprint-list, .blueprint-steps { list-style: none; margin: 0; padding: 0; }
+.log-days > li + li { margin-top: clamp(2rem,5vw,3rem); }
+.initiative-page .log-days h2 { font: 600 .8rem/1.5 var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 .25rem; }
+.initiative-log article { border-top: 1px solid var(--rule); padding: 1.25rem 0 1.4rem; }
+.initiative-log article h3 { font-size: clamp(1.3rem,2.6vw,1.65rem); line-height: 1.25; margin: 0 0 .7rem; text-wrap: balance; overflow-wrap: anywhere; }
+.initiative-log article h3 a { text-decoration-color: var(--rule); }
+.initiative-log article h3 a:hover { text-decoration-color: currentColor; }
+.initiative-log article > p { color: var(--muted); margin: 0; }
+.initiative-log .pin-details { margin-top: .4rem; }
+.initiative-log .pin-details summary { padding: .6rem 0; }
+.initiative-log .pin-details p { overflow-wrap: anywhere; }
+.log-tracks { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .5rem; }
+.log-tracks li { font-size: .8rem; line-height: 1.4; padding: .2rem .6rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--paper); }
+
+/* Blueprint index: each card leads with a drawing of its steps. Dots: filled accent = open,
+   outlined = waiting on earlier steps, filled ivory = proved. */
+.blueprint-key { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; font-size: .85rem; color: var(--muted); margin: -1rem 0 1.5rem; }
+.blueprint-key span { display: inline-flex; align-items: center; gap: .45rem; }
+.blueprint-key i { width: .7rem; height: .7rem; border-radius: 50%; display: inline-block; }
+.blueprint-card { display: grid; grid-template-columns: minmax(0,19rem) minmax(0,1fr); gap: clamp(1rem,4vw,2.5rem); align-items: start; }
+.blueprint-card h2 { font-size: clamp(1.4rem,2.8vw,1.9rem); line-height: 1.2; margin: 0 0 .5rem; text-wrap: balance; overflow-wrap: anywhere; }
+.blueprint-card .eyebrow { margin-bottom: .5rem; }
+.blueprint-counts { color: var(--paper); margin: 0 0 .2rem; }
+.blueprint-card .text-link { display: inline-block; margin-top: .6rem; }
+.blueprint-dag { display: block; max-width: 100%; height: auto; }
+.dag-lines path { stroke: var(--muted); stroke-width: 1; opacity: .55; fill: none; }
+.blueprint-dag circle, .blueprint-key i { fill: var(--ink); stroke: var(--muted); stroke-width: 1.5; border: 1.5px solid var(--muted); background: var(--ink); }
+.blueprint-dag .step-open, .blueprint-key .step-open { fill: var(--light,var(--rust)); stroke: var(--light,var(--rust)); background: var(--light,var(--rust)); border-color: var(--light,var(--rust)); }
+.blueprint-dag .step-proved, .blueprint-key .step-proved { fill: var(--paper); stroke: var(--paper); background: var(--paper); border-color: var(--paper); }
+.blueprint-steps { margin: .4rem 0 .6rem; font-size: .92rem; }
+.blueprint-steps li { padding: .45rem 0; border-top: 1px solid var(--rule); color: var(--cream); line-height: 1.5; }
+.blueprint-steps code { display: block; color: var(--muted); margin-top: .15rem; }
+.step-mark { display: block; font-size: .72rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.step-mark.step-open { color: var(--light,var(--paper)); }
+.step-mark.step-proved { color: var(--paper); }
+@media (max-width: 700px) {
+  .blueprint-card { grid-template-columns: 1fr; }
+}
+
+/* The record as two lists: open problems, then settled ones. Each open problem leads with a small
+   drawing in the dots of the step drawings; each settled one with a single proved dot. Text is
+   kept small so the drawings carry the section. */
+.problem-list { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--rule); }
+.problem { display: grid; grid-template-columns: 10.5rem minmax(0,1fr); gap: .2rem 1.25rem; align-items: center; padding: .8rem 0; border-top: 1px solid var(--rule); }
+.problem-figure { display: flex; flex-direction: column; gap: .3rem; min-width: 0; color: var(--paper); font-size: .76rem; line-height: 1.3; text-decoration: none; }
+.problem-figure .blueprint-dag { max-width: 100%; height: auto; }
+.problem-steps:hover span, .problem-steps:focus-visible span { text-decoration: underline; }
+.blueprint-dag .step-faded { opacity: .3; }
+.problem-title { margin: 0; font-size: .86rem; line-height: 1.4; color: var(--cream); text-wrap: pretty; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.problem-meta { margin: 0 0 .15rem; font-size: .72rem; line-height: 1.5; color: var(--muted); }
+.problem-meta a { color: inherit; text-decoration-color: var(--rule); }
+.problem-meta a:hover { text-decoration-color: currentColor; }
+.problem-id { font: 600 .72rem/1.4 var(--sans); color: var(--paper); }
+.open-board > h3, .settled-board > h3 { font-size: clamp(1.2rem,2vw,1.5rem); }
+.open-board > .blueprint-key { margin: .4rem 0 1rem; }
+.open-board > .goal-note { margin-top: .9rem; }
+.settled-list .problem { grid-template-columns: 1.1rem minmax(0,1fr); gap: .2rem .7rem; align-items: start; padding: .6rem 0; }
+.settled-list .problem-title { display: block; overflow: visible; }
+.settled-list .problem-meta { margin: .15rem 0 0; }
+/* Every solved problem carries a tick, a refuted one too: its answer is in, and its row says which. */
+.settled-dot { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--paper); }
+.settled-dot { margin-top: .08rem; }
+.settled-dot::after { content: ''; width: .26rem; height: .5rem; border: solid var(--ink); border-width: 0 .13rem .13rem 0; transform: translateY(-.05rem) rotate(45deg); }
+.settled-board > h3 { display: flex; align-items: center; gap: .85rem; }
+.solved-mark { flex: none; width: 3.4rem; height: 3.4rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; color: var(--paper); }
+.solved-tick { fill: var(--paper); stroke: var(--ink); stroke-width: 2.4; paint-order: stroke; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (min-width: 1000px) {
+  .problem-list { columns: 2; column-gap: clamp(2rem,4vw,3.5rem); }
+  .problem { break-inside: avoid; }
+}
+@media (min-width: 1500px) { .settled-list { columns: 3; } }
+@media (max-width: 480px) { .problem { grid-template-columns: 8rem minmax(0,1fr); gap: .2rem .9rem; } }
+
+/* The hero speaks in the poster's voice: the recruiting line stacked in two rows, then what it is
+   for. The break before "your" is set here so the heading stays one sentence. */
+.initiative-hero h1.want-headline { margin: 0; font: italic 700 min(12cqi, 5rem)/.94 var(--serif); letter-spacing: -.03em; text-transform: uppercase; color: var(--cream); width: fit-content; max-width: 100%; }
+.want-headline em { font-style: inherit; color: var(--light, var(--rust)); }
+.want-headline em::before { content: '\A'; white-space: pre; }
+.want-headline::after { content: ''; display: block; width: 62%; height: .08em; margin: .14em 0 0 38%; background: var(--rust); border-radius: 60%; transform: rotate(-1.2deg); }
+.want-sub { margin: .7rem 0 0; font: italic 600 min(5.9cqi, 2.2rem)/1.15 var(--serif); color: var(--cream); }
+@container (min-width: 34rem) {
+  .want-sub { font-size: min(4.2cqi, 2.4rem); }
+}
+/* The hero drawing is a cut-out with its own torn edge, so it needs no fade at the sides. */
+.theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 917; -webkit-mask-image: none; mask-image: none; }
+/* Wide screens: the drawing takes the larger share, starts level with the headline and runs down
+   to the numbers, which sit on its bottom edge. The headline is sized to fill its narrower column. */
+@media (min-width: 901px) {
+  .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr) minmax(0,1.32fr); grid-template-areas: "title art" "pitch art" "numbers art"; grid-template-rows: auto auto 1fr; column-gap: clamp(.5rem,1.5vw,1.5rem); }
+  .theme-ethpq .initiative-hero > img { align-self: start; }
+  .theme-ethpq .initiative-hero > .initiative-numbers { align-self: end; }
+  /* The text opens up as the drawing grows, so the two columns end together. */
+  .theme-ethpq .want-sub { margin-top: clamp(.7rem,1.4vw,1.4rem); }
+  .theme-ethpq .hero-lede { font-size: clamp(1.1rem,1.75vw,1.5rem); margin: clamp(1rem,1.9vw,1.7rem) 0 clamp(1.3rem,2.5vw,2.2rem); max-width: none; }
+  /* "Your agent." stays on one line and may run a few pixels past its column, into the clear margin of the drawing. */
+  .theme-ethpq .initiative-hero h1.want-headline { font-size: min(14.6cqi, 5.6rem); white-space: nowrap; max-width: none; }
+}
+
+/* The four questions sit two by two: only the right-hand card of a row carries the rule on its
+   left, and the second row a rule above it. */
+@media (min-width: 761px) {
+  .initiative-tracks article:nth-child(odd) { border-left: 0; padding-left: 0; }
+  .initiative-tracks article:nth-child(n+3) { border-top: 1px solid var(--rule); }
+}
+
+/* The agent card starts level with its heading instead of floating above it. */
+.initiative-agent { align-items: start; }
+
+/* ethpq pages share one header with the app: the lockup, four links, and the call to bring an agent. */
+.theme-ethpq .initiative-header { gap: clamp(1rem,3vw,2.25rem); padding-block: 22px; }
+.theme-ethpq .initiative-header nav { flex: 1; justify-content: center; gap: clamp(.85rem,2vw,1.6rem); font-size: .875rem; }
+.theme-ethpq .initiative-header nav a { text-decoration: none; padding: 8px 0; }
+
+/* On phones the four ethpq links always show, as a row under the lockup, on the app and the static
+   pages alike; the app's menu button is for pnp.fun's longer list. */
+@media (max-width: 900px) {
+  .theme-ethpq .masthead { grid-template-columns: minmax(0,1fr) auto; }
+  .theme-ethpq .masthead .menu-toggle { display: none; }
+  .theme-ethpq .masthead nav, .theme-ethpq .initiative-header nav { display: flex; flex: none; justify-content: space-between; gap: .5rem; margin-top: 4px; padding-top: 0; border-top: 0; }
+  .theme-ethpq .masthead nav a, .theme-ethpq .initiative-header nav a { display: flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
+  .theme-ethpq .initiative-header { flex-wrap: wrap; row-gap: 0; padding-block: 10px; }
+  .theme-ethpq .initiative-header nav { order: 3; flex-basis: 100%; }
+  .theme-ethpq .initiative-header .wordmark { font-size: clamp(1.85rem,8.5vw,2.5rem); }
+  .theme-ethpq .initiative-header .button { min-height: 44px; padding: 8px 10px; font-size: .8rem; }
+}
+
+/* The featured card on pnp.fun's home page wears the initiative's own look. */
+.initiative-promo.ethpq-brand { grid-template-columns: minmax(0,1fr) clamp(8rem,27vw,21rem); gap: 1rem clamp(1rem,3vw,2.5rem); background: var(--ink); color: var(--muted); border: 1px solid var(--rule); border-top: 4px solid var(--rust); }
+.ethpq-brand .promo-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .9rem; margin: 0 0 .9rem; font-size: .8rem; letter-spacing: .04em; color: var(--light); }
+.ethpq-brand .promo-brand .wordmark { font-size: clamp(2rem,3.4vw,2.7rem); color: var(--paper); text-decoration: none; }
+.ethpq-brand h3 a { color: var(--paper); }
+.ethpq-brand > img { mix-blend-mode: lighten; }
+.ethpq-brand .initiative-numbers { color: var(--paper); }
+.ethpq-brand .button { color: #fff; }
+.ethpq-brand .button:hover { background: var(--rust-deep); border-color: var(--rust-deep); }
+.initiative-promo.ethpq-brand .button:focus-visible, .initiative-promo.ethpq-brand .text-link:focus-visible { outline-color: var(--light); }
 .legal-page { max-width: 46rem; margin: 0 auto; padding: clamp(1.25rem, 5vw, 3rem) 1.25rem 4rem; }
 .legal-page h1 { margin: 2rem 0 .25rem; font: bold clamp(2.4rem, 7vw, 4rem)/1.05 var(--serif); }
 .legal-page h2 { margin: 2rem 0 .5rem; font: bold 1.65rem/1.2 var(--serif); }
