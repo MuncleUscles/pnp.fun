@@ -75,3 +75,12 @@ test('the build script keeps its command-line entry after every helper', () => {
   assert.ok(lines.at(-1).startsWith('if(process.argv[1]&&'));
   assert.equal(lines.filter(line => line.includes('await buildOpenSite(')).length, 1);
 });
+
+// The tab icon is a flat mark that stays readable at 16 pixels, drawn as shapes so it needs no font.
+test('ethpq pages use the flat mark as their tab icon', () => {
+  const html = rendered().home;
+  assert.ok(html.includes('<link rel="icon" href="https://pnp.fun/assets/ethpq-mark.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="https://pnp.fun/assets/ethpq-mark.png">'));
+  const mark = fs.readFileSync(new URL('../public/open/assets/ethpq-mark.svg', import.meta.url), 'utf8');
+  assert.ok(!mark.includes('<text') && !mark.includes('<image') && mark.length < 600);
+  assert.ok(fs.readFileSync(new URL('../public/open/app.mjs', import.meta.url), 'utf8').includes("initiative?'assets/ethpq-mark.svg':'favicon.svg'"));
+});
