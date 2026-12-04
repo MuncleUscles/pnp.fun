@@ -21,10 +21,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'lean'))
 from problem_check import COMMIT, REPOSITORY, SLUG, require, sha, parse_policy, stable_json
-from open_check import bounded_file, MAX_BUNDLE
-from full_lean.bundle import TOOLCHAIN, MATHLIB_COMMIT, ALLOWED_AXIOMS, load_closure, assemble, theorem
+from open_check import bounded_file, namespace, MAX_BUNDLE
+from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, V7_LIBRARIES,
+                              V7_MANIFEST_PINS, ALLOWED_AXIOMS, load_closure, assemble, theorem)
 from full_lean.legacy_adapters import applied_adapters
-from full_lean.export import MAX_EXPORT, unique
+from full_lean.export import MAX_EXPORT, V7_MAX_EXPORT, unique
 
 LEAN_COMMIT = '611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9'
 CHECKERS = ['leanchecker', 'leanchecker-paranoid', 'lean4lean', 'nanoda', 'con-leche', 'con-ron']
@@ -35,16 +36,25 @@ PRIMITIVES = ['Nat.add', 'Nat.sub', 'Nat.mul', 'Nat.pow', 'Nat.gcd', 'Nat.div', 
               'outParam', 'Quot', 'Quot.mk', 'Quot.lift', 'Quot.ind']
 MAX_LOG = 32768
 TOTAL_TIMEOUT = 1100
+# Policy v6 total serialized export bound (unchanged vs base commit 5318706).
 MAX_TOTAL_EXPORT = 512 * 1024 * 1024
+# Policy v7 total serialized export bound across dependency + candidate stages.
+V7_MAX_TOTAL_EXPORT = 1536 * 1024 * 1024
+IMAGE_V6 = re.compile(r'sha256:[a-f0-9]{64}')
+IMAGE_V7 = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}')
 
 
 def policy_input(args):
     raw = bounded_file(args.policy, 65536)
     require(sha(raw) == args.policy_hash, 'Full Lean policy hash mismatch')
     policy = parse_policy(raw)
-    require(set(policy) == {'version', 'problem', 'repository', 'branch', 'objective', 'toolchain',
-                           'allowed_axioms', 'admission', 'notes', 'mathlib', 'checker'}
-            and type(policy['version']) is int and policy['version'] == 6, 'Exact v6 policy required')
+    version = policy.get('version')
+    base_keys = {'version', 'problem', 'repository', 'branch', 'objective', 'toolchain',
+                 'allowed_axioms', 'admission', 'notes', 'mathlib', 'checker'}
+    has_image = version == 7 and 'image' in policy
+    expected_keys = base_keys | ({'libraries'} if version == 7 else set()) | ({'image'} if has_image else set())
+    require(type(version) is int and version in (6, 7) and set(policy) == expected_keys,
+            'Exact v6 or v7 policy required')
     require(isinstance(policy['problem'], str) and SLUG.fullmatch(policy['problem'])
             and policy['repository'] == args.repository and policy['branch'] == 'research'
             and policy['admission'] == 'open', 'Open policy identity mismatch')
@@ -52,18 +62,26 @@ def policy_input(args):
             and policy['checker'] == 'serialized-kernels-v1'
             and policy['mathlib'] == {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
             'Pinned compiler, Mathlib, axioms and kernel pipeline required')
+    if version == 7:
+        require(policy['libraries'] == V7_LIBRARIES, 'Pinned v7 upstream libraries required')
+        if has_image:
+            require(isinstance(policy['image'], str) and IMAGE_V7.fullmatch(policy['image']),
+                    'Pinned v7 Docker image digest required')
     require(isinstance(policy['objective'], str) and 20 <= len(policy['objective']) <= 2000
             and isinstance(policy['notes'], str) and len(policy['notes']) <= 2000, 'Bounded policy text required')
     return raw, policy
 
 
-def docker_command(directory, image, name, command, writable=False, trusted_code=False):
-    require(isinstance(image, str) and re.fullmatch(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}', image),
+def docker_command(directory, image, name, command, writable=False, trusted_code=False, policy_version=6):
+    image_re = IMAGE_V7 if policy_version >= 7 else IMAGE_V6
+    require(isinstance(image, str) and image_re.fullmatch(image),
             'Pinned full Lean Docker image required')
+    memory = '8g' if policy_version >= 7 else '4g'
+    fsize = V7_MAX_EXPORT if policy_version >= 7 else MAX_EXPORT
     result = ['docker', 'run', '--rm', '--pull=never', '--platform=linux/amd64', '--name', name,
               '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
-              '--cpus=2', '--memory=4g', '--memory-swap=4g', '--pids-limit=128',
-              '--ulimit=nofile=1024:1024', '--ulimit=fsize=268435456:268435456', '--user=65534:65534',
+              '--cpus=2', f'--memory={memory}', f'--memory-swap={memory}', '--pids-limit=128',
+              '--ulimit=nofile=1024:1024', f'--ulimit=fsize={fsize}:{fsize}', '--user=65534:65534',
               '--env=LEAN_ABORT_ON_PANIC=1', '--env=HOME=/tmp',
               # All repositories visible here belong to this reviewed read-only
               # image; input mounts contain only proof data/source, never .git.
@@ -101,10 +119,10 @@ def process(command, output, deadline, maximum=MAX_LOG):
         child.stdout.close(); child.stderr.close()
 
 
-def run_container(directory, image, command, output, deadline, maximum=MAX_LOG, writable=False, trusted_code=False):
+def run_container(directory, image, command, output, deadline, maximum=MAX_LOG, writable=False, trusted_code=False, policy_version=6):
     name = 'open-full-' + os.urandom(8).hex()
     try:
-        process(docker_command(directory, image, name, command, writable, trusted_code), output, deadline, maximum)
+        process(docker_command(directory, image, name, command, writable, trusted_code, policy_version=policy_version), output, deadline, maximum)
     finally:
         try:
             subprocess.run(['docker', 'rm', '--force', name], stdout=subprocess.DEVNULL,
@@ -132,7 +150,7 @@ def link_readonly(source, destination):
     os.link(source, destination)
 
 
-def verify_kernels(export_path, image, directory, deadline):
+def verify_kernels(export_path, image, directory, deadline, policy_version=6):
     # Only serialized data/config enters these containers. There is no Candidate
     # source, .olean, .so, Lake configuration or attacker-writable shared volume.
     inputs = directory / 'kernel-input'; inputs.mkdir(mode=0o755)
@@ -141,23 +159,27 @@ def verify_kernels(export_path, image, directory, deadline):
               'permitted_axioms': ALLOWED_AXIOMS, 'unpermitted_axiom_hard_error': True,
               'num_threads': 2, 'nat_extension': True, 'string_extension': True}
     write_input(inputs, 'nanoda.json', stable_json(config).encode())
+    con_args = ['--jobs=2', '/input/proof.ndjson'] if policy_version >= 7 else ['/input/proof.ndjson']
     commands = [
         ['leanchecker', '--silent', '--from-export', '/input/proof.ndjson'],
         ['leanchecker-paranoid', '--silent', '--from-export', '/input/proof.ndjson'],
         ['lean4lean', '--import', '/input/proof.ndjson'],
         ['nanoda_bin', '/input/nanoda.json'],
-        ['con-leche', '/input/proof.ndjson'], ['con-ron', '/input/proof.ndjson'],
+        ['con-leche'] + con_args, ['con-ron'] + con_args,
     ]
     for index, command in enumerate(commands):
         try:
             run_container(inputs, image, ['/opt/lean/bin/' + command[0]] + command[1:],
-                          directory / ('kernel-' + str(index) + '.log'), deadline)
+                          directory / ('kernel-' + str(index) + '.log'), deadline, policy_version=policy_version)
         except ValueError as error:
             raise ValueError('Kernel ' + CHECKERS[index] + ' rejected serialized proof: ' + str(error)) from error
 
 
-def export_candidate(items, image, directory, deadline, maximum=MAX_EXPORT):
-    source, imports = assemble(items)
+def export_candidate(items, image, directory, deadline, maximum=None, policy_version=6, check_kernels=True):
+    stage_max = V7_MAX_EXPORT if policy_version >= 7 else MAX_EXPORT
+    if maximum is None:
+        maximum = stage_max
+    source, imports = assemble(items, policy_version=policy_version)
     inputs = directory / 'source-input'; inputs.mkdir(mode=0o755)
     write_input(inputs, 'Candidate.lean', source)
     targets = [theorem(item) for item in items] + PRIMITIVES + ALLOWED_AXIOMS
@@ -169,11 +191,65 @@ def export_candidate(items, image, directory, deadline, maximum=MAX_EXPORT):
               'exec /opt/lean/bin/leanexport Candidate -- ' + ' '.join(targets) + "'\n")
     output = directory / 'proof.ndjson'
     try:
-        run_container(inputs, image, ['sh', '-eu', '-c', script], output, deadline, min(MAX_EXPORT, maximum), writable=True)
+        run_container(inputs, image, ['sh', '-eu', '-c', script], output, deadline, min(stage_max, maximum), writable=True, policy_version=policy_version)
     except ValueError as error:
         raise ValueError('Compiler/exporter rejected source: ' + str(error)) from error
-    verify_kernels(output, image, directory, deadline)
+    if check_kernels:
+        verify_kernels(output, image, directory, deadline, policy_version=policy_version)
     return output, source, imports
+
+
+def export_realized_dependency(items, item_prefix, reference_exports, image, directory, deadline, maximum=None, policy_version=7):
+    """Realize on-demand reserved/helper declarations strictly on Dependency_i's environment (never root candidate)."""
+    stage_max = V7_MAX_EXPORT if policy_version >= 7 else MAX_EXPORT
+    if maximum is None:
+        maximum = stage_max
+    source, _ = assemble(items, policy_version=policy_version)
+    inputs = directory / 'realize-input'; inputs.mkdir(mode=0o755)
+    write_input(inputs, 'Candidate.lean', source)
+    mounted_exports = []
+    for idx, ref_path in enumerate(reference_exports):
+        name = f'ref-{idx}.ndjson'
+        link_readonly(ref_path, inputs / name)
+        mounted_exports.append('/input/' + name)
+    targets = [theorem(item) for item in items] + PRIMITIVES + ALLOWED_AXIOMS
+    plan = {
+        'policy_version': policy_version,
+        'imports': ['Candidate'],
+        'search_paths': ['/workspace'],
+        'exports': mounted_exports,
+        'seeds': targets,
+        'prefix': item_prefix,
+    }
+    write_input(inputs, 'realize-plan.json', stable_json(plan).encode())
+    check = (
+        'python3 -c \'import json, sys; sys.path.insert(0, "/trusted"); '
+        'from full_lean.export import Export, V7_MAX_EXPORT, V7_MAX_NODES, in_bundle_namespace; '
+        'plan = json.load(open("/input/realize-plan.json")); pfx = plan["prefix"]; '
+        'own = Export.read(plan["exports"][0], max_export=V7_MAX_EXPORT, max_nodes=V7_MAX_NODES); '
+        'extra = any(in_bundle_namespace(n, pfx) and n not in own.constants '
+        'for p in plan["exports"][1:] for n in Export.read(p, max_export=V7_MAX_EXPORT, max_nodes=V7_MAX_NODES).constants); '
+        'raise SystemExit(0 if extra else 42)\''
+    )
+    script = (f'if {check}; then\n'
+              '  cd /opt/full-lean\n'
+              '  lake env lean --root=/input --trust=0 -DmaxHeartbeats=2000000 '
+              '-o /workspace/Candidate.olean /input/Candidate.lean >&2\n'
+              '  exec lake env lean --run /trusted/full_lean/ExportBaseline.lean /input/realize-plan.json\n'
+              'else\n'
+              '  status=$?\n'
+              '  [ "$status" -eq 42 ] || exit "$status"\n'
+              '  printf "UNCHANGED\\n"\n'
+              'fi\n')
+    output = directory / 'realized.ndjson'
+    try:
+        run_container(inputs, image, ['sh', '-eu', '-c', script], output, deadline,
+                      min(stage_max, maximum), writable=True, trusted_code=True, policy_version=policy_version)
+    except ValueError as error:
+        raise ValueError('Dependency realization rejected source: ' + str(error)) from error
+    if output.stat().st_size == 10 and output.read_bytes() == b'UNCHANGED\n':
+        return None
+    return output
 
 
 def verify(args):
@@ -182,71 +258,148 @@ def verify(args):
     require(isinstance(args.repository, str) and REPOSITORY.fullmatch(args.repository), 'Repository binding required')
     require(not getattr(args, 'lean', None), 'Full Lean has no unsandboxed execution mode')
     policy_bytes, policy = policy_input(args)
+    version = policy['version']
     raw = bounded_file(args.bundle, MAX_BUNDLE)
     manifest = bounded_file(args.dependencies, 32768) if args.dependencies else b'{\n  "version": 1,\n  "artifacts": []\n}\n'
-    root, artifacts, order = load_closure(raw, manifest)
-    source, imports = assemble([artifacts[key] for key in order] + [root])
+    root, artifacts, order = load_closure(raw, manifest, policy_version=version)
+    source, imports = assemble([artifacts[key] for key in order] + [root], policy_version=version)
     if getattr(args, 'syntax_only', False):
         return {'result': 'syntax-pass', 'mode': 'syntax-only', 'checker': 'open-mathematics-v5',
                 'verified': False, 'production_verified': False, 'verification': 'syntax-only',
                 'bundle_hash': root['bundle_hash'], 'toolchain': TOOLCHAIN,
                 'note': 'Envelope validation only; no Lean source has been executed or proved.'}
     image = os.environ.get('TRUSTED_LEAN_IMAGE', '')
+    if version == 7 and 'image' in policy:
+        require(image == policy['image'], 'Trusted Lean image differs from policy image pin')
+    max_total_export = V7_MAX_TOTAL_EXPORT if version >= 7 else MAX_TOTAL_EXPORT
+    stage_max_export = V7_MAX_EXPORT if version >= 7 else MAX_EXPORT
     deadline = time.monotonic() + TOTAL_TIMEOUT
     with tempfile.TemporaryDirectory(prefix='open-full-lean-') as temp:
         directory = Path(temp); directory.chmod(0o755)
         audit_inputs = directory / 'audit-input'; audit_inputs.mkdir(mode=0o755)
-        dependency_plans, export_bytes = [], 0
-        for index, key in enumerate(order):
-            item = artifacts[key]
-            ancestors = set()
-            def collect(record):
-                for pin in record['bundle']['dependencies']:
-                    if pin['id'] not in ancestors:
-                        ancestors.add(pin['id']); collect(artifacts[pin['id']])
-            collect(item)
-            items = [artifacts[k] for k in order if k in ancestors] + [item]
-            stage = directory / ('dependency-' + str(index)); stage.mkdir(mode=0o755)
-            path, _, _ = export_candidate(items, image, stage, deadline, MAX_TOTAL_EXPORT - export_bytes)
-            export_bytes += path.stat().st_size
-            filename = 'dependency-' + str(index) + '.ndjson'
-            link_readonly(path, audit_inputs / filename)
-            dependency_plans.append({'id': key, 'theorem': theorem(item), 'file': filename,
-                                     'ancestors': [k for k in order if k in ancestors]})
-        stage = directory / 'candidate'; stage.mkdir(mode=0o755)
-        export_path, actual_source, _ = export_candidate([artifacts[key] for key in order] + [root], image, stage, deadline,
-                                                       MAX_TOTAL_EXPORT - export_bytes)
-        require(actual_source == source, 'Source assembly changed')
-        link_readonly(export_path, audit_inputs / 'candidate.ndjson')
-        # Select official baseline declarations using structured Names read from
-        # kernel-checked exports in a fresh bounded process. Full Init export is
-        # much larger than a proof's actual closure, so it is never exported whole.
-        baseline_plan = {'imports': imports, 'exports': ['/input/candidate.ndjson'] +
-                         ['/input/' + item['file'] for item in dependency_plans]}
+        if version < 7:
+            # Exact commit 5318706 v6 execution schedule.
+            dependency_plans, export_bytes = [], 0
+            for index, key in enumerate(order):
+                item = artifacts[key]
+                ancestors = set()
+                def collect(record):
+                    for pin in record['bundle']['dependencies']:
+                        if pin['id'] not in ancestors:
+                            ancestors.add(pin['id']); collect(artifacts[pin['id']])
+                collect(item)
+                items = [artifacts[k] for k in order if k in ancestors] + [item]
+                stage = directory / ('dependency-' + str(index)); stage.mkdir(mode=0o755)
+                path, _, _ = export_candidate(items, image, stage, deadline, max_total_export - export_bytes,
+                                              policy_version=version, check_kernels=True)
+                export_bytes += path.stat().st_size
+                filename = 'dependency-' + str(index) + '.ndjson'
+                link_readonly(path, audit_inputs / filename)
+                dependency_plans.append({'id': key, 'theorem': theorem(item), 'file': filename,
+                                         'ancestors': [k for k in order if k in ancestors]})
+            stage = directory / 'candidate'; stage.mkdir(mode=0o755)
+            export_path, actual_source, _ = export_candidate([artifacts[key] for key in order] + [root], image, stage, deadline,
+                                                             max_total_export - export_bytes, policy_version=version, check_kernels=True)
+            require(actual_source == source, 'Source assembly changed')
+            link_readonly(export_path, audit_inputs / 'candidate.ndjson')
+            baseline_plan = {'imports': imports, 'exports': ['/input/candidate.ndjson'] +
+                             ['/input/' + item['file'] for item in dependency_plans]}
+        else:
+            stage = directory / 'candidate'; stage.mkdir(mode=0o755)
+            export_path, actual_source, _ = export_candidate([artifacts[key] for key in order] + [root], image, stage, deadline,
+                                                             max_total_export, policy_version=version, check_kernels=True)
+            require(actual_source == source, 'Source assembly changed')
+            export_bytes = export_path.stat().st_size
+            link_readonly(export_path, audit_inputs / 'candidate.ndjson')
+            plans_by_index, downstream_exports = {}, [export_path]
+            for index in range(len(order) - 1, -1, -1):
+                key = order[index]
+                item = artifacts[key]
+                ancestors = set()
+                def collect(record):
+                    for pin in record['bundle']['dependencies']:
+                        if pin['id'] not in ancestors:
+                            ancestors.add(pin['id']); collect(artifacts[pin['id']])
+                collect(item)
+                items = [artifacts[k] for k in order if k in ancestors] + [item]
+                dep_stage = directory / ('dependency-' + str(index)); dep_stage.mkdir(mode=0o755)
+                own_path, _, _ = export_candidate(items, image, dep_stage, deadline, max_total_export - export_bytes,
+                                                  policy_version=version, check_kernels=False)
+                export_bytes += own_path.stat().st_size
+                realize_stage = directory / ('dependency-' + str(index) + '-realized'); realize_stage.mkdir(mode=0o755)
+                realized_path = export_realized_dependency(
+                    items, namespace(item['bundle_hash']), [own_path] + downstream_exports,
+                    image, realize_stage, deadline, max_total_export - export_bytes, policy_version=version,
+                )
+                filename = 'dependency-' + str(index) + '.ndjson'
+                link_readonly(own_path, audit_inputs / filename)
+                downstream_exports.append(own_path)
+                plan_entry = {
+                    'id': key, 'bundle_hash': item['bundle_hash'], 'theorem': theorem(item),
+                    'file': filename, 'ancestors': [k for k in order if k in ancestors],
+                }
+                if realized_path is not None:
+                    export_bytes += realized_path.stat().st_size
+                    realized_filename = 'dependency-' + str(index) + '-realized.ndjson'
+                    link_readonly(realized_path, audit_inputs / realized_filename)
+                    downstream_exports.append(realized_path)
+                    plan_entry['realized_file'] = realized_filename
+                plans_by_index[index] = plan_entry
+            dependency_plans = [plans_by_index[i] for i in range(len(order))]
+            baseline_plan = {'policy_version': version, 'imports': imports, 'exports': ['/input/candidate.ndjson']}
         write_input(audit_inputs, 'baseline-plan.json', stable_json(baseline_plan).encode())
         baseline_path = directory / 'baseline.ndjson'
+        pin_check = ''
+        if version == 7:
+            pin_check = f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {ETHLIB_COMMIT}; ' + ''.join(
+                f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
+                for pkg, rev in V7_MANIFEST_PINS
+            )
         run_container(audit_inputs, image, ['sh', '-eu', '-c',
-                      'cd /opt/full-lean; exec lake env lean --run /trusted/full_lean/ExportBaseline.lean /input/baseline-plan.json'],
-                      baseline_path, deadline, MAX_EXPORT, trusted_code=True)
+                      pin_check + 'cd /opt/full-lean; exec lake env lean --run /trusted/full_lean/ExportBaseline.lean /input/baseline-plan.json'],
+                      baseline_path, deadline, stage_max_export, trusted_code=True, policy_version=version)
         link_readonly(baseline_path, audit_inputs / 'baseline.ndjson')
         direct = root['bundle']['dependencies']
-        audit_plan = {'theorem': theorem(root), 'primitives': PRIMITIVES, 'dependencies': dependency_plans,
-                      'direct': [{'id': pin['id'], 'theorem': theorem(artifacts[pin['id']])} for pin in direct]}
+        audit_plan = {
+            **({'policy_version': version, 'bundle_hash': root['bundle_hash']} if version >= 7 else {}),
+            'theorem': theorem(root), 'primitives': PRIMITIVES, 'dependencies': dependency_plans,
+            'direct': [{'id': pin['id'], 'theorem': theorem(artifacts[pin['id']])} for pin in direct],
+        }
         write_input(audit_inputs, 'audit-plan.json', stable_json(audit_plan).encode())
         report_path = directory / 'audit.json'
         run_container(audit_inputs, image, ['python3', '/trusted/full_lean/audit_driver.py', '/input/audit-plan.json'],
-                      report_path, deadline, maximum=131072, trusted_code=True)
+                      report_path, deadline, maximum=131072, trusted_code=True, policy_version=version)
         # This bounded output is produced by our fresh trusted auditor, not by
         # candidate execution. The large hostile export is never parsed on host.
         report = json.loads(report_path.read_text(), object_pairs_hook=unique)
-        require(set(report) == {'formal_statement', 'statement_hash', 'definition_closure_hash', 'canonical_semantics',
-                               'axioms', 'proof_body_uses', 'declaration_axioms'}, 'Exact trusted audit output required')
+        expected_report_keys = {'formal_statement', 'statement_hash', 'definition_closure_hash', 'canonical_semantics',
+                                'axioms', 'proof_body_uses', 'declaration_axioms'}
+        if version >= 7:
+            expected_report_keys |= {'export_closure_hash', 'dependency_statement_hashes', 'dependency_export_closure_hashes'}
+        require(set(report) == expected_report_keys, 'Exact trusted audit output required')
         formal_statement, statement_hash = report['formal_statement'], report['statement_hash']
         definition_hash, canonical = report['definition_closure_hash'], report['canonical_semantics']
         axioms, used = report['axioms'], report['proof_body_uses']
+        v7_closure_fields = {}
+        if version >= 7:
+            export_closure_hash = report['export_closure_hash']
+            require(isinstance(export_closure_hash, str) and re.fullmatch(r'[a-f0-9]{64}', export_closure_hash),
+                    'Exact export closure hash required')
+            dep_statement_hashes = report['dependency_statement_hashes']
+            dep_export_closure_hashes = report['dependency_export_closure_hashes']
+            for mapping, label in ((dep_statement_hashes, 'statement'), (dep_export_closure_hashes, 'export closure')):
+                require(isinstance(mapping, dict) and set(mapping) == set(order)
+                        and all(isinstance(v, str) and re.fullmatch(r'[a-f0-9]{64}', v) for v in mapping.values()),
+                        'Exact dependency ' + label + ' hashes required')
+            v7_closure_fields = {
+                'dependency_statement_hashes': {key: dep_statement_hashes[key] for key in order},
+                'dependency_export_closure_hashes': {key: dep_export_closure_hashes[key] for key in order},
+                'export_closure_hash': export_closure_hash,
+            }
         verified_dependencies = [{'id': key, 'artifact_hash': artifacts[key]['artifact_hash'],
                                   'proof_body_use': True, 'constant': theorem(artifacts[key])} for key in used]
         full_kernel = {'version': 1, 'lean_commit': LEAN_COMMIT, 'mathlib_commit': MATHLIB_COMMIT,
+                       **({'libraries': policy['libraries']} if version == 7 else {}),
                        'export_hash': file_hash(export_path), 'baseline_hash': file_hash(baseline_path),
                        'checker_set': CHECKERS}
     proof = root['bundle']['source'] if root['bundle']['version'] == 2 else root['bundle']['proof']
@@ -261,6 +414,7 @@ def verify(args):
             'proof_body_uses': used, 'verified_dependencies': verified_dependencies,
             'dependency_bundle_hashes': {key: artifacts[key]['bundle_hash'] for key in order},
             'dependency_artifact_hashes': {key: artifacts[key]['artifact_hash'] for key in order},
+            **v7_closure_fields,
             'dependency_theorems': {key: theorem(artifacts[key]) for key in order},
             'definition_closure_hash': definition_hash, 'full_kernel': full_kernel, 'log': '',
             'legacy_adapters': applied_adapters([artifacts[key] for key in order] + [root]),

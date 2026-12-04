@@ -10,7 +10,12 @@ if(fs.existsSync(accountsFile)){
  if(accounts?.implementationCommit!==protocolCommit)throw Error('GitHub account implementation pin must equal the workflow protocol commit');
 }
 const policy=JSON.parse(fs.readFileSync(path.join(directory,descriptor.policy.path),'utf8'));
-const buildScript=policy.version===6?'github/build-full-lean.sh':'github/build-verifier.sh';
+const v7=policy.version===7;
+const buildScript=v7?'github/build-full-lean-v7.sh':policy.version===6?'github/build-full-lean.sh':'github/build-verifier.sh';
+const v7ImageRef=v7&&typeof policy.image==='string'?policy.image:null;
+if(v7ImageRef!==null&&!/^([A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/.test(v7ImageRef))throw Error('Policy v7 image must be a sha256-pinned reference');
+const buildEnv=v7?`\n        env:\n          FULL_LEAN_V7_IMAGE: ${v7ImageRef??'${{ vars.FULL_LEAN_V7_IMAGE || \'\' }}'}`:'';
+const researchPermissions=v7?`permissions:\n  contents: write\n  pull-requests: write\n  checks: write\n  packages: read`:`permissions:\n  contents: write\n  pull-requests: write\n  checks: write`;
 const checkouts=`      - name: Read this exact reviewed problem configuration
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -47,10 +52,7 @@ on:
         type: string
   schedule:
     - cron: '*/15 * * * *'
-permissions:
-  contents: write
-  pull-requests: write
-  checks: write
+${researchPermissions}
 jobs:
   process:
     if: >-
@@ -74,7 +76,7 @@ ${checkouts}      - name: Select a valid signed claim
           GITHUB_TOKEN: \${{ github.token }}
       - name: Build pinned isolated Lean
         if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_lean != 'false'
-        run: bash ${buildScript}
+        run: bash ${buildScript}${buildEnv}
       - name: Verify and implement GenLayer's final decision
         if: steps.claim.outputs.comment_id != ''
         run: node github/open-worker.mjs

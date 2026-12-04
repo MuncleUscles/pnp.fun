@@ -16,8 +16,9 @@ import {
  validateOpenArtifactBytes,validateOpenClaim,verifyOpenCheckout,readOpenRecordInheritance,
 } from '../src/open-research.mjs';
 import {clientFor,read} from './runtime.mjs';
+import {readEvidenceFile} from './evidence-file.mjs';
 import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
-import {FULL_LEAN,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
+import {FULL_LEAN,fullLeanLimits,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
 
 const PROTOCOL_ROOT=fileURLToPath(new URL('../',import.meta.url));
 const ATTESTATION_DOMAIN='Open Mathematics open research attestation v5\n';
@@ -25,7 +26,8 @@ const SIGNATURE=/^0x[0-9a-fA-F]{130}$/;
 const COMMIT=/^[a-f0-9]{40}$/;
 const HASH=/^[a-f0-9]{64}$/;
 const ID=/^pr-[1-9][0-9]*-[a-f0-9]{12}-[a-f0-9]{12}$/;
-const IMAGE=/^sha256:[a-f0-9]{64}$/;
+const IMAGE_V6=/^sha256:[a-f0-9]{64}$/;
+const IMAGE_V7=/^(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/;
 const MAX_FORMAL=32768;
 const MAX_NOTE=12000;
 const MAX_RECORD=16000;
@@ -96,17 +98,18 @@ function declaredDependencies(submission){
  return submission.dependencies.map(item=>item.id);
 }
 
-function parseBundle(artifactText){
+function parseBundle(artifactText,policyVersion=6){
  const bundle=parseProblemJSON(Buffer.from(artifactText));
- if(bundle.version===2)return validateFullLeanBundle(bundle);
+ if(bundle.version===2)return validateFullLeanBundle(bundle,{policyVersion:policyVersion===7?7:6});
  ensure(object(bundle)&&Object.keys(bundle).length===5&&bundle.version===1&&
   Array.isArray(bundle.definitions)&&Array.isArray(bundle.dependencies)&&
   typeof bundle.statement==='string'&&typeof bundle.proof==='string','Exact formal bundle required');
  return bundle;
 }
 
-function validateBundleDeps(bundle,expectedIds){
- ensure(bundle.dependencies.length<=4&&bundle.dependencies.every(item=>
+function validateBundleDeps(bundle,expectedIds,policyVersion=6){
+ const maxDirect=policyVersion===7&&bundle.version===2?8:4;
+ ensure(bundle.dependencies.length<=maxDirect&&bundle.dependencies.every(item=>
   object(item)&&Object.keys(item).length===2&&typeof item.id==='string'&&ID.test(item.id)&&
   typeof item.bundle_hash==='string'&&HASH.test(item.bundle_hash))&&
   stableJSON(bundle.dependencies.map(dep=>dep.id))===stableJSON(expectedIds),
@@ -146,32 +149,59 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
  ensure(entry?.type==='blob'&&entry.mode==='100644','Credited dependency artifact must be a plain immutable file');
  const maximum=formalRecord?MAX_FORMAL:MAX_NOTE;
  const bytes=await readBlob(github,entry.sha,maximum);
- const proof=validateOpenArtifactBytes(bytes,type);
+ const proof=validateOpenArtifactBytes(bytes,type,{policyVersion:problem.policy.version});
  ensure(sha256(bytes)===e.bundle_hash&&proof===e.proof,'Credited dependency bytes differ from its native commitment');
  if(formalRecord){
-  const bundle=parseBundle(proof);
-  ensure((e.policy!==policyHash||problem.policy.version===6||bundle.statement===e.formal_statement)&&Array.isArray(e.dependencies),'Credited formal statement commitment mismatch');
-  validateBundleDeps(bundle,e.dependencies);
-  return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,bytes,dependencies:bundle.dependencies,theorem:fullLeanTheorem(bundle,e.bundle_hash)};
+  const bundle=parseBundle(proof,problem.policy.version);
+  const modern=problem.policy.version===6||problem.policy.version===7;
+  ensure((e.policy!==policyHash||!sameAddress(e.contract,d.contract)||modern||bundle.statement===e.formal_statement)&&Array.isArray(e.dependencies),'Credited formal statement commitment mismatch');
+  validateBundleDeps(bundle,e.dependencies,problem.policy.version);
+  const fence=(e.policy!==policyHash||!sameAddress(e.contract,d.contract))&&d.predecessor?.version===2?d.predecessor.semantic_fences?.find(item=>item.id===id)?.statement_hash:undefined;
+  const statement_hash=fence??e.statement_hash;
+  if(problem.policy.version===7||statement_hash!==undefined){
+   ensure(typeof statement_hash==='string'&&HASH.test(statement_hash),'Credited formal statement commitment mismatch');
+  }
+  let export_closure_hash;
+  if(problem.policy.version===7&&e.policy===policyHash&&sameAddress(e.contract,d.contract)){
+   const saved=(await readEvidenceFile(github,`reports/${id}.json`))?.data??null;
+   if(saved!==null){
+    const att=saved.attestation;
+    ensure(object(att)&&object(att.evidence)&&typeof att.signature==='string'&&SIGNATURE.test(att.signature)&&
+     att.evidence.bundle_hash===e.bundle_hash,
+     'Saved dependency attestation report is malformed or mismatched');
+    const signer=await recoverMessageAddress({message:ATTESTATION_DOMAIN+canonical(att.evidence),signature:att.signature});
+    ensure(sameAddress(signer,d.verifier),'Saved dependency attestation report has an untrusted signature');
+    if(Object.hasOwn(att.evidence,'export_closure_hash')){
+     ensure(typeof att.evidence.export_closure_hash==='string'&&HASH.test(att.evidence.export_closure_hash),
+      'Saved dependency attestation report has an invalid export closure hash');
+     export_closure_hash=att.evidence.export_closure_hash;
+    }
+   }
+  }
+  return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,
+   ...(statement_hash?{statement_hash}:{}),
+   ...(export_closure_hash?{export_closure_hash}:{}),
+   bytes,dependencies:bundle.dependencies,theorem:fullLeanTheorem(bundle,e.bundle_hash)};
  }
  return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,bytes,dependencies:[]};
 }
 
 export async function resolveOpenDependencies({github,problem,claim,submission,artifactText,readRecord,readInheritance}){
+ const policyVersion=problem?.policy?.version===7?7:6,limits=fullLeanLimits(policyVersion);
  const formal=submission.evidence.kind==='formal',expectedIds=declaredDependencies(submission);
- const bundle=formal?parseBundle(artifactText):null;
- if(formal)validateBundleDeps(bundle,expectedIds);
+ const bundle=formal?parseBundle(artifactText,policyVersion):null;
+ if(formal)validateBundleDeps(bundle,expectedIds,policyVersion);
  const pending=new Set(),resolved=new Map(),heights=new Map();
  const currentId=claim&&`pr-${claim.pr}-${claim.head.slice(0,12)}-${digest(claim).slice(0,12)}`;
  async function visit(id,expectedHash,depth){
-  ensure(typeof id==='string'&&ID.test(id)&&id!==currentId&&!pending.has(id)&&depth<=4,
+  ensure(typeof id==='string'&&ID.test(id)&&id!==currentId&&!pending.has(id)&&depth<=limits.maxDepth,
    'Credited dependency cycle, self-reference or depth limit');
   if(resolved.has(id)){
    ensure(!expectedHash||resolved.get(id).bundle_hash===expectedHash,'Credited dependency bundle commitment mismatch');
-   ensure(depth+heights.get(id)<=4,'Credited dependency depth limit');
+   ensure(depth+heights.get(id)<=limits.maxDepth,'Credited dependency depth limit');
    return;
   }
-  ensure(pending.size+resolved.size<8,'Credited dependency closure exceeds eight artifacts');
+  ensure(pending.size+resolved.size<limits.maxImported,'Credited dependency closure exceeds '+(policyVersion===7?'sixteen':'eight')+' artifacts');
   pending.add(id);
   const artifact=await creditedArtifact(github,problem,id,readRecord,formal,readInheritance);
   ensure(!expectedHash||artifact.bundle_hash===expectedHash,'Credited dependency bundle commitment mismatch');
@@ -188,7 +218,7 @@ export async function resolveOpenDependencies({github,problem,claim,submission,a
  }
  for(const [index,id] of expectedIds.entries())await visit(id,bundle?.dependencies[index].bundle_hash,1);
  const artifacts=[...resolved.values()];
- ensure(!formal||Buffer.byteLength(artifactText)+artifacts.reduce((total,item)=>total+item.bytes.length,0)<=MAX_CLOSURE,
+ ensure(!formal||Buffer.byteLength(artifactText)+artifacts.reduce((total,item)=>total+item.bytes.length,0)<=limits.maxClosure,
   'Credited dependency closure byte limit');
  return {artifacts,direct:expectedIds.map(id=>resolved.get(id))};
 }
@@ -212,12 +242,13 @@ function expectedIdentity(problem,claim){
 }
 
 function validateFormalResult(result,{problem,claim,artifactText,submission,direct,closure}){
- const bundle=parseBundle(artifactText);
+ const v6=problem.policy.version===6,v7=problem.policy.version===7,modern=v6||v7;
+ const limits=fullLeanLimits(v7?7:6);
+ const bundle=parseBundle(artifactText,problem.policy.version);
  const expectedIds=declaredDependencies(submission);
- validateBundleDeps(bundle,expectedIds);
+ validateBundleDeps(bundle,expectedIds,problem.policy.version);
  const rawHash=sha256(artifactText);
- const modern=problem.policy.version===6;
- ensure(modern||bundle.version===1,'Full Lean requires the activated Mathlib policy');
+ ensure(modern||bundle.version===1,'Full Lean requires the activated Mathlib policy (v6 or v7)');
  const expected={
   ...expectedIdentity(problem,claim),checker:'open-mathematics-v5',toolchain:problem.policy.toolchain,
   bundle_hash:rawHash,artifact_hash:rawHash,
@@ -231,22 +262,40 @@ function validateFormalResult(result,{problem,claim,artifactText,submission,dire
   ensure(object(result.canonical_semantics)&&Buffer.byteLength(stableJSON(result.canonical_semantics))<=32000&&result.statement_hash===sha256(result.canonical_semantics),'Serialized statement commitment mismatch');
   const k=result.full_kernel;
   ensure(object(k)&&k.version===1&&k.lean_commit===FULL_LEAN.leanCommit&&k.mathlib_commit===FULL_LEAN.mathlibCommit&&typeof k.export_hash==='string'&&HASH.test(k.export_hash)&&typeof k.baseline_hash==='string'&&HASH.test(k.baseline_hash),'Pinned serialized proof and library baseline required');
+  if(v7)ensure(Array.isArray(k.libraries)&&stableJSON(k.libraries)===stableJSON(problem.policy.libraries)&&stableJSON(k.libraries)===stableJSON(FULL_LEAN.v7Libraries),'Pinned v7 upstream library baseline required');
+  else ensure(!Object.hasOwn(k,'libraries'),'Unexpected v7 libraries in v6 kernel report');
   ensure(Array.isArray(k.checker_set)&&stableJSON(k.checker_set)===stableJSON(['leanchecker','leanchecker-paranoid','lean4lean','nanoda','con-leche','con-ron']),'Every pinned independent proof checker must pass');
  }
+ const imageRe=v7?IMAGE_V7:IMAGE_V6;
  ensure(result.mode==='isolated'&&result.result==='pass'&&result.production_verified===true&&result.verified===true&&
-  result.verification==='verified'&&result.sorry===false&&typeof result.image==='string'&&IMAGE.test(result.image),
+  result.verification==='verified'&&result.sorry===false&&typeof result.image==='string'&&imageRe.test(result.image)&&
+  (!v7||!problem.policy.image||result.image===problem.policy.image),
  'Isolated production proof verification required');
  ensure(typeof result.statement_hash==='string'&&HASH.test(result.statement_hash)&&
   typeof result.assembly_hash==='string'&&HASH.test(result.assembly_hash),'Verified statement and assembly digests required');
  ensure(Array.isArray(result.axioms)&&new Set(result.axioms).size===result.axioms.length&&
   result.axioms.every(axiom=>problem.policy.allowed_axioms.includes(axiom)),'Unauthorized Lean axioms');
  const bundleHashes=result.dependency_bundle_hashes,artifactHashes=result.dependency_artifact_hashes;
- ensure(object(bundleHashes)&&object(artifactHashes)&&Object.keys(bundleHashes).length<=8&&
+ ensure(object(bundleHashes)&&object(artifactHashes)&&Object.keys(bundleHashes).length<=limits.maxImported&&
   stableJSON(Object.keys(bundleHashes).sort())===stableJSON(Object.keys(artifactHashes).sort())&&
   Object.entries(bundleHashes).every(([id,hash])=>ID.test(id)&&typeof hash==='string'&&HASH.test(hash)&&
    artifactHashes[id]===hash),
  'Bounded credited dependency commitments required');
+ const hasClosureCommitments=v7||Object.hasOwn(result,'export_closure_hash');
  if(modern){
+  if(hasClosureCommitments){
+   ensure(typeof result.export_closure_hash==='string'&&HASH.test(result.export_closure_hash),'Exact bundle export closure hash required');
+   const expectedDepKeys=stableJSON(Object.keys(bundleHashes).sort());
+   for(const [field,label] of [
+    ['dependency_statement_hashes','statement'],
+    ['dependency_export_closure_hashes','export closure'],
+   ]){
+    const map=result[field];
+    ensure(object(map)&&stableJSON(Object.keys(map).sort())===expectedDepKeys&&
+     Object.values(map).every(hash=>typeof hash==='string'&&HASH.test(hash)),
+    `Bounded credited dependency ${label} commitments required`);
+   }
+  }
   const hashes=new Set([rawHash,...Object.values(bundleHashes)]);
   const expectedAdapters=Object.fromEntries([...LEGACY_ADAPTER_REPORTS].filter(([hash])=>hashes.has(hash)));
   ensure(object(result.legacy_adapters)&&stableJSON(result.legacy_adapters)===stableJSON(expectedAdapters),
@@ -256,6 +305,10 @@ function validateFormalResult(result,{problem,claim,artifactText,submission,dire
   ensure(stableJSON(bundleHashes)===stableJSON(Object.fromEntries(closure.map(item=>[item.id,item.bundle_hash])))&&
    stableJSON(artifactHashes)===stableJSON(Object.fromEntries(closure.map(item=>[item.id,item.artifact_hash]))),
   'Verified dependency closure differs from canonical credited artifacts');
+  ensure(!hasClosureCommitments||stableJSON(result.dependency_statement_hashes)===stableJSON(Object.fromEntries(closure.map(item=>[item.id,item.statement_hash]))),
+   'Verified dependency statement commitment differs from credited artifact');
+  ensure(!hasClosureCommitments||closure.every(item=>!item.export_closure_hash||result.dependency_export_closure_hashes[item.id]===item.export_closure_hash),
+   'Verified dependency export closure differs from credited artifact');
  }
  const evidence=result.verified_dependencies;
  ensure(Array.isArray(result.proof_body_uses)&&Array.isArray(evidence)&&evidence.length===expectedIds.length&&
@@ -266,7 +319,9 @@ function validateFormalResult(result,{problem,claim,artifactText,submission,dire
   const index=expectedIds.indexOf(use.id),dep=bundle.dependencies[index],prior=direct?.find(item=>item.id===use.id);
   ensure(dep&&Object.keys(use).length===4&&use.proof_body_use===true&&bundleHashes[use.id]===dep.bundle_hash&&
    (modern?typeof use.constant==='string'&&use.constant.startsWith(`B_${dep.bundle_hash}.`)&&(!direct||use.constant===prior?.theorem):use.constant===`B_${dep.bundle_hash}.result`)&&use.artifact_hash===artifactHashes[use.id]&&
-   (!direct||(prior&&prior.bundle_hash===dep.bundle_hash&&use.artifact_hash===prior.artifact_hash)),
+   (!direct||(prior&&prior.bundle_hash===dep.bundle_hash&&use.artifact_hash===prior.artifact_hash&&
+    (!hasClosureCommitments||(result.dependency_statement_hashes[use.id]===prior.statement_hash&&
+     (!prior.export_closure_hash||result.dependency_export_closure_hashes[use.id]===prior.export_closure_hash))))),
   'Formal dependency use differs from its exact credited artifact');
  }
  return result;
@@ -307,7 +362,7 @@ export async function verifyOpenAttestation(attestation,{problem,claim,authorId,
   positiveId(authorId)&&e.github_author_id===authorId&&e.wallet===claim.wallet,'Attestation identity mismatch');
  validateGitHubIdentityEvidence(e,{at:createdAt,minimumAgeDays:d.minimumGitHubAccountAgeDays});
  ensure(typeof e.proof==='string'&&typeof e.submission_text==='string','Exact attested artifact and submission bytes required');
- const artifactText=validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind);
+ const artifactText=validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version});
  const recordBytes=Buffer.from(e.submission_text);
  ensure(sha256(recordBytes)===claim.submission_hash,'Attested submission bytes differ from signed record');
  const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem});
@@ -331,7 +386,8 @@ export function openVerifierFailure({stdout,stderr}){
 
 function runFormal({problem,claim,artifactBytes,artifactText,submission,dependencies}){
  const image=process.env.TRUSTED_LEAN_IMAGE;
- ensure(typeof image==='string'&&IMAGE.test(image),'Pinned Lean image ID required');
+ const imageRe=problem.policy.version===7?IMAGE_V7:IMAGE_V6;
+ ensure(typeof image==='string'&&imageRe.test(image)&&(!problem.policy.image||image===problem.policy.image),'Pinned Lean image ID required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-artifacts-'));
  try{
   const candidate=path.join(dir,'candidate.json');
@@ -340,7 +396,7 @@ function runFormal({problem,claim,artifactBytes,artifactText,submission,dependen
   const args=['scripts/verify_open.py',candidate,'--policy',path.join(problem.root,problem.descriptor.policy.path),
    '--policy-hash',problem.policyHash,'--dependencies',manifest,'--head',claim.head,'--base',claim.base,
    '--protocol-commit',claim.protocol_commit,'--repository',claim.repository];
-  const run=spawnSync('python3',args,{cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:problem.policy.version===6?1200000:90000,maxBuffer:MAX_VERIFIER_OUTPUT,
+  const run=spawnSync('python3',args,{cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:(problem.policy.version===6||problem.policy.version===7)?1200000:90000,maxBuffer:MAX_VERIFIER_OUTPUT,
    env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:image}});
   if(run.status!==0)throw Error('Isolated verifier rejected: '+openVerifierFailure(run));
   const result=validateOpenResult(JSON.parse(run.stdout),{
@@ -376,7 +432,7 @@ async function main(){
  const client=clientFor();
  await requireOpenNative(problem,client);
  const {artifactBytes,recordBytes,submission}=await readOpenBlobs(github,claim,problem);
- const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind);
+ const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
  const dependencies=await resolveOpenDependencies({github,problem,claim,submission,artifactText,
   readRecord:id=>read(client,d.contract,'get',[id]),readInheritance:id=>read(client,d.contract,'get_inheritance',[id])});
  const result=submission.evidence.kind==='formal'?

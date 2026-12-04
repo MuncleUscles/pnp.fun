@@ -86,7 +86,7 @@ def audit(log, root, artifacts, order, allowed, nonce):
 def verify(args):
     # Policy identity selects the verification implementation. A v2 bundle must
     # never fall through to the old, restricted-language stdout audit.
-    if parse_policy(bounded_file(args.policy, 65536)).get('version') == 6:
+    if parse_policy(bounded_file(args.policy, 65536)).get('version') in (6, 7):
         from verify_full_lean import verify as verify_full
         return verify_full(args)
     for key in ['head', 'base', 'protocol_commit']:
