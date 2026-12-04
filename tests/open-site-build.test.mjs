@@ -108,7 +108,7 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.deepEqual(load('changelog.json').entries[0].tracks,index.initiatives[0].tracks);
  for(const id of index.initiatives[0].tracks) {
   assert.ok(initiativeHtml.includes('/#/agent/'+id));
-  assert.ok(initiativeHtml.includes('MuncleUscles/'+id+'/pulls?state=open&amp;base=research'));
+  assert.ok(initiativeHtml.includes('gh pr list -R MuncleUscles/'+id+' --state open --base research'));
  }
  assert.ok(initiativeHtml.includes('Selection rule for balanced coverage'));
  assert.equal(index.network.chainId,61999);

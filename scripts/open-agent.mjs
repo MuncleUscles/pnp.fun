@@ -12,6 +12,7 @@ import {normalize} from '../src/studio.mjs';
 import {loadLocalSigner,publicEnvelope} from './problem-agent.mjs';import {contributorPath} from './agent.mjs';
 import {createStudioClient} from '../src/studio-client.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from '../github/open-verify.mjs';
+import {estimateBundleRisks} from '../src/full-lean.mjs';
 import {resolveContributorGitHubToken,createLocalWallet,localWalletAddress} from './contributor-local.mjs';
 import {sendResearchRequest} from './research-request.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -36,10 +37,47 @@ export function formalReuseReference(evidence,{policyVersion=6}={}){
  const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${bundle.version===2?bundle.theorem:'result'}`;
  return {version:bundle.version,namespace,theorem,reference:`_root_.${theorem}`};
 }
-export function localCheckResult(result,{lean=false}={}){
+export function localCheckResult(result,{lean=false,bundle=null,policyVersion=6}={}){
  const expected=lean?{result:'pass',mode:'isolated',verified:true,production_verified:true,verification:'verified'}:{result:'syntax-pass',mode:'syntax-only',verified:false,production_verified:false,verification:'syntax-only'};
  if(!result||typeof result!=='object'||Array.isArray(result)||Object.entries(expected).some(([key,value])=>result[key]!==value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
- return {...result,local_check:true,assessment:lean?'Isolated proof check of these local files. The worker must independently check the exact signed PR; this is not a merit decision or an award.':'Format and dependency-manifest check only. Lean has not parsed, typechecked or proved this source. Run check with --lean for isolated proof verification.'};
+ const diagnostics=bundle?.version===2?estimateBundleRisks(bundle,{policyVersion}):null;
+ return {...result,local_check:true,...(diagnostics?{diagnostics}:{}),assessment:lean?'Isolated proof check of these local files. The worker must independently check the exact signed PR; this is not a merit decision or an award.':'Format and dependency-manifest check only. Lean has not parsed, typechecked or proved this source. Run check with --lean for isolated proof verification, or open a PR and run "pnp preflight PR_NUMBER --wait" (Open-Mathematics-Check) to run the hosted 6-kernel checker before signing a claim.'};
+}
+export function classifyOpenWorkerStatus(report){
+ const status=report?.status,error=String(report?.error??report?.registrationRejection?.reason??'');
+ if(status==='invalid'){
+  if(/Full verifier timed out|Verifier process timed out|overflowed its stack|stack overflow|WHNF|fuel|memory|oom|Killed|exceed 32768-byte|exceeds the contract limit|Verifier stdout exceeds bound|Verifier stderr exceeds bound|Proof reference reduction budget exceeded/i.test(error)){
+   return {
+    category:'checker-resource-limit',
+    terminal:true,
+    next:'The finalized contract read found no registered contribution; this worker failure is not a native merit decision and does not establish points. Verification stopped permanently (`invalid`) because an independent checker hit a resource, stack, timeout, or 32,768-byte rendered-statement limit — your proof has NOT been judged on merit (0 penalty). No retry is scheduled. Simplify large `decide`/`omega`/`Rat` terms or factor helper definitions out of your theorem signature, test on the PR with `pnp preflight PR_NUMBER --wait` (`Open-Mathematics-Check`) before signing, then push a new commit and submit a fresh signed claim.',
+   };
+  }
+  return {
+   category:'proof-or-bundle-invalid',
+   terminal:true,
+   next:'The finalized contract read found no registered contribution; this worker failure is not a native merit decision and does not establish points. Verification stopped permanently (`invalid`): proof or bundle validation failed before merit review. No retry is scheduled. Inspect `worker.error` and the linked Actions run, fix the error, optionally verify with `pnp preflight PR_NUMBER --wait`, push a new commit, and submit a fresh signed claim.',
+  };
+ }
+ if(status==='expired'){
+  return {
+   category:'expired',
+   terminal:true,
+   next:'The finalized contract read found no registered contribution; this worker report is not a native merit decision and does not establish points. This signed claim expired without merging (for example, the PR head or canonical `research` base moved). No retry is scheduled. Rebase onto current `upstream/research`, sign the new head and base, and submit a fresh claim.',
+  };
+ }
+ if(status==='rejected'){
+  return {
+   category:'registration-rejected',
+   terminal:true,
+   next:'The finalized contract read found no registered contribution; registration was rejected before native merit review, and is not a native merit decision and does not establish points. No retry is scheduled. Inspect `worker.error` and revise before submitting a new claim.',
+  };
+ }
+ return {
+  category:'in-progress',
+  terminal:false,
+  next:'The finalized contract read found no registered contribution at this time. The worker report explains processing or verification failures; it is not a native merit decision and does not establish points. A transaction may still be pending. Keep the original signed comment in place and follow the worker in Actions. Temporary service failures resume automatically.',
+ };
 }
 export async function prepareOpenContribution({problem,github,number,recordPath,wallet}){
  const d=problem.deployment,pr=await github.pr(number);
@@ -115,10 +153,11 @@ export async function readOpenContributionStatus({index,number,problem,native,re
    contract:d.contract,sourceContract:entry.contract,next:entry.protocolCommit!==problem.descriptor.protocol.commit
     ? 'The track has updated its verifier. Refresh the pinned tools, sign the current PR head and base, and submit the new claim from your wallet.'
     : 'Proof checks passed. The operator must resolve dependency credit before GenLayer review.'};
-  return {archived:entry,worker:{status:report.status,error:report.error??report.registrationRejection?.reason??null,updatedAt:report.updatedAt},
+  const classified=classifyOpenWorkerStatus(report);
+  return {archived:entry,worker:{status:report.status,category:classified.category,terminal:classified.terminal,error:report.error??report.registrationRejection?.reason??null,updatedAt:report.updatedAt},
    report:`https://github.com/${d.repository}/blob/evidence/${file}`,run:entry.run,
    native:null,nativeState:'not-registered-at-read',contract:d.contract,sourceContract:entry.contract,
-   next:'The finalized contract read found no registered contribution at this time. The worker report explains processing or verification failures; it is not a native merit decision and does not establish points. A transaction may still be pending. Keep the original signed comment in place and follow the worker in Actions. Temporary service failures resume automatically.'};
+   next:classified.next};
  }
  const inheritance=await readOpenRecordInheritance(record,entry.id,problem,id=>native('get_inheritance',[id]));
  if(Number(record.evidence.pr)!==number||record.evidence.contract.toLowerCase()!==entry.contract.toLowerCase())throw Error('Indexed outcome differs from native contribution identity');
@@ -148,7 +187,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 20, maximum 50 per page.',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format only by default; --lean runs isolated pinned proof verification.',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 20, maximum 50 per page.',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-kernel verification.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-kernel + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -166,8 +205,7 @@ export async function run(argv=process.argv.slice(2)){
   }
   const signerRoots=[toolRoot,verifierRoot,problem.root,worktree];
   if(command==='submit'||command==='retry')return await sendResearchRequest(args,{problem,signerRoots});
-  const gh=new GitHub({repository:d.repository}),native=createOpenNativeReader(problem);
-  if(['prepare','sign','status'].includes(command))gh.token=resolveContributorGitHubToken();
+  const gh=new GitHub({repository:d.repository,token:resolveContributorGitHubToken()}),native=createOpenNativeReader(problem);
   function decode(bytes,wallet){const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));return decodeOpenSubmission(bytes,{wallet:wallet||parsed.attribution?.wallet,problem});}
   if(command==='inspect')out({admission:'open',objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:['formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles','research-note: reviewed arguments; no formal-proof badge'],rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
   else if(command==='list'){
@@ -182,7 +220,7 @@ export async function run(argv=process.argv.slice(2)){
    out({record,artifact:s.evidence.artifact_path,...(kind==='formal'&&(problem.policy.version===6||problem.policy.version===7)?{example:problem.policy.version===7?'The starter is a format example over pinned EthLib constants, not a novel result or a claim to points.':'The starter is a standard textbook identity, not a novel result or a claim to points.'}:{}),next:'Replace all guidance with your work; disclose prior art and limits. Known mathematics needs formalization/integration provenance and actual sources. Run format, then check; add --lean for isolated proof verification.'});
   }else if(command==='check'){
    const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,s.evidence.kind==='formal'?32768:12000),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version});
-   if(s.dependencies.length)gh.token=resolveContributorGitHubToken();
+   const bundle=s.evidence.kind==='formal'?JSON.parse(artifactText):null;
    const resolved=await resolveOpenDependencies({problem,submission:s,artifactText,github:gh,readRecord:id=>native('get',[id]),readInheritance:id=>native('get_inheritance',[id])});
    if(s.evidence.kind==='research-note'){out({record:'valid',evidence:'research-note',formalVerification:false,next:'GenLayer still needs to review whether the argument is supported and useful.'});return;}
    const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-local-'));
@@ -190,8 +228,37 @@ export async function run(argv=process.argv.slice(2)){
     const artifact=path.join(temp,'candidate.json');fs.writeFileSync(artifact,artifactBytes,{mode:0o600,flag:'wx'});
     const manifest=writeOpenDependencyManifest(temp,resolved);
     const run=spawnSync('python3',['-B',path.join(verifierRoot,'scripts/verify_open.py'),'--bundle',artifact,'--dependencies',manifest,'--policy',path.join(problem.root,problem.descriptor.policy.path),'--policy-hash',problem.policyHash,'--repository',d.repository,'--head','1'.repeat(40),'--base','2'.repeat(40),'--protocol-commit',problem.descriptor.protocol.commit,...(rest.includes('--lean')?[]:['--syntax-only'])],{cwd:verifierRoot,encoding:'utf8',timeout:(problem.policy.version===6||problem.policy.version===7)?1260000:120000,maxBuffer:150000,env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE}});
-    if(run.status!==0)throw Error(openVerifierFailure(run));out(localCheckResult(JSON.parse(run.stdout),{lean:rest.includes('--lean')}));
+    if(run.status!==0)throw Error(openVerifierFailure(run));out(localCheckResult(JSON.parse(run.stdout),{lean:rest.includes('--lean'),bundle,policyVersion:problem.policy.version}));
    }finally{fs.rmSync(temp,{recursive:true,force:true});}
+  }else if(command==='preflight'){
+   const waitForResult=rest.includes('--wait'),positional=rest.filter(x=>x!=='--wait');
+   const number=Number(positional[0]);
+   if(!Number.isSafeInteger(number)||number<1)throw Error('Usage: preflight PR_NUMBER [--wait]');
+   if(!gh.token)throw Error('Authenticated GitHub CLI (`gh auth login`) or GITHUB_TOKEN required to post Open-Mathematics-Check');
+   const pr=await gh.pr(number);
+   if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository)throw Error(`Open PR targeting ${d.repository}:${d.branch} required`);
+   const canonicalBase=await gh.branchHead(d.branch);
+   if(pr.base.sha!==canonicalBase)throw Error(`PR #${number} base (${pr.base.sha.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}); rebase onto upstream/${d.branch} first`);
+   const triggerBody=`Open-Mathematics-Check: ${pr.head.sha}`;
+   const createdAt=Date.now();
+   const comment=await gh.request(`/issues/${number}/comments`,{method:'POST',body:{body:triggerBody}});
+   const actionsUrl=`https://github.com/${d.repository}/actions`;
+   if(!waitForResult){
+    out({pr:number,head:pr.head.sha,commentId:comment?.id??null,commentUrl:comment?.html_url??`https://github.com/${d.repository}/pull/${number}`,actions:actionsUrl,status:'preflight-requested',next:`Hosted 6-kernel preflight requested on PR #${number} (no wallet signature or Studio gas used). Re-run with --wait or watch PR #${number} for the open-mathematics/preflight check and result comment (~2-5m).`});
+    return;
+   }
+   const deadline=Date.now()+22*60*1000;
+   while(Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,10000));
+    const runs=await gh.checks(pr.head.sha,'open-mathematics/preflight');
+    const latest=runs.filter(r=>Date.parse(r.started_at||r.completed_at||0)>=createdAt-15000).sort((a,b)=>b.id-a.id)[0];
+    if(latest&&latest.status==='completed'){
+     out({pr:number,head:pr.head.sha,status:'completed',conclusion:latest.conclusion,title:latest.output?.title??null,summary:latest.output?.summary??null,detailsUrl:latest.html_url||actionsUrl,next:latest.conclusion==='success'?`Preflight passed! Sign and submit this exact revision with: pnp sign ${number} research/submissions/YOUR_SLUG.json`:'Preflight failed before signing any claim. Inspect `summary`, push a fix to this PR, and run `pnp preflight` again.'});
+     if(latest.conclusion!=='success')process.exitCode=1;
+     return;
+    }
+   }
+   throw Error(`Timed out waiting for open-mathematics/preflight on PR #${number}; check ${actionsUrl}`);
   }else if(command==='show'){
    const r=await native('get',[rest[0]]),inheritance=await readOpenRecordInheritance(r,rest[0],problem,id=>native('get_inheritance',[id])),reuse=formalReuseReference(r.evidence,{policyVersion:problem.policy.version});out({record:r,inheritance,namespace:reuse?.namespace??null,reuse,next:'Only credited formal artifacts can be imported. Use the exact fully qualified reference; put its ID and bundle_hash in the bundle, and the same ID with actual use and importance in the record.'});
   }else if(command==='prepare'||command==='sign'){

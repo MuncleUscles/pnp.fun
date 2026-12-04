@@ -45,3 +45,142 @@ export function validateFullLeanBundle(bundle,{policyVersion=6}={}){
 export function fullLeanTheorem(bundle,hash){
  return `B_${hash}.${bundle.version===2?bundle.theorem:'result'}`;
 }
+
+const STATEMENT_LIMIT_BYTES=32768;
+const STATEMENT_WARN_BYTES=20000;
+const EVIDENCE_WARN_BYTES=42000;
+const EVIDENCE_LIMIT_BYTES=65536;
+const VERIFIER_TIMEOUT_SECONDS=1100;
+const KERNEL_EXPANSION_FACTOR=5;
+
+function stripLeanComments(source){
+ let out='',i=0,depth=0;
+ while(i<source.length){
+  if(depth===0&&source[i]==='-'&&source[i+1]==='-'){
+   while(i<source.length&&source[i]!=='\n')i++;
+   continue;
+  }
+  if(source[i]==='/'&&source[i+1]==='-'){depth++;i+=2;out+='  ';continue;}
+  if(depth>0&&source[i]==='-'&&source[i+1]==='/'){depth--;i+=2;out+='  ';continue;}
+  out+=depth>0?(source[i]==='\n'?'\n':' '):source[i];
+  i++;
+ }
+ return out;
+}
+
+function splitTopDeclarations(cleanSource){
+ const declRe=/^[ \t]*(?:@(?:[^\n]+)\s+)*(?:private\s+|protected\s+|noncomputable\s+|unsafe\s+|partial\s+)*(def|abbrev|structure|inductive|class|opaque|theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_']*)/gm;
+ const matches=[...cleanSource.matchAll(declRe)];
+ return matches.map((m,idx)=>{
+  const start=m.index,end=idx+1<matches.length?matches[idx+1].index:cleanSource.length;
+  const text=cleanSource.slice(start,end).replace(/\n[ \t]*end[ \t]+[A-Za-z0-9_.]+\s*$/,'').trim();
+  const byMatch=/:\=\s*by\b|:=\s*/.exec(text);
+  const head=byMatch?text.slice(0,byMatch.index):text;
+  const body=byMatch?text.slice(byMatch.index):'';
+  return {kind:m[1],shortName:m[2],text,head,body};
+ });
+}
+
+function extractIdentifiers(text){
+ return new Set(text.match(/[A-Za-z_][A-Za-z0-9_']*/g)||[]);
+}
+
+export function estimateBundleRisks(bundle,{policyVersion=6}={}){
+ if(!bundle||bundle.version!==2||typeof bundle.source!=='string')return null;
+ const sourceBytes=Buffer.byteLength(bundle.source,'utf8');
+ const bundleBytes=Buffer.byteLength(JSON.stringify(bundle,null,2)+'\n','utf8');
+ const clean=stripLeanComments(bundle.source);
+ const decls=splitTopDeclarations(clean);
+ const targetShort=String(bundle.theorem||'').split('.').pop();
+ const targetDecl=decls.find(d=>(d.kind==='theorem'||d.kind==='lemma')&&d.shortName===targetShort)
+  ||decls.filter(d=>d.kind==='theorem'||d.kind==='lemma').at(-1);
+ const dataByName=new Map();
+ for(const d of decls){
+  if(['def','abbrev','structure','inductive','class','opaque'].includes(d.kind)){
+   const existing=dataByName.get(d.shortName)||[];
+   existing.push(d);
+   dataByName.set(d.shortName,existing);
+  }
+ }
+ const reachable=new Set(),queue=[];
+ const seedIds=extractIdentifiers(targetDecl?targetDecl.head:clean);
+ for(const id of seedIds)if(dataByName.has(id)){reachable.add(id);queue.push(id);}
+ while(queue.length){
+  const current=queue.shift();
+  for(const decl of dataByName.get(current)||[]){
+   for(const id of extractIdentifiers(decl.text)){
+    if(dataByName.has(id)&&!reachable.has(id)){reachable.add(id);queue.push(id);}
+   }
+  }
+ }
+ const reachableDefinitions=[...reachable];
+ const specTexts=[targetDecl?targetDecl.head:''];
+ let defBytes=0,inductiveOverhead=0;
+ for(const name of reachableDefinitions){
+  for(const decl of dataByName.get(name)||[]){
+   defBytes+=Buffer.byteLength(decl.text,'utf8');
+   specTexts.push(decl.text);
+   if(decl.kind==='structure'||decl.kind==='inductive'){
+    inductiveOverhead+=/\bderiving\b/.test(decl.text)?6000:2500;
+   }
+  }
+ }
+ const sigBytes=Buffer.byteLength(targetDecl?targetDecl.head:'','utf8');
+ const rawSpecBytes=sigBytes+defBytes;
+ const combinedSpec=specTexts.join('\n');
+ const typeclassOps=(combinedSpec.match(/(?:\+|\*|-|\/|%|\^|&&&|\|\|\||\^\^\^|<<<|>>>|<=|>=|==)/g)||[]).length;
+ // Kernel S-expressions render each curried HAdd/HMul/OfNat application explicitly without DAG sharing (~110 B/op).
+ const estimatedStatementBytes=Math.round(rawSpecBytes*5+typeclassOps*110+inductiveOverhead);
+ const estimatedEvidenceBytes=bundleBytes+estimatedStatementBytes+2500;
+ const warnings=[];
+
+ if(estimatedStatementBytes>STATEMENT_LIMIT_BYTES){
+  warnings.push({
+   code:'statement-bloat-high',
+   message:`Estimated rendered formal_statement (~${estimatedStatementBytes} B from ${rawSpecBytes} B across theorem signature + ${reachableDefinitions.length} reachable local definition(s): ${reachableDefinitions.slice(0,6).join(', ')}) is likely to exceed the ${STATEMENT_LIMIT_BYTES}-byte kernel audit limit. Keep large helper definitions/tables out of the theorem signature or prove intermediate properties via lemmas.`,
+  });
+ }else if(estimatedStatementBytes>=STATEMENT_WARN_BYTES){
+  warnings.push({
+   code:'statement-bloat-warn',
+   message:`Estimated rendered formal_statement (~${estimatedStatementBytes} B from ${rawSpecBytes} B of theorem + reachable local definitions) approaches the ${STATEMENT_LIMIT_BYTES}-byte limit (target < ${STATEMENT_WARN_BYTES} B). Run "pnp preflight PR_NUMBER" (Open-Mathematics-Check) before signing a claim.`,
+  });
+ }
+ if(estimatedEvidenceBytes>=EVIDENCE_WARN_BYTES){
+  warnings.push({
+   code:'evidence-budget-warn',
+   message:`Combined bundle (${bundleBytes} B) + estimated rendered statement (~${estimatedStatementBytes} B) + metadata (~${estimatedEvidenceBytes} B) approaches GenVM/contract storage limits (${EVIDENCE_LIMIT_BYTES} B hard cap, < 44,000 B recommended).`,
+  });
+ }
+ const mentionsRat=/\bRat\b|ℚ/.test(clean)||(Array.isArray(bundle.imports)&&bundle.imports.some(m=>/Rat/.test(m)));
+ if(mentionsRat&&/\bdecide\b/.test(clean)){
+  warnings.push({
+   code:'kernel-rat-decide',
+   message:'External kernel hazard: using `decide` when `Rat` (`ℚ`) is in scope frequently triggers a stack overflow in `nanoda` on rational division/equality. Prove `Rat` obligations with `Rat.ext`, `norm_num`, or `linarith` instead.',
+  });
+ }
+ if(/\bdecide\s*\+\s*kernel\b/.test(clean)||(/\bdecide\b/.test(clean)&&/\b(?:Fin\s+[3-9][0-9]{2,}|Fin\s+[1-9][0-9]{3,}|List\.range\s+[3-9][0-9]{2,}|2\s*\^\s*(?:1[2-9]|[2-9][0-9]))\b/.test(clean))){
+  warnings.push({
+   code:'kernel-large-decide',
+   message:'External kernel hazard: large `decide` / `decide +kernel` reflection terms may pass C++ `lean` locally yet overflow `nanoda` stack or exhaust `con-leche`/`con-ron` WHNF fuel. Test with `pnp preflight PR_NUMBER` (`Open-Mathematics-Check`) before signing.',
+  });
+ }
+ const longProof=decls.find(d=>(d.kind==='theorem'||d.kind==='lemma')&&d.body.split('\n').length>140);
+ if(/maxHeartbeats/.test(clean)||longProof||(Array.isArray(bundle.dependencies)&&bundle.dependencies.length>=(policyVersion===7?5:3))){
+  warnings.push({
+   code:'verifier-timeout-risk',
+   message:`Verifier wall-clock budget is ${VERIFIER_TIMEOUT_SECONDS}s (18m 20s, -DmaxHeartbeats=2000000) across all dependency stages and all 6 kernels. Split >140-line tactic blocks into small helper lemmas with explicit types and run "pnp preflight PR_NUMBER" before signing.`,
+  });
+ }
+ return {
+  sourceBytes,
+  bundleBytes,
+  reachableDefinitions,
+  rawSpecBytes,
+  estimatedStatementBytes,
+  statementLimitBytes:STATEMENT_LIMIT_BYTES,
+  estimatedEvidenceBytes,
+  evidenceLimitBytes:EVIDENCE_LIMIT_BYTES,
+  verifierTimeoutSeconds:VERIFIER_TIMEOUT_SECONDS,
+  warnings,
+ };
+}
