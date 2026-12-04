@@ -1,0 +1,68 @@
+import { boundedJSON } from '../src/bounded-json.mjs';
+
+const endpoint = 'https://explorer-studio.genlayer.com/api/transactions';
+const addressPattern = /^0x[0-9a-f]{40}$/i;
+const hashPattern = /^0x[0-9a-f]{64}$/i;
+const pageBytes = 32 * 1024 * 1024;
+
+// These filters intersect an exact address with the other full address. Studio's
+// explorer reads the same transaction table as its JSON-RPC endpoint.
+export async function fetchHistoryPage({ address, sender, page, limit }) {
+  const url = new URL(endpoint);
+  url.search = new URLSearchParams({ address, search: sender, page, limit });
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json' }, redirect: 'error', cache: 'no-store',
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw Error(`Studio history HTTP ${response.status}`);
+  }
+  return boundedJSON(response, pageBytes, 'Studio history');
+}
+
+export async function readOperatorHistory({ address, sender }, readPage = fetchHistoryPage) {
+  if (!addressPattern.test(address) || !addressPattern.test(sender)) throw Error('Invalid Studio history addresses');
+  const contract = address.toLowerCase(), operator = sender.toLowerCase();
+  const seen = new Set(), rows = [];
+  let total, offset = 0, limit = 4, calldataBytes = 0;
+  do {
+    const page = offset / limit + 1;
+    let result;
+    try {
+      result = await readPage({ address, sender, page, limit });
+    } catch (error) {
+      // Resume at the same offset with single rows if four heavy receipts exceed the byte cap.
+      if (limit === 1 || error.code !== 'RESPONSE_BYTE_LIMIT') throw error;
+      limit = 1;
+      continue;
+    }
+    const meta = result?.pagination, items = result?.transactions;
+    if (!meta || meta.page !== page || meta.limit !== limit || !Number.isSafeInteger(meta.total) ||
+        meta.total < 0 || meta.total > 1000 || meta.totalPages !== Math.ceil(meta.total / limit) ||
+        (total !== undefined && meta.total !== total) || !Array.isArray(items) ||
+        items.length !== Math.min(limit, meta.total - offset)) throw Error('Incomplete or changing Studio history');
+    total = meta.total;
+    for (const row of items) {
+      if (!hashPattern.test(row?.hash) || seen.has(row.hash.toLowerCase())) throw Error('Invalid or overlapping Studio history page');
+      seen.add(row.hash.toLowerCase());
+      // The explorer's address filter is bidirectional. Only an outbound operator call can match.
+      const from = row.from_address?.toLowerCase(), to = row.to_address?.toLowerCase();
+      if (from !== operator || to !== contract) {
+        if ((from === contract && to === operator) || (operator === contract && (from === contract || to === contract))) continue;
+        throw Error('Unexpected transaction in filtered Studio history');
+      }
+      if (!Number.isInteger(row.type) || row.type < 0 || row.type > 2) throw Error('Unexpected operator transaction type');
+      const calldata = row.data?.calldata;
+      if (row.type === 2 && typeof calldata !== 'string') throw Error('Missing Studio history calldata');
+      calldataBytes += typeof calldata === 'string' ? calldata.length : 0;
+      if (calldataBytes > pageBytes) throw Error('Studio history calldata exceeds the byte limit');
+      rows.push({ hash: row.hash, type: row.type, from_address: row.from_address, to_address: row.to_address, data: { calldata } });
+    }
+    offset += items.length;
+  } while (total === undefined || offset < total);
+  return rows;
+}
+
+export const operatorHistory = (client, query) => client.readOperatorHistory
+  ? client.readOperatorHistory(query) : readOperatorHistory(query);

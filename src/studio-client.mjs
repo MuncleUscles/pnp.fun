@@ -43,7 +43,20 @@ export function withStudioFees(client){
       return send({...args,consensusMaxRotations:STUDIO_CONSENSUS_ROTATIONS,fees:requireStudioFeeQuote(quote)});
     };
   }
+  const signer=client.account;
+  if(signer?.type==='local' && typeof signer.signTransaction==='function'){
+    client.writeContractWithIntent=(args,beforeSign)=>client.writeContract({
+      ...args,
+      account:{
+        ...signer,
+        async signTransaction(...params){
+          await beforeSign();
+          return signer.signTransaction(...params);
+        },
+      },
+    });
+  }
   return client;
 }
 
-export const createStudioClient=({account}={})=>withStudioFees(createClient({chain:studionet,...(account?{account}:{})}));
+export const createStudioClient=({account,endpoint}={})=>withStudioFees(createClient({chain:studionet,...(account?{account}:{}),...(endpoint?{endpoint}:{})}));

@@ -50,8 +50,10 @@ undetermined refreshes leave the previous observation intact.
 ledger. `get_state()` compares its indexed record count and point totals with
 the source's finalized totals. Updates may lag; the website labels partial,
 stale or unreconciled views and suppresses their rankings. Snapshot dates are
-collection intervals, not atomic snapshots. Names always show their last
-on-chain observation time.
+collection intervals, not atomic snapshots. The website also looks up public GitHub profiles by numeric ID and checks that
+the returned ID matches. A more recent observation of a renamed account takes
+precedence. Matching handles use the on-chain observation. The handle link identifies the source
+and time of the name check. These display labels never enter credit calculations.
 
 ## Operations
 

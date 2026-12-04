@@ -1,3 +1,4 @@
+import { operatorHistory } from './studio-history.mjs';
 import { abi } from 'genlayer-js';
 import { verifyReceipt } from '../src/studio.mjs';
 import { FinalizedExecutionError, finalizedExecutionFailure, studioTransactionStatus } from './runtime.mjs';
@@ -40,7 +41,7 @@ export async function recoverReceipt(client, { address, sender, method, args, in
     throw Error('Receipt recovery requires the exact contract, sender, method and typed arguments');
   }
   const expectedArgs = Buffer.from(abi.calldata.encode(args));
-  const history = await client.request({ method: 'sim_getTransactionsForAddress', params: [address] });
+  const history = await operatorHistory(client, { address, sender });
   if (!Array.isArray(history)) {
     throw Error('Complete Studio transaction history must be an array with at most 1,000 rows from the enrolled sender');
   }
@@ -54,6 +55,14 @@ export async function recoverReceipt(client, { address, sender, method, args, in
       throw Error('Malformed destination in Studio transaction history');
     }
     if (!matchesAddress(row?.to_address, address) || row.type === 0 || row.type === 1) continue;
+    // Studio records an in-place code upgrade in this same history, with no caller or call data.
+    if (row.type === 3) {
+      if (row.from_address !== null || !HASH.test(row.hash ?? '') ||
+          typeof row.data?.new_code !== 'string' || !row.data.new_code || Object.hasOwn(row.data, 'calldata')) {
+        throw Error('Malformed contract upgrade in Studio transaction history');
+      }
+      continue;
+    }
     if (typeof row.from_address !== 'string' || !ADDRESS.test(row.from_address)) {
       throw Error('Malformed sender in Studio transaction history');
     }

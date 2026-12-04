@@ -14,7 +14,8 @@ import {
  noteResult,openVerifierFailure,readOpenBlobs,requireOpenNative,resolveOpenDependencies,validateOpenResult,
  verifyOpenAttestation,writeOpenDependencyManifest,
 } from '../github/open-verify.mjs';
-import {blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
+import {FinalizedExecutionError} from "../github/runtime.mjs";
+import {settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -610,7 +611,7 @@ test('wallet request gates comment events, wake hints and scheduled retries at s
  const wakeEvent={...signedEvent,comment:{id:COMMENT+1,body:'Open-Mathematics-Process: '+COMMENT}};
  const intake={has:async()=>false,canRetry:async()=>false,contract:address('7')};
  const input={github,problem,intake,eventName:'issue_comment',readEvidence:async()=>null};
- for(const event of [signedEvent,wakeEvent])assert.equal(await selectOpenClaim({...input,event}),null);
+ for(const event of [signedEvent,wakeEvent])assert.equal(await selectOpenClaim({...input,event,wait:async()=>{}}),null);
  await assert.rejects(authorizeWalletWork({intake,candidate,report:{transactions:{}}}),/finalized Studio submission/);
  intake.has=async item=>item.claim.wallet===claim.wallet;
  assert.equal((await selectOpenClaim({...input,event:wakeEvent})).id,candidate.id);
@@ -627,4 +628,167 @@ test('wallet request gates comment events, wake hints and scheduled retries at s
  const scheduled=await selectOpenClaim({...input,eventName:'schedule',readEvidence});
  assert.equal(scheduled.retryHash,prior);
  assert.equal((await selectOpenClaim({...input,event:wakeEvent,readEvidence})).retryHash,prior);
+});
+
+test('a signed comment wakes its own worker even when the wallet transaction finalizes later',async()=>{
+ const {problem,claim,candidate,comment,pr}=await fixture();
+ const github={repository:claim.repository,branchHead:async()=>claim.base,pr:async()=>pr,request:async()=>comment};
+ let reads=0,waits=0;
+ const selected=await selectOpenClaim({github,problem,eventName:'issue_comment',
+  event:{action:'created',issue:{pull_request:{},number:PR},comment:{id:COMMENT}},
+  readEvidence:async()=>null,intake:{has:async item=>{assert.equal(item.id,candidate.id);return ++reads===3;}},
+  wait:async ms=>{assert.equal(ms,20000);waits++;}});
+ assert.equal(selected.commentId,COMMENT);
+ assert.deepEqual([reads,waits],[3,2]);
+});
+
+test('worker restarts only for temporary failures and preserves pre-verification work for the periodic sweep',async()=>{
+ const {recoverResearchOperation}=await import('../github/research-recovery.mjs');
+ const report={transactions:{}};
+ const transport=new TypeError('fetch failed');
+ assert.equal(openClaimFailureOutcome(report,transport).status,'verifying');
+ assert.equal(openClaimFailureOutcome(report,Error('Isolated verifier rejected: invalid proof')).status,'invalid');
+ const waits=[];
+ await assert.rejects(recoverResearchOperation(async()=>{throw transport;},{wait:async ms=>waits.push(ms),warn:()=>{}}),/fetch failed/);
+ assert.deepEqual(waits,[15000,45000]);
+ for(const err of [Error('UNDETERMINED'),Error('Finalized execution failed'),Error('GitHub 403'),
+  Error('Claim digest, signature or comment identity mismatch'),Error('Isolated verifier rejected: fetch failed'),
+  Object.assign(Error('Rate limited'),{code:-32029,data:{retry_after_seconds:3600}})]){
+  let attempts=0;
+  await assert.rejects(recoverResearchOperation(async()=>{attempts++;throw err;},{wait:()=>assert.fail('unexpected wait')}));
+  assert.equal(attempts,1);
+ }
+});
+
+test('periodic recovery checks for new wallet submissions ahead of a blocked merged reserve',async()=>{
+ const {problem,claim,candidate,comment,pr}=await fixture();
+ const old={id:'pr-1-aaaaaaaaaaaa-bbbbbbbbbbbb',status:'credited',needsResume:true,commentId:1,
+  chainId:claim.chainId,contract:claim.contract,repository:claim.repository};
+ const github={repository:claim.repository,branchHead:async()=>claim.base,pr:async()=>pr,request:async path=>{
+  if(path.startsWith('/pulls?'))return [pr];
+  if(path.startsWith('/issues/'+PR+'/comments?'))return [comment];
+  assert.fail('Unexpected request: '+path);
+ }};
+ const result=await selectOpenClaim({github,problem,eventName:'schedule',
+  readEvidence:async path=>path==='index.json'?{entries:[old]}:null,intake:{has:async()=>true}});
+ assert.equal(result.id,candidate.id);
+});
+
+test('failed-run recovery rebinds only its own unfinished signed wallet request',async()=>{
+ const {problem,claim,candidate,comment,pr}=await fixture();
+ const repository={full_name:claim.repository};
+ const workflow_run={id:123,head_repository:repository,path:'.github/workflows/research.yml',head_branch:'main',conclusion:'failure'};
+ const event={action:'completed',repository,workflow_run};
+ const report={id:candidate.id,commentId:COMMENT,commentCreatedAt:CREATED,claim:candidate.envelope,contract:claim.contract,
+  chainId:claim.chainId,repository:claim.repository,pr:PR,head:claim.head,base:claim.base,transactions:{},status:'verifying',
+  run:'https://github.com/'+claim.repository+'/actions/runs/123',error:'fetch failed'};
+ const entry={...report,needsResume:true};
+ const github={repository:claim.repository,branchHead:async()=>claim.base,pr:async()=>pr,request:async()=>comment};
+ const select=(options={},patch={})=>selectOpenClaim({github,problem,event,eventName:'workflow_run',intake:{has:async()=>true},
+  readEvidence:async path=>path==='index.json'?{entries:[entry]}:{...report,...patch},...options});
+ assert.equal((await select()).commentId,COMMENT);
+ assert.equal((await select({eventName:'push',event:{repository,ref:'refs/heads/main'}})).id,candidate.id);
+ assert.equal((await select({}, {error:'service disconnected',temporaryFailure:true})).id,candidate.id);
+ const merged={...pr,state:'closed',merged:true};
+ const legacy={...report,status:'credited',record:{status:'credited',reserve_settled:false},
+  transactions:{register:{hash:'0x'+hash('1')}},error:'Studio history HTTP 503',temporaryFailure:false};
+ const selectLegacy=(patch={})=>select({github:{...github,pr:async()=>merged},
+  readEvidence:async file=>file==='index.json'?{entries:[{...entry,status:'credited'}]}:{...legacy,...patch}});
+ assert.equal((await selectLegacy())?.commentId,COMMENT);
+ for(const patch of [{blockedConsensus:true},{completedAt:CREATED},{error:'Studio history HTTP 403'},
+  {error:'Finalized execution failed: Studio history HTTP 503'}])assert.equal(await selectLegacy(patch),null);
+ const checkpoint={error:undefined,walletIntake:{submitted:true,commentId:COMMENT,pr:PR,wallet:claim.wallet}};
+ assert.equal((await select({},checkpoint)).commentId,COMMENT);
+ assert.equal(await select({intake:{has:async()=>false}},checkpoint),null);
+ for(const changed of [{attestation:{}},{transactions:{register:{}}},{blockedConsensus:true},{temporaryFailure:false},
+    {walletIntake:{...checkpoint.walletIntake,commentId:COMMENT+1}}])
+  assert.equal(await select({},{...checkpoint,...changed}),null);
+ for(const patch of [{id:124},{head_branch:'research'},{head_repository:{full_name:'Other/fork'}},
+  {path:'.github/workflows/other.yml'},{conclusion:'success'},{conclusion:'cancelled'}]){
+  assert.equal(await select({event:{...event,workflow_run:{...workflow_run,...patch}}}),null);
+ }
+ for(const patch of [{completedAt:CREATED},{blockedConsensus:true},{error:'execution failed'},{temporaryFailure:false},
+  {run:'https://github.com/'+claim.repository+'/actions/runs/999'},{head:commit('b')}]){
+  assert.equal(await select({},patch),null);
+ }
+ assert.equal(await select({intake:{has:async()=>false}}),null);
+});
+
+test('the normal protected worker retrieves a failed run from its own repository before recovery',async()=>{
+ const {recoverySelectionEvent}=await import('../github/open-select.mjs');
+ const github={repository:'Owner/problem',request:async path=>{assert.equal(path,'/actions/runs/42');return {id:42,event:'issue_comment'};}};
+ const dispatch=(target,extra={})=>recoverySelectionEvent(github,'workflow_dispatch',{inputs:{recover_run:target,...extra}});
+ assert.deepEqual(await dispatch('42'),{eventName:'workflow_run',event:{repository:{full_name:'Owner/problem'},action:'completed',workflow_run:{id:42,event:'issue_comment'}}});
+ assert.deepEqual(await dispatch('deployment'),{eventName:'push',event:{repository:{full_name:'Owner/problem'},ref:'refs/heads/main'}});
+ for(const value of ['0','../runs/42','42.3','9007199254740992'])await assert.rejects(dispatch(value),/Invalid/);
+ await assert.rejects(dispatch('42',{comment_id:'1'}),/mutually exclusive/);
+ github.request=async()=>({id:42,event:'workflow_dispatch',display_title:'Automatic research recovery'});
+ await assert.rejects(dispatch('42'),/Invalid/);
+});
+
+test('checkpoint the finalized wallet request before slow checks and resume its exact comment on outage',async()=>{
+ const candidate={claim:{wallet:contributor.address,pr:PR},commentId:COMMENT};
+ const report={transactions:{}},saved=[];
+ const outage=new TypeError('fetch failed');
+ const prepare=has=>prepareWalletWork({candidate,report,newReport:true,
+  intake:{contract:address('4'),has:async()=>has},
+  save:async()=>saved.push(structuredClone(report)),
+  verifyLedger:async()=>{assert.equal(saved[0].walletIntake.commentId,COMMENT);throw outage;},
+ });
+ await assert.rejects(prepare(false),/finalized Studio submission/);
+ assert.equal(saved.length,0);
+ await assert.rejects(prepare(true),err=>err===outage);
+ assert.equal(saved.length,2);
+ assert.equal(saved[1].temporaryFailure,true);
+ assert.equal(saved[1].walletIntake.wallet,contributor.address);
+ assert.deepEqual(saved[1].transactions,{});
+});
+
+test('isolated verification leaves the worker event loop available for network I/O',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'pnp-test-verifier-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(root,'github'));
+ const script=path.join(root,'github','open-verify.mjs');
+ fs.writeFileSync(script,"process.stdout.write(JSON.stringify({checked:true}));");
+ const problem={root,policy:{version:6},deployment:{repository:'Owner/problem'}};
+ const candidate={envelope:{},commentId:COMMENT,createdAt:CREATED};
+ let responsive=false;
+ setImmediate(()=>{responsive=true;});
+ assert.deepEqual(await verifierRun(problem,candidate,root),{checked:true});
+ assert.equal(responsive,true);
+ fs.writeFileSync(script,"console.error('fetch failed');process.exitCode=1;");
+ await assert.rejects(verifierRun(problem,candidate,root),{code:'RESEARCH_NETWORK'});
+ fs.writeFileSync(script,"console.error('Isolated verifier rejected: Proof reference reduction budget exceeded');process.exitCode=1;");
+ await assert.rejects(verifierRun(problem,candidate,root),/Proof verifier rejected: Isolated verifier rejected: Proof reference reduction budget exceeded/);
+ fs.writeFileSync(script,"console.error('Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded');process.exitCode=1;");
+ await assert.rejects(verifierRun(problem,candidate,root),error=>{
+  assert.equal(error.code,'DEPENDENCY_AUDIT_LIMIT');
+  assert.equal(openClaimFailureOutcome({transactions:{}},error).status,'dependency-audit-pending');
+  assert.equal(openClaimFailureOutcome({transactions:{register:{hash:'saved'}}},error).status,'registration-pending');
+  return true;
+ });
+});
+
+test('failed reserve payment requires a verified failure and the original native route',async()=>{
+ const route=hash('a'), receipt={hash:'0x'+hash('b')}, impact={round:0,routing_revision:0,route_commitments_hash:route};
+ const stage='settle-impact-r0', transactions={[stage]:{hash:receipt.hash,failedReceipt:receipt}};
+ for(const recoverOnly of [false,true]){
+  const calls=[];
+  await settleOpenImpact({id:'result',impact,transactions,recoverOnly,tx:async(...args)=>{
+   calls.push(args);
+   if(args[0]===stage)throw new FinalizedExecutionError(receipt);
+  }});
+  assert.deepEqual(calls,[[stage,'settle_impact',['result',0],true],
+   [stage+'-route0-'+route,'settle_impact_routed',['result',0,0,route],recoverOnly]]);
+ }
+ for(const failure of [Error('Undetermined'),new FinalizedExecutionError({hash:'0x'+hash('c')})]){
+  const calls=[];
+  await assert.rejects(settleOpenImpact({id:'result',impact,transactions,tx:async(...args)=>{
+   calls.push(args);throw failure;
+  }}),error=>error===failure);
+  assert.equal(calls.length,1);
+ }
+ const calls=[];
+ await settleOpenImpact({id:'result',impact,transactions:{},tx:async(...args)=>calls.push(args)});
+ assert.deepEqual(calls,[[stage,'settle_impact',['result',0],false]]);
 });

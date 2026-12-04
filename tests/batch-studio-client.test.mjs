@@ -15,7 +15,7 @@ function fixture(overrides={}){
   writeContract(){assert.equal(this,client);calls.push(['write',time]);return hash;},
   ...overrides,
  };
- const paced=withStudioBatchPacing(client,{now:()=>time,wait:async ms=>{waits.push(ms);time+=ms;}});
+ const paced=withStudioBatchPacing(client,{historyPage:async({page,limit})=>{calls.push(['history',time]);return {transactions:[],pagination:{page,limit,total:0,totalPages:0}};},now:()=>time,wait:async ms=>{waits.push(ms);time+=ms;}});
  return {client,paced,calls,waits,now:()=>time,advance:ms=>{time+=ms;}};
 }
 
@@ -23,7 +23,7 @@ test('batch requests share a three-second start queue and retain original method
  const f=fixture();
  const results=await Promise.all([
   f.paced.readContract({}),f.paced.getTransaction({hash}),
-  f.paced.request({method:'sim_getTransactionsForAddress',params:[address]}),
+  f.paced.readOperatorHistory({address,sender:address}),
   f.paced.getChainId(),f.paced.writeContract({}),
  ]);
  assert.deepEqual(f.calls,[['read',0],['transaction',3000],['history',6000],['chain',9000],['write',12000]]);

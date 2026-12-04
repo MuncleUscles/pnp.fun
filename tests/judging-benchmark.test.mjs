@@ -113,7 +113,9 @@ test('paired capture preserves all original artifacts and reproduces each full p
  for(const [path,expected] of Object.entries(audit.artifacts)){
   const bytes=await readFile(join(capture,path));assert.equal(bytes.length,expected.bytes,path);assert.equal(digest(bytes),expected.sha256,path);
  }
- for(const [path,expected] of Object.entries(audit.existing_checker_files))assert.equal(digest(await readFile(path)),expected.sha256,path);
+ for(const [path,expected] of Object.entries(audit.existing_checker_files)){
+  assert.equal(digest(await readFile(join(capture,'checker-sources',path))),expected.sha256,path);
+ }
  assert.equal(digest(await readFile(audit.offline_checker.path)),audit.offline_checker.sha256);
  const manifestBefore=await readFile(join(capture,'manifest.json'));
  const inputs=await Promise.all(['A','B'].map(id=>readFile(join(capture,'inputs',id+'.prompt.txt'))));

@@ -1,28 +1,160 @@
+import initiativeTracks from './ethereum-pq.json' with {type:'json'};
+import deployments from './wallet-tracks.json' with {type:'json'};
+import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord, readOpenRecordInheritance} from '../../src/open-snapshot.mjs';
+import {buildResearchView} from '../../src/open-research-view.mjs';
+
+export const trackNames = {
+  'p-vs-np': 'P vs NP',
+  'yang-mills': 'Yang–Mills',
+  'post-quantum-signatures': 'Post-Quantum Signature Aggregation',
+  ...Object.fromEntries(initiativeTracks.map(t => [t.id, t.name])),
+};
+
+export const otherTrackContracts = Object.fromEntries(Object.entries(deployments)
+  .filter(([id]) => id !== 'p-vs-np').map(([id, track]) => [id, track.ledger]));
+
+export function trackResources(id, ledger = deployments[id].ledger) {
+  return {
+    contract: 'https://studio.genlayer.com/contracts?import-contract=' + ledger,
+    evidence: 'https://github.com/MuncleUscles/' + id + '/tree/evidence',
+  };
+}
+
+export async function readTrackActivity(id, read) {
+  const {ledger, policy} = deployments[id];
+  const config = await read('get_config', []);
+  if (config.problem !== id || config.repository !== 'MuncleUscles/' + id || config.policy !== policy) {
+    throw Error('Ledger configuration mismatch for ' + id);
+  }
+  const count = await read('count_contributions', []);
+  if (!/^(0|[1-9][0-9]*)$/.test(String(count)) || !Number.isSafeInteger(Number(count))) {
+    throw Error('Invalid contribution count for ' + id);
+  }
+  const points = await read('get_points', [config.verifier]);
+  validatePoints(points, {deployment: {problem: id}});
+  return {ledger, count: String(count), points, earned: String(points.total_awarded),
+    upstream: String(points.total_impact_points), checkedAt: new Date().toISOString()};
+}
+
+// Fetch a bounded page on its own finalized ledger. Record IDs and point totals
+// have meaning only within that ledger.
+export async function readTrackPage(id, read, summary, end = Number(summary.count), options = {}) {
+  const total = Number(summary.count);
+  if (!Number.isSafeInteger(end) || end < 0 || end > total) throw Error('Invalid page boundary');
+  const size = Math.min(SNAPSHOT_RECORD_LIMIT, end), offset = end - size;
+  if (!size) return {offset, rows: []};
+  const {items, total: pageTotal} = await read('list_contributions', [offset, size]);
+  if (Number(pageTotal) !== total || !Array.isArray(items) || items.length !== size ||
+      new Set(items).size !== size || !items.every(key => typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(key))) {
+    throw Error('Ledger changed or returned an invalid contribution page');
+  }
+  const problem = options.problem ?? {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
+    contract: deployments[id].ledger}, policyHash: deployments[id].policy};
+  const reused = new Map(), records = [], impacts = [];
+  const settled = row => row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'));
+  for (const key of items) {
+    const row = options.previous?.get(key);
+    if (settled(row)) reused.set(key,row);
+  }
+  // A page whose every record is already settled and saved needs no read beyond its list. One
+  // new or open record reads the whole page again, so its links to the others stay resolved.
+  const saved = new Map((options.unchangedPage ?? []).map(row => [row.id,row]));
+  if (items.every(key => settled(saved.get(key)))) return {offset, rows:items.map(key => saved.get(key))};
+  for (const key of items) {
+    if (reused.has(key)) continue;
+    const record = await read('get', [key]), impact = await read('get_impact', [key]);
+    const inheritance = await readOpenRecordInheritance(record,key,problem,id => read('get_inheritance',[id]));
+    validateSnapshotRecord(record, impact, key, problem, inheritance);
+    records.push(record);
+    impacts.push(impact);
+  }
+  const view = buildResearchView({records, impacts, count: summary.count, points: summary.points});
+  const rows = view.contributions.map((contribution, index) => {
+    const record = records[index], evidence = record.evidence;
+    return {...contribution, submittedAt:evidence.claim_comment_created_at,
+      evidence:{wallet:evidence.wallet, head:evidence.head, bundle_hash:evidence.bundle_hash,
+        artifact_hash:evidence.artifact_hash, statement_hash:evidence.statement_hash, protocol_commit:evidence.protocol_commit},
+      digest:record.digest, hasVerdict:Boolean(record.verdict), impactReason:impacts[index].reason,
+      edges:view.graph.edges.filter(edge => edge.source === contribution.id)};
+  });
+  const byId = new Map([...reused,...rows.map(row => [row.id,row])]);
+  return {offset, rows:items.map(key => byId.get(key))};
+}
+
+export async function readTrackFeed(id, read, options = {}) {
+  const summary = await readTrackActivity(id, read);
+  return {...summary, ...await readTrackPage(id, read, summary, undefined, options)};
+}
+
+export function combineTrackFeeds(activity) {
+  const covered = [], contributions = [];
+  let total = 0n;
+  for (const track of Object.keys(trackNames)) {
+    const value = activity.get(track);
+    if (!Array.isArray(value?.rows)) continue;
+    covered.push(track);
+    total += BigInt(value.count);
+    for (const row of value.rows) contributions.push({...row, track});
+  }
+  contributions.sort((a,b) => (Date.parse(b.submittedAt) || 0) - (Date.parse(a.submittedAt) || 0) ||
+    a.track.localeCompare(b.track) || b.id.localeCompare(a.id));
+  return {covered, contributions, total};
+}
+
+export const initiativeScope = 'ethereum-pq';
+export function submissionTracks(scope) {
+  if (scope === initiativeScope) return ['post-quantum-signatures',...initiativeTracks.map(t=>t.id)];
+  return Object.hasOwn(trackNames,scope) ? [scope] : Object.keys(trackNames);
+}
+
+export function submissionsPath(track) {
+  return '#/contributions' + ((track === initiativeScope || Object.hasOwn(trackNames, track)) ? '?track=' + track : '');
+}
+
+// The plain list and its scoped variant share a view. Evidence URLs use a slash.
+export function submissionsScope(path) {
+  const [name, query] = path.split('?');
+  if (name !== '/contributions') return null;
+  const track = new URLSearchParams(query).get('track');
+  return (track === initiativeScope || Object.hasOwn(trackNames, track)) ? track : 'all';
+}
+
+export function activityLabel({count, earned, upstream}) {
+  if (count === '0' && earned === '0') return 'No contributions yet';
+  const format = value => BigInt(value).toLocaleString('en-US');
+  const parts = [format(count) + (count === '1' ? ' contribution' : ' contributions')];
+  if (earned !== '0') parts.push(format(earned) + (earned === '1' ? ' point earned' : ' points earned'));
+  if (upstream !== '0') parts.push(format(upstream) + ' attributed upstream');
+  return parts.join(' · ');
+}
 // A native ledger is shown only for a track with a reviewed deployment.
 const openIntake = 'Submissions are open. Lean checks formal proofs, and this track’s GenLayer Studio contract awards research credit after an approved contribution merges.';
 
 const tracks = new Map([
+  ...initiativeTracks.map(t => [t.id, {
+    title:t.name, illustration:'The monkey researcher studying a glowing atom.', art:'post-quantum-signatures',
+    question:t.question, description:t.why, direction:t.tasks[0][1], sourceLabel:'Pinned leanVM@d3228718 reference',
+    source:'https://github.com/leanEthereum/leanVM/blob/d3228718029c792de015f75f469624ba2ac8f080/' + t.source, intake:openIntake,
+  }]),
   ['yang-mills', {
     title: 'Yang–Mills existence and mass gap',
+    illustration: 'The monkey researcher examines a brass lattice.',
     question: 'Is there a gap above the vacuum?',
     description: 'In quantum theory, the vacuum is the lowest-energy state. A positive mass gap means every excitation costs at least some fixed amount of energy. OpenAI has published a construction for the existence part of the four-dimensional problem. The positive mass gap remains open. Can a proof give a strictly positive lower bound in the continuum theory?',
     direction: 'A useful partial result might show how a lower bound depends on lattice spacing or volume. State which estimates survive the continuum and infinite-volume limits.',
     sourceLabel: 'Official Clay problem statement',
     intake: openIntake,
     source: 'https://www.claymath.org/millennium/yang-mills-the-maths-gap/',
-    contract: '0x983d27779dF7D495d4c881Ab0925B42A7bBf76d7',
-    policy: '56e3d0e86958d1f5f36976c8eecf234a3f8117557e7c5d6f6f0395d59be6234d',
   }],
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',
-    question: 'Can the apes make quantum-safe signatures cheaper?',
-    description: 'Ethereum validators use BLS signatures to combine many attestations into one small signature. A sufficiently powerful quantum computer could break the elliptic-curve assumption behind BLS. With hash-based signatures, one route to aggregation is a succinct proof that every individual signature verifies.',
-    direction: 'The first research front is incomparable encodings for hash-chain signatures. Can an encoding make those checks cheaper at the same security level? A contribution can also establish a lower bound on what any encoding in a specified model can achieve.',
-    sourceLabel: 'Read the hash-based multisignature paper',
-    source: 'https://eprint.iacr.org/2025/055',
+    illustration: 'The monkey researcher holds a glowing model atom above a sealed letter.',
+    question: 'How cheaply can Ethereum verify and aggregate SPHINCS-, k-of-n leanSPHINCS multisig, and EIP-8288 signature batches?',
+    description: 'After Wave 1 cleared universal (b, v, T) WOTS+C codeword laws for leanXMSS overnight (pr-97..pr-102) and Wave 2 delivered FORS+C/WOTS+C advances (pr-109) plus a 3,288 B / 436-hash construction beating SPHINCS- C13 (pr-111), Wave 3 opens Challenge III-C’s sub-3,000 B Pareto ladder (<= 3,100 B -> < 3,000 B / <= 380 hashes -> <= 2,800 B, or sharp impossibility floor) alongside EIP-8288 union-and-remove aggregation and k-of-n leanSPHINCS multisig compression.',
+    direction: 'Check README.md for Wave 3 Challenge III ladders and targets: beat pr-111 (3,288 B / 436 hashes vs. C13 3,704 B / 450 hashes) toward < 3,000 B at q >= 2^16 / >= 128-bit security (or prove a sharp information-theoretic lower bound), prove multi-level EIP-8288 union-and-remove DAG soundness, or prove O(1) on-chain k-of-n leanSPHINCS multisig compression.',
+    sourceLabel: 'Pinned leanXMSS statement in leanVM@d3228718',
+    source: 'https://github.com/leanEthereum/leanVM/blob/d3228718029c792de015f75f469624ba2ac8f080/formal/Statement/LeanXmss.lean',
     intake: openIntake,
-    contract: '0xEC885d69e74De9509938aAa732d1675161299E58',
-    policy: '735cd5c67fbc660ca8dab7589222d409c8bc805662612eff10a0ab96309e6ed6',
   }],
 ]);
 
@@ -31,48 +163,34 @@ export function getProblemTrack(id) {
 }
 
 let displayed;
-export function showProblemTrack(id, track, getReader, preview) {
-  const state = id + '/' + String(preview);
-  if (displayed === state) return;
-  displayed = state;
+export function showProblemTrack(id, track) {
+  if (displayed === id) return;
+  displayed = id;
   const field = name => document.getElementById('track-' + name);
   for (const name of ['title', 'question', 'description', 'direction']) field(name).textContent = track[name];
+  const illustration = 'assets/monkey-' + (track.art ?? id);
+  field('monkey').srcset = illustration + '.webp 520w, ' + illustration + '-800.webp 800w';
+  field('monkey').src = illustration + '.webp';
+  field('monkey').alt = track.illustration;
   field('source').href = track.source;
   field('source').textContent = track.sourceLabel;
   field('intake').textContent = track.intake;
   document.querySelectorAll('[data-track-details]').forEach(node => {
     node.hidden = node.dataset.trackDetails !== id;
   });
-  field('ledger').hidden = !track.contract;
-  if (!track.contract) return;
 
-  const repository = 'MuncleUscles/' + id;
-  const github = 'https://github.com/' + repository;
-  field('guide').href = github + '/blob/main/AGENTS.md';
-  field('work').href = github + '/pulls?q=is%3Apr+base%3Aresearch';
-  field('contract').href = 'https://studio.genlayer.com/contracts?import-contract=' + track.contract;
-  const status = field('status');
-  if (preview !== false) {
-    status.textContent = preview ? 'Local preview.' : 'Loading the dashboard configuration…';
-    return;
-  }
-  status.textContent = 'Reading this problem’s ledger…';
-  const load = async () => {
-    try {
-      const read = getReader(track.contract);
-      const config = await read('get_config', []);
-      if (config.problem !== id || config.repository !== repository || config.policy !== track.policy) {
-        throw Error('Ledger configuration mismatch');
-      }
-      const page = await read('list_contributions', [0, 1]);
-      const count = String(page.total);
-      if (!/^(0|[1-9][0-9]*)$/.test(count)) throw Error('Invalid contribution count');
-      if (displayed === state) status.textContent = count === '0'
-        ? 'No contributions registered yet.'
-        : count + (count === '1' ? ' registered contribution.' : ' registered contributions.');
-    } catch {
-      if (displayed === state) status.textContent = 'Live count unavailable. You can inspect the contract directly.';
+  const tasks = field('questions');
+  tasks.replaceChildren();
+  const brief = initiativeTracks.find(t => t.id === id);
+  tasks.hidden = !brief;
+  if (brief) {
+    const heading=document.createElement('h2'); heading.textContent='Questions to work on'; tasks.append(heading);
+    for(const [title, body] of brief.tasks) {
+      const entry=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('p');
+      entry.className='disclosure'; summary.textContent=title; text.textContent=body; entry.append(summary,text); tasks.append(entry);
     }
-  };
-  void load();
+  }
+  field('guide').href = '#/agent/' + id;
+  field('work').href = submissionsPath(id);
+  field('contract').href = trackResources(id).contract;
 }

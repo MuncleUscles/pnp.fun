@@ -2,13 +2,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {abi,createAccount} from 'genlayer-js';
+import {studionet} from 'genlayer-js/chains';
 import {createStudioClient} from '../src/studio-client.mjs';
 import {rpcRateLimit,STUDIO_RATE_LIMIT_CODE} from '../src/rpc-errors.mjs';
 import {digest} from '../src/security.mjs';
 import {normalize,verifyReceipt,verifyReceiptCall,verifyFinalizedOutcome} from '../src/studio.mjs';
 export const clean=x=>JSON.parse(JSON.stringify(normalize(x)),(k,v)=>['node_config','contract_state','execution_stats'].includes(k)?undefined:v);
 export const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-export const clientFor=key=>createStudioClient(key?{account:createAccount(key)}:{});
+// A Studio API key lifts a job out of the anonymous rate limits. Studio reads it from the last
+// segment of the RPC address, the form it accepts from clients that cannot set a header. Only Node
+// jobs call this: the key must never reach code or files that are published.
+export function studioEndpoint(env=process.env){
+ const key=env.STUDIO_API_KEY?.trim();
+ if(!key)return undefined;
+ if(!/^glk_[A-Za-z0-9._~-]{8,200}$/.test(key))throw Error('STUDIO_API_KEY is set but is not a Studio API key');
+ return studionet.rpcUrls.default.http[0]+'/'+key;
+}
+export const clientFor=key=>{
+ const endpoint=studioEndpoint();
+ return createStudioClient({...(key?{account:createAccount(key)}:{}),...(endpoint?{endpoint}:{})});
+};
 export async function retry(fn,{wait=sleep}={}){
  for(let attempt=1;attempt<=5;attempt++){
   try{return await fn();}

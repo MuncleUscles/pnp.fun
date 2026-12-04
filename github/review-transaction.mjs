@@ -1,3 +1,4 @@
+import {operatorHistory} from './studio-history.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
 import {sleep,studioTransactionStatus} from './runtime.mjs';
 import {verifyReceiptCall} from '../src/studio.mjs';
@@ -47,10 +48,9 @@ async function processReview(options) {
   // replacement. A resumed intent with no hash can only recover an existing call.
   const active = rotate ? {} : transactions;
   const reader = Object.create(client);
-  reader.request = async request => {
-    const result = await client.request(request);
-    if (request.method !== 'sim_getTransactionsForAddress' || !excluded.length || !Array.isArray(result)) return result;
-    return result.filter(row => !excluded.includes(row?.hash?.toLowerCase()));
+  if (excluded.length) reader.readOperatorHistory = async query => {
+    const rows = await operatorHistory(client, query);
+    return rows.filter(row => !excluded.includes(row?.hash?.toLowerCase()));
   };
   reader.getTransaction = async query => {
     let receipt = await client.getTransaction(query);
@@ -64,8 +64,13 @@ async function processReview(options) {
   };
   return journaledTransaction({...options,client:reader,transactions:active,save:async()=>{
     if (rotate) {
-      active[stage].undeterminedAttempts = excluded;
-      transactions[stage] = active[stage];
+      if (active[stage]) {
+        active[stage].undeterminedAttempts = excluded;
+        transactions[stage] = active[stage];
+      } else {
+        // The new intent was rolled back before broadcast. Retain the prior round.
+        transactions[stage] = entry;
+      }
     }
     await save();
   }});

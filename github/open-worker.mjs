@@ -1,13 +1,15 @@
 // Execute the reviewed open research protocol for one selected signed claim. All
 // transaction stages use the same exact-call journal as the historical pilot.
 import fs from 'node:fs';
+import {recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createAccount} from 'genlayer-js';
 import {GitHub,executeDecision} from '../src/github.mjs';
-import {readEvidenceFile} from './evidence-file.mjs';
+import {readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
 import {StudioAuthority} from '../src/studio.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
@@ -18,7 +20,7 @@ import {journaledTransaction} from './journaled-transaction.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
-import {clientFor,read,clean,sleep} from './runtime.mjs';
+import {clientFor,read,clean,sleep,FinalizedExecutionError} from './runtime.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const terminal=new Set(['invalid','expired']);
@@ -87,6 +89,81 @@ export function requireOpenRecord(record,evidenceJSON,{settledImpact}={}){
  return record;
 }
 
+// A confirmed failed deterministic payment can be resumed with the contract's
+// route-bound entry point. Keep both receipts and revalidate the original failure.
+export async function settleOpenImpact({id,impact,transactions,tx,recoverOnly=false}){
+ const call=routedImpactCall(id,impact);
+ const previous=transactions[call.stage];
+ if(call.method!=='settle_impact'||!previous?.failedReceipt)
+  return tx(call.stage,call.method,call.args,recoverOnly);
+ try{
+  return await tx(call.stage,call.method,call.args,true);
+ }catch(error){
+  if(!(error instanceof FinalizedExecutionError)||error.hash!==previous.hash)throw error;
+ }
+ const route=impact.route_commitments_hash;
+ if(typeof route!=='string'||!/^[a-f0-9]{64}$/.test(route))throw Error('Missing native settlement route commitment');
+ const round=Number(impact.round);
+ return tx(`settle-impact-r${round}-route0-${route}`,'settle_impact_routed',[id,round,0,route],recoverOnly);
+}
+
+export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow,recordState,save}){
+ let impact=await native('get_impact',[id]);
+ // confirm_merge pays documentary work in full. An empty impact record is
+ // the contract's final state for a note that has never started impact review.
+ if(record.evidence.evidence_kind==='research-note' && impact.status==='not-requested' &&
+    !Object.keys(report.transactions).some(stage=>stage.includes('impact'))){
+  const budget=record.award_budget;
+  if(impact.downstream!==id || Object.keys(impact).length!==2 ||
+     (report.impact && canonical(report.impact)!==canonical(impact)) ||
+     record.evidence.id!==id || record.status!=='credited' || record.verdict?.accept!==true ||
+     typeof budget!=='string' || !/^[1-9][0-9]*$/.test(budget) || record.verdict.award!==budget ||
+     record.initial_paid!==budget || record.credited_points!==budget ||
+     record.impact_reserve!=='0' || record.reserve_returned!=='0' || record.reserve_settled!==true ||
+     !Array.isArray(record.evidence.verified_dependencies) || record.evidence.verified_dependencies.length ||
+     !/^[0-9a-f]{40}$/.test(record.merge_commit) || record.merge_commit!==report.outcome?.mergeCommit)
+   throw Error('Native research note does not match the confirmed merge and fully paid award');
+  report.impact=impact;
+  return;
+ }
+ if(['not-requested','challenged'].includes(impact.status)){
+  const round=Number(impact.round||0);
+  // An admitted attribution case can temporarily block routing. Check that
+  // condition before creating an exact write journal; a deterministic failed
+  // review must not poison the eventual legitimate impact call.
+  const proposal=await native('get_impact_route_proposal',[id]);
+  if(Number(proposal.round)!==round)throw Error('Impact round changed before review');
+  if(impact.status==='challenged'&&impact.route_commitments_hash!==proposal.route_commitments_hash)
+   throw Error('Attribution route changed; reconcile recipients before the challenged impact review');
+  await tx(`impact-r${round}`,'review_impact',[id,round]);
+  impact=await native('get_impact',[id]);
+ }
+ report.impact=impact;
+ await save();
+ if(impact.status==='provisional'){
+  await tx(`impact-r${impact.round}`,'review_impact',[id,Number(impact.round)],true);
+  await waitWindow(impact);
+  impact=await native('get_impact',[id]);
+  if(impact.status==='challenged')throw Error('Impact challenge paused reserve settlement. Credit issued at merge remains settled.');
+  if(impact.status==='provisional'){
+   const proposal=await native('get_impact_route_proposal',[id]);
+   if(Number(proposal.round)!==Number(impact.round)||Number(proposal.routing_revision)!==Number(impact.routing_revision)||proposal.route_commitments_hash!==impact.route_commitments_hash)
+    throw Error('Attribution route changed; explicit reconciliation required before settlement');
+   await settleOpenImpact({id,impact,transactions:report.transactions,tx});
+  }
+ }
+ const settledImpact=await native('get_impact',[id]);
+ if(settledImpact.status!=='settled')throw Error('Native reserve settlement is still pending');
+ const round=Number(settledImpact.round);
+ if(!Array.isArray(settledImpact.eligible))throw Error('Settled impact eligibility is missing');
+ await tx(`impact-r${round}`,'review_impact',[id,round],true);
+ if(settledImpact.eligible.length){
+  await settleOpenImpact({id,impact:settledImpact,transactions:report.transactions,tx,recoverOnly:true});
+ }
+ // Reserve settlement can increase the downstream author's net credit.
+ await recordState({settledImpact});
+}
+
 export function expireUnregisteredOpenReport(report){
  if(Object.hasOwn(report.transactions,'register'))return false;
  report.status='expired';
@@ -106,6 +183,9 @@ function invalidateUnregisteredOpenReport(report){
 export function openClaimFailureOutcome(report,error){
  if(report.expiredBeforeRegistration===true&&!Object.hasOwn(report.transactions,'register'))return {status:'expired'};
  if(report.invalidBeforeRegistration===true&&!Object.hasOwn(report.transactions,'register'))return {status:'invalid'};
+ if(error.code==='DEPENDENCY_AUDIT_LIMIT'&&!report.attestation&&!report.record&&!report.transactions.register)
+  return {status:'dependency-audit-pending'};
+ if(!report.record && !report.transactions.register && temporaryResearchFailure(error)) return {status:'verifying'};
  return claimFailureOutcome(report,error);
 }
 
@@ -123,13 +203,16 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
  // publication, never from a saved report. Stale-claim expiry still revokes it.
  const preserveFinalized=!registrationRejection&&finalizedCheck&&['approved','credited'].includes(report.record?.status);
  report.error=failure;
+ report.temporaryFailure=temporaryResearchFailure(error);
  if(preserveFinalized){
   report.operationalErrors??=[];
   report.operationalErrors.push({stage:'post-finalization',message:failure,at:new Date().toISOString(),
    finalizedCheck,recordStatus:report.record.status});
  }
  await save();
- if(registrationRejection)await check('open-mathematics/finalized','failure','GenLayer registration rejected',registrationRejection.reason,registrationRejection.hash);
+ if(status==='dependency-audit-pending')await check('open-mathematics/evidence','action_required','Proof checks passed · dependency credit pending',
+  'The verifier reached its limit tracing proof reuse. The operator must resolve attribution before GenLayer review.',report.id);
+ else if(registrationRejection)await check('open-mathematics/finalized','failure','GenLayer registration rejected',registrationRejection.reason,registrationRejection.hash);
  else if(report.status!=='credited'&&!preserveFinalized)await check(report.attestation?'open-mathematics/finalized':'open-mathematics/evidence','failure','Contribution processing stopped',report.error,report.id);
 }
 
@@ -192,23 +275,66 @@ export async function recoverStaleOpenRegistration({github,candidate,deployment,
  return expired;
 }
 
-function verifierRun(problem,candidate){
+const execVerifier=promisify(execFile);
+
+export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-open-claim-'));
  try{
   const file=path.join(dir,'claim.json');
   fs.writeFileSync(file,JSON.stringify(candidate.envelope),{mode:0o600});
-  const run=spawnSync(process.execPath,['github/open-verify.mjs',file],{
-   cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:problem.policy.version===6?1260000:120000,maxBuffer:250000,
-   env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
-    GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
-    OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,
-    CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
-  });
-  if(run.status!==0)throw Error('Proof verifier rejected: '+(run.stderr?.slice(-3000)||'isolated verification did not finish'));
-  return JSON.parse(run.stdout);
+  // Keep the worker's network connections and timers responsive while Lean runs.
+  let output;
+  try{
+   output=await execVerifier(process.execPath,['github/open-verify.mjs',file],{
+    cwd:protocolRoot,encoding:'utf8',timeout:(problem.policy.version===6||problem.policy.version===7)?1260000:120000,maxBuffer:250000,
+    env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
+     GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
+     OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,
+     CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
+   });
+  }catch(error){
+   // Older pinned verifiers use a single stderr line for transport failures.
+   const diagnostic=error.stderr?.trim()||'';
+   if(/^(fetch failed|GitHub (408|429|500|502|503|504)|GitHub public identity request timed out|GitHub public identity lookup failed|The operation was aborted due to timeout)$/.test(diagnostic))
+    throw Object.assign(Error('Network unavailable during proof verification'),{code:'RESEARCH_NETWORK'});
+   if(diagnostic==='Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded')
+    throw Object.assign(Error('Proof checks passed. The verifier reached its limit tracing dependency credit.'),{code:'DEPENDENCY_AUDIT_LIMIT'});
+   throw Error('Proof verifier rejected: '+(diagnostic.slice(-3000)||'isolated verification did not finish'));
+  }
+  return JSON.parse(output.stdout);
  }finally{
   fs.rmSync(dir,{recursive:true,force:true});
  }
+}
+
+// Log only trusted stage names and a transport error code. Keep the original
+// error so a service outage cannot be mistaken for a verifier or Studio verdict.
+async function serviceStep(stage,operation){
+ try{return await operation();}
+ catch(error){
+  if(temporaryResearchFailure(error)){
+   const code=error.cause?.code||error.code;
+   console.warn('Temporary service failure during '+stage+
+    (typeof code==='string'&&/^[A-Z_]{2,40}$/.test(code)?' ('+code+')':'')+'.');
+  }
+  throw error;
+ }
+}
+
+export async function prepareWalletWork({intake,candidate,report,requestedRetry,newReport,save,verifyLedger}){
+ const submitted=!candidate.recoveryOnly && await serviceStep('Studio wallet request verification',
+  ()=>authorizeWalletWork({intake,candidate,report,requestedRetry}));
+ // A timeout in the verifier must leave a discoverable original wallet request.
+ if(submitted && newReport)await save();
+ try{await serviceStep('Studio ledger configuration',verifyLedger);}
+ catch(error){
+  if(temporaryResearchFailure(error)&&submitted&&!report.attestation&&!Object.hasOwn(report.transactions,'register')){
+   report.error=safeError(error);report.temporaryFailure=true;
+   await save();
+  }
+  throw error;
+ }
+ return submitted;
 }
 
 async function main(){
@@ -217,27 +343,28 @@ async function main(){
  if(!/^[1-9][0-9]*$/.test(rawCommentId||'')||!positiveId(commentId))throw Error('Selected signed claim comment ID required');
  const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
  let comment,candidate;
- try{comment=await github.request(`/issues/comments/${commentId}`);}
+ try{comment=await serviceStep('GitHub claim lookup',()=>github.request(`/issues/comments/${commentId}`));}
  catch(error){if(error.message!=='GitHub 404')throw error;}
  if(comment){try{candidate=await readOpenClaimComment({comment,problem,commentId});}catch{}}
  if(!candidate)candidate=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence:async file=>(await getFile(file))?.data});
  if(!candidate)throw Error('Original signed comment unavailable; no safely bound stale registration can be cleaned up');
  const {id,claim,createdAt,envelope}=candidate;
  verifyOpenCheckout(problem,PROTOCOL_ROOT);
- const pr=await github.pr(claim.pr);
+ const pr=await serviceStep('GitHub pull request lookup',()=>github.pr(claim.pr));
  if(!candidate.recoveryOnly)requireClaimAuthor(candidate,comment,pr,d);
 
- async function getFile(file){return readEvidenceFile(github,file);}
+ async function getFile(file){return serviceStep('GitHub evidence read for '+file,()=>readEvidenceFile(github,file));}
  async function putFile(file,data){
   const old=await getFile(file);
-  return github.request(`/contents/${file}`,{method:'PUT',body:{
+  return serviceStep('GitHub evidence write for '+file,()=>github.request(`/contents/${file}`,{method:'PUT',body:{
    message:`Record ${id} research evidence`,branch:'evidence',
-   content:Buffer.from(JSON.stringify(clean(data),null,2)+'\n').toString('base64'),
+   content:serializeEvidenceFile(file,clean(data)).toString('base64'),
    ...(old?{sha:old.sha}:{}),
-  }});
+  }}));
  }
  const reportPath=`reports/${id}.json`;
- const report=(await getFile(reportPath))?.data||{
+ const savedReport=(await getFile(reportPath))?.data;
+ const report=savedReport||{
   id,mode:'live-github-studio',contract:d.contract,chainId:d.chainId,repository:d.repository,pr:claim.pr,
   head:claim.head,base:claim.base,claim:envelope,commentId,commentCreatedAt:createdAt,transactions:{},
   startedAt:new Date().toISOString(),status:'verifying',
@@ -264,7 +391,7 @@ async function main(){
    impactReserve:report.record?.impact_reserve,reserveReturned:report.record?.reserve_returned,reserveSettled:report.record?.reserve_settled,
    impact:report.impact?Object.fromEntries(['downstream','status','budget','band_points','paid_points','returned_points','allocations','reason'].map(key=>[key,report.impact[key]])):null,
    dependencies:report.record?.evidence?.dependencies||[],report:reportPath,run:report.run,updatedAt:report.updatedAt,commentId,
-   needsResume:!report.completedAt&&!report.blockedConsensus&&!terminal.has(report.status),
+   needsResume:!report.completedAt&&!report.blockedConsensus&&!terminal.has(report.status)&&report.status!=='dependency-audit-pending',
   });
   await putFile('index.json',index);
  }
@@ -273,13 +400,12 @@ async function main(){
   createAccount(executorKey).address.toLowerCase()!==d.executor.toLowerCase())throw Error('Wrong enrolled operator');
  const verifier=clientFor(verifierKey),executor=clientFor(executorKey);
  const native=(method,args)=>read(executor,d.contract,method,args);
- await requireOpenNative(problem,executor);
 
  const requestedRetry=process.env.REVIEW_RETRY_HASH||undefined;
  if(requestedRetry&&!/^0x[a-f0-9]{64}$/.test(requestedRetry))throw Error('Invalid retry transaction hash');
  // Recheck at the signing boundary, including manually dispatched runs.
- const intake=walletIntake(problem);
- const walletSubmitted=candidate.recoveryOnly?false:await authorizeWalletWork({intake,candidate,report,requestedRetry});
+ const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem),candidate,report,requestedRetry,
+  newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,executor)});
  async function tx(stage,client,method,args,recoverOnly=false){
   async function publishReview(){
    const hash=report.transactions[stage]?.hash;
@@ -349,7 +475,7 @@ async function main(){
   return verifierRun(problem,candidate);
  }
  try{
-  const attestation=report.attestation||await freshClaim();
+  const attestation=report.attestation||await serviceStep('isolated proof verification',freshClaim);
   report.evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:pr.user.id,cached:report.evidenceJSON});
   report.attestation=attestation;
   evidenceValidated=true;
@@ -427,51 +553,15 @@ async function main(){
     record:async(_,sha)=>{report.mergeCommit=sha;await save();},
    }});
    record=await recordState();
-   let impact=await native('get_impact',[id]);
-   if(['not-requested','challenged'].includes(impact.status)){
-    const round=Number(impact.round||0);
-    // An admitted attribution case can temporarily block routing. Check that
-    // condition before creating an exact write journal; a deterministic failed
-    // review must not poison the eventual legitimate impact call.
-    const proposal=await native('get_impact_route_proposal',[id]);
-    if(Number(proposal.round)!==round)throw Error('Impact round changed before review');
-    if(impact.status==='challenged'&&impact.route_commitments_hash!==proposal.route_commitments_hash)
-     throw Error('Attribution route changed; reconcile recipients before the challenged impact review');
-    await tx(`impact-r${round}`,executor,'review_impact',[id,round]);
-    impact=await native('get_impact',[id]);
-   }
-   report.impact=impact;
-   await save();
-   if(impact.status==='provisional'){
-    await tx(`impact-r${impact.round}`,executor,'review_impact',[id,Number(impact.round)],true);
-    await waitWindow(impact);
-    impact=await native('get_impact',[id]);
-    if(impact.status==='challenged')throw Error('Impact challenge paused reserve settlement. Credit issued at merge remains settled.');
-    if(impact.status==='provisional'){
-     const proposal=await native('get_impact_route_proposal',[id]);
-     if(Number(proposal.round)!==Number(impact.round)||Number(proposal.routing_revision)!==Number(impact.routing_revision)||proposal.route_commitments_hash!==impact.route_commitments_hash)
-      throw Error('Attribution route changed; explicit reconciliation required before settlement');
-     const call=routedImpactCall(id,impact);
-     await tx(call.stage,executor,call.method,call.args);
-    }
-   }
-   const settledImpact=await native('get_impact',[id]);
-   if(settledImpact.status!=='settled')throw Error('Native reserve settlement is still pending');
-   const round=Number(settledImpact.round);
-   if(!Array.isArray(settledImpact.eligible))throw Error('Settled impact eligibility is missing');
-   await tx(`impact-r${round}`,executor,'review_impact',[id,round],true);
-   if(settledImpact.eligible.length){
-    const call=routedImpactCall(id,settledImpact);
-    await tx(call.stage,executor,call.method,call.args,true);
-   }
-   // Reserve settlement can increase the downstream author's net credit.
-   record=await recordState({settledImpact});
+   await reconcileOpenImpact({id,record,report,native,waitWindow,recordState,save,
+    tx:(stage,method,args,recoverOnly)=>tx(stage,executor,method,args,recoverOnly)});
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
   report.points=await native('get_points',[claim.wallet]);
   report.completedAt=new Date().toISOString();
   delete report.error;
+  delete report.temporaryFailure;
   delete report.blockedConsensus;
   await save();
   console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
@@ -481,11 +571,13 @@ async function main(){
    try{await expireIfStale(await github.pr(claim.pr));}
    catch(recovery){failure+='\nStale-claim recovery: '+safeError(recovery);}
   }
-  await recordOpenFailure({report,error,failure,save,check,finalizedCheck});
+  // Retry publishing the known outcome without recomputing the submitted proof.
+  await recordOpenFailure({report,error,failure,save:()=>recoverResearchOperation(save),check,finalizedCheck});
+  if(temporaryResearchFailure(error))throw error;
   throw Error(failure);
  }
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- main().catch(error=>{console.error(safeError(error));process.exitCode=1;});
+ recoverResearchOperation(main).catch(error=>{console.error(safeError(error));process.exitCode=1;});
 }

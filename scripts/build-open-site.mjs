@@ -1,26 +1,43 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {build} from 'esbuild';
+import {activityMarkup, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
+import {collectContributionArchive} from './contribution-archive.mjs';
+import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
+import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
+import {initiativeHeadline,publishInitiativePages} from './initiative-pages.mjs';
+import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
-import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
-import {validateFederationDeployment,validateFederationSnapshot} from '../src/federation-snapshot.mjs';
+import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot} from '../src/github-accounts.mjs';
+import {collectFederationSnapshot,validateFederationDeployment,validateFederationSnapshot} from '../src/federation-snapshot.mjs';
 import {clientFor,read} from '../github/runtime.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
+import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
+import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs';
+import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
+import {agentTracks,agentPrompt,platformGuide,studioNetwork} from '../public/open/agent-guide.mjs';
+import {createDashboardReaders} from '../src/dashboard-read.mjs';
+import {loadPublishedData,PublishedDataUnavailable} from './published-data.mjs';
+// Keep the job credential outside the environment inherited by child processes.
+const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
+delete process.env.PNP_PROFILE_READ_TOKEN;
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const usage='Usage: build-open-site.mjs TRUSTED_PROBLEM OUTPUT [--snapshot | --preview for local layout only] [--protocol-checkout PATH]';
+const usage='Usage: build-open-site.mjs TRUSTED_PROBLEM OUTPUT [--snapshot | --published LAST_DEPLOYED_SITE | --preview for local layout only] [--protocol-checkout PATH] [--track-configs PATH]';
 
 export function parseOpenSiteArgs(argv,{actions=Boolean(process.env.GITHUB_ACTIONS)}={}){
  const [directory,destination,...options]=argv;
  if(!directory||!destination||directory.startsWith('--')||destination.startsWith('--'))throw Error(usage);
- let preview=false,snapshot=false,protocolCheckout;
+ let preview=false,snapshot=false,published,protocolCheckout,trackConfigs;
  for(let index=0;index<options.length;index++){
   const option=options[index];
-  if(option==='--snapshot'&&!snapshot&&!preview)snapshot=true;
-  else if(option==='--preview'&&!preview&&!snapshot)preview=true;
+  if(option==='--snapshot'&&!snapshot&&!preview&&published===undefined)snapshot=true;
+  else if(option==='--preview'&&!preview&&!snapshot&&published===undefined)preview=true;
+  else if(option==='--published'&&published===undefined&&!snapshot&&!preview&&options[index+1]&&!options[index+1].startsWith('--'))published=options[++index];
   else if(option==='--protocol-checkout'&&protocolCheckout===undefined&&options[index+1]&&!options[index+1].startsWith('--'))protocolCheckout=options[++index];
+  else if(option==='--track-configs'&&!trackConfigs&&options[index+1]&&!options[index+1].startsWith('--'))trackConfigs=options[++index];
   else throw Error(usage);
  }
  if(preview&&(actions||protocolCheckout!==undefined))throw Error(usage);
- return {directory,destination,preview,snapshot,protocolCheckout};
+ return {directory,destination,preview,snapshot,...(published===undefined?{}:{published}),protocolCheckout,...(trackConfigs?{trackConfigs}:{})};
 }
 
 function rendererCommit(directory,{preview}){
@@ -33,45 +50,180 @@ function rendererCommit(directory,{preview}){
  return commit;
 }
 
+// Account creation and point settlement can change native state between the
+// opening and closing reads. Retry that race without accepting a mixed snapshot.
+export async function publishAccountSnapshot(capture, lastPublished) {
+ for (let attempt=0;attempt<2;attempt++) {
+  try { return await capture(); }
+  catch (error) {
+   if (error.message !== 'GitHub account ledger: account or source state changed during capture') throw error;
+   if (attempt===1) return lastPublished();
+  }
+ }
+}
+
 // Presentation may ship independently. The problem's protocol pin still owns
 // all submission tools and snapshot capture; a renderer release never replaces it.
-export async function buildOpenSite({directory,destination,preview=false,snapshot=false,protocolCheckout},{rendererRoot=root}={}){
- if(preview&&(snapshot||protocolCheckout!==undefined||process.env.GITHUB_ACTIONS))throw Error(usage);
+//
+// A build reads the ledgers (`snapshot`), or republishes the data of the last deployed site
+// (`published`, a directory holding that site). A push to main uses the second: it changes the
+// presentation, and the scheduled build keeps the data current. When the last deploy's data is
+// missing or was captured for a different configuration, the build reads the ledgers instead.
+export async function buildOpenSite({directory,destination,preview=false,snapshot=false,published,protocolCheckout,trackConfigs},{rendererRoot=root,publishedData=loadPublishedData}={}){
+ if(preview&&(snapshot||published!==undefined||protocolCheckout!==undefined||process.env.GITHUB_ACTIONS))throw Error(usage);
+ if(snapshot&&published!==undefined)throw Error(usage);
  const p=loadOpenProblem(directory),protocolRoot=protocolCheckout===undefined?rendererRoot:fs.realpathSync(protocolCheckout);
  if(!preview)verifyOpenCheckout(p,protocolRoot);
  const commit=rendererCommit(rendererRoot,{preview});
  const federationPath='.open-math/federation.json';
  const federation=fs.existsSync(path.join(p.root,federationPath));
  if(federation)validateFederationDeployment(parseProblemJSON(readProblemFile(p.root,federationPath)),p);
+ const platformSite = p.descriptor.repository === 'MuncleUscles/p-vs-np';
+ const trackActivity = {}, trackProblems = {};
+ if (trackConfigs) {
+  for (const id of Object.keys(otherTrackContracts)) {
+   const {descriptor, deployment, policy, policyHash} = loadOpenProblem(path.join(trackConfigs,id));
+   if (descriptor.id!==id || descriptor.repository!=='MuncleUscles/'+id || deployment.contract!==deployments[id].ledger || policyHash!==deployments[id].policy) throw Error('Unrecognized track configuration for '+id);
+   trackProblems[id]={descriptor,deployment,policy,policyHash,federation:true};
+  }
+ }
+ const githubAccounts=fs.existsSync(path.join(p.root,'.open-math/github-accounts.json'))
+  ? validateGitHubAccountsDeployment(parseProblemJSON(readProblemFile(p.root,'.open-math/github-accounts.json')),p) : undefined;
+ let reuse=null;
+ if(published!==undefined){
+  try{
+   if(!platformSite)throw new PublishedDataUnavailable('only pnp.fun keeps its last deploy');
+   reuse=publishedData({directory:published,problem:p,githubAccounts,federation,trackIds:Object.keys(otherTrackContracts),trackProblems});
+  }catch(error){
+   if(!(error instanceof PublishedDataUnavailable))throw error;
+   console.log((process.env.GITHUB_ACTIONS?'::notice::':'')+'Reading the ledgers, because the last deploy’s data cannot be republished: '+error.message);
+   snapshot=true;
+  }
+ }
  fs.mkdirSync(destination,{recursive:true});
+ const publish=name=>{
+  const file=path.join(destination,name);
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file,reuse.files[name]);
+ };
  fs.rmSync(path.join(destination,'federation-snapshot.json'),{force:true});
  fs.rmSync(path.join(destination,'ledger-snapshot.json'),{force:true});
- if(snapshot)execFileSync(process.execPath,[path.join(protocolRoot,'scripts/capture-open-ledger.mjs'),path.resolve(directory),path.resolve(destination,'ledger-snapshot.json')],{cwd:protocolRoot,stdio:'inherit'});
- let githubAccounts;
+ if(reuse)publish('ledger-snapshot.json');
+ else if(snapshot)execFileSync(process.execPath,[path.join(protocolRoot,'scripts/capture-open-ledger.mjs'),path.resolve(directory),path.resolve(destination,'ledger-snapshot.json')],{cwd:protocolRoot,stdio:'inherit'});
+ const profileIds = new Set();
+ let nativeProfiles = [];
+ const includeAccounts = accounts => accounts.forEach(row => profileIds.add(row.github_author_id));
  fs.rmSync(path.join(destination,'github-accounts-snapshot.json'),{force:true});
  fs.rmSync(path.join(destination,'contributors.json'),{force:true});
- if(fs.existsSync(path.join(p.root,'.open-math/github-accounts.json'))){
-  githubAccounts=validateGitHubAccountsDeployment(parseProblemJSON(readProblemFile(p.root,'.open-math/github-accounts.json')),p);
-  if(snapshot){
+ if(githubAccounts){
+  if(reuse){
+   nativeProfiles = reuse.accounts.accounts;
+   includeAccounts(reuse.accounts.accounts);
+   publish('github-accounts-snapshot.json');
+  }else if(snapshot){
    const client=withStudioBatchPacing(clientFor());if(await client.getChainId()!==githubAccounts.chainId)throw Error('Wrong account ledger chain');
-   const accounts=await collectGitHubAccountsSnapshot({deployment:githubAccounts,read:(method,args=[])=>read(client,githubAccounts.contract,method,args)});
+   const accounts=await publishAccountSnapshot(
+    ()=>collectGitHubAccountsSnapshot({deployment:githubAccounts,read:(method,args=[])=>read(client,githubAccounts.contract,method,args)}),
+    async()=>{
+     const response=await fetch('https://pnp.fun/github-accounts-snapshot.json',{signal:AbortSignal.timeout(8000)});
+     if (!response.ok) throw Error('Previous verified GitHub account snapshot unavailable');
+     return validateGitHubAccountsSnapshot(await response.json(),githubAccounts);
+    }
+   );
+   nativeProfiles = accounts.accounts;
+   includeAccounts(accounts.accounts);
    fs.writeFileSync(path.join(destination,'github-accounts-snapshot.json'),JSON.stringify(accounts)+'\n');
   }
  }
- if(snapshot&&federation){
+ if(reuse&&federation){
+  includeAccounts(reuse.federationSnapshot.accounts.rows);
+  publish('federation-snapshot.json');
+ }else if(snapshot&&federation){
   const {collectFederationSnapshot}=await import(pathToFileURL(path.join(protocolRoot,'src/federation-snapshot.mjs')).href);
   const client=withStudioBatchPacing(clientFor());if(Number(await client.getChainId())!==p.deployment.chainId)throw Error('Wrong federation ledger chain');
   const problem={...p,federation:true};
   const captured=await collectFederationSnapshot({problem,read:(method,args=[])=>read(client,p.deployment.contract,method,args)});
   validateFederationSnapshot(captured,problem);
+  includeAccounts(captured.accounts.rows);
   fs.writeFileSync(path.join(destination,'federation-snapshot.json'),JSON.stringify(captured)+'\n');
  }
+ let initiativeActivity, initiativeFeeds, previousSite = null;
+ if (reuse) {
+  Object.assign(trackActivity,reuse.trackActivity);
+  publish('contribution-archive.json');
+  initiativeFeeds = Object.fromEntries(withContributionHistory(new Map(Object.entries(trackActivity)),reuse.archive));
+  initiativeActivity = reuse.initiativeActivity;
+  for(const [id,captured] of Object.entries(reuse.trackFederations)){
+   includeAccounts(captured.accounts.rows);
+   publish('tracks/'+id+'/federation.json');
+  }
+ } else if (snapshot && platformSite) {
+  try {
+   const response = await fetch('https://pnp.fun/problem.json',{signal:AbortSignal.timeout(8000)});
+   if (response.ok) previousSite = await response.json();
+  } catch { /* Every record is read again, and Studio and GitHub supply the names. */ }
+  const {trackReads,read:primaryRead} = createDashboardReaders({client:clientFor(), contract:p.deployment.contract, trackContracts:otherTrackContracts});
+  await Promise.all(Object.entries(trackReads).map(async ([id, readLedger]) => {
+   try { trackActivity[id] = await readTrackFeed(id, readLedger, {unchangedPage:publishedFeedRows(previousSite,id)}); }
+   catch (error) { console.warn('Could not publish activity for', id, error.message); }
+  }));
+  const primary = JSON.parse(fs.readFileSync(path.join(destination,'ledger-snapshot.json'),'utf8'));
+  const archive = await collectContributionArchive({...trackActivity,'p-vs-np':primary},
+    {...trackProblems,'p-vs-np':p},{...trackReads,'p-vs-np':primaryRead},
+    await publishedArchive('https://pnp.fun/contribution-archive.json'));
+  fs.writeFileSync(path.join(destination,'contribution-archive.json'),JSON.stringify(archive));
+  initiativeFeeds = Object.fromEntries(withContributionHistory(new Map(Object.entries(trackActivity)),archive));
+  const previous = await publishedActivity('https://pnp.fun/ethereum-pq/activity.json');
+  try { initiativeActivity = await collectInitiativeActivity(trackReads,previous,initiativeFeeds); }
+  catch (error) { initiativeActivity = previous; console.warn('Could not refresh initiative activity:',error.message); }
+  // Each bounded attribution capture gets its own interval on the shared RPC queue.
+  for(const [id,problem] of Object.entries(trackProblems)){
+    const file=path.join(destination,'tracks',id,'federation.json');
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.rmSync(file,{force:true});
+    try {
+     const captured=await collectFederationSnapshot({problem,read:trackReads[id]});
+     includeAccounts(captured.accounts.rows);
+     fs.writeFileSync(file,JSON.stringify(captured)+'\n');
+    } catch(error) {console.warn('Could not publish current attribution for',id,error.message);}
+  }
+ }
+ for (const feed of Object.values(initiativeFeeds ?? trackActivity)) for (const row of feed.rows) profileIds.add(row.githubAuthorId);
+ const previousProfiles = reuse ? reuse.profileLabels : previousSite?.profileLabels ?? [];
+ const profileLabels = await releaseProfileLabels(profileIds,nativeProfiles,profileRequest,Array.isArray(previousProfiles) ? previousProfiles : []);
+ const resources = Object.entries(trackNames).map(([id,name]) => {
+  const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
+  return `<li><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
+ }).join('\n');
  const template=fs.readFileSync(path.join(rendererRoot,'public/open/index.html'),'utf8');
- const html=template.replace('src="app.js"', `src="app.js?v=${commit}"`)
+ const html=template.replace('<!-- track resources -->', resources)
+                    .replace('<!-- initiative headline -->', initiativeHeadline)
+                    .replace('<!-- initiative activity -->', activityMarkup(initiativeActivity))
+                    .replace('<!-- agent track options -->', agentTracks.map(track => `<option value="${track.id}">${track.name}</option>`).join(''))
+                    .replace('<!-- agent prompt -->', agentPrompt()).replace('src="app.js"', `src="app.js?v=${commit}"`)
                     .replace('href="style.css"', `href="style.css?v=${commit}"`);
  fs.writeFileSync(path.join(destination,'index.html'),html);
+ fs.copyFileSync(path.join(rendererRoot,'LICENSE'),path.join(destination,'LICENSE.txt'));
  for(const name of ['style.css','favicon.svg','terms.html'])fs.copyFileSync(path.join(rendererRoot,'public/open',name),path.join(destination,name));
  fs.cpSync(path.join(rendererRoot,'public/open/assets'),path.join(destination,'assets'),{recursive:true});
+ const bountiesSource=path.join(rendererRoot,'public/open/bounties.json');
+ if(fs.existsSync(bountiesSource)){
+  fs.mkdirSync(path.join(destination,'ethereum-pq'),{recursive:true});
+  fs.copyFileSync(bountiesSource,path.join(destination,'ethereum-pq/bounties.json'));
+ }
+ const blueprintsSource=path.join(rendererRoot,'public/open/blueprints');
+ const blueprintFiles=fs.existsSync(blueprintsSource)
+  ? fs.readdirSync(blueprintsSource).filter(name=>name.endsWith('.blueprint.json')).sort()
+  : [];
+ if(blueprintFiles.length){
+  for(const target of ['open/blueprints','blueprints']){
+   const dir=path.join(destination,target);
+   fs.mkdirSync(dir,{recursive:true});
+   for(const file of blueprintFiles)fs.copyFileSync(path.join(blueprintsSource,file),path.join(dir,file));
+  }
+  const listHtml=blueprintFiles.map(file=>`<li><a href="/open/blueprints/${file}">${file}</a></li>`).join('');
+  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wave 3 Blueprint DAG Manifests · pnp.fun</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css?v=${commit}"></head><body><main class="initiative-page"><p class="eyebrow">Ethereum post-quantum initiative · Wave 3</p><h1>Blueprint DAG manifests</h1><p><a href="/ethereum-pq/">Back to Ethereum PQ initiative</a> · <a href="/ethereum-pq/bounties.json">Wave 3 bounties.json</a></p><ul>${listHtml}</ul></main></body></html>`);
+ }
  const forecastPath=path.join(p.root,'.open-math/forecasts.json');
  fs.rmSync(path.join(destination,'forecasts-config.json'),{force:true});
  if(fs.existsSync(forecastPath)){
@@ -80,10 +232,104 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.writeFileSync(path.join(destination,'forecasts-config.json'),JSON.stringify(forecast)+'\n');
  }
  const presentation={commit,protocolCommit:p.descriptor.protocol.commit,readOnly:false,walletActions:["submit","request_retry","appealTransaction"]};
- fs.writeFileSync(path.join(destination,'problem.json'),JSON.stringify({descriptor:p.descriptor,deployment:p.deployment,policyHash:p.policyHash,policy:p.policy,preview,presentation,...(githubAccounts?{githubAccounts}:{}),...(federation?{federation:true}:{})},null,2)+'\n');
- fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify({version:5,objective:p.policy.objective,admission:'open',guide:`https://github.com/${p.descriptor.repository}/blob/main/AGENTS.md`,protocol:p.descriptor.protocol,rewards:'Native nontransferable contribution and later-impact points',wallet:'Contributor sends submissions and retries on stable Studio using GenLayerJS',agentCommand:'pnp',transactionClient:'genlayer-js',terms:'https://muncleuscles.github.io/p-vs-np/terms.html',submissionPage:'https://muncleuscles.github.io/p-vs-np/#/submit',review:{guide:'https://muncleuscles.github.io/p-vs-np/#/appeals',pullRequestCheck:'open-mathematics/studio-review',network:'studionet',lifecycleMethod:"gen_getTransactionLifecycle",quoteMethod:"gen_estimateLatestAppealCharge",deadlineField:"appealDeadline",submitCommand:'pnp submit COMMENT_ID --send',retryCommand:'pnp retry COMMENT_ID TX_HASH --send',optionalWakeComment:'Open-Mathematics-Process: COMMENT_ID',retryWhen:'Latest adjudication finalized undetermined on the original current signed PR',evidenceChallenge:'pnp challenge CONTRIBUTION_ID evidence.txt --send'},liveContract:p.deployment.contract},null,2)+'\n');fs.writeFileSync(path.join(destination,'.nojekyll'),'');
+ fs.writeFileSync(path.join(destination,'problem.json'),JSON.stringify({descriptor:p.descriptor,deployment:p.deployment,policyHash:p.policyHash,policy:p.policy,preview,presentation,trackActivity,trackProblems,profileLabels,...(githubAccounts?{githubAccounts}:{}),...(federation?{federation:true}:{})},null,2)+'\n');
+ const review = {
+  guide:'https://pnp.fun/#/appeals', pullRequestCheck:'open-mathematics/studio-review',
+  network:studioNetwork.cli, lifecycleMethod:'gen_getTransactionLifecycle',
+  quoteMethod:'gen_estimateLatestAppealCharge', deadlineField:'appealDeadline',
+  submitCommand:'pnp submit COMMENT_ID --send', retryCommand:'pnp retry COMMENT_ID TX_HASH --send',
+  optionalWakeComment:'Open-Mathematics-Process: COMMENT_ID',
+  retryWhen:'Latest adjudication finalized undetermined on the original current signed PR',
+  evidenceChallenge:'pnp challenge CONTRIBUTION_ID evidence.txt --send',
+ };
+ const shared = {
+  changelog:'https://pnp.fun/changelog.json',
+  admission:'open', rewards:'Native nontransferable contribution and later-impact points',
+  wallet:'Send submissions and eligible retries from the wallet that signed the claim on the GenLayer Studio testnet.',
+  network:studioNetwork, agentCommand:'pnp', transactionClient:'genlayer-js', submissionPage:'https://pnp.fun/#/submit', terms:'https://pnp.fun/terms.html', review,
+ };
+ const problemManifest = {
+  version:5, objective:p.policy.objective, guide:`https://github.com/${p.descriptor.repository}/blob/main/AGENTS.md`,
+  protocol:p.descriptor.protocol, liveContract:p.deployment.contract, ...shared,
+ };
+ const manifest = platformSite ? {
+  version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
+  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum']}],
+  guide:platformGuide, tracks:agentTracks, ...shared,
+ } : problemManifest;
+ fs.writeFileSync(path.join(destination,'agent.json'),JSON.stringify(manifest,null,2)+'\n');
+ if (platformSite) {
+  let progress = initiativeProgress(initiativeFeeds ?? {},profileLabels);
+  if (reuse && !progress?.complete) {
+   if (reuse.progress?.complete && progressMarkup(reuse.progress)) progress = reuse.progress;
+  } else if (snapshot && !progress?.complete) {
+   try {
+    const response = await fetch('https://pnp.fun/ethereum-pq/progress.json',{signal:AbortSignal.timeout(8000)});
+    const prior = response.ok && await response.json();
+    if (prior?.complete && progressMarkup(prior)) progress = prior;
+   } catch { /* Publish available results when the previous board is unreachable. */ }
+  }
+  const credited = creditedRecords(Object.entries(initiativeFeeds ?? {}).flatMap(([track,feed]) => (feed?.rows ?? []).map(row => ({...row,track}))));
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited);
+  await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
+  fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
+  for(const [id,problem] of Object.entries(trackProblems)) {
+   const manifest={...shared,version:5,objective:problem.policy.objective,guide:agentTracks.find(track=>track.id===id).guide,protocol:problem.descriptor.protocol,liveContract:problem.deployment.contract};
+   fs.writeFileSync(path.join(destination,'agents',id+'.json'),JSON.stringify(manifest,null,2)+'\n');
+  }
+  fs.writeFileSync(path.join(destination,'agents/p-vs-np.json'),JSON.stringify(problemManifest,null,2)+'\n');
+  const blueprintLinks = (blueprintFiles.length ? blueprintFiles : [
+   'leanpcs-8288-privacy.blueprint.json',
+   'leansphincs-mainnet-wallet.blueprint.json',
+   'qrom-hash-signatures.blueprint.json',
+  ]).map(file => `- [${file}](https://pnp.fun/open/blueprints/${file})`);
+  const llms = [
+   '# pnp.fun — Open Research & Ethereum Post-Quantum Initiative',
+   '',
+   '> Machine-checked Lean 4.36 + Mathlib research ledgers settled by GenLayer Studio validators on Studionet (chain ID 61999).',
+   '',
+   '- [Agent Directory (JSON)](https://pnp.fun/agent.json): Machine-readable track manifest, contract addresses, raw AGENTS.md URLs, and Studionet RPC configuration.',
+   '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',
+   '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 3)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',
+   '- [Wave 3 Ecosystem Bounties (JSON)](https://pnp.fun/ethereum-pq/bounties.json): $500k reference Grand Challenges (I–IV), >= 128-bit `revm` baselines, and 80% / 20% `ResearchV5` upstream royalty rules.',
+   '- [Wave 3 Blueprint DAG Manifests](https://pnp.fun/open/blueprints/): Composable `blueprint-dag.v1` task graphs and `PnpTrunk` dependency checkpoints.',
+   '- [Platform Contributor Guide](' + platformGuide + '): End-to-end `pnp` CLI setup, Studionet wallet funding, 6-kernel Lean verification, signing, and appeals.',
+   '',
+   '## Active Research Tracks',
+   '',
+   ...agentTracks.map(track => `- [${track.name}](${track.instructions}) · [Research Brief](https://raw.githubusercontent.com/${track.repository}/main/README.md) · Ledger \`${track.ledger}\``),
+   '',
+   '## Blueprint Manifests',
+   '',
+   ...blueprintLinks,
+   '',
+  ].join('\n');
+  fs.writeFileSync(path.join(destination,'llms.txt'),llms);
+  fs.mkdirSync(path.join(destination,'open'),{recursive:true});
+  fs.writeFileSync(path.join(destination,'open/llms.txt'),llms);
+ }
+ fs.writeFileSync(path.join(destination,'.nojekyll'),'');
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});
- return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',admission:'open',contract:p.deployment.contract,presentation};
+ assertNoStudioKey(destination);
+ return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',data:reuse?'last-deploy':snapshot?'ledger-read':'none',admission:'open',contract:p.deployment.contract,presentation};
+}
+
+// The newest page of a track, as the site last published it, for a ledger that is still the same.
+export function publishedFeedRows(site,id){
+ const feed=site?.trackActivity?.[id];
+ return feed?.ledger===deployments[id]?.ledger&&Array.isArray(feed.rows)?feed.rows:[];
+}
+
+// The Studio API key is only for reading ledgers while the site is built. Refuse to hand over a
+// site that contains it, and name the file without repeating the key.
+export function assertNoStudioKey(directory,key=process.env.STUDIO_API_KEY?.trim()){
+ if(!key)return;
+ const needle=Buffer.from(key);
+ for(const entry of fs.readdirSync(directory,{recursive:true,withFileTypes:true})){
+  if(!entry.isFile())continue;
+  const file=path.join(entry.parentPath??entry.path,entry.name);
+  if(fs.readFileSync(file).includes(needle))throw Error('The Studio API key was written into '+path.relative(directory,file)+'; refusing to publish');
+ }
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify(await buildOpenSite(parseOpenSiteArgs(process.argv.slice(2)))));

@@ -67,6 +67,18 @@ test('status prefers the current ledger and authenticates a predecessor archive 
 });
 
 const absent=()=>Object.assign(Error('RPC execution failed'),{cause:{data:{receipt:{execution_result:'ERROR',result:'AXVua25vd24gY29udHJpYnV0aW9u'}}}});
+test('historical and current attribution limits retain their archive and explain the signed pin',async()=>{
+ const entry={id:'pr-18',pr:18,contract,chainId:61999,repository:problem.deployment.repository,head:'a'.repeat(40),report:'reports/pr-18.json'};
+ for(const [status,pin,action] of [['invalid','b'.repeat(40),/sign the current PR/],['dependency-audit-pending',problem.descriptor.protocol.commit,/operator/]]){
+  const archived={...entry,status,protocolCommit:pin};
+  const report={...archived,error:'Proof verifier rejected: Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded'};
+  const result=await readOpenContributionStatus({index:{entries:[archived]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>report});
+  assert.equal(result.archived.status,status);
+  assert.equal(result.worker.status,'dependency-audit-pending');
+  assert.match(result.next,action);
+  assert.equal(result.native,null);
+ }
+});
 test('status explains a pre-registration failure without inventing a native verdict or points',async()=>{
  const entry={id:'pr-18',pr:18,contract,chainId:61999,repository:problem.deployment.repository,head:'a'.repeat(40),report:'reports/pr-18.json',status:'invalid'};
  const report={...entry,error:'Kernel rejected serialized proof',updatedAt:'2026-11-23T20:00:00Z'};

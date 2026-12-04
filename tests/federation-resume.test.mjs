@@ -16,8 +16,8 @@ function harness(c=initial(),transactions={}){
  const state={c:structuredClone(c),transactions,history:[],receipts:new Map(),writes:[],calls:[],saved:[],beginStatus:'FINALIZED',reviewStatus:'FINALIZED',crashBeforeReview:false};
  const client={
   account:{address:sender},
-  request:async request=>{
-   assert.deepEqual(request,{method:'sim_getTransactionsForAddress',params:[address]});
+  readOperatorHistory:async request=>{
+   assert.deepEqual(request,{address,sender});
    return structuredClone(state.history);
   },
   getTransaction:async({hash})=>{

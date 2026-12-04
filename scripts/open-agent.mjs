@@ -25,13 +25,14 @@ export function submissionTemplate(slug,wallet,{kind='formal',problem='p-vs-np'}
 }
 export function formalBundleTemplate({policyVersion=6}={}){
  if(policyVersion===5)return {version:1,definitions:[],statement:'REPLACE: Your precise Lean proposition',proof:'by\n  REPLACE',dependencies:[]};
+ if(policyVersion===7)return {version:2,imports:['EthLib.Cryptography.Xmss.Constants','Mathlib.Tactic.NormNum'],source:'namespace Contribution\n\n-- Format example over EthLib constants, not a new research result.\ntheorem result : EthLib.Cryptography.Xmss.Constants.LOG_LIFETIME = 32 := by\n  decide\n\nend Contribution\n',theorem:'Contribution.result',dependencies:[]};
  if(policyVersion!==6)throw Error('Unsupported formal policy version');
  return {version:2,imports:['Mathlib.Data.Int.Basic','Mathlib.Tactic.Ring'],source:'namespace Contribution\n\n-- Textbook identity: an example of the format, not a new research result.\ntheorem result (x y : Int) :\n    (x + y) ^ 2 = x ^ 2 + 2 * x * y + y ^ 2 := by\n  ring\n\nend Contribution\n',theorem:'Contribution.result',dependencies:[]};
 }
-export function formalReuseReference(evidence){
+export function formalReuseReference(evidence,{policyVersion=6}={}){
  if(evidence?.evidence_kind!=='formal')return null;
  if(typeof evidence.proof!=='string'||sha256(evidence.proof)!==evidence.bundle_hash)throw Error('Exact formal bundle bytes required for reuse');
- const bundle=JSON.parse(validateOpenArtifactBytes(Buffer.from(evidence.proof),'formal'));
+ const bundle=JSON.parse(validateOpenArtifactBytes(Buffer.from(evidence.proof),'formal',{policyVersion}));
  const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${bundle.version===2?bundle.theorem:'result'}`;
  return {version:bundle.version,namespace,theorem,reference:`_root_.${theorem}`};
 }
@@ -57,7 +58,7 @@ export async function prepareOpenContribution({problem,github,number,recordPath,
  const [recordBytes,artifactBytes]=await Promise.all([blob(files.submissionSha,16000),blob(files.artifactSha,files.artifactPath.endsWith('.md')?12000:32768)]);
  const submission=decodeOpenSubmission(recordBytes,{wallet,problem});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Record differs from exact changed artifact');
- validateOpenArtifactBytes(artifactBytes,submission.evidence.kind);
+ validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
  return {pr,recordBytes,artifactBytes,submission};
 }
 export function currentOpenStatus(index,number,deployment){
@@ -105,12 +106,19 @@ export async function readOpenContributionStatus({index,number,problem,native,re
   const report=await readReport(file);
   if(!report||report.id!==entry.id||report.pr!==number||report.repository!==entry.repository||report.chainId!==entry.chainId||
      report.contract?.toLowerCase()!==entry.contract.toLowerCase()||report.head!==entry.head||
-     !['verifying','registration-pending','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
+     !['verifying','dependency-audit-pending','registration-pending','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
    throw Error('Worker report differs from indexed contribution scope');
+  const pendingAudit=report.status==='dependency-audit-pending'||(report.status==='invalid'&&
+   report.error==='Proof verifier rejected: Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded');
+  if(pendingAudit)return {archived:entry,worker:{status:'dependency-audit-pending',error:report.error,updatedAt:report.updatedAt},
+   report:`https://github.com/${d.repository}/blob/evidence/${file}`,run:entry.run,native:null,nativeState:'not-registered-at-read',
+   contract:d.contract,sourceContract:entry.contract,next:entry.protocolCommit!==problem.descriptor.protocol.commit
+    ? 'The track has updated its verifier. Refresh the pinned tools, sign the current PR head and base, and submit the new claim from your wallet.'
+    : 'Proof checks passed. The operator must resolve dependency credit before GenLayer review.'};
   return {archived:entry,worker:{status:report.status,error:report.error??report.registrationRejection?.reason??null,updatedAt:report.updatedAt},
    report:`https://github.com/${d.repository}/blob/evidence/${file}`,run:entry.run,
    native:null,nativeState:'not-registered-at-read',contract:d.contract,sourceContract:entry.contract,
-   next:'The finalized contract read found no registered contribution at this time. The worker report explains processing or verification failures; it is not a native merit decision and does not establish points. A transaction may still be pending. Inspect Actions or ask the operator to resume the original comment; do not repost it for a new judgment.'};
+   next:'The finalized contract read found no registered contribution at this time. The worker report explains processing or verification failures; it is not a native merit decision and does not establish points. A transaction may still be pending. Keep the original signed comment in place and follow the worker in Actions. Temporary service failures resume automatically.'};
  }
  const inheritance=await readOpenRecordInheritance(record,entry.id,problem,id=>native('get_inheritance',[id]));
  if(Number(record.evidence.pr)!==number||record.evidence.contract.toLowerCase()!==entry.contract.toLowerCase())throw Error('Indexed outcome differs from native contribution identity');
@@ -171,9 +179,9 @@ export async function run(argv=process.argv.slice(2)){
    for(const f of [record,s.evidence.artifact_path]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
    fs.writeFileSync(workFile(record),JSON.stringify(s,null,2)+'\n',{flag:'wx'});
    fs.writeFileSync(workFile(s.evidence.artifact_path),kind==='formal'?JSON.stringify(formalBundleTemplate({policyVersion:problem.policy.version}),null,2)+'\n':'# Research note\n\nREPLACE: Provide a substantive, supported argument. Distinguish conjectures from established results.\n',{flag:'wx'});
-   out({record,artifact:s.evidence.artifact_path,...(kind==='formal'&&problem.policy.version===6?{example:'The starter is a standard textbook identity, not a novel result or a claim to points.'}:{}),next:'Replace all guidance with your work; disclose prior art and limits. Known mathematics needs formalization/integration provenance and actual sources. Run format, then check; add --lean for isolated proof verification.'});
+   out({record,artifact:s.evidence.artifact_path,...(kind==='formal'&&(problem.policy.version===6||problem.policy.version===7)?{example:problem.policy.version===7?'The starter is a format example over pinned EthLib constants, not a novel result or a claim to points.':'The starter is a standard textbook identity, not a novel result or a claim to points.'}:{}),next:'Replace all guidance with your work; disclose prior art and limits. Known mathematics needs formalization/integration provenance and actual sources. Run format, then check; add --lean for isolated proof verification.'});
   }else if(command==='check'){
-   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,s.evidence.kind==='formal'?32768:12000),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind);
+   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,s.evidence.kind==='formal'?32768:12000),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version});
    if(s.dependencies.length)gh.token=resolveContributorGitHubToken();
    const resolved=await resolveOpenDependencies({problem,submission:s,artifactText,github:gh,readRecord:id=>native('get',[id]),readInheritance:id=>native('get_inheritance',[id])});
    if(s.evidence.kind==='research-note'){out({record:'valid',evidence:'research-note',formalVerification:false,next:'GenLayer still needs to review whether the argument is supported and useful.'});return;}
@@ -181,11 +189,11 @@ export async function run(argv=process.argv.slice(2)){
    try{
     const artifact=path.join(temp,'candidate.json');fs.writeFileSync(artifact,artifactBytes,{mode:0o600,flag:'wx'});
     const manifest=writeOpenDependencyManifest(temp,resolved);
-    const run=spawnSync('python3',['-B',path.join(verifierRoot,'scripts/verify_open.py'),'--bundle',artifact,'--dependencies',manifest,'--policy',path.join(problem.root,problem.descriptor.policy.path),'--policy-hash',problem.policyHash,'--repository',d.repository,'--head','1'.repeat(40),'--base','2'.repeat(40),'--protocol-commit',problem.descriptor.protocol.commit,...(rest.includes('--lean')?[]:['--syntax-only'])],{cwd:verifierRoot,encoding:'utf8',timeout:problem.policy.version===6?1260000:120000,maxBuffer:150000,env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE}});
+    const run=spawnSync('python3',['-B',path.join(verifierRoot,'scripts/verify_open.py'),'--bundle',artifact,'--dependencies',manifest,'--policy',path.join(problem.root,problem.descriptor.policy.path),'--policy-hash',problem.policyHash,'--repository',d.repository,'--head','1'.repeat(40),'--base','2'.repeat(40),'--protocol-commit',problem.descriptor.protocol.commit,...(rest.includes('--lean')?[]:['--syntax-only'])],{cwd:verifierRoot,encoding:'utf8',timeout:(problem.policy.version===6||problem.policy.version===7)?1260000:120000,maxBuffer:150000,env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE}});
     if(run.status!==0)throw Error(openVerifierFailure(run));out(localCheckResult(JSON.parse(run.stdout),{lean:rest.includes('--lean')}));
    }finally{fs.rmSync(temp,{recursive:true,force:true});}
   }else if(command==='show'){
-   const r=await native('get',[rest[0]]),inheritance=await readOpenRecordInheritance(r,rest[0],problem,id=>native('get_inheritance',[id])),reuse=formalReuseReference(r.evidence);out({record:r,inheritance,namespace:reuse?.namespace??null,reuse,next:'Only credited formal artifacts can be imported. Use the exact fully qualified reference; put its ID and bundle_hash in the bundle, and the same ID with actual use and importance in the record.'});
+   const r=await native('get',[rest[0]]),inheritance=await readOpenRecordInheritance(r,rest[0],problem,id=>native('get_inheritance',[id])),reuse=formalReuseReference(r.evidence,{policyVersion:problem.policy.version});out({record:r,inheritance,namespace:reuse?.namespace??null,reuse,next:'Only credited formal artifacts can be imported. Use the exact fully qualified reference; put its ID and bundle_hash in the bundle, and the same ID with actual use and importance in the record.'});
   }else if(command==='prepare'||command==='sign'){
    await native('get_config',[]);
    const number=Number(rest[0]),recordPath=rest[1],account=command==='sign'?loadLocalSigner(process.env.CONTRIBUTOR_KEY_FILE,signerRoots):null,wallet=account?.address||rest[2];
@@ -201,7 +209,7 @@ export async function run(argv=process.argv.slice(2)){
   }else if(command==='status'){
    const number=Number(rest[0]);if(!Number.isSafeInteger(number)||number<1)throw Error('PR number required');
    const index=await readEvidenceFile(gh,'index.json'),status=await readOpenContributionStatus({index:index?.data??{entries:[]},number,problem,native,readReport:async file=>(await readEvidenceFile(gh,file))?.data});
-   if(!status){out({pr:number,status:'No indexed outcome',next:'Check Actions or ask the operator to resume the original signed comment. Do not edit or repost it.'});return;}
+   if(!status){out({pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'});return;}
    out(status);
   }else if(command==='challenge'){
    const [id,file]=rest,isImpact=rest.includes('--impact'),evidence=fs.readFileSync(path.isAbsolute(file)?file:workFile(file),'utf8'),state=await native(isImpact?'get_impact':'get',[id]),method=isImpact?'challenge_impact':'challenge';

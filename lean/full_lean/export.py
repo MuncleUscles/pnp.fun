@@ -8,13 +8,22 @@ its compiled objects, or consulting its notation/pretty-printer extensions.
 import hashlib
 import json
 import re
+from functools import lru_cache
 from pathlib import Path
 from problem_check import require, stable_json, sha
 
+# Policy v6 bounds (unchanged vs base commit 5318706).
 MAX_EXPORT = 256 * 1024 * 1024
 MAX_LINE = 8 * 1024 * 1024
 MAX_NODES = 2_000_000
 MAX_STATEMENT = 32768
+# Policy v7 bounds: empirically sized to fit inside an 8 GiB container
+# (~1.22 GiB for 3.51M interned nodes in Export.read, < 2.2 GiB peak in
+# audit_driver.py once temporary baseline/dependency node tables are released,
+# and ~5.9 GiB peak in ExportBaseline.lean).
+V7_MAX_EXPORT = 384 * 1024 * 1024
+V7_MAX_NODES = 3_750_000
+BUNDLE_NAMESPACE = re.compile(r'B_[a-f0-9]{64}')
 
 
 def encode(value):
@@ -55,7 +64,8 @@ def display_name(name):
 
 
 class Export:
-    def __init__(self):
+    def __init__(self, max_nodes=MAX_NODES):
+        self.max_nodes = max_nodes
         self.names = {0: ()}
         self.levels = {0: digest(['zero'])}
         self.exprs = {}
@@ -79,7 +89,7 @@ class Export:
     def intern(self, node):
         key = digest(node)
         self.nodes[key] = tuple(node)
-        require(len(self.nodes) <= MAX_NODES, 'Serialized proof node bound')
+        require(len(self.nodes) <= self.max_nodes, 'Serialized proof node bound')
         return key
 
     def add(self, table, index, value):
@@ -197,15 +207,15 @@ class Export:
         self.constants[out['name']] = out
 
     @classmethod
-    def read(cls, path):
+    def read(cls, path, max_export=MAX_EXPORT, max_nodes=MAX_NODES):
         path = Path(path)
-        require(path.is_file() and not path.is_symlink() and path.stat().st_size <= MAX_EXPORT,
+        require(path.is_file() and not path.is_symlink() and path.stat().st_size <= max_export,
                 'Bounded regular serialized proof required')
-        env = cls(); size = 0
+        env = cls(max_nodes=max_nodes); size = 0
         with path.open('rb') as stream:
             for number, line in enumerate(iter(lambda: stream.readline(MAX_LINE + 1), b'')):
                 size += len(line)
-                require(size <= MAX_EXPORT and len(line) <= MAX_LINE, 'Serialized proof exceeds size bound')
+                require(size <= max_export and len(line) <= MAX_LINE, 'Serialized proof exceeds size bound')
                 row = json.loads(line.decode('utf-8'), object_pairs_hook=unique)
                 if number == 0:
                     exact(row, ['meta']); meta = row['meta']; exact(meta, ['exporter', 'lean', 'format'])
@@ -250,9 +260,46 @@ class Export:
         return seen
 
 
-def compare_baseline(candidate, baseline, dependency_exports=()):
+def in_bundle_namespace(name, prefix):
+    if len(name) >= 2 and isinstance(name[0], str) and name[0] == prefix:
+        return True
+    if (len(name) >= 5 and name[:3] == ('_private', 'Candidate', 0)
+            and isinstance(name[3], str) and name[3] == prefix):
+        return True
+    return False
+
+
+def serialize_declaration(info):
+    out = {}
+    for key, value in info.items():
+        if key in ('name', 'induct'):
+            out[key] = list(value)
+        elif key in ('levelParams', 'all', 'ctors'):
+            out[key] = [list(n) for n in value]
+        elif key == 'rules':
+            out[key] = [{'ctor': list(r['ctor']), 'nfields': r['nfields'], 'rhs': r['rhs']} for r in value]
+        else:
+            out[key] = value
+    return out
+
+
+def bundle_closure_hash(env, prefix):
+    require(isinstance(prefix, str) and BUNDLE_NAMESPACE.fullmatch(prefix), 'Exact bundle namespace prefix required')
+    items = sorted(
+        ([list(name), serialize_declaration(info)]
+         for name, info in env.constants.items() if in_bundle_namespace(name, prefix)),
+        key=lambda pair: encode(pair[0]),
+    )
+    require(items, 'Empty bundle declaration closure')
+    return sha(stable_json({'version': 1, 'prefix': prefix, 'declarations': items}).encode())
+
+
+def compare_baseline(candidate, baseline, dependency_exports=(), check_subset=False):
     trusted = dict(baseline.constants)
     for dependency in dependency_exports:
+        if check_subset:
+            require(set(dependency.constants) <= set(candidate.constants),
+                    'Dependency export contains constant absent from kernel-checked candidate export')
         for name, declaration in dependency.constants.items():
             require(name not in trusted or trusted[name] == declaration, 'Accepted dependency changes trusted declaration')
             trusted[name] = declaration
@@ -262,28 +309,47 @@ def compare_baseline(candidate, baseline, dependency_exports=()):
     return trusted
 
 
-def audit(candidate, baseline, theorem, allowed, dependency_exports=()):
-    trusted = compare_baseline(candidate, baseline, dependency_exports)
-    target = qualified(theorem)
-    require(target in candidate.constants and candidate.constants[target]['kind'] == 'thm',
+def reachable_axioms(env, baseline, target, allowed):
+    require(target in env.constants and env.constants[target]['kind'] == 'thm',
             'Selected theorem must be a proved theorem declaration')
-    require(target not in trusted, 'Selected theorem must be new')
-    reachable = candidate.closure([target])
+    reachable = env.closure([target])
+    allowed_names = {qualified(x) for x in allowed}
     axioms = set()
     for name in reachable:
-        declaration = candidate.constants[name]
+        declaration = env.constants[name]
         require(not declaration.get('isUnsafe') and declaration.get('safety', 'safe') == 'safe',
                 'Unsafe or partial proof dependency')
         if declaration['kind'] == 'axiom':
-            require(name in {qualified(x) for x in allowed}, 'Unauthorized axiom: ' + display_name(name))
+            require(name in allowed_names, 'Unauthorized axiom: ' + display_name(name))
             require(name in baseline.constants and declaration == baseline.constants[name], 'Axiom does not match trusted type')
             axioms.add(display_name(name))
         if declaration['kind'] == 'quot':
             require(name in baseline.constants and declaration == baseline.constants[name], 'Quotient primitive mismatch')
-    return trusted, reachable, sorted(axioms)
+    return reachable, sorted(axioms)
 
 
-def semantics(env, theorem, trusted):
+def audit(candidate, baseline, theorem, allowed, dependency_exports=(), policy_version=6, expected_prefix=None, check_subset=False):
+    trusted = compare_baseline(candidate, baseline, dependency_exports, check_subset=check_subset)
+    target = qualified(theorem)
+    enforce_confinement = policy_version >= 7 or expected_prefix is not None
+    if enforce_confinement:
+        prefix = target[0] if expected_prefix is None else expected_prefix
+        require(isinstance(prefix, str) and BUNDLE_NAMESPACE.fullmatch(prefix)
+                and len(target) >= 2 and target[0] == prefix,
+                'Exact bundle namespace prefix required')
+    require(target in candidate.constants and candidate.constants[target]['kind'] == 'thm',
+            'Selected theorem must be a proved theorem declaration')
+    require(target not in trusted, 'Selected theorem must be new')
+    if enforce_confinement:
+        for name in candidate.constants:
+            if name not in trusted:
+                require(in_bundle_namespace(name, prefix),
+                        'Untrusted declaration outside bundle namespace: ' + display_name(name))
+    reachable, axioms = reachable_axioms(candidate, baseline, target, allowed)
+    return trusted, reachable, axioms
+
+
+def semantics(env, theorem, trusted, disclosed_out=None):
     """Canonical, notation-free type and complete new semantic definition closure.
 
     Definitions used only in proofs do not change the proposition identity. The
@@ -318,6 +384,14 @@ def semantics(env, theorem, trusted):
         require(budget[0] >= 0, 'Canonical theorem and definitions exceed 32768-byte pilot limit')
         return text
 
+    def render_join(keys, params, separator):
+        parts = []
+        for key in keys:
+            if parts:
+                parts.append(emit(separator))
+            parts.append(render(key, params))
+        return ''.join(parts)
+
     def render(key, params):
         node = env.nodes[key]; kind = node[0]
         if kind == 'zero': return emit('0')
@@ -328,7 +402,7 @@ def semantics(env, theorem, trusted):
         if kind == 'const':
             if node[1] not in trusted: semantic_defs.add(node[1])
             text = emit(display_name(name(node[1])))
-            if node[2]: text += emit('.{') + emit(',').join(render(x, params) for x in node[2]) + emit('}')
+            if node[2]: text += emit('.{') + render_join(node[2], params, ',') + emit('}')
             return text
         if kind in ('natVal', 'strVal'): return emit(node[1] if kind == 'natVal' else encode(node[1]))
         if kind == 'proj':
@@ -338,7 +412,7 @@ def semantics(env, theorem, trusted):
                 'succ': 'succ', 'max': 'max', 'imax': 'imax'}
         require(kind in tags, 'Unrenderable expression')
         keys = node[1:4] if kind == 'letE' else node[1:3] if kind in ('app', 'lam', 'forallE', 'max', 'imax') else node[1:2]
-        return emit('(' + tags[kind] + ' ') + emit(' ').join(render(x, params) for x in keys) + emit(')')
+        return emit('(' + tags[kind] + ' ') + render_join(keys, params, ' ') + emit(')')
 
     statement = emit('theorem : ') + render(declaration['type'], declaration['levelParams'])
     done, descriptions = set(), []
@@ -371,10 +445,13 @@ def semantics(env, theorem, trusted):
     identity = {'version': 1, 'type': normalized(declaration['type'], declaration['levelParams']), 'definitions': descriptions,
                 'levelParams': list(range(len(declaration['levelParams'])))}
     require(len(statement.encode('utf-8')) <= MAX_STATEMENT, 'Canonical theorem and definitions exceed 32768-byte pilot limit')
+    if disclosed_out is not None:
+        disclosed_out.add(target)
+        disclosed_out.update(done)
     return statement, sha(stable_json(identity).encode()), digest(descriptions), identity
 
 
-def proof_references(env, theorem, trusted=None):
+def proof_references(env, theorem, trusted=None, wanted=None):
     """Direct references after bounded beta, zeta, and constructor projection reduction.
 
     This detects syntactic use only, not necessity, independence, or novelty. It
@@ -382,6 +459,7 @@ def proof_references(env, theorem, trusted=None):
     """
     target_name = qualified(theorem); target = env.constants[target_name]
     budget, found, expanded = [200000], set(), set()
+    visited = set()
     safe_unfold = {qualified('Function.const'), qualified('letFun'), qualified('id')}
 
     def owned(name):
@@ -397,21 +475,42 @@ def proof_references(env, theorem, trusted=None):
         budget[0] -= 1
         require(budget[0] >= 0, 'Proof reference reduction budget exceeded')
 
+    # Intern substitution contexts. A shared expression may reduce differently
+    # at two call sites; the cache key includes the complete binder context.
+    frames = [None]
+    contexts = {}
+
+    def bind(value, parent):
+        if value is None and not parent:
+            return 0
+        frame = (value, parent)
+        if frame not in contexts:
+            contexts[frame] = len(frames)
+            frames.append(frame)
+        return contexts[frame]
+
+    @lru_cache(maxsize=16384)
     def whnf(closure):
         while True:
             tick(); key, bindings = closure; node = env.nodes[key]; kind = node[0]
-            if kind == 'bvar' and node[1] < len(bindings) and bindings[node[1]] is not None:
-                closure = bindings[node[1]]; continue
+            if kind == 'bvar':
+                frame = bindings
+                for _ in range(node[1]):
+                    if not frame: break
+                    tick()
+                    frame = frames[frame][1]
+                if frame and frames[frame][0] is not None:
+                    closure = frames[frame][0]; continue
             if kind == 'letE':
-                closure = (node[3], ((node[2], bindings),) + bindings); continue
+                closure = (node[3], bind((node[2], bindings), bindings)); continue
             if kind == 'const':
                 value = transparent(node[1])
                 if value is not None:
-                    closure = (value, ()); continue
+                    closure = (value, 0); continue
             if kind == 'app':
                 fn = whnf((node[1], bindings)); f = env.nodes[fn[0]]
                 if f[0] == 'lam':
-                    closure = (f[2], ((node[2], bindings),) + fn[1]); continue
+                    closure = (f[2], bind((node[2], bindings), fn[1])); continue
             if kind == 'proj':
                 structure = whnf((node[3], bindings)); args = []
                 while env.nodes[structure[0]][0] == 'app':
@@ -425,16 +524,22 @@ def proof_references(env, theorem, trusted=None):
             return closure
 
     def visit(closure):
-        key, bindings = whnf(closure); node = env.nodes[key]; kind = node[0]
+        if wanted is not None and wanted.issubset(found):
+            return
+        reduced = whnf(closure)
+        if reduced in visited:
+            return
+        visited.add(reduced)
+        key, bindings = reduced; node = env.nodes[key]; kind = node[0]
         if kind == 'const':
             found.add(node[1])
             info = env.constants.get(node[1])
             if (info and owned(node[1]) and node[1] not in expanded
                     and info['kind'] in ('thm', 'opaque') and 'value' in info):
-                expanded.add(node[1]); visit((info['value'], ()))
+                expanded.add(node[1]); visit((info['value'], 0))
         elif kind == 'app': visit((node[1], bindings)); visit((node[2], bindings))
-        elif kind in ('lam', 'forallE'): visit((node[2], (None,) + bindings))
+        elif kind in ('lam', 'forallE'): visit((node[2], bind(None, bindings)))
         elif kind == 'proj': visit((node[3], bindings))
 
-    visit((target['value'], ()))
+    visit((target['value'], 0))
     return found

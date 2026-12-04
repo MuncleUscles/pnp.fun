@@ -38,8 +38,8 @@ function harness(transactions = {}) {
   const state = { history: [], receipt: finalized(), calls: [], saved: [], onSave: null, onWrite: null };
   const client = {
     account: { address: sender },
-    request: async request => {
-      assert.deepEqual(request, { method: 'sim_getTransactionsForAddress', params: [address] });
+    readOperatorHistory: async request => {
+      assert.deepEqual(request, { address, sender });
       state.calls.push('history');
       return state.history;
     },
@@ -89,12 +89,71 @@ test('an intent save failure prevents broadcasting, as does a wrong signing acco
   const failed = harness();
   failed.state.onSave = () => { throw Error('intent save failed'); };
   await assert.rejects(failed.run(), /intent save failed/);
-  assert.deepEqual(failed.state.calls, ['history', 'save']);
+  assert.deepEqual(failed.state.calls, ['history', 'save', 'save']);
+  assert.deepEqual(failed.transactions, {});
   const wrong = harness();
   wrong.input.client.account.address = other;
   await assert.rejects(wrong.run(), /signing client has an unexpected sender/);
   assert.deepEqual(wrong.state.calls, ['history']);
   assert.deepEqual(wrong.transactions, {});
+});
+
+test('a report saved before its index fails can resume after restart and send exactly once', async () => {
+  const first = harness();
+  let durable;
+  await assert.rejects(first.run({ save: async () => {
+    durable = structuredClone(first.transactions);
+    if (durable[stage]) throw new TypeError('evidence index fetch failed');
+  } }), /evidence index fetch failed/);
+  assert.ok(!first.state.calls.includes('write'));
+  const restarted = harness(durable);
+  assert.equal((await restarted.run()).hash, hash);
+  assert.equal(restarted.state.calls.filter(call => call === 'write').length, 1);
+});
+
+test('a partial intent save during an authorized retry restores the previous review hash', async () => {
+  const prior = { hash, undeterminedAttempts: [] };
+  const first = harness({ [stage]: structuredClone(prior) });
+  first.input.client.getTransaction = async () => finalized({result:2, result_name:'MAJORITY_DISAGREE',
+    lifecycle:{state:'finalized',outcome:'undetermined'}});
+  let durable;
+  await assert.rejects(journaledReview({ ...first.input, retryHash:hash, save:async () => {
+    durable = structuredClone(first.transactions);
+    if (durable[stage].intent) throw new TypeError('evidence index fetch failed');
+  } }), /evidence index fetch failed/);
+  assert.deepEqual(durable[stage], prior);
+  assert.ok(!first.state.calls.includes('write'));
+});
+
+test('a restart with an unconfirmed rollback still requires the missing receipt', async () => {
+  const first = harness();
+  let durable;
+  await assert.rejects(first.run({ save:async () => {
+    if (first.transactions[stage]) durable = structuredClone(first.transactions);
+    throw new TypeError('evidence unavailable');
+  } }), /evidence unavailable/);
+  const restarted = harness(durable);
+  await assert.rejects(restarted.run(), /Ambiguous broadcast/);
+  assert.ok(!restarted.state.calls.includes('write'));
+});
+
+test('pre-signing reads leave no ambiguous intent, while a lost send acknowledgement fences the stage', async () => {
+  const h = harness();
+  let priceUnavailable = true;
+  h.input.client.writeContractWithIntent = async (call, beforeSign) => {
+    if (priceUnavailable) throw Error('gas price unavailable');
+    await beforeSign();
+    return h.input.client.writeContract(call);
+  };
+  await assert.rejects(h.run(), /gas price unavailable/);
+  assert.deepEqual(h.transactions, {});
+  assert.equal(h.state.saved.length, 0);
+  priceUnavailable = false;
+  h.state.onWrite = () => { throw Error('lost acknowledgement'); };
+  await assert.rejects(h.run(), /lost acknowledgement/);
+  assert.ok(h.state.saved[0][stage].intent);
+  await assert.rejects(h.run(), /Ambiguous broadcast/);
+  assert.equal(h.state.calls.filter(call => call === 'write').length, 1);
 });
 
 test('recovers an existing successful call without a stage and never writes in recovery-only mode', async () => {
@@ -269,4 +328,23 @@ test('a retry cannot replace an accepted, pending, unrelated or ambiguous transa
     assert.deepEqual(h.transactions[stage],{hash});
     assert.ok(!h.state.calls.includes('write'));
   }
+});
+
+test('automatic recovery reconciles a lost broadcast response without a second write', async () => {
+ const {recoverResearchOperation} = await import('../github/research-recovery.mjs');
+ const first = harness();
+ first.state.onWrite = () => {throw new TypeError('fetch failed');};
+ let saved, attempts = 0;
+ const runs = [];
+ const result = await recoverResearchOperation(async () => {
+  const worker = attempts === 0 ? first : harness(structuredClone(saved));
+  runs.push(worker);
+  if (++attempts === 3) worker.state.history = [historyRow()];
+  try { return await worker.run(); }
+  finally { saved = worker.state.saved.at(-1) ?? saved; }
+ }, {wait:async()=>{}, warn:()=>{}});
+ assert.equal(attempts,3);
+ assert.equal(result.hash,hash);
+ assert.equal(result.receipt.statusName,'FINALIZED');
+ assert.equal(runs.flatMap(run => run.state.calls).filter(call => call==='write').length,1);
 });

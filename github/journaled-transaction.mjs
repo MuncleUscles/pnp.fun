@@ -112,11 +112,29 @@ export async function journaledTransaction({
       const account = typeof client.account === 'string' ? client.account : client.account?.address;
       if (!expectedSender(account, intent)) throw Error(`Journal stage ${stage} signing client has an unexpected sender`);
 
-      remember({});
-      await save();
+      async function saveBeforeSigning() {
+        if (entry) throw Error(`Journal stage ${stage} already has a signing intent`);
+        remember({});
+        try {
+          await save();
+        } catch (saveError) {
+          // A partial save can leave a durable intent. Roll back only while this
+          // attempt is known to be unsigned.
+          delete transactions[stage];
+          try { await save(); } catch { /* A surviving intent requires reconciliation. */ }
+          throw saveError;
+        }
+      }
       let hash;
+      const call = { address, functionName: method, args: stableArgs, leaderOnly: false };
       try {
-        hash = await client.writeContract({ address, functionName: method, args: stableArgs, leaderOnly: false });
+        if (client.writeContractWithIntent) {
+          // The local Studio signer invokes this after fee, gas and nonce reads.
+          hash = await client.writeContractWithIntent(call, saveBeforeSigning);
+        } else {
+          await saveBeforeSigning();
+          hash = await client.writeContract(call);
+        }
       } catch (error) {
         const transportFailure = studioEnvelopeFailure(error);
         if (transportFailure) {

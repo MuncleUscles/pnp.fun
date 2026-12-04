@@ -2,6 +2,8 @@
 // and verifier independently enforce the submission, receipt and merge gates.
 import fs from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {recoverResearchOperation,temporaryStudioHistoryFailure} from './research-recovery.mjs';
 import {recoverMessageAddress} from 'viem';
 import {GitHub} from '../src/github.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
@@ -125,7 +127,7 @@ export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,
  if(entries.some(e=>e.id===candidate.id&&(terminalEntry(e)||(!explicit&&e.status==='credited'&&e.needsResume!==true))))return false;
  if(report){
   if(!exactOpenReport(candidate,report,deployment)||TERMINAL.has(report.status)||(report.status==='rejected'&&report.completedAt)||
-   (!explicit&&(report.completedAt||report.blockedConsensus)))return false;
+   (!explicit&&(report.completedAt||report.blockedConsensus||report.status==='dependency-audit-pending')))return false;
   // A saved claim may need exact-receipt recovery after merge, or release after
   // its PR was closed/retargeted. Eligibility grants no write authority.
   return pr.merged!==true||(pr.head?.sha===candidate.claim.head&&pr.base.ref===deployment.branch);
@@ -134,13 +136,36 @@ export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,
   pr.head?.sha===candidate.claim.head&&pr.base.sha===candidate.claim.base&&canonicalHead===candidate.claim.base;
 }
 
-export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake}){
+// A runner can disconnect while saving its first verifier result. The wallet
+// checkpoint contains no registration intent or decision. Selection below
+// rebinds the signed comment and checks the finalized native request again.
+function awaitingFirstVerification(report){
+ const wallet=report.walletIntake;
+ return report.status==='verifying' && report.error===undefined && !report.record && !report.attestation &&
+  report.evidenceJSON===undefined && report.transactions && typeof report.transactions==='object' &&
+  !Array.isArray(report.transactions) && Object.keys(report.transactions).length===0 &&
+  wallet?.submitted===true && wallet.commentId===report.commentId && wallet.pr===report.pr &&
+  wallet.wallet===report.claim?.claim?.wallet;
+}
+
+export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay}){
  const {deployment:d}=problem;
  if(d.protocolVersion!==5||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
  const index=await readEvidence('index.json');
  if(index&&(!Array.isArray(index.entries)||index.entries.some(e=>!e||typeof e.id!=='string')))throw Error('Malformed evidence index');
  const entries=(index?.entries||[]).filter(entry=>openIndexScope(entry,d));
  const canonicalHead=await github.branchHead(d.branch);
+
+ async function finalizedRequest(item,hash,poll){
+  let ready=await intake.has(item,hash);
+  // The contributor may broadcast immediately after posting the signed comment.
+  // Limit polling to the exact foreground event so background scans stay fast.
+  for(let attempt=0;poll && !ready && attempt<4;attempt++){
+   await wait(20000);
+   ready=await intake.has(item,hash);
+  }
+  return ready;
+ }
 
  async function candidate(comment,pr,{commentId=comment?.id,requireSaved=false,explicit=false}={}){
   let item;
@@ -156,14 +181,19 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   if(intake&&current&&report&&!report.completedAt&&exactOpenReport(item,report,d)&&
      ['submitted','challenged'].includes(report.record?.status)){
    const round=Number(report.record.round),hash=report.transactions?.[`adjudicate-r${round}`]?.hash;
-   if(/^0x[a-f0-9]{64}$/.test(hash)&&await intake.has(item,hash)&&await intake.canRetry(item,hash,round)){
+   const poll=retryRequest && retryRequest.hash===hash && retryRequest.pr===pr.number && retryRequest.author===pr.user.id;
+   if(/^0x[a-f0-9]{64}$/.test(hash)&&await finalizedRequest(item,hash,poll)&&await intake.canRetry(item,hash,round)){
     item.retryHash=hash;
     explicit=true;
    }
   }
   if(!eligibleOpenClaim({candidate:item,pr,deployment:d,canonicalHead,report,entries,explicit}))return null;
   if(!report&&await github.branchHead(d.branch)!==canonicalHead)return null;
-  if(intake&&!report?.transactions?.register&&!await intake.has(item))return null;
+  if(intake&&!report?.transactions?.register){
+   const poll=current && eventName==='issue_comment' && event.issue?.number===item.claim.pr &&
+    (event.comment?.id===item.commentId || (wakePR===item.claim.pr && requested===item.commentId));
+   if(!await finalizedRequest(item,undefined,poll))return null;
+  }
   return item;
  }
 
@@ -186,7 +216,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
    if(typeof raw!=='string'||!/^[1-9][0-9]*$/.test(raw)||!positiveId(Number(raw)))return null;
    requested=Number(raw);
   }
- }else if(eventName!=='schedule')return null;
+ }else if(!['schedule','workflow_run','push'].includes(eventName))return null;
 
  async function byCommentId(commentId,options={}){
   let comment;
@@ -202,6 +232,36 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   try{requireClaimAuthor(await readOpenClaimComment({comment,problem,commentId}),comment,pr,d);}
   catch{return recover();}
   return candidate(comment,pr,{commentId,...options});
+ }
+
+ // The recovery workflow receives only a default-branch completion event or
+ // its own deployment push. Rebind the saved comment through normal selection.
+ if(eventName==='workflow_run'||eventName==='push'){
+  if(event.repository?.full_name!==d.repository)return null;
+  let failedRun;
+  if(eventName==='workflow_run'){
+   const run=event.workflow_run;
+   if(event.action!=='completed'||!positiveId(run?.id)||run.head_repository?.full_name!==d.repository||
+      run.path!=='.github/workflows/research.yml'||run.head_branch!==problem.descriptor.configBranch||
+      !['failure','timed_out'].includes(run.conclusion))return null;
+   failedRun=`https://github.com/${d.repository}/actions/runs/${run.id}`;
+  }else if(event.ref!=='refs/heads/'+problem.descriptor.configBranch)return null;
+  const unfinished=entries.filter(entry=>entry.needsResume===true&&!terminalEntry(entry)&&
+   CONTRIBUTION_ID.test(entry.id)&&positiveId(entry.commentId)&&(!failedRun||entry.run===failedRun));
+  for(const entry of unfinished.slice(0,100)){
+   const report=await readEvidence(`reports/${entry.id}.json`);
+   if(!report||report.completedAt||report.blockedConsensus||report.commentId!==entry.commentId||
+      (failedRun&&report.run!==failedRun))continue;
+   // Older workers recorded only the error text. Match their known transport
+   // failures exactly; contract execution and disputed judgments stay fenced.
+   const interrupted=report.temporaryFailure ?? (Boolean(intake)&&awaitingFirstVerification(report) ||
+    /^(fetch failed|GitHub (408|429|500|502|503|504))$/.test(report.error));
+   // Older reports explicitly marked Studio history HTTP outages as permanent.
+   if(interrupted!==true&&!temporaryStudioHistoryFailure(report.error)&&event.workflow_run?.conclusion!=='timed_out')continue;
+   const item=await byCommentId(entry.commentId,{requireSaved:true});
+   if(item?.id===entry.id&&!item.recoveryOnly)return item;
+  }
+  return null;
  }
 
  if(retryRequest){
@@ -224,10 +284,17 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  // disappears. Normal selection remains blocked by the saved failure journal.
  const resumable=entries.filter(e=>(e.needsResume===true||['submitted','provisional','challenged','approved','registration-pending'].includes(e.status))&&!terminalEntry(e)&&positiveId(e.commentId))
   .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,100);
- for(const entry of resumable){
-  const item=await byCommentId(entry.commentId,{requireSaved:true});
-  if(item&&item.id===entry.id)return item;
+ async function firstResumable(entries){
+  for(const entry of entries){
+   const item=await byCommentId(entry.commentId,{requireSaved:true});
+   if(item&&item.id===entry.id)return item;
+  }
+  return null;
  }
+ // A merged result can wait on another attribution case indefinitely. It
+ // should not consume every sweep while new contributor requests are ready.
+ const active=await firstResumable(resumable.filter(entry=>entry.status!=='credited'));
+ if(active)return active;
  const prs=await github.request(`/pulls?state=open&base=${encodeURIComponent(d.branch)}&sort=created&direction=asc&per_page=100&page=1`);
  if(!Array.isArray(prs))throw Error('Malformed PR queue');
  for(const item of prs.slice(0,100).sort(oldest)){
@@ -240,7 +307,23 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
    if(selected)return selected;
   }
  }
- return null;
+ return firstResumable(resumable.filter(entry=>entry.status==='credited'));
+}
+
+// The credential-free notifier passes only a run ID. The protected worker
+// retrieves the original run from its own repository before selecting a claim.
+export async function recoverySelectionEvent(github,eventName,event){
+ const target=eventName==='workflow_dispatch' && event.inputs?.recover_run;
+ if(!target)return {eventName,event};
+ if(event.inputs.comment_id)throw Error('Recovery run and explicit claim are mutually exclusive');
+ const repository={full_name:github.repository};
+ if(target==='deployment')return {eventName:'push',event:{repository,ref:'refs/heads/main'}};
+ if(typeof target!=='string'||!/^[1-9][0-9]*$/.test(target)||!positiveId(Number(target)))
+  throw Error('Invalid originating workflow run');
+ const run=await github.request('/actions/runs/'+target);
+ if(run?.id!==Number(target)||run.event==='workflow_dispatch'&&run.display_title==='Automatic research recovery')
+  throw Error('Invalid originating workflow run');
+ return {eventName:'workflow_run',event:{repository,action:'completed',workflow_run:run}};
 }
 
 async function main(){
@@ -249,7 +332,8 @@ async function main(){
  const github=new GitHub({repository:problem.deployment.repository,token:process.env.GITHUB_TOKEN});
  const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
  async function readEvidence(file){return (await readEvidenceFile(github,file))?.data??null;}
- const selected=await selectOpenClaim({github,problem,event,eventName:process.env.GITHUB_EVENT_NAME,readEvidence,intake:walletIntake(problem)});
+ const trigger=await recoverySelectionEvent(github,process.env.GITHUB_EVENT_NAME,event);
+ const selected=await selectOpenClaim({github,problem,...trigger,readEvidence,intake:walletIntake(problem)});
  if(!process.env.GITHUB_OUTPUT)throw Error('GitHub output file required');
  const plan=selected?await openBuildPlan({github,problem,candidate:selected}):{needs_lean:true};
  fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\n`);
@@ -257,7 +341,7 @@ async function main(){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- main().catch(()=>{
+ recoverResearchOperation(main).catch(()=>{
   console.error('Claim selection failed. Verification and execution did not start.');
   process.exitCode=1;
  });
