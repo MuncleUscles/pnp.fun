@@ -129,6 +129,16 @@
 .agent-card label[for="agent-track"],.agent-card label[for="pq-agent-track"]{display:block;margin-bottom:.5rem;font-weight:700}
 .agent-card select{width:100%;min-height:44px;background:var(--paper);color:var(--ink);border:1px solid currentColor;padding:.5rem;font:inherit}
 .agent-card #copy-status:empty,.agent-card #pq-copy-status:empty{display:none}
+/* Open in an agent app: outlined like the select, so the rust Copy button stays the one primary action. */
+.agent-card .open-in{margin:0 0 1.5rem}
+.agent-card .open-in-label{margin:0 0 .5rem;font-weight:700}
+.agent-card .open-in-apps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem}
+.agent-card .open-in-app{display:flex;align-items:center;justify-content:center;min-height:44px;padding:.5rem .4rem;border:1px solid currentColor;color:var(--ink);font-weight:600;font-size:.9375rem;line-height:1.2;text-align:center;text-decoration:none;transition:background-color .12s,color .12s}
+.agent-card .open-in-app:hover{background:var(--ink);color:var(--paper)}
+.agent-card .open-in-app:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.agent-card .open-in-note{margin:.6rem 0 0;min-height:0;font-size:.8125rem}
+@media(max-width:520px){.agent-card .open-in-apps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.agent-card .open-in-app{transition:none}}
 .initiative-agent{border-top:1px solid #625a4a;padding-top:clamp(2rem,4.5vw,3.5rem);gap:clamp(1.75rem,4.5vw,4.5rem)}
 .initiative-agent h2{font-size:clamp(2rem,3.8vw,3.2rem);margin-bottom:1.1rem}
 .initiative-agent>div>p:not(.eyebrow){max-width:48ch}

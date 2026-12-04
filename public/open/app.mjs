@@ -4,6 +4,7 @@ import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipati
 import deployments from './wallet-tracks.json' with {type:'json'};
 import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,initiativeScope,submissionTracks,trackNames,otherTrackContracts} from './problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide} from './agent-guide.mjs';
+import {setAgentAppLinks} from './agent-apps.mjs';
 import {initWalletSubmission} from './wallet-submission.mjs';
 initWalletSubmission();
 import {showAppeal,leaveAppeal} from './appeals.mjs';
@@ -302,6 +303,7 @@ function selectAgentTrack(id, task) {
  $('agent-track').value = pq ? initiativeScope : (track?.id ?? '');
  $('agent-instructions').value = agentPrompt(pq ? initiativeScope : track) + (task ? '\n\nStart with this question: ' + task.join('. ') : '');
  $('guide').href = track?.guide ?? platformGuide;
+ setAgentAppLinks($('agent-view'), $('agent-instructions').value);
  $('copy-status').textContent = '';
 }
 $('agent-track').addEventListener('change', event => {

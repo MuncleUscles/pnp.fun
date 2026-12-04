@@ -15,6 +15,7 @@ import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs';
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide,studioNetwork} from '../public/open/agent-guide.mjs';
+import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
 // Keep the job credential outside the environment inherited by child processes.
 const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
@@ -160,7 +161,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
                     .replace('<!-- initiative headline -->', initiativeHeadline)
                     .replace('<!-- initiative activity -->', activityMarkup(initiativeActivity))
                     .replace('<!-- agent track options -->', agentTracks.map(track => `<option value="${track.id}">${track.name}</option>`).join(''))
-                    .replace('<!-- agent prompt -->', agentPrompt()).replace('src="app.js"', `src="app.js?v=${commit}"`)
+                    .replace('<!-- agent prompt -->', agentPrompt()).replace('<!-- agent apps -->', agentAppsMarkup(agentPrompt(),'open-in')).replace('src="app.js"', `src="app.js?v=${commit}"`)
                     .replace('href="style.css"', `href="style.css?v=${commit}"`);
  fs.writeFileSync(path.join(destination,'index.html'),html);
  fs.copyFileSync(path.join(rendererRoot,'LICENSE'),path.join(destination,'LICENSE.txt'));
