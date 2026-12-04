@@ -75,3 +75,10 @@ test('the build script keeps its command-line entry after every helper', () => {
   assert.ok(lines.at(-1).startsWith('if(process.argv[1]&&'));
   assert.equal(lines.filter(line => line.includes('await buildOpenSite(')).length, 1);
 });
+
+// The tab icon is the two letters "pq" from the wordmark, flat enough to read at 16 pixels.
+test('ethpq pages use the pq mark as their tab icon', () => {
+  assert.ok(rendered().home.includes('<link rel="icon" href="https://pnp.fun/assets/ethpq-pq.png" type="image/png"><link rel="apple-touch-icon" href="https://pnp.fun/assets/ethpq-pq-180.png">'));
+  for (const file of ['ethpq-pq.png', 'ethpq-pq-180.png']) assert.ok(fs.statSync(new URL('../public/open/assets/' + file, import.meta.url)).size > 500);
+  assert.ok(fs.readFileSync(new URL('../public/open/app.mjs', import.meta.url), 'utf8').includes("initiative?'assets/ethpq-pq.png':'favicon.svg'"));
+});
