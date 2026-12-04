@@ -171,7 +171,8 @@ test('the platform publishes trusted main and problem workflow generation leaves
     assert.match(federation,/group: research-executor/);
     assert.match(federation,/FEDERATION_PAYLOAD: \$\{\{ inputs.payload \}\}/);
     assert.doesNotMatch(federation,/run:.*inputs\.|pull_request_target|ref:.*inputs\./);
-    assert.match(pages, /build-open-site\.mjs \.\.\/problem \.\.\/site --snapshot/);
+    assert.match(pages, /SITE_DATA: \$\{\{ github\.event_name == 'push' && '--published \.\.\/last-deploy' \|\| '--snapshot' \}\}/);
+    assert.match(pages, /build-open-site\.mjs \.\.\/problem \.\.\/site \$SITE_DATA --protocol-checkout/);
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
 

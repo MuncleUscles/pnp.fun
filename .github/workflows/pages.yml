@@ -93,10 +93,21 @@ jobs:
       - name: Install presentation dependencies
         run: npm ci --ignore-scripts
         working-directory: renderer
-      - name: Build dashboard with a dated finalized-native snapshot
+      # A push changes how the site looks, not what the ledgers hold. It republishes the data of
+      # the last deploy and reads no ledger. The hourly run and a manual run read the ledgers.
+      - name: Read the data of the last deploy
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node github/fetch-last-deploy.mjs ../last-deploy
+        working-directory: renderer
+      - name: Build the site from fresh ledger reads, or on a push from the last deploy's data
         env:
           PNP_PROFILE_READ_TOKEN: ${{ github.token }}
-        run: node scripts/build-open-site.mjs ../problem ../site --snapshot --protocol-checkout ../protocol --track-configs ../track-configs
+          SITE_DATA: ${{ github.event_name == 'push' && '--published ../last-deploy' || '--snapshot' }}
+          STUDIO_API_KEY: ${{ secrets.STUDIO_API_KEY }}
+          STUDIO_READ_INTERVAL_MS: ${{ vars.STUDIO_READ_INTERVAL_MS }}
+        run: node scripts/build-open-site.mjs ../problem ../site $SITE_DATA --protocol-checkout ../protocol --track-configs ../track-configs
         working-directory: renderer
       - name: Include the signed final forecast archive when published
         working-directory: renderer
