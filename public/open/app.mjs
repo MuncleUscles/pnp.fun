@@ -315,7 +315,8 @@ function initiativeRoute(path){
 function applySiteTheme(initiative){
  document.documentElement.classList.toggle('theme-ethpq',Boolean(initiative));
  // The tab icon follows the look: the ethpq mark on ethpq pages, the pnp.fun icon elsewhere.
- document.querySelector('link[rel="icon"]')?.setAttribute('href',initiative?'assets/ethpq-mark.svg':'favicon.svg');
+ const icon=document.querySelector('link[rel="icon"]');
+ if(icon){icon.href=initiative?'assets/ethpq-pq.png':'favicon.svg';icon.type=initiative?'image/png':'image/svg+xml';}
  for(const node of document.querySelectorAll('[data-ethpq-href],[data-ethpq-label]')){
   node.dataset.pnpLabel??=node.textContent;
   node.textContent=initiative?node.dataset.ethpqLabel??node.dataset.pnpLabel:node.dataset.pnpLabel;
