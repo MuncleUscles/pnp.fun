@@ -19,6 +19,12 @@ const same = (left, right) => canonical(left ?? null) === canonical(right ?? nul
 const count = value => typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value) && Number.isSafeInteger(Number(value));
 const dated = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
+// The scheduled read is meant to keep the data current, but the scheduler runs it far less often
+// than asked. Until this change every push read the ledgers, and that is what kept the site
+// fresh. So a push republishes data only while it is recent, and reads the ledgers once it is
+// older than the hourly schedule would have left it.
+export const MAX_AGE = 60 * 60 * 1000;
+
 const defaultValidators = {
   ledger: validateOpenSnapshot,
   accounts: validateGitHubAccountsSnapshot,
@@ -38,7 +44,8 @@ function validArchive(archive, ids) {
 
 // Returns the published files as text, to be written out unchanged, with the parsed values the
 // build renders from. `trackIds` are the tracks other than the primary problem.
-export function loadPublishedData({directory, problem, githubAccounts, federation = false, trackIds, trackProblems, validators = defaultValidators}) {
+export function loadPublishedData({directory, problem, githubAccounts, federation = false, trackIds, trackProblems, validators = defaultValidators,
+  now = Date.now(), maxAge = MAX_AGE}) {
   if (!directory || !fs.existsSync(directory)) throw unavailable('no earlier deploy was found');
   const files = {};
   const read = (name, required = true) => {
@@ -74,6 +81,8 @@ export function loadPublishedData({directory, problem, githubAccounts, federatio
 
   const ledger = read('ledger-snapshot.json');
   check('ledger-snapshot.json', () => validators.ledger(ledger, problem));
+  const captured = Date.parse(ledger.completedAt);
+  if (!Number.isFinite(captured) || now - captured > maxAge) throw unavailable('the last ledger read is more than an hour old');
   let accounts, federationSnapshot;
   if (githubAccounts) {
     accounts = read('github-accounts-snapshot.json');

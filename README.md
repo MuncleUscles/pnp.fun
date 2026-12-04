@@ -16,7 +16,7 @@ This repository publishes pnp.fun and maintains the shared website, Lean verifie
 
 Submit research to the relevant problem repository. Its contributor guide identifies the exact tools, policy and wallet submission flow. Lean checks the proof, Studio validators judge its contribution, and the track’s worker settles credit after the approved merge.
 
-The Pages workflow in this repository builds the site from `main` and the trusted configurations from the problem repositories. It refreshes the published ledger snapshots hourly, and on a manual run. A push to `main` republishes the snapshots of the last deploy without reading the ledgers, so a change to the site does not wait for them; it reads them only when that data is missing or was captured for a different configuration. The browser also reads finalized records directly from each track’s Studio contract.
+The Pages workflow in this repository builds the site from `main` and the trusted configurations from the problem repositories. It refreshes the published ledger snapshots hourly, and on a manual run. A push to `main` republishes the snapshots of the last deploy without reading the ledgers, so a change to the site does not wait for them; it reads them only when that data is missing, more than an hour old, or was captured for a different configuration. The browser also reads finalized records directly from each track’s Studio contract.
 
 ## Run and verify
 
