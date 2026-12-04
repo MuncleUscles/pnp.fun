@@ -162,3 +162,12 @@ test('a claim is bound to its track deployment, never to the site the page is se
     assert.doesNotMatch(source, /validateClaim|signTypedData|personal_sign|wallet-submission/, file);
   }
 });
+
+test('an older activity reading never replaces a newer one on the page', async () => {
+  const {supersedes} = await import('../public/open/initiative-live.mjs');
+  assert.equal(supersedes('2026-12-04T16:12:08.868Z', undefined), true);
+  assert.equal(supersedes('2026-12-04T16:12:08.868Z', '2026-12-04T16:12:08.868Z'), true);
+  assert.equal(supersedes('2026-12-04T17:00:00Z', '2026-12-04T16:12:08.868Z'), true);
+  assert.equal(supersedes('2026-12-04T15:33:08.903Z', '2026-12-04T16:12:08.868Z'), false);
+  assert.equal(supersedes('not a date', '2026-12-04T16:12:08.868Z'), false);
+});
