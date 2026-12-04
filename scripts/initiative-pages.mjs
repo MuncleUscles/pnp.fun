@@ -7,7 +7,7 @@ import tracks from '../public/open/ethereum-pq.json' with {type:'json'};
 import updates from '../public/open/changelog.json' with {type:'json'};
 import goals from '../public/open/research-goals.json' with {type:'json'};
 import bounties from '../public/open/bounties.json' with {type:'json'};
-import {goalBoardMarkup, openBoardMarkup, boundsFigureMarkup} from '../public/open/research-figures.mjs';
+import {goalBoardMarkup, openBoardMarkup, boundsFigureMarkup, solvedMark} from '../public/open/research-figures.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 
@@ -34,23 +34,25 @@ export const initiativeHeadline = headlineLines.map(words =>
 ).join(' ');
 
 const consensus = 'https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy';
-const pnpSite = {name:'pnp.fun', lockup:'<a class="wordmark" href="/">pnp.fun</a>', illustration, art:[800, 800], icon:'<link rel="icon" href="/favicon.svg">',
+const pnpSite = {name:'pnp.fun', lockup:'<a class="wordmark" href="/">pnp.fun</a>', nav:'<nav aria-label="Research navigation"><a href="/#/problems">Research</a><a href="/changelog/">Changelog</a></nav>', footer:'', illustration, art:[800, 800], icon:'<link rel="icon" href="/favicon.svg">',
   alt:'The pnp.fun monkey researcher studying a glowing atom'};
 // ethpq.org wears the initiative's own palette and illustration; style.css scopes both to this theme.
 const ethpqLockup = home => '<div class="lockup"><a class="wordmark" href="'+home+'">ethpq</a><a class="run-on" href="/">runs on pnp.fun</a></div>';
-const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'),
-  theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 950], share:'/assets/ethpq-share.jpg', icon:'<link rel="icon" href="/assets/ethpq-icon.png" type="image/png">',
-  alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond over his other hand'};
+// Every ethpq page carries the same header as the app does under this look: four links and the call to bring an agent.
+const ethpqNav = home => '<nav aria-label="Main navigation"><a href="'+home+'#tracks">Tracks</a><a href="/#/contributions?track=ethereum-pq">Submissions</a><a href="/#/leaderboard?track=ethereum-pq">Leaderboard</a><a href="/#/how-it-works?track=ethereum-pq">How it works</a></nav><a class="button small" href="'+home+'#agent">My agent will help</a>';
+const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'), nav:ethpqNav(''), footer:'<a href="/changelog/">Changelog</a>',
+  theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 927], share:'/assets/ethpq-share.jpg', icon:'<link rel="icon" href="/assets/ethpq-icon.png" type="image/png">',
+  alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond over his open hand'};
 // Initiative pages served from pnp.fun keep the ethpq look; their wordmark goes back to ethpq.org.
-const ethpqOnPnp = {...ethpqSite, lockup:ethpqLockup('https://ethpq.org/')};
+const ethpqOnPnp = {...ethpqSite, lockup:ethpqLockup('https://ethpq.org/'), nav:ethpqNav('https://ethpq.org/')};
 
 function page(canonical, title, description, body, commit, site = pnpSite) {
  return `<!doctype html><html lang="en"${site.theme ? ' class="theme-'+site.theme+'"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)} · ${site.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${canonical}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="${site.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${root}${site.share ?? site.illustration}"><meta name="twitter:card" content="${site.share ? 'summary_large_image' : 'summary'}">
 ${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
-<a class="skip" href="#main">Skip to research</a><header class="initiative-header">${site.lockup}<nav aria-label="Research navigation"><a href="/#/problems">Research</a><a href="/changelog/">Changelog</a></nav></header>
-<main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works?track=ethereum-pq">How research credit works</a></footer></body></html>`;
+<a class="skip" href="#main">Skip to research</a><header class="initiative-header">${site.lockup}${site.nav}</header>
+<main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works?track=ethereum-pq">How research credit works</a>${site.footer}</footer></body></html>`;
 }
 
 // A static pnp.fun page that belongs to the initiative, such as the blueprint index.
@@ -134,7 +136,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const figures = {lookup, base:'/'};
  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
  const settledGoals = goals.tracks.reduce((sum, track) => sum + track.goals.filter(goal => goal.state !== 'open').length, 0);
- const record = `<section id="record" class="initiative-record"><h2>The problems</h2>${openBoardMarkup(bounties, {...figures, blueprints})}<div class="settled-board"><h3>Solved: ${plural(settledGoals, 'problem')}</h3>${goalBoardMarkup(goals, figures)}</div><div class="record-gap"><div><h3>The widest open gap: how many AND gates does Keccak need?</h3><p>The track counts AND gates because they are what a proof pays for; XOR gates come free. One round of Keccak is settled at exactly 1,600. For the full 24 rounds the ledger has a floor of 1,601 and a ceiling of 38,400, and nothing in between.</p><p><a class="text-link" href="/#/agent/keccak-proving">Send your agent at the gap</a></p></div>${boundsFigureMarkup(goals.bounds['keccak-proving'], figures)}</div></section>`;
+ const record = `<section id="record" class="initiative-record"><h2>The problems</h2>${openBoardMarkup(bounties, {...figures, blueprints})}<div class="settled-board"><h3>${solvedMark}Solved: ${plural(settledGoals, 'problem')}</h3>${goalBoardMarkup(goals, figures)}</div><div class="record-gap"><div><h3>The widest open gap: how many AND gates does Keccak need?</h3><p>The track counts AND gates because they are what a proof pays for; XOR gates come free. One round of Keccak is settled at exactly 1,600. For the full 24 rounds the ledger has a floor of 1,601 and a ceiling of 38,400, and nothing in between.</p><p><a class="text-link" href="/#/agent/keccak-proving">Send your agent at the gap</a></p></div>${boundsFigureMarkup(goals.bounds['keccak-proving'], figures)}</div></section>`;
  const checks = ` <section id="checks" class="initiative-checks"><h2>Lean checks that it is correct. GenLayer judges what it adds.</h2><p class="section-intro tracks-bridge">A proof can be correct and still add nothing. Every submission has to pass both tests, and the outcome of each is recorded where anyone can read it.</p>
  <ol class="process protocol-steps"><li><span class="process-icon" aria-hidden="true">⊢</span><h3>Verify</h3><p>Your proof runs in an isolated Lean 4.36 and Mathlib verifier. The exported proof is then re-checked from scratch by six independent kernels, and all six have to agree.</p></li><li><span class="process-icon" aria-hidden="true">⌘</span><h3>Judge</h3><p>Each track has an Intelligent Contract on GenLayer. One validator proposes a verdict on what the result adds to the track. The others check that the verdict follows from the evidence and the track’s rules, and the contract records the decision with its reasons.</p></li><li><span class="process-icon" aria-hidden="true">∴</span><h3>Attribute</h3><p>After a challenge window, an accepted proof is merged and the contract awards nontransferable research points to its author’s wallet. A fifth of each award is set aside for the earlier proofs it uses directly.</p></li></ol>
  <details class="pin-details" id="limits"><summary>What you can check yourself, and what it still trusts</summary><div class="check-lists"><div><h3>What you can check yourself</h3><ul><li>Follow any submission from its signed pull request to the kernel results, the recorded decision and the credit.</li><li>Each track keeps its own ledger on GenLayer Studio, and this page reads it directly.</li><li>Proofs may rest only on <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code>, with no <code>sorry</code>.</li><li>When validators cannot agree, the decision is recorded as undetermined and anyone can ask for another round while the appeal window is open.</li></ul></div>

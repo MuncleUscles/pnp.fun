@@ -191,7 +191,7 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
   // The theme changes colours only where the page opts in.
   const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
-  assert.ok(css.includes(':root.theme-ethpq {') && css.includes('--rust: #5267b5'));
+  assert.ok(css.includes(':root.theme-ethpq, .ethpq-brand {') && css.includes('--rust: #5267b5'));
   assert.equal(css.match(/^:root\{[^}]*--rust:#c94d20/m)?.length, 1);
   fs.rmSync(out, {recursive:true, force:true});
 });
@@ -280,7 +280,7 @@ test('the hero offers one action, and the page says what is open before what is 
   assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/ethpq-hero.webp"') && at('<img src=') < at('class="hero-pitch"'));
   assert.ok(at('class="open-board"') < at('class="goal-board"') && at('class="goal-board"') < at('class="bounds-figure"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(html.includes('<h3>Solved: 17 problems</h3>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 17 problems<\/h3>/.test(html) && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="open-board"'), html.indexOf('class="settled-board"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));

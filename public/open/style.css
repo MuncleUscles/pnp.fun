@@ -500,7 +500,7 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 
 /* ethpq.org: the initiative's own palette. Indigo replaces rust; the ivory engraving and the
    near-black ground stay. Everything here is scoped to the theme, so pnp.fun is unchanged. */
-:root.theme-ethpq {
+:root.theme-ethpq, .ethpq-brand {
   --ink: #201f1c; --paper: #ead9b5; --rust: #5267b5; --rust-deep: #3f5196; --light: #a3b5e5;
   --muted: #c2b8a2; --rule: rgba(234,217,181,.24);
 }
@@ -698,11 +698,12 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .settled-list .problem-title { display: block; overflow: visible; }
 .settled-list .problem-meta { margin: .15rem 0 0; }
 /* Every solved problem carries a tick, a refuted one too: its answer is in, and its row says which. */
-.settled-dot, .settled-board > h3::before { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--paper); }
+.settled-dot { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--paper); }
 .settled-dot { margin-top: .08rem; }
-.settled-dot::after, .settled-board > h3::before { content: ''; }
-.settled-dot::after { width: .26rem; height: .5rem; border: solid var(--ink); border-width: 0 .13rem .13rem 0; transform: translateY(-.05rem) rotate(45deg); }
-.settled-board > h3::before { width: 1em; height: 1em; margin-right: .45em; vertical-align: -.12em; background: var(--paper) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.2 10.6l3.2 3.1 6.4-7.2' fill='none' stroke='%23201f1c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; }
+.settled-dot::after { content: ''; width: .26rem; height: .5rem; border: solid var(--ink); border-width: 0 .13rem .13rem 0; transform: translateY(-.05rem) rotate(45deg); }
+.settled-board > h3 { display: flex; align-items: center; gap: .85rem; }
+.solved-mark { flex: none; width: 3.4rem; height: 3.4rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; color: var(--paper); }
+.solved-tick { fill: var(--paper); stroke: var(--ink); stroke-width: 2.4; paint-order: stroke; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (min-width: 1000px) {
   .problem-list { columns: 2; column-gap: clamp(2rem,4vw,3.5rem); }
@@ -721,7 +722,7 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 @container (min-width: 34rem) {
   .want-sub { font-size: min(4.2cqi, 2.4rem); }
 }
-.theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 950; }
+.theme-ethpq .initiative-hero > img { aspect-ratio: 1040 / 927; }
 
 /* The four questions sit two by two: only the right-hand card of a row carries the rule on its
    left, and the second row a rule above it. */
@@ -729,3 +730,35 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
   .initiative-tracks article:nth-child(odd) { border-left: 0; padding-left: 0; }
   .initiative-tracks article:nth-child(n+3) { border-top: 1px solid var(--rule); }
 }
+
+/* The agent card starts level with its heading instead of floating above it. */
+.initiative-agent { align-items: start; }
+
+/* ethpq pages share one header with the app: the lockup, four links, and the call to bring an agent. */
+.theme-ethpq .initiative-header { gap: clamp(1rem,3vw,2.25rem); padding-block: 22px; }
+.theme-ethpq .initiative-header nav { flex: 1; justify-content: center; gap: clamp(.85rem,2vw,1.6rem); font-size: .875rem; }
+.theme-ethpq .initiative-header nav a { text-decoration: none; padding: 8px 0; }
+
+/* On phones the four ethpq links always show, as a row under the lockup, on the app and the static
+   pages alike; the app's menu button is for pnp.fun's longer list. */
+@media (max-width: 900px) {
+  .theme-ethpq .masthead { grid-template-columns: minmax(0,1fr) auto; }
+  .theme-ethpq .masthead .menu-toggle { display: none; }
+  .theme-ethpq .masthead nav, .theme-ethpq .initiative-header nav { display: flex; flex: none; justify-content: space-between; gap: .5rem; margin-top: 4px; padding-top: 0; border-top: 0; }
+  .theme-ethpq .masthead nav a, .theme-ethpq .initiative-header nav a { display: flex; align-items: center; min-height: 40px; padding: 0; font-size: .84rem; }
+  .theme-ethpq .initiative-header { flex-wrap: wrap; row-gap: 0; padding-block: 10px; }
+  .theme-ethpq .initiative-header nav { order: 3; flex-basis: 100%; }
+  .theme-ethpq .initiative-header .wordmark { font-size: clamp(1.85rem,8.5vw,2.5rem); }
+  .theme-ethpq .initiative-header .button { min-height: 44px; padding: 8px 10px; font-size: .8rem; }
+}
+
+/* The featured card on pnp.fun's home page wears the initiative's own look. */
+.initiative-promo.ethpq-brand { grid-template-columns: minmax(0,1fr) clamp(8rem,27vw,21rem); gap: 1rem clamp(1rem,3vw,2.5rem); background: var(--ink); color: var(--muted); border: 1px solid var(--rule); border-top: 4px solid var(--rust); }
+.ethpq-brand .promo-brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .9rem; margin: 0 0 .9rem; font-size: .8rem; letter-spacing: .04em; color: var(--light); }
+.ethpq-brand .promo-brand .wordmark { font-size: clamp(2rem,3.4vw,2.7rem); color: var(--paper); text-decoration: none; }
+.ethpq-brand h3 a { color: var(--paper); }
+.ethpq-brand > img { mix-blend-mode: lighten; }
+.ethpq-brand .initiative-numbers { color: var(--paper); }
+.ethpq-brand .button { color: #fff; }
+.ethpq-brand .button:hover { background: var(--rust-deep); border-color: var(--rust-deep); }
+.initiative-promo.ethpq-brand .button:focus-visible, .initiative-promo.ethpq-brand .text-link:focus-visible { outline-color: var(--light); }

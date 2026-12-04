@@ -76,5 +76,5 @@ test('initiative copy on the track page drops internal wave and season labels', 
 test('the home record shows what is open before what is settled', () => {
   const record = html.slice(html.indexOf('id="record-view"'), html.indexOf('</section>', html.indexOf('id="record-view"')));
   assert.ok(record.indexOf('id="open-board"') > 0 && record.indexOf('id="open-board"') < record.indexOf('id="goal-board"'));
-  assert.match(app, /\$\('open-board'\)\.innerHTML = openBoardMarkup\(bounties, \{terms:'https:\/\/ethpq\.org\/#agent'\}\)/);
+  assert.match(app, /\$\('open-board'\)\.innerHTML = openBoardMarkup\(bounties, \{terms:ethpqHome\+'#agent'\}\)/);
 });

@@ -37,6 +37,9 @@ export function goalTally(goals) {
 const trackShort = {'post-quantum-signatures':'Post-Quantum Signatures', 'keccak-proving':'Keccak Optimization', 'verified-ethereum':'Verified Ethereum', 'pq-evm-blueprints':'On-Chain Blueprints'};
 const trackLink = (id, base) => `<a href="${base}#/problems/${escape(id)}">${escape(trackShort[id] ?? id)}</a>`;
 
+// The mark beside the solved heading: a seal with a tick, drawn in the line and hatch of the track icons.
+export const solvedMark = '<svg class="solved-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><defs><pattern id="solved-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V3.2" stroke="currentColor" stroke-width=".8"/></pattern></defs><circle cx="32" cy="32" r="29"/><circle cx="32" cy="32" r="24" fill="url(#solved-hatch)"/><path class="solved-tick" d="M18 33.5 24.5 27 30 32.5 43.5 19 50 25.5 30 45.5Z"/></svg>';
+
 // One solved problem: a tick, what was shown in
 // plain words, then where its proof is.
 function settledRow(track, goal, lookup, base) {

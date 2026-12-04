@@ -11,7 +11,7 @@ import {showAppeal,leaveAppeal} from './appeals.mjs';
 import {initForecasts} from './forecasts.mjs';
 import researchTasks from './ethereum-pq.json' with {type:'json'};
 import researchGoals from './research-goals.json' with {type:'json'};
-import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup} from './research-figures.mjs';
+import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark} from './research-figures.mjs';
 import bounties from './bounties.json' with {type:'json'};
 let forecastDesk;
 import {createClient} from 'genlayer-js';
@@ -24,6 +24,11 @@ import {buildResearchView} from '../../src/open-research-view.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot,githubAccountsCoverage,githubAccountsSnapshotLabel,chooseGitHubAccountsView,GITHUB_ACCOUNTS_BYTE_LIMIT} from '../../src/github-accounts.mjs';
 import {collectFederationSnapshot,validateFederationSnapshot,federationCoverage,chooseFederationView,FEDERATION_BYTE_LIMIT} from '../../src/federation-snapshot.mjs';
 const $=id=>document.getElementById(id);
+// Away from pnp.fun (a preview, a fork's site) the initiative page is the copy this build wrote
+// beside the app, so links to it stay on the site being looked at.
+const ethpqHome = location.hostname === 'pnp.fun' ? 'https://ethpq.org/' : new URL('ethpq/', document.baseURI).pathname;
+if (ethpqHome !== 'https://ethpq.org/') for (const node of document.querySelectorAll('[href^="https://ethpq.org/"],[data-ethpq-href^="https://ethpq.org/"]'))
+ for (const name of ['href', 'data-ethpq-href']) if (node.getAttribute(name)?.startsWith('https://ethpq.org/')) node.setAttribute(name, node.getAttribute(name).replace('https://ethpq.org/', ethpqHome));
 const el=(tag,value,cls)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;if(cls)node.className=cls;return node;};
 const link=(label,href,cls)=>{const node=el('a',label,cls);node.href=href;return node;};
 const fmt=value=>BigInt(value).toLocaleString('en-US');
@@ -309,10 +314,12 @@ function initiativeRoute(path){
 // Links marked data-ethpq-href point back into the initiative while its look is on.
 function applySiteTheme(initiative){
  document.documentElement.classList.toggle('theme-ethpq',Boolean(initiative));
- for(const node of document.querySelectorAll('[data-ethpq-href]')){
-  node.dataset.pnpHref??=node.getAttribute('href');node.dataset.pnpLabel??=node.textContent;
-  node.setAttribute('href',initiative?node.dataset.ethpqHref:node.dataset.pnpHref);
+ for(const node of document.querySelectorAll('[data-ethpq-href],[data-ethpq-label]')){
+  node.dataset.pnpLabel??=node.textContent;
   node.textContent=initiative?node.dataset.ethpqLabel??node.dataset.pnpLabel:node.dataset.pnpLabel;
+  if(!node.dataset.ethpqHref)continue;
+  node.dataset.pnpHref??=node.getAttribute('href');
+  node.setAttribute('href',initiative?node.dataset.ethpqHref:node.dataset.pnpHref);
  }
  for(const id of ['filter-track','ranking-track'])for(const option of $(id).options)if(option.value===initiativeScope)option.text=initiative?'All four tracks':'Ethereum post-quantum initiative';
  for(const [option,plain,pq] of [[0,'Season 1 (current)','Current'],[1,'Season 0 archive (pre-launch)','Season 0 archive'],[2,'All seasons','Both']])$('filter-season').options[option].text=initiative?pq:plain;
@@ -439,10 +446,10 @@ function recordRow(c){
 }
 
 // The home page's record leads with what is open, as ethpq.org does, then what is settled.
-$('open-board').innerHTML = openBoardMarkup(bounties, {terms:'https://ethpq.org/#agent'});
+$('open-board').innerHTML = openBoardMarkup(bounties, {terms:ethpqHome+'#agent'});
 {
  const settled = researchGoals.tracks.flatMap(track => track.goals).filter(goal => goal.state !== 'open').length;
- $('settled-heading').textContent = 'Solved: ' + settled + (settled === 1 ? ' problem' : ' problems');
+ $('settled-heading').innerHTML = solvedMark + 'Solved: ' + settled + (settled === 1 ? ' problem' : ' problems');
 }
 // The goal board and bounds figure link to ledger records as the feeds arrive.
 let figureRecords = -1;
