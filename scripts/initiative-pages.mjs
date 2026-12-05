@@ -40,7 +40,7 @@ const pnpSite = {name:'pnp.fun', lockup:'<a class="wordmark" href="/">pnp.fun</a
 const ethpqLockup = home => '<div class="lockup"><a class="lockup-mark" href="'+home+'" tabindex="-1" aria-hidden="true"><img src="/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="'+home+'" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="/">runs on pnp.fun</a></div>';
 // Every ethpq page carries the same header as the app does under this look: four links and the call to bring an agent.
 const ethpqNav = home => '<nav aria-label="Main navigation"><a href="'+home+'#tracks">Tracks</a><a href="/#/contributions?track=ethereum-pq">Submissions</a><a href="/#/leaderboard?track=ethereum-pq">Leaderboard</a><a href="/#/how-it-works?track=ethereum-pq">How it works</a><a href="https://github.com/MuncleUscles/pnp.fun">GitHub</a></nav><a class="button small" href="'+home+'#agent">My agent will help</a>';
-const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'), nav:ethpqNav(''), footer:'<a href="/changelog/">Changelog</a>',
+const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'), nav:ethpqNav(''), footer:'<a href="/changelog/">pnp.fun changelog</a>',
   theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 917], share:'/assets/ethpq-poster-3.jpg', icon:'<link rel="icon" href="/assets/ethpq-pq.png" type="image/png"><link rel="apple-touch-icon" href="/assets/ethpq-pq-180.png">',
   alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him'};
 // Initiative pages served from pnp.fun keep the ethpq look; their wordmark goes back to ethpq.org.
@@ -52,7 +52,7 @@ function page(canonical, title, description, body, commit, site = pnpSite) {
 <meta property="og:type" content="website"><meta property="og:site_name" content="${site.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${root}${site.share ?? site.illustration}"><meta name="twitter:card" content="${site.share ? 'summary_large_image' : 'summary'}">
 ${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
 <a class="skip" href="#main">Skip to research</a><header class="initiative-header">${site.lockup}${site.nav}</header>
-<main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works?track=ethereum-pq">How research credit works</a>${site.footer}</footer></body></html>`;
+<main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works${site.theme ? '?track=ethereum-pq' : ''}">How research credit works</a>${site.footer}</footer></body></html>`;
 }
 
 // A static pnp.fun page that belongs to the initiative, such as the blueprint index.

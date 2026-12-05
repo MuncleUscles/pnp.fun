@@ -59,10 +59,12 @@ export function showAppeal(hash) {
   showAppeal.route = route;
   const form = byId('appeal-lookup'), input = byId('appeal-hash');
   const status = byId('appeal-status'), button = byId('appeal-submit'), explorer = byId('appeal-explorer');
-  form.onsubmit = event => { event.preventDefault(); location.hash = '/appeals/' + input.value.trim(); };
+  // The query carries the look the reader arrived in (?track=ethereum-pq), so a lookup keeps it.
+  const look = () => location.hash.includes('?') ? location.hash.slice(location.hash.indexOf('?')) : '';
+  form.onsubmit = event => { event.preventDefault(); location.hash = '/appeals/' + input.value.trim() + look(); };
   const sequence = ++showAppeal.sequence;
   if (showAppeal.timer) clearTimeout(showAppeal.timer);
-  const current = () => sequence === showAppeal.sequence && location.hash === '#/appeals/' + hash;
+  const current = () => sequence === showAppeal.sequence && location.hash.split('?')[0] === '#/appeals/' + hash;
   input.value = hash || '';
   button.hidden = true; button.disabled = false;
   explorer.hidden = true;

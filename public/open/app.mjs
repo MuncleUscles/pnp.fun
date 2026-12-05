@@ -309,8 +309,30 @@ function initiativeRoute(path){
  const ours=value=>value===initiativeScope||initiativeIds.includes(value)?value:null;
  if(section==='problems'||section==='contributions'&&id)return initiativeIds.includes(id)?id:null;
  if(section==='agent'&&id)return ours(id);
+ if(section==='appeals')return ours(track);
  return ['contributions','leaderboard','submit','how-it-works'].includes(section)&&!id?ours(track):null;
 }
+// Under the ethpq look an in-app link stays in it. Returns where a link that would drop the look goes
+// instead, or null when it already stays or names a pnp.fun track. Leaving is for links that say pnp.fun.
+function initiativeStay(path,initiative){
+ if(initiativeRoute(path)!==null)return null;
+ const [name,query]=path.split('?'),[,section,id]=name.split('/'),params=new URLSearchParams(query);
+ if(name==='/')return ethpqHome;
+ if(name==='/problems')return ethpqHome+'#tracks';
+ if(name==='/agent')return '#/agent/'+initiative+(query?'?'+query:'');
+ if(params.has('track')||!['contributions','leaderboard','submit','how-it-works','appeals'].includes(section)||id&&section!=='appeals')return null;
+ params.set('track',initiativeScope);
+ return '#'+name+'?'+params;
+}
+// The swap happens as the link is used, so links drawn later (feed rows, back links) are covered too.
+for(const type of ['click','auxclick','contextmenu'])document.addEventListener(type,event=>{
+ const initiative=initiativeRoute(location.hash.slice(1)||'/'),anchor=event.target.closest?.('a[href^="#/"]');
+ if(!initiative||!anchor||anchor.classList.contains('run-on'))return;
+ const leaves=anchor.getAttribute('href'),stays=initiativeStay(leaves.slice(1),initiative);
+ if(!stays)return;
+ anchor.setAttribute('href',stays);
+ setTimeout(()=>{if(anchor.getAttribute('href')===stays)anchor.setAttribute('href',leaves);});
+},true);
 // Links marked data-ethpq-href point back into the initiative while its look is on.
 function applySiteTheme(initiative){
  document.documentElement.classList.toggle('theme-ethpq',Boolean(initiative));
@@ -327,6 +349,10 @@ function applySiteTheme(initiative){
  // Under the ethpq look the track pickers offer the initiative and its four tracks only.
  for(const id of ['filter-track','ranking-track'])for(const option of $(id).options){
   if(option.value===initiativeScope)option.text=initiative?'All four tracks':'Ethereum post-quantum initiative';
+  else option.hidden=option.disabled=Boolean(initiative)&&!initiativeIds.includes(option.value);
+ }
+ for(const option of $('agent-track').options){
+  if(option.value===initiativeScope)option.text=initiative?'Any of the four tracks':'Ethereum post-quantum (any of the four tracks)';
   else option.hidden=option.disabled=Boolean(initiative)&&!initiativeIds.includes(option.value);
  }
  for(const [option,plain,pq] of [[0,'Season 1 (current)','Current'],[1,'Season 0 archive (pre-launch)','Season 0 archive'],[2,'All seasons','Both']])$('filter-season').options[option].text=initiative?pq:plain;
