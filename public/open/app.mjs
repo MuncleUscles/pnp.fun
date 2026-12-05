@@ -291,7 +291,7 @@ function loadActivity(id, force = false) {
   .finally(() => { attempt.pending = false; renderActivity(id, attempt.failed); updateTrackViews(); });
 }
 
-const viewMap={'/':['home','directory','record','research-highlights','protocol','agent','vision'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
+const viewMap={'/':['home','directory','solved','protocol','bounty','agent','vision'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
 let lastAgentRoute;
 function selectAgentTrack(id, task) {
  const pq = id === initiativeScope;
@@ -509,33 +509,10 @@ function renderResearchFigures(rows) {
 }
 
 const loadingPages = new Set(), pageErrors = new Map();
-function renderResearchHighlights(rows, covered) {
- const formal = rows.filter(row => row.status === 'credited' && row.evidenceKind === 'formal');
- const active = formal.filter(row => !isSeason0Calibration(row.track, row.submittedAt));
- const proofs = (active.length ? [...active, ...formal.filter(row => isSeason0Calibration(row.track, row.submittedAt))] : formal).slice(0, 3);
- const list = $('latest-proofs');
- list.replaceChildren(...proofs.map(proof => {
-  const item = el('li');
-  item.append(el('span', trackNames[proof.track], 'eyebrow'), link(proof.title, detailPath(proof.track, proof.id)));
-  return item;
- }));
- if (!proofs.length) list.append(el('li', covered.length === Object.keys(trackNames).length
-  ? 'No credited formal proofs in the loaded submissions.' : 'Waiting for research ledger data.', 'fine'));
-}
-
-for (const track of researchTasks) {
- const [title] = track.tasks[0];
- const item = el('li');
- // The bracketed prefix is the track's internal label; the link still carries the whole title so the agent page finds the task.
- item.append(el('span', track.name, 'eyebrow'), link(title.replace(/^\[[^\]]*\]\s*/, ''), '#/agent/' + track.id + '?' + new URLSearchParams({task:title})));
- $('next-proof-tasks').append(item);
-}
-
 function renderFeed(){
  const query=$('search').value.trim().toLowerCase(),status=$('filter-status').value,kind=$('filter-kind').value;
  const available = withContributionHistory(activity,contributionArchive);
  const {covered, contributions:all, total} = combineTrackFeeds(available);
- renderResearchHighlights(all, covered);
  renderResearchFigures(all);
  const headline = $('directory-total');
  const fullCoverage = covered.length === Object.keys(trackNames).length;
