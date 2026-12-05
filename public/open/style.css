@@ -309,13 +309,6 @@
 @media (max-width: 720px) { .initiative-progress { grid-template-columns: minmax(0,1fr); } }
 .initiative-results .result-summary { margin: .25rem 0 .45rem; color: var(--muted); font-size: .94rem; line-height: 1.5; }
 
-.research-highlights { display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,6vw,6rem);border-block:1px solid var(--rule) }
-.research-highlights h2 { font-size:clamp(2rem,3.8vw,3.6rem) }
-.highlight-list { list-style:none;padding:0;margin:1.5rem 0 }
-.highlight-list li { padding:.85rem 0;border-top:1px solid var(--rule);overflow-wrap:anywhere }
-.highlight-list .eyebrow { display:block;margin:0 0 .4rem }
-.highlight-list a { font-size:1.1rem }
-@media(max-width:760px){.research-highlights{grid-template-columns:1fr}}
 .badge.season0{background:rgba(241,215,169,.07);border-color:#786e58;color:var(--muted);font-size:.7rem;margin-top:.45rem}
 .detail-header .badge.season0{margin-top:0}
 .season0-archive-item{border-bottom:0!important;padding-bottom:.25rem!important}
@@ -813,3 +806,32 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
   .genlayer-band { grid-template-columns: minmax(0,1fr); }
   .genlayer-band ul { grid-column: 1; }
 }
+
+/* The initiative's tracks sit inside its card, so they read as part of it. */
+.initiative-promo > .initiative-directory { grid-column: 1 / -1; grid-row: 3; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 0 clamp(1rem,2.2vw,2rem); margin-top: clamp(1.2rem,2.5vw,2rem); border: 0; align-self: stretch; }
+.initiative-promo > .initiative-directory article, .initiative-promo > .initiative-directory article + article { border: 0; border-top: 1px solid var(--rule); padding: .95rem 0 .2rem; }
+.initiative-promo > .initiative-directory h3 { font: 500 1.2rem/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 .45rem; }
+.initiative-promo > .initiative-directory h3 a { color: var(--paper); }
+.initiative-promo > .initiative-directory p { font-size: .85rem; margin: 0; }
+.initiative-promo > .initiative-directory .track-activity { padding-top: .7rem; font-size: .8rem; }
+@media (max-width: 1000px) { .initiative-promo > .initiative-directory { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+@media (max-width: 560px) { .initiative-promo > .initiative-directory { grid-template-columns: minmax(0,1fr); } }
+
+/* Headline results on the home page. */
+.solved > h2 { margin-bottom: .6rem; }
+.solved-list { list-style: none; padding: 0; margin: clamp(1.6rem,3vw,2.4rem) 0 1.6rem; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 clamp(2rem,5vw,4.5rem); border-bottom: 1px solid var(--rule); }
+.solved-list li { border-top: 1px solid var(--rule); padding: 1.3rem 0 1.4rem 2.1rem; position: relative; }
+.solved-list li::before { content: "\2713"; position: absolute; left: 0; top: 1.45rem; color: var(--rust); font-weight: 700; font-size: 1.15rem; line-height: 1; }
+.solved-claim { font: 500 clamp(1.3rem,2.2vw,1.85rem)/1.18 var(--serif); letter-spacing: -.015em; color: var(--paper); margin: 0 0 .55rem; text-wrap: balance; }
+.solved-meta { margin: 0; font-size: .85rem; color: var(--muted); }
+@media (max-width: 760px) { .solved-list { grid-template-columns: minmax(0,1fr); } }
+
+/* Bounties: who decides, set beside the pitch. */
+.bounty { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: clamp(2rem,6vw,6rem); align-items: start; }
+.bounty h2 { text-wrap: balance; }
+.bounty-lead > p:not(.eyebrow) { max-width: 54ch; color: var(--cream); margin-bottom: 28px; }
+.bounty-referees { margin: 0; border-bottom: 1px solid var(--rule); }
+.bounty-referees > div { border-top: 1px solid var(--rule); padding: 1.05rem 0 1.15rem; }
+.bounty-referees dt { font-size: .85rem; color: var(--muted); margin: 0 0 .25rem; }
+.bounty-referees dd { margin: 0; font: 500 clamp(1.25rem,2vw,1.6rem)/1.2 var(--serif); color: var(--paper); }
+@media (max-width: 860px) { .bounty { grid-template-columns: minmax(0,1fr); } }
