@@ -348,3 +348,45 @@ test('automatic recovery reconciles a lost broadcast response without a second w
  assert.equal(result.receipt.statusName,'FINALIZED');
  assert.equal(runs.flatMap(run => run.state.calls).filter(call => call==='write').length,1);
 });
+
+test('a dropped unbroadcast intent clears only after settled nonces, grace window or consumed nonce, and a second empty history check', async () => {
+  const dropped = harness();
+  dropped.state.onWrite = () => { throw Error('HTTP 502 Bad Gateway'); };
+  await assert.rejects(dropped.run(), /HTTP 502/);
+  const stale = structuredClone(dropped.state.saved[0]);
+
+  const tooFresh = harness(structuredClone(stale));
+  tooFresh.input.client.getTransactionCount = async () => 10;
+  await assert.rejects(
+    tooFresh.run({ staleIntentAt: '2026-12-05T10:00:00.000Z', now: () => Date.parse('2026-12-05T10:01:00.000Z') }),
+    /Ambiguous broadcast/
+  );
+
+  const mempoolPending = harness(structuredClone(stale));
+  mempoolPending.input.client.getTransactionCount = async ({ blockTag }) => blockTag === 'pending' ? 11 : 10;
+  await assert.rejects(
+    mempoolPending.run({ staleIntentAt: '2026-12-05T10:00:00.000Z', now: () => Date.parse('2026-12-05T10:05:00.000Z') }),
+    /Ambiguous broadcast/
+  );
+
+  const settled = harness(structuredClone(stale));
+  settled.input.client.getTransactionCount = async () => 10;
+  const recoveredWrite = await settled.run({
+    staleIntentAt: '2026-12-05T10:00:00.000Z',
+    now: () => Date.parse('2026-12-05T10:05:00.000Z'),
+  });
+  assert.equal(recoveredWrite.hash, hash);
+  assert.equal(settled.state.calls.filter(c => c === 'write').length, 1);
+
+  const staleRecoverOnly = harness(structuredClone(stale));
+  staleRecoverOnly.input.client.getTransactionCount = async () => 10;
+  await assert.rejects(
+    staleRecoverOnly.run({
+      recoverOnly: true,
+      staleIntentAt: '2026-12-05T10:00:00.000Z',
+      now: () => Date.parse('2026-12-05T10:05:00.000Z'),
+    }),
+    { code: 'RECOVERY_STAGE_MISSING' }
+  );
+  assert.deepEqual(staleRecoverOnly.transactions, {});
+});

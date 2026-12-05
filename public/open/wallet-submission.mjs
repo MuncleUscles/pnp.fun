@@ -25,6 +25,7 @@ export async function prepareWalletSubmission(link,prior,{client,readGitHub=gith
  const [comment,pull,config,descriptor]=await Promise.all([readGitHub(track+'/issues/comments/'+commentId),readGitHub(track+'/pulls/'+pr),native(client,deployment.intake,'get_config'),readGitHub(track+'/contents/.open-math/open.json?ref=main',true)]);
  if(field(config,'version')!=='wallet-intake-v1'||field(config,'repository')!==repository||field(config,'problem')!==track||
     field(config,'policy')!==deployment.policy||!eq(field(config,'ledger'),deployment.ledger))throw Error('Studio intake binding does not match this track.');
+ if(typeof comment.body==='string'&&comment.body.includes('\r'))throw Error('Your GitHub claim comment has CRLF (\\r\\n) line endings (often caused by browser copy-paste). Re-post `pnp sign` output with LF line endings via `gh pr comment <PR> --body-file`.');
  const envelope=comment.body?.match(/^Open-Mathematics-Claim: ([a-f0-9]{64})\n`{3}json\n([\s\S]+)\n`{3}\s*$/);
  if(!envelope||comment.id!==commentId||!Number.isFinite(Date.parse(comment.created_at))||comment.created_at!==comment.updated_at||comment.issue_url!=='https://api.github.com/repos/'+repository+'/issues/'+pr||
     !comment.user?.id||comment.user.id!==pull.user?.id)throw Error('Use the original, unedited signed comment from the PR author.');

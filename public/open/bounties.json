@@ -116,8 +116,8 @@
       "verifiedBaselines": {
         "keccak24RoundUpperGates": 38400,
         "keccak24RoundUpperRef": "MuncleUscles/keccak-proving#10",
-        "keccakTwoRoundLowerGates": 1602,
-        "keccakTwoRoundLowerRef": "MuncleUscles/keccak-proving#29",
+        "keccakTwoRoundLowerGates": 1614,
+        "keccakTwoRoundLowerRef": "MuncleUscles/keccak-proving#69",
         "keccak24RoundLowerGates": 1601,
         "keccak24RoundLowerRef": "MuncleUscles/keccak-proving#19",
         "polyRmfe16OptimalWidth": 24,
@@ -287,7 +287,10 @@
         "pr111Ref": "MuncleUscles/post-quantum-signatures#111",
         "pr119ParetoSigBytes": 3272,
         "pr119ParetoVerifierHashes": 385,
-        "pr119Ref": "MuncleUscles/post-quantum-signatures#119"
+        "pr119Ref": "MuncleUscles/post-quantum-signatures#119",
+        "pr134PorsFpSigBytes": 2920,
+        "pr134PorsFpVerifierHashes": 369,
+        "pr134Ref": "MuncleUscles/post-quantum-signatures#134"
       },
       "subPools": [
         {

@@ -132,3 +132,33 @@ test('preflight trigger parser, rate limiter, and agent prompts obey security an
   assert.match(p,/30 days old/);
  }
 });
+
+test('diagnoseSkippedClaimComment posts an idempotent hint for CRLF claim comments only from the PR author',async()=>{
+ const {diagnoseSkippedClaimComment}=await import('../github/open-select.mjs');
+ const posted=[];
+ const comment={
+  id:501,
+  user:{id:77,login:'je26'},
+  created_at:'2026-12-05T07:18:10Z',
+  updated_at:'2026-12-05T07:18:10Z',
+  body:'Open-Mathematics-Claim: ' + '8'.repeat(64) + '\r\n```json\r\n{"claim":{},"signature":"0x"}\r\n```',
+ };
+ const github={
+  pr:async n=>({number:n,state:'open',merged:false,user:{id:77},head:{sha:'a'.repeat(40)},base:{ref:'research',sha:'b'.repeat(40)}}),
+  branchHead:async()=>'c'.repeat(40),
+  request:async(url,opts)=>{
+   if(url==='/issues/comments/501')return comment;
+   if(url==='/issues/131/comments?per_page=100')return posted;
+   if(url==='/issues/131/comments'&&opts?.method==='POST'){posted.push({id:999,body:opts.body.body});return {id:999};}
+   throw Error('unexpected '+url);
+  },
+ };
+ const problem={deployment:{repository:'MuncleUscles/post-quantum-signatures',branch:'research'}};
+ const event={action:'created',issue:{number:131,pull_request:{}},comment};
+ const first=await diagnoseSkippedClaimComment({github,problem,eventName:'issue_comment',event,readEvidence:async()=>null,intake:null});
+ assert.match(first,/CRLF/);
+ assert.equal(posted.length,1);
+ const second=await diagnoseSkippedClaimComment({github,problem,eventName:'issue_comment',event,readEvidence:async()=>null,intake:null});
+ assert.equal(second,null);
+ assert.equal(posted.length,1);
+});

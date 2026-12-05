@@ -50,7 +50,12 @@ export function withStudioFees(client){
       account:{
         ...signer,
         async signTransaction(...params){
-          await beforeSign();
+          const rawNonce=params[0]?.nonce;
+          const nonce=typeof rawNonce==='bigint'?Number(rawNonce):typeof rawNonce==='number'?rawNonce:undefined;
+          await beforeSign({
+            signedAt:new Date().toISOString(),
+            ...(Number.isSafeInteger(nonce)&&nonce>=0?{nonce}:{}),
+          });
           return signer.signTransaction(...params);
         },
       },

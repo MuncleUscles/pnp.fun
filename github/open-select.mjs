@@ -16,6 +16,7 @@ const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('.
 const TERMINAL=new Set(['invalid','expired']);
 const terminalEntry=entry=>TERMINAL.has(entry.status)||(entry.status==='rejected'&&entry.needsResume!==true);
 const PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\n```json\n([\s\S]+)\n```\s*$/;
+const RELAXED_PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\r?\n```json\r?\n([\s\S]+)\r?\n```\s*$/;
 const CONTRIBUTION_ID=/^pr-[1-9][0-9]*-[a-f0-9]{12}-[a-f0-9]{12}$/;
 export const positiveId=value=>Number.isSafeInteger(value)&&value>0;
 const oldest=(a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||a.id-b.id;
@@ -326,14 +327,120 @@ export async function recoverySelectionEvent(github,eventName,event){
  return {eventName:'workflow_run',event:{repository,action:'completed',workflow_run:run}};
 }
 
+export async function diagnoseSkippedClaimComment({github,problem,eventName,event,readEvidence,intake}){
+ if(eventName!=='issue_comment'||event?.action!=='created'||!event.issue?.pull_request)return null;
+ const commentId=event.comment?.id,prNumber=event.issue?.number,rawBody=event.comment?.body;
+ if(!positiveId(commentId)||!positiveId(prNumber)||typeof rawBody!=='string'||!rawBody.startsWith('Open-Mathematics-Claim: '))return null;
+ const d=problem.deployment;
+ const [pr,comment,canonicalHead]=await Promise.all([
+  github.pr(prNumber),github.request(`/issues/comments/${commentId}`),github.branchHead(d.branch),
+ ]);
+ if(!pr||pr.state!=='open'||pr.merged!==false||pr.base?.ref!==d.branch)return null;
+ if(!comment||comment.id!==commentId||!positiveId(pr.user?.id)||comment.user?.id!==pr.user.id)return null;
+ const marker=`<!-- open-mathematics-claim-hint:${commentId} -->`;
+ const trackerMarker=`<!-- open-mathematics-status:${commentId} -->`;
+ const existing=await github.request(`/issues/${prNumber}/comments?per_page=100`);
+ if(Array.isArray(existing)&&existing.some(c=>typeof c?.body==='string'&&(c.body.includes(marker)||c.body.includes(trackerMarker))))return null;
+
+ const hasCRLF=rawBody.includes('\r')||(typeof comment.body==='string'&&comment.body.includes('\r'));
+ const match=typeof comment.body==='string'&&comment.body.match(RELAXED_PREFIX);
+ let parsedClaim=null,validSignature=false;
+ if(match){
+  try{
+   const envelope=JSON.parse(match[2]);
+   if(envelope&&Object.keys(envelope).length===2&&Object.hasOwn(envelope,'claim')&&Object.hasOwn(envelope,'signature')){
+    validateOpenClaim(envelope.claim,problem,{now:Date.parse(comment.created_at)});
+    if(digest(envelope.claim)===match[1]&&/^0x[0-9a-fA-F]{130}$/.test(envelope.signature)){
+     const signer=await recoverMessageAddress({message:message(envelope.claim),signature:envelope.signature});
+     if(signer.toLowerCase()===envelope.claim.wallet.toLowerCase()){
+      parsedClaim=envelope.claim;
+      validSignature=true;
+     }
+    }
+   }
+  }catch{}
+ }
+
+ let body=null;
+ if(hasCRLF){
+  const subPath=parsedClaim?.submission_path||'research/submissions/SLUG.json';
+  const staleNote=parsedClaim&&parsedClaim.base!==canonicalHead
+   ?`\n- Note: \`${d.branch}\` also advanced to \`${canonicalHead.slice(0,12)}\`, so rebase onto \`origin/${d.branch}\` before re-signing.`:'';
+  body=`${marker}
+### Claim Not Queued — CRLF (\`\\r\\n\`) Line Endings Detected
+
+Your signed claim comment (\`${commentId}\`) contains \`\\r\\n\` line endings (typically introduced when pasting through a browser textarea or Windows editor). The pinned verifier requires exact Unix \`\\n\` (\`LF\`) line endings.
+
+- **How to fix:** Post the unedited \`pnp sign\` output directly from a file via \`gh\`:${staleNote}
+  \`\`\`bash
+  pnp sign ${prNumber} ${subPath} > /tmp/claim.md
+  gh pr comment ${prNumber} --body-file /tmp/claim.md
+  \`\`\`
+  Then submit the **new** comment ID from your funded Studio wallet with \`pnp submit <NEW_COMMENT_ID> --send\`.`;
+ }else if(validSignature&&parsedClaim){
+  const id=`pr-${parsedClaim.pr}-${parsedClaim.head.slice(0,12)}-${digest(parsedClaim).slice(0,12)}`;
+  const report=await readEvidence(`reports/${id}.json`);
+  if(report)return null;
+  if(parsedClaim.head!==pr.head?.sha){
+   body=`${marker}
+### Claim Not Queued — PR Head Changed After Signing
+
+Comment \`${commentId}\` was signed for commit \`${String(parsedClaim.head).slice(0,12)}\`, while PR #${prNumber} is now at \`${String(pr.head?.sha||'').slice(0,12)}\`.
+
+- **Next step:** Sign and submit the current PR head:
+  \`\`\`bash
+  pnp sign ${prNumber} ${parsedClaim.submission_path} > /tmp/claim.md
+  gh pr comment ${prNumber} --body-file /tmp/claim.md
+  # then: pnp submit <NEW_COMMENT_ID> --send
+  \`\`\``;
+  }else if(parsedClaim.base!==canonicalHead||pr.base?.sha!==canonicalHead){
+   body=`${marker}
+### Claim Not Queued — Canonical \`${d.branch}\` Branch Advanced
+
+While this PR or claim (\`${commentId}\`) was open, another contribution merged into \`${d.branch}\` (signed against \`${String(parsedClaim.base).slice(0,12)}\`, current \`${d.branch}\` head is \`${canonicalHead.slice(0,12)}\`).
+
+- **Next step:** Rebase onto \`origin/${d.branch}\`, push, and sign + submit a fresh claim:
+  \`\`\`bash
+  git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease
+  pnp sign ${prNumber} ${parsedClaim.submission_path} > /tmp/claim.md
+  gh pr comment ${prNumber} --body-file /tmp/claim.md
+  # then: pnp submit <NEW_COMMENT_ID> --send
+  \`\`\``;
+  }else if(intake){
+   const item={id,commentId,createdAt:comment.created_at,claim:parsedClaim};
+   const submitted=await intake.has(item);
+   if(!submitted){
+    body=`${marker}
+### Claim Comment Verified — Awaiting Studio Wallet Submission
+
+Signed claim comment \`${commentId}\` matches PR #${prNumber} (\`${parsedClaim.head.slice(0,12)}\` on \`${d.branch}\` \`${canonicalHead.slice(0,12)}\`), but no finalized GenLayer Studionet submission from wallet \`${parsedClaim.wallet}\` is visible yet.
+
+- **Next step:** Broadcast the Studio intake transaction from the same wallet:
+  \`\`\`bash
+  pnp submit ${commentId} --send
+  \`\`\`
+  If you broadcast after this check finished, wake the worker immediately with \`gh pr comment ${prNumber} --body "Open-Mathematics-Process: ${commentId}"\`.`;
+   }
+  }
+ }
+ if(!body)return null;
+ await github.request(`/issues/${prNumber}/comments`,{method:'POST',body:{body}});
+ return body;
+}
+
 async function main(){
  const problem=loadWorkflowOpenProblem(process.env);
  verifyOpenCheckout(problem,PROTOCOL_ROOT);
  const github=new GitHub({repository:problem.deployment.repository,token:process.env.GITHUB_TOKEN});
  const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
  async function readEvidence(file){return (await readEvidenceFile(github,file))?.data??null;}
+ const intake=walletIntake(problem);
  const trigger=await recoverySelectionEvent(github,process.env.GITHUB_EVENT_NAME,event);
- const selected=await selectOpenClaim({github,problem,...trigger,readEvidence,intake:walletIntake(problem)});
+ const selected=await selectOpenClaim({github,problem,...trigger,readEvidence,intake});
+ if(!selected){
+  try{await diagnoseSkippedClaimComment({github,problem,...trigger,readEvidence,intake});}
+  catch(hintError){console.warn('Could not post skipped-claim diagnostic hint:',String(hintError.message));}
+ }
  if(!process.env.GITHUB_OUTPUT)throw Error('GitHub output file required');
  const plan=selected?await openBuildPlan({github,problem,candidate:selected}):{needs_lean:true};
  fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\n`);
