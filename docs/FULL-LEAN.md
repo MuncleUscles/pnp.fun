@@ -88,7 +88,7 @@ To run the isolated verifier on your own machine using Docker, build or pull the
 # Policy 6 tracks:
 bash "$OPEN_MATH_VERIFIER_DIR/github/build-full-lean.sh"
 # Policy 7 tracks (pulls the pinned immutable GHCR image in ~2 min when FULL_LEAN_V7_IMAGE is set):
-FULL_LEAN_V7_IMAGE="ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:fef85b34bf86f3ac7af7d13a5a9641d3d40c22c0955abbc301fcfe587d7c11bc" \
+FULL_LEAN_V7_IMAGE="ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:a2ebac2c2d0f18f17a467494393bc8bcd7dfb9bec73efdc86ffe586a64ecb282" \
   bash "$OPEN_MATH_VERIFIER_DIR/github/build-full-lean-v7.sh"
 # Export the exact TRUSTED_LEAN_IMAGE=... line printed by the script, then:
 pnp check research/submissions/my-result.json --lean
