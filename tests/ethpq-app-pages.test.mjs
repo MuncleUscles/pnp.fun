@@ -26,7 +26,8 @@ test('routes about the initiative wear the ethpq look, decided from the route al
     assert.equal(initiativeRoute('/leaderboard?track=' + id), id);
   }
   for (const path of ['/agent/ethereum-pq', '/contributions?track=ethereum-pq&season=1', '/contributions?track=ethereum-pq&season=0&page=2',
-    '/leaderboard?track=ethereum-pq', '/submit?track=ethereum-pq', '/how-it-works?track=ethereum-pq']) {
+    '/leaderboard?track=ethereum-pq', '/submit?track=ethereum-pq', '/how-it-works?track=ethereum-pq',
+    '/appeals?track=ethereum-pq', '/appeals/0xabc?track=ethereum-pq']) {
     assert.equal(initiativeRoute(path), initiativeScope, path);
   }
 });
@@ -35,7 +36,8 @@ test('pnp.fun content keeps the pnp.fun look', () => {
   for (const path of ['/', '/problems', '/problems/p-vs-np', '/problems/yang-mills', '/agent', '/agent/p-vs-np', '/agent/yang-mills',
     '/contributions', '/contributions?track=p-vs-np', '/contributions?track=all', '/contributions/yang-mills/pr-12-x-y',
     '/leaderboard', '/leaderboard?track=yang-mills', '/submit', '/how-it-works', '/forecasts', '/appeals', '/graph', '/federation',
-    '/problems/ethereum-pq', '/contributions/ethereum-pq/pr-1', '/problems/not-a-track']) {
+    '/problems/ethereum-pq', '/contributions/ethereum-pq/pr-1', '/problems/not-a-track', '/appeals/0xabc', '/appeals?track=p-vs-np',
+    '/forecasts?track=ethereum-pq', '/graph?track=ethereum-pq']) {
     assert.equal(initiativeRoute(path), null, path);
   }
 });
@@ -65,6 +67,35 @@ test('links swapped in under the theme stay inside the initiative', () => {
     assert.ok(href.startsWith('#/'), href);
     assert.equal(initiativeRoute(href.slice(1)), initiativeScope, href);
   }
+});
+
+test('under the ethpq look, in-app links stay in it; only links that name pnp.fun leave', () => {
+  const home = 'https://ethpq.org/';
+  const stay = new Function('initiativeRoute', 'initiativeScope', 'ethpqHome', sourceOf('initiativeStay') + 'return initiativeStay;')(initiativeRoute, initiativeScope, home);
+  const track = initiativeIds[0];
+  for (const [leaves, stays] of [['/', home], ['/problems', home + '#tracks'], ['/agent', '#/agent/' + track], ['/agent?task=A+task', '#/agent/' + track + '?task=A+task'],
+    ['/how-it-works', '#/how-it-works?track=ethereum-pq'], ['/leaderboard', '#/leaderboard?track=ethereum-pq'], ['/contributions', '#/contributions?track=ethereum-pq'],
+    ['/contributions?season=0', '#/contributions?season=0&track=ethereum-pq'], ['/submit', '#/submit?track=ethereum-pq'],
+    ['/appeals', '#/appeals?track=ethereum-pq'], ['/appeals/0xabc', '#/appeals/0xabc?track=ethereum-pq']]) {
+    assert.equal(stay(leaves, track), stays, leaves);
+    if (stays.startsWith('#/')) assert.notEqual(initiativeRoute(stays.slice(1)), null, stays);
+  }
+  // Already inside, or a link that names a pnp.fun track: left alone.
+  for (const path of ['/problems/' + track, '/leaderboard?track=ethereum-pq', '/problems/p-vs-np', '/contributions?track=p-vs-np', '/contributions/yang-mills/pr-12-x-y', '/agent/p-vs-np'])
+    assert.equal(stay(path, track), null, path);
+  // Every in-app link in the shell either stays or is hidden under the look; the lockup is the way out.
+  // What is left names a pnp.fun track, or is hidden under the look (itself or its wrapper).
+  const anchors = [...html.matchAll(/<a ([^>]*)href="#(\/[^"]*)"([^>]*)>/g)].map(match => ({attributes: match[1] + match[3], path: match[2], before: html.slice(match.index - 70, match.index)}));
+  const leaving = anchors.filter(({attributes, path}) => !/data-ethpq-href=/.test(attributes) && initiativeRoute(path) === null && stay(path, track) === null);
+  assert.ok(leaving.length > 0);
+  for (const {attributes, path, before} of leaving)
+    assert.ok(/[/=](p-vs-np|yang-mills)\b/.test(path) || /pnp-only|site-pnp/.test(attributes) || /class="pnp-only"[^<]*>$/.test(before), path + ' ' + attributes);
+  assert.match(app, /anchor\.classList\.contains\('run-on'\)\)return;/);
+  // The track pickers offer only the initiative under the look, the agent picker included.
+  assert.match(sourceOf('applySiteTheme'), /for\(const option of \$\('agent-track'\)\.options\)/);
+  // A page that keeps pnp.fun's look is named as pnp.fun's.
+  assert.equal((html.match(/<a href="terms\.html" data-ethpq-label="pnp\.fun Terms of Service">/g) ?? []).length, 4);
+  assert.ok(html.includes('<a href="/changelog/" data-ethpq-label="pnp.fun changelog">Research changelog</a>'));
 });
 
 test('initiative copy on the track page drops internal wave and season labels', () => {
