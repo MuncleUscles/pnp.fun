@@ -9,9 +9,9 @@ export const NOTE_POINT_CAP=75;
 export const RELATED_CONTRIBUTION_LIMIT=16; // research_v5.py register() ceiling
 export const SAME_AUTHOR_RELATED_LIMIT=10;
 export const CREDITED_INDEX_SCAN_LIMIT=12; // research_v5.py already loads credited_order[-50:] on chain
-export const NOTE_LIMIT_WARNING='Research notes are limited to at most 1 credited note per GitHub account per track (75-point cap). Formal 6-kernel Lean proofs are strongly preferred.';
+export const NOTE_LIMIT_WARNING='Research notes are limited to at most 1 credited note per GitHub account per track (75-point cap). Formal 6-checker Lean proofs are strongly preferred.';
 export const noteAccountLimitMessage=priorNoteId=>
- `Each GitHub account is limited to at most 1 credited non-formal research note per track (already credited in ${priorNoteId}); submit a 6-kernel-verified formal Lean 4.36 proof instead.`;
+ `Each GitHub account is limited to at most 1 credited non-formal research note per track (already credited in ${priorNoteId}); submit a 6-checker-verified formal Lean 4.36 proof instead.`;
 
 const CONTRIBUTION_ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
 // Words that appear in nearly every submission and would make overlap meaningless.
