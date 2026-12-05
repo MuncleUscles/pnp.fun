@@ -3,6 +3,7 @@ import {studionet} from 'genlayer-js/chains';
 import {recoverMessageAddress} from 'viem';
 import {withStudioFees} from '../../src/studio-client.mjs';
 import {canonical,message,validateClaim} from '../../src/claim-format.mjs';
+import {findCreditedNote,noteAccountLimitMessage,relatedRecordFromNative,validContributionId} from '../../src/note-cap.mjs';
 import tracks from './wallet-tracks.json' with {type:'json'};
 
 const hash=/^0x[a-f0-9]{64}$/;
@@ -15,6 +16,26 @@ async function github(path,raw=false){
   headers:{Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json'},signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw Error('GitHub could not read the public claim or report ('+response.status+').');
  return response.json();
+}
+
+// Block a research-note submission before wallet signing when this GitHub
+// account already has a credited note on the track. Read failures are not
+// treated as a block: the protected worker and the contract enforce it again.
+export async function assertWalletNoteAllowance({client,deployment,track,claim,authorId,readGitHub=github}){
+ let record;
+ try{record=await readGitHub(track+'/contents/'+claim.submission_path+'?ref='+claim.head,true);}catch{return;}
+ const artifact=record?.evidence?.artifact_path;
+ if(record?.evidence?.kind!=='research-note'&&!(typeof artifact==='string'&&artifact.startsWith('research/notes/')))return;
+ let index;
+ try{index=await readGitHub(track+'/contents/index.json?ref=evidence',true);}catch{return;}
+ const ids=[...new Set((Array.isArray(index?.entries)?index.entries:[]).filter(entry=>entry?.status==='credited'&&entry.evidenceKind==='research-note'&&
+  eq(entry.contract,deployment.ledger)&&validContributionId(entry.id)).map(entry=>entry.id))];
+ const records=[];
+ for(const id of ids){
+  try{const related=relatedRecordFromNative(id,await native(client,deployment.ledger,'get',[id]));if(related)records.push(related);}catch{}
+ }
+ const prior=findCreditedNote(records,authorId);
+ if(prior)throw Error(noteAccountLimitMessage(prior.id));
 }
 
 export async function prepareWalletSubmission(link,prior,{client,readGitHub=github}){
@@ -41,6 +62,7 @@ export async function prepareWalletSubmission(link,prior,{client,readGitHub=gith
     pull.base?.repo?.full_name!==repository||pull.base.ref!==claim.branch||pull.state!=='open'||pull.merged!==false||
     claim.head!==pull.head?.sha||claim.base!==pull.base.sha||
     !eq(await recoverMessageAddress({message:message(claim),signature}),claim.wallet))throw Error('This signed claim does not match the current PR, track or wallet.');
+ if(!prior)await assertWalletNoteAllowance({client,deployment,track,claim,authorId:pull.user.id,readGitHub});
  const address=deployment.intake,stateArgs=[claim.wallet,digest,pr,commentId,prior],args=[digest,pr,commentId,...(prior?[prior]:[])];
  const exists=await native(client,address,'has_request',stateArgs);
  if(typeof exists!=='boolean')throw Error('Invalid finalized request state');

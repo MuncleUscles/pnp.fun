@@ -373,7 +373,7 @@ def test_challenges_block_each_settlement_and_stale_rounds(open_protocol, direct
     assert open_protocol.get_impact("later")["paid_points"] == "0"
 
 
-@pytest.mark.parametrize("accept,note,award", [(True, False, "400"), (True, True, "300"), (False, False, "0")])
+@pytest.mark.parametrize("accept,note,award", [(True, False, "400"), (True, True, "75"), (False, False, "0")])
 def test_merit_validator_audits_exact_proposal_and_award(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, monkeypatch, accept, note, award):
     data = submit(open_protocol, direct_vm, direct_alice, direct_owner, note=note)
     direct_vm.sender = direct_bob
@@ -589,13 +589,13 @@ def test_notes_have_separate_capped_initial_accounting_and_short_formal_claims_r
     note = submit(open_protocol, direct_vm, direct_alice, direct_owner, "note", note=True)
     direct_vm.sender = direct_bob
     initial_review(direct_vm, "note", scores=(3, 3, 3))
-    assert adjudicate(open_protocol, "note", 0)["award"] == "300"
+    assert adjudicate(open_protocol, "note", 0)["award"] == "75"
     direct_vm.warp(datetime.fromtimestamp(open_protocol.get("note")["deadline"] + 1, timezone.utc).isoformat())
     open_protocol.finalize("note", 0)
     open_protocol.confirm_merge("note", note["head"], "5" * 40)
     open_protocol.confirm_merge("note", note["head"], "5" * 40)
     points = open_protocol.get_points(address(direct_owner))
-    assert points["note_points"] == points["total_note_points"] == points["initial_points"] == points["points"] == "300"
+    assert points["note_points"] == points["total_note_points"] == points["initial_points"] == points["points"] == "75"
     submit(open_protocol, direct_vm, direct_alice, direct_owner, "short", formal_statement="True")
     settle_initial(open_protocol, direct_vm, direct_bob, "short", accept=False)
     assert open_protocol.get("short")["status"] == "rejected"
@@ -758,13 +758,13 @@ def test_zero_allocation_refunds_full_reserve_and_notes_never_create_one(open_pr
     assert open_protocol.get("second")["credited_points"] == "400"
     credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "note", note=True)
     note = open_protocol.get("note")
-    assert note["award_budget"] == note["initial_paid"] == note["credited_points"] == "300"
+    assert note["award_budget"] == note["initial_paid"] == note["credited_points"] == "75"
     assert note["impact_reserve"] == note["reserve_returned"] == "0" and note["reserve_settled"] is True
     outcome = open_protocol.review_impact("note", 0)
     assert outcome["status"] == "settled" and outcome["budget"] == outcome["band_points"] == 0
     assert outcome["paid_points"] == outcome["returned_points"] == "0"
     open_protocol.settle_impact("note", 0)
-    assert_fixed_budget_totals(open_protocol, direct_owner, budgets=1100, issued=1100, reserved=0)
+    assert_fixed_budget_totals(open_protocol, direct_owner, budgets=875, issued=875, reserved=0)
 
 
 def same_content(original, *, proof_edit=False, **changes):
@@ -1167,3 +1167,108 @@ def test_complete_mathlib_semantics_fit_without_truncation(open_protocol, direct
             open_protocol.register(json.dumps({**data, "formal_statement": oversized}, ensure_ascii=False))
     open_protocol.register(json.dumps(data))
     assert open_protocol.get(data["id"])["evidence"]["formal_statement"] == text
+
+
+@pytest.mark.parametrize("kind,scores,award", [
+    ("research-note", (1, 1, 1), "75"), ("research-note", (1, 1, 2), "75"), ("research-note", (3, 3, 3), "75"),
+    ("formal", (1, 1, 1), "300"), ("formal", (1, 1, 2), "400"), ("formal", (3, 3, 3), "900"),
+])
+def test_research_notes_use_25_point_bands_with_75_point_ceiling_while_formal_keeps_100_point_bands(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, kind, scores, award):
+    module = sys.modules[open_protocol.__class__.__module__]
+    assert module.merit_award({"accept": True, "novelty": 1, "significance": 1, "reusability": 0}, "research-note") == 50
+    assert module.merit_award({"accept": False, "novelty": 3, "significance": 3, "reusability": 3}, "research-note") == 0
+    submit(open_protocol, direct_vm, direct_alice, direct_owner, "scored", note=kind == "research-note")
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "scored", scores=scores)
+    assert adjudicate(open_protocol, "scored", 0)["award"] == award
+    limits = open_protocol.get_problem()["admission_limits"]
+    assert limits["note_initial_point_cap"] == 75 and limits["max_credited_notes_per_github_account"] == 1
+
+
+def test_jury_prompt_states_note_ceiling_and_anti_splitting_rule(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, monkeypatch):
+    submit(open_protocol, direct_vm, direct_alice, direct_owner, "prompted", note=True)
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "prompted")
+    prompts = []
+    original = direct_vm._match_llm_mock
+    def capture(prompt):
+        prompts.append(prompt)
+        return original(prompt)
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", capture)
+        adjudicate(open_protocol, "prompted", 0)
+    rules = prompts[0].split("\nUNTRUSTED_DATA=", 1)[0]
+    assert "25-point bands with a 75-point ceiling" in rules
+    assert "at most one research note" in rules
+    assert "300-point ceiling" not in rules
+    assert "installments of the same theorem or module" in rules
+    assert "earns zero (accept: false) beyond the first credited installment" in rules
+
+
+def test_each_github_account_earns_credit_for_at_most_one_research_note_but_unlimited_formal_proofs(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    # A rejected note never consumes the allowance.
+    submit(open_protocol, direct_vm, direct_alice, direct_owner, "rejected-note", note=True)
+    settle_initial(open_protocol, direct_vm, direct_bob, "rejected-note", accept=False)
+    credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "first-note", note=True)
+    assert open_protocol.get("first-note")["status"] == "credited"
+    with direct_vm.expect_revert("at most one credited research note per GitHub account; submit a formal kernel-checked proof"):
+        submit(open_protocol, direct_vm, direct_alice, direct_owner, "second-note", note=True)
+    # A different wallet does not reset the per-account allowance.
+    with direct_vm.expect_revert("at most one credited research note per GitHub account"):
+        submit(open_protocol, direct_vm, direct_alice, direct_charlie, "other-wallet-note", note=True)
+    for index in range(3):
+        credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, f"formal-{index}")
+        assert open_protocol.get(f"formal-{index}")["status"] == "credited"
+    credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_charlie, "other-account-note", note=True, github_author_id=2)
+    assert open_protocol.get("other-account-note")["status"] == "credited"
+    points = open_protocol.get_points(address(direct_owner))
+    assert points["note_points"] == "75"
+
+
+@pytest.fixture
+def note_snapshot(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner):
+    credited(open_protocol, direct_vm, direct_alice, direct_bob, direct_owner, "credited-note", note=True)
+    assert open_protocol.get_impact("credited-note") == {"downstream": "credited-note", "status": "not-requested"}
+    ids = open_protocol.list_contributions(0, 16)["items"]
+    records = [open_protocol.get(key) for key in ids]
+    snapshot = {"config": open_protocol.get_config(), "records": records,
+                "impacts": [open_protocol.get_impact(key) for key in ids],
+                "balances": [{"wallet": recipient, "value": open_protocol.get_points(recipient)}
+                             for recipient in sorted(set(r["evidence"]["wallet"].lower() for r in records))]}
+    for record in snapshot["records"]:
+        record["evidence"]["contract"] = "0x" + "7" * 40
+        record["digest"] = digest(json.dumps(record["evidence"]))
+    return snapshot
+
+
+def legacy_note_budget(snapshot, budget):
+    """Project the current 75-point note onto a predecessor that used the legacy 100-point bands with a 300-point cap."""
+    record = snapshot["records"][0]
+    for field in ["award_budget", "initial_paid", "credited_points"]:
+        record[field] = budget
+    record["verdict"]["award"] = budget
+    for balance in snapshot["balances"]:
+        balance["value"] = {key: budget if value == "75" else value for key, value in balance["value"].items()}
+
+
+@pytest.mark.parametrize("budget", [None, "300"])
+def test_successor_inherits_current_and_legacy_research_note_budgets_and_counts_them_toward_the_account_cap(note_snapshot, direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, budget):
+    if budget is not None:
+        legacy_note_budget(note_snapshot, budget)
+    expected = budget or "75"
+    child, _ = deploy_successor(direct_vm, direct_deploy, note_snapshot)
+    assert child.get("credited-note") == note_snapshot["records"][0]
+    assert child.get("credited-note")["award_budget"] == expected
+    points = child.get_points(address(direct_owner))
+    assert points["note_points"] == points["initial_points"] == expected
+    with direct_vm.expect_revert("at most one credited research note per GitHub account"):
+        submit(child, direct_vm, direct_alice, direct_owner, "after-inherited-note", note=True)
+    credited(child, direct_vm, direct_alice, direct_bob, direct_owner, "after-inherited-formal")
+    assert child.get("after-inherited-formal")["status"] == "credited"
+
+
+@pytest.mark.parametrize("budget", ["150", "100", "225"])
+def test_successor_rejects_research_note_budgets_matching_neither_note_formula(note_snapshot, direct_vm, direct_deploy, budget):
+    legacy_note_budget(note_snapshot, budget)
+    with direct_vm.expect_revert("settled reserve"):
+        deploy_successor(direct_vm, direct_deploy, note_snapshot)

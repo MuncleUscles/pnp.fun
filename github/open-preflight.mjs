@@ -13,9 +13,11 @@ import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {decodeOpenSubmission,openSubmissionBlobs,validateOpenArtifactBytes} from '../src/open-research.mjs';
 import {estimateBundleRisks} from '../src/full-lean.mjs';
-import {loadWorkflowOpenProblem} from './open-select.mjs';
+import {loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from './open-verify.mjs';
-import {createOpenNativeReader} from '../scripts/open-agent.mjs';
+import {createOpenNativeReader,isUnknownContribution} from '../scripts/open-agent.mjs';
+import {readEvidenceFile} from './evidence-file.mjs';
+import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 export const PREFLIGHT_MARKER='<!-- open-mathematics-preflight -->';
@@ -115,6 +117,14 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  };
 }
 
+// Zero-gas enforcement of the contract's one-credited-note-per-account rule.
+// Only records the native contract confirms as credited count.
+export async function assertPreflightNoteAllowance({github,problem,authorId,readRecord,readIndex=()=>readEvidenceFile(github,'index.json')}){
+ const entries=(await readIndex())?.data?.entries||[];
+ const records=await loadCreditedRecords({ids:creditedIndexIds(entries,{inScope:openTrackScope(problem.deployment),limit:0}),readRecord,skipError:isUnknownContribution});
+ assertNoteAllowance({evidenceKind:'research-note',authorId,records});
+}
+
 export async function syncPreflightComment({github,prNumber,body,comments=null}){
  const list=comments||await github.request(`/issues/${prNumber}/comments?per_page=100`);
  const existing=Array.isArray(list)?list.find(c=>typeof c?.body==='string'&&c.body.includes(PREFLIGHT_MARKER)):null;
@@ -142,7 +152,7 @@ Running the exact isolated Lean 4.36 + 6-kernel + \`32,768\`-byte statement chec
  if(status==='pass'||status==='note-pass'){
   const metrics=status==='pass'
    ?`- **6-kernel verification:** Passed (\`leanchecker\`, \`leanchecker-paranoid\`, \`lean4lean\`, \`nanoda\`, \`con-leche\`, \`con-ron\`)\n- **Elapsed verifier time:** **${elapsedSeconds}s** / 1,100s limit\n- **Rendered \`formal_statement\` size:** **${formalStatementBytes} / 32,768 bytes**${formalStatementBytes>22000?' *(approaching limit — keep concise if extending)*':''}\n- **Estimated native evidence size:** **~${estimatedEvidenceBytes} / 65,536 bytes**\n- **Verified proof-body dependencies:** ${verifiedDependencies.length?verifiedDependencies.map(id=>`\`${id}\``).join(', '):'none'}`
-   :`- **Research note format check:** Passed (notes are reviewed on merit by GenLayer Studio; no Lean kernel stage)`;
+   :`- **Research note format check:** Passed (notes are reviewed on merit by GenLayer Studio; no Lean kernel stage)\n- **Research-note limit:** ${NOTE_LIMIT_WARNING}`;
   return `${PREFLIGHT_MARKER}
 ### Preflight Passed — Ready to Sign & Submit · head \`${shortHead}\`
 
@@ -218,6 +228,7 @@ async function main(){
     readRecord:id=>native('get',[id]),readInheritance:id=>native('get_inheritance',[id]),
    });
    if(inspected.submission.evidence.kind==='research-note'){
+    await assertPreflightNoteAllowance({github,problem,authorId:inspected.pr.user.id,readRecord:id=>native('get',[id])});
     const body=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'note-pass',runUrl});
     await syncPreflightComment({github,prNumber,body,comments:inspected.existingComments});
     await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'completed',conclusion:'success',title:'Research-note format verified',summary:body,detailsUrl:runUrl});
