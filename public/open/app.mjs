@@ -19,6 +19,7 @@ import {studionet} from 'genlayer-js/chains';
 import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSnapshotRecord,readOpenRecordInheritance,openSnapshotLabel,chooseOpenLedgerView,SNAPSHOT_BYTE_LIMIT} from '../../src/open-snapshot.mjs';
 import {initiativeIds,isSeason0Calibration} from './initiative-activity.mjs';
 import {followInitiativeActivity} from './initiative-live.mjs';
+import {siteFile} from './initiative-origin.mjs';
 import {createDashboardReaders} from '../../src/dashboard-read.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot,githubAccountsCoverage,githubAccountsSnapshotLabel,chooseGitHubAccountsView,GITHUB_ACCOUNTS_BYTE_LIMIT} from '../../src/github-accounts.mjs';
@@ -26,7 +27,9 @@ import {collectFederationSnapshot,validateFederationSnapshot,federationCoverage,
 const $=id=>document.getElementById(id);
 // Away from pnp.fun (a preview, a fork's site) the initiative page is the copy this build wrote
 // beside the app, so links to it stay on the site being looked at.
-const ethpqHome = location.hostname === 'pnp.fun' ? 'https://ethpq.org/' : new URL('ethpq/', document.baseURI).pathname;
+// ethpq.org serves this app too, at /app/. There every page is the initiative's, and its home is one level up.
+const onEthpq = document.documentElement.dataset.site === 'ethpq';
+const ethpqHome = onEthpq ? new URL('../', document.baseURI).pathname : location.hostname === 'pnp.fun' ? 'https://ethpq.org/' : new URL('ethpq/', document.baseURI).pathname;
 if (ethpqHome !== 'https://ethpq.org/') for (const node of document.querySelectorAll('[href^="https://ethpq.org/"],[data-ethpq-href^="https://ethpq.org/"]'))
  for (const name of ['href', 'data-ethpq-href']) if (node.getAttribute(name)?.startsWith('https://ethpq.org/')) node.setAttribute(name, node.getAttribute(name).replace('https://ethpq.org/', ethpqHome));
 const el=(tag,value,cls)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;if(cls)node.className=cls;return node;};
@@ -338,7 +341,7 @@ function applySiteTheme(initiative){
  document.documentElement.classList.toggle('theme-ethpq',Boolean(initiative));
  // The tab icon follows the look: the ethpq mark on ethpq pages, the pnp.fun icon elsewhere.
  const icon=document.querySelector('link[rel="icon"]');
- if(icon){icon.href=initiative?'assets/ethpq-pq.png':'favicon.svg';icon.type=initiative?'image/png':'image/svg+xml';}
+ if(icon){icon.href=siteFile(initiative?'assets/ethpq-pq.png':'favicon.svg');icon.type=initiative?'image/png':'image/svg+xml';}
  for(const node of document.querySelectorAll('[data-ethpq-href],[data-ethpq-label]')){
   node.dataset.pnpLabel??=node.textContent;
   node.textContent=initiative?node.dataset.ethpqLabel??node.dataset.pnpLabel:node.dataset.pnpLabel;
@@ -360,7 +363,7 @@ function applySiteTheme(initiative){
 // The initiative's tracks share its illustration, and their question lists drop the internal wave labels.
 function initiativeTrackPage(){
  const art=$('track-monkey');
- art.removeAttribute('srcset');art.src='assets/ethpq-hero.webp';
+ art.removeAttribute('srcset');art.src=siteFile('assets/ethpq-hero.webp');
  art.alt='A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him.';
  for(const summary of document.querySelectorAll('#track-questions summary'))summary.textContent=summary.textContent.replace(/^\[(?:Wave [^·\]]*·\s*)?([^\]]*)\]\s*/,(_,label)=>label==='Archive'?'Solved: ':label+': ');
 }
@@ -373,6 +376,8 @@ function route(){
  if (rankingRoute && lastAgentRoute !== path) $('ranking-track').value = Object.hasOwn(trackNames,rankTrack) || rankTrack === initiativeScope ? rankTrack : 'all';
  const name = agentRoute ? '/agent' : scope !== null ? '/contributions' : rankingRoute ? '/leaderboard' : path.split('?')[0];
  const initiative = initiativeRoute(path);
+ // On ethpq.org a page outside the initiative has no place: its ethpq counterpart if it has one, else pnp.fun.
+ if (onEthpq && !initiative) { location.replace(initiativeStay(path, initiativeScope) ?? siteFile('./') + '#' + path); return; }
  applySiteTheme(initiative);
  if (scope !== null && lastAgentRoute !== path) {
   const params = new URLSearchParams(path.split('?')[1]);
@@ -844,7 +849,7 @@ function renderAll(){
  if(!data.federation)$('reserve-status').textContent=`${fmt(snapshot.points.total_award_budgets)} points in accepted result budgets; ${fmt(snapshot.points.total_reserved_points)} points awaiting attribution settlement.${data.deployment.predecessor?' Carried points are counted once.':''}`;
  renderFeed();renderGraph();renderLeaderboard();renderFederation();route();
 }
-async function publishedFederation(track='p-vs-np'){const primary=track==='p-vs-np';const response=await fetch(primary?'./federation-snapshot.json':'./tracks/'+track+'/federation.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot too large');return validateFederationSnapshot(JSON.parse(text),primary?data:data.trackProblems[track]);}
+async function publishedFederation(track='p-vs-np'){const primary=track==='p-vs-np';const response=await fetch(siteFile(primary?'./federation-snapshot.json':'./tracks/'+track+'/federation.json'),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot too large');return validateFederationSnapshot(JSON.parse(text),primary?data:data.trackProblems[track]);}
 async function refreshFederation(){
  if(federationBusy||!data?.federation||data.preview)return;federationBusy=true;
  try{federationView=await chooseFederationView({loadLive:()=>collectFederationSnapshot({problem:data,read}),loadPublished:publishedFederation,current:federationView});
@@ -867,7 +872,7 @@ async function refreshTrackAttribution(track, savedOnly=false){
  }catch(error){console.warn('Attribution unavailable for '+track,error.message);}
  finally{refreshingAttribution.delete(track);}
 }
-async function publishedAccounts(){const response=await fetch('./github-accounts-snapshot.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot too large');return validateGitHubAccountsSnapshot(JSON.parse(text),data.githubAccounts);}
+async function publishedAccounts(){const response=await fetch(siteFile('./github-accounts-snapshot.json'),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot too large');return validateGitHubAccountsSnapshot(JSON.parse(text),data.githubAccounts);}
 async function refreshAccounts(){
  if(accountBusy||!data?.githubAccounts||data.preview)return;accountBusy=true;
  if(accountView?.mode==='published')$('accounts-status').textContent=githubAccountsSnapshotLabel(accountView.snapshot,{refreshing:true});
@@ -878,7 +883,7 @@ async function refreshAccounts(){
  }catch(error){console.warn('GitHub account view failed',error);$('accounts-status').textContent='Could not verify the GitHub account ledger. Previously displayed names and points may be stale.';}
  finally{accountBusy=false;}
 }
-async function published(){const response=await fetch('./ledger-snapshot.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot unavailable');const bytes=await response.text();if(new TextEncoder().encode(bytes).length>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot too large');return validateOpenSnapshot(JSON.parse(bytes),data);}
+async function published(){const response=await fetch(siteFile('./ledger-snapshot.json'),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot unavailable');const bytes=await response.text();if(new TextEncoder().encode(bytes).length>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot too large');return validateOpenSnapshot(JSON.parse(bytes),data);}
 async function showPublishedViews(){
  // Static copies are validated independently. They remain explicitly dated
  // while the larger sequential native refresh runs through the shared queue.
@@ -985,7 +990,7 @@ $('refresh').addEventListener('click',refresh);$('older').addEventListener('clic
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('agent-instructions').value);$('copy-status').textContent='Copied. Paste the instructions into a new coding task.';}catch{$('agent-instructions').focus();$('agent-instructions').select();$('copy-status').textContent='Select and copy the instructions above, or share the full guide.';}});
 route();
 try{
- const response=await fetch('./problem.json');if(!response.ok)throw Error('Reviewed configuration unavailable');data=await response.json();
+ const response=await fetch(siteFile('./problem.json'));if(!response.ok)throw Error('Reviewed configuration unavailable');data=await response.json();
  for(const label of data.profileLabels??[])if(validProfileLabel(label))githubLabels.set(label.id,label);
  const d=data.deployment;
  $('pnp-history').hidden=false;
@@ -999,7 +1004,7 @@ try{
  if(data.githubAccounts){validateGitHubAccountsDeployment(data.githubAccounts,data);$('accounts-contract').href=`https://studio.genlayer.com/contracts?import-contract=${data.githubAccounts.contract}`;$('accounts-contract').hidden=false;}
  ({read,accountRead,trackReads}=createDashboardReaders({client:createClient({chain:studionet}),contract:d.contract,accountsContract:data.githubAccounts?.contract,trackContracts:otherTrackContracts}));
  if (!data.preview) {
-  void publishedArchive('./contribution-archive.json').then(archive => {
+  void publishedArchive(siteFile('./contribution-archive.json')).then(archive => {
    contributionArchive = archive;
    renderFeed();
    if(location.hash.startsWith('#/contributions/')) showDetailPath(location.hash.slice(1));

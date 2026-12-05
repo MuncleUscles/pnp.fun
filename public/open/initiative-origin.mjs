@@ -9,4 +9,7 @@ const origin = (() => {
 })();
 
 export const siteUrl = path => origin + path;
-export const siteLinks = (html, from = origin) => from ? html.replace(/\b(href|src)="\/(?!\/)/g, '$1="' + from + '/') : html;
+// On ethpq.org the research pages (#/…) are its own copy of the app, at app/; everything else is pnp.fun's.
+export const siteLinks = (html, from = origin) => from ? html.replace(/\bhref="\/#\//g, 'href="app/#/').replace(/\b(href|src)="\/(?!\/)/g, '$1="' + from + '/') : html;
+// A file that ships beside the app's script (data snapshots, images), wherever the page itself is served.
+export const siteFile = path => new URL(path, import.meta.url).href;

@@ -91,7 +91,7 @@ test('the Ethereum page goes from the record and its figures down to the agent c
   const order = ['record', 'checks', 'tracks', 'agent', 'progress'].map(id => at('id="' + id + '"'));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
-  assert.ok(html.includes('href="https://pnp.fun/#/contributions/verified-ethereum/pr-9-x-y"'));
+  assert.ok(html.includes('href="app/#/contributions/verified-ethereum/pr-9-x-y"'));
   assert.ok(html.includes('<details class="pin-details" id="pins">'));
   assert.ok(html.includes('<h3>Judge</h3>') && html.includes('What it still trusts'));
   assert.ok(!html.includes('14 cubic cases left'));
@@ -108,7 +108,8 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.ok(html.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
   assert.ok(html.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc123">'));
   assert.ok(html.includes('<script type="module" src="https://pnp.fun/initiative.js?v=abc123">'));
-  assert.ok(html.includes('href="https://pnp.fun/#/agent/keccak-proving"'));
+  assert.ok(html.includes('href="app/#/agent/keccak-proving"'), 'research pages are ethpq.org’s own copy of the app');
+  assert.equal(/href="https:\/\/pnp\.fun\/#\//.test(html), false);
   assert.ok(!html.includes('id="bounties"') && html.includes('href="#agent"'));
   assert.equal(/(href|src)="\/(?!\/)/.test(html), false);
   // ethpq.org is the page's address now: pnp.fun/ethereum-pq/ only sends visitors there.
@@ -139,7 +140,7 @@ test('root paths are pointed at another site only when one is named', () => {
   const html = '<a href="/#/problems">x</a><img src="/assets/a.webp"><a href="#tracks">y</a><a href="//cdn.example/x">z</a><a href="https://github.com/">g</a>';
   assert.equal(siteLinks(html), html);
   assert.equal(siteLinks(html, 'https://pnp.fun'),
-    '<a href="https://pnp.fun/#/problems">x</a><img src="https://pnp.fun/assets/a.webp"><a href="#tracks">y</a><a href="//cdn.example/x">z</a><a href="https://github.com/">g</a>');
+    '<a href="app/#/problems">x</a><img src="https://pnp.fun/assets/a.webp"><a href="#tracks">y</a><a href="//cdn.example/x">z</a><a href="https://github.com/">g</a>');
   assert.equal(siteUrl('/ethereum-pq/progress.json'), '/ethereum-pq/progress.json');
 });
 
