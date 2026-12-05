@@ -110,7 +110,8 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(llmsRoot.includes('https://pnp.fun/ethereum-pq/bounties.json'));
  assert.ok(llmsRoot.includes('https://pnp.fun/open/blueprints/leanpcs-8288-privacy.blueprint.json'));
  assert.equal(index.changelog, 'https://pnp.fun/changelog.json');
- assert.deepEqual(load('changelog.json').entries[0].tracks,index.initiatives[0].tracks);
+ // The newest entry names only the initiative tracks it actually changes.
+ { const newest=load('changelog.json').entries[0].tracks; assert.ok(newest.length>0&&newest.every(id=>index.initiatives[0].tracks.includes(id)),newest.join()); }
  for(const id of index.initiatives[0].tracks) {
   assert.ok(initiativeHtml.includes('/#/agent/'+id));
   assert.ok(initiativeHtml.includes('gh pr list -R MuncleUscles/'+id+' --state open --base research'));

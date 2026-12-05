@@ -306,6 +306,11 @@ test('the hero offers one action, and the page says what is open before what is 
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="open-board"'), html.indexOf('class="settled-board"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));
+  // The rollup-randomness and hybrid-account problems draw their steps from the W3-D blueprint.
+  const row = id => { const i = openList.indexOf(`<code class="problem-id">${id}</code>`); assert.ok(i > 0, id); return openList.slice(openList.lastIndexOf('<li class="problem open">', i), i); };
+  for (const [id, caption] of [['IV-E', '5 steps, 3 open'], ['IV-F', '2 steps, 1 open']]) {
+    assert.ok(row(id).includes('href="blueprints/#pq-rollup-consensus-and-accounts"') && row(id).includes(`<span>${caption}</span>`), id);
+  }
   // Points are credit, not money: the page does not call the split a royalty or a payout.
   assert.equal(/royalt|payout|management fee/i.test(html.replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
   // The settled list holds settled problems only; open ones are in the open list.

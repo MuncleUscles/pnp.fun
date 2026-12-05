@@ -100,7 +100,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    short:'Post-Quantum Signatures',
    line:'Smaller hash-based signatures, and more of them inside one proof.',
    question:'How small and cheap to verify can Ethereum’s hash-based signatures get, and how many fit inside one proof?',
-   summary:'EIP-7623 verification gas and signature bytes, at 2^16 and 2^20 queries: PORS+FP reaches 2,920 B / 154.5k gas at 2^16 and 3,096 B / 160.2k gas at 2^20; prove the exact EIP-7623 gas and byte floors across the full SPHINCS- space.',
+   summary:'All-radix PORS+FP byte floors are now closed at 2,792 B (2^16 queries) and 3,000 B (2^20, PR 137), while FORS+C reaches 3,204 B / 148,750 EIP-7623 gas (PR 132): prove the exact EIP-7623 verification gas floor and the pure FORS+C / power-of-two w = 2^b byte floors.',
   },
   {
    id:'keccak-proving',
@@ -127,7 +127,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    short:'On-Chain Blueprints',
    line:'Fit a full-strength verifier on chain, and prove it holds against a quantum attacker.',
    question:'Can a batch verifier with full 128-bit security run on Ethereum for 1.5 million gas, down from the 6.6 million of our reference Solidity WHIR PCS verifier baseline (LeanPcs8288Verifier.sol), and do the signatures hold against a quantum attacker?',
-   summary:'Cut our reference Solidity WHIR PCS verifier baseline (LeanPcs8288Verifier.sol) from 6,644,467 gas to 1,500,000 or less, and prove the signatures secure against a quantum attacker.',
+   summary:'Cut our reference Solidity WHIR PCS verifier baseline (LeanPcs8288Verifier.sol) from 6,644,467 gas to 1,500,000 or less for on-chain WHIR batch verification, prove the signatures secure against a quantum attacker (QROM), and check the draft account and PeerDAS EIPs. It now also covers rollup randomness and a post-quantum VRF, commit-reveal voting, and hybrid ERC-4337 accounts that can be deployed today.',
   },
  ];
  const cards = plainTracks.map(t => `<article id="track-${t.id}"><p class="eyebrow">${escape(t.eyebrow)}</p><h3><a href="/#/problems/${t.id}">${escape(t.name)}</a></h3><p class="track-question">${escape(t.question)}</p><p class="track-now"><strong>Open now.</strong> ${escape(t.summary)}</p><p class="card-links"><a class="text-link" href="/#/problems/${t.id}">Explore problem &amp; goals</a> · <a class="text-link" href="/#/agent/${t.id}">Give to my agent</a></p></article>`).join('');

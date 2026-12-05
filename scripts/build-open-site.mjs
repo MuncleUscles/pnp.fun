@@ -289,6 +289,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    'leanpcs-8288-privacy.blueprint.json',
    'peerdas-leanda-blobs.blueprint.json',
    'pq-account-eips.blueprint.json',
+   'pq-rollup-consensus-and-accounts.blueprint.json',
    'qrom-hash-signatures.blueprint.json',
   ]).map(file => `- [${file}](https://pnp.fun/open/blueprints/${file})`);
   const llms = [
