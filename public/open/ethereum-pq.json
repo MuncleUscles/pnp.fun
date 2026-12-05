@@ -68,7 +68,7 @@
       ],
       [
         "[Challenge IV-E/F · W3-D] Post-quantum rollup seed ratchets & EVM PQ-VRF, QROM commit-reveal voting, 3,204 B SPHINCS- Yul verifier & ERC-4337 hybrid sunset accounts",
-        "Work the pq-rollup-consensus-and-accounts Blueprint DAG (https://ethpq.org/blueprints/#pq-rollup-consensus-and-accounts): bound the L1 PREVRANDAO selective-withholding bias, prove a ~5k-gas Keccak hash-onion seed ratchet and exact stake-weighted rejection sortition, ratchet a stateless hash-based EVM PQ-VRF from 500,000 toward <= 50,000 gas, prove QROM hiding and binding for commit-reveal voting, refine a today-deployable 3,204 B SPHINCS- (FORS+C) Yul verifier against EthLib.Cryptography.Sphincs, and prove an ERC-4337 / Safe hybrid ECDSA + PQ account admits no ECDSA-only bypass after its irreversible sunset fuse."
+        "Work the pq-rollup-consensus-and-accounts Blueprint DAG (https://ethpq.org/blueprints/#pq-rollup-consensus-and-accounts): bound the L1 PREVRANDAO selective-withholding bias, prove a ~12.8k-exec-gas Keccak hash-onion seed ratchet and exact stake-weighted rejection sortition, ratchet a stateless hash-based EVM PQ-VRF from 500,000 toward <= 50,000 gas, prove QROM hiding and binding for commit-reveal voting, refine a today-deployable 3,204 B SPHINCS- (FORS+C) Yul verifier against EthLib.Cryptography.Sphincs, and prove an ERC-4337 / Safe hybrid ECDSA + PQ account admits no ECDSA-only bypass after its irreversible sunset fuse."
       ]
     ]
   }
