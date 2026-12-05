@@ -72,7 +72,7 @@
       "id": "W3D.StatelessPqVrfEvm",
       "kind": "synthesis-record",
       "title": "Stateless Input-Bound >= 128-Bit Post-Quantum EVM VRF (advanceSeed Drop-In Gas Ladder)",
-      "statementSummary": "Specifies, proves >= 128-bit uniqueness + pseudorandomness of, and minimizes Glamsterdam revm gas for a stateless input-bound post-quantum EVM VRF (y = PRF(sk, seed) verified against pk = Commit(sk)) eliminating per-operator state and multi-queue ordering freedom (rungs: <= 250k -> <= 100k -> <= 50k gas).",
+      "statementSummary": "Specifies, proves >= 128-bit pseudorandomness of, and minimizes Glamsterdam revm gas for a stateless input-bound PQ EVM VRF (y = PRF(sk, seed), pk = Commit(sk)). StatelessPqVrfSound V H requires an explicit HasCollision H witness (a != b and H a = H b), closing the free-Prop vacuity from pq-evm-blueprints#91, which settled the algebraic Merkle slot-table reduction; credit needs the PRF proof and/or EthLib.Execution.Evm + revm rungs <= 250k -> <= 100k -> <= 50k.",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.stateless_pq_vrf_gas_bound"
