@@ -3,7 +3,7 @@ import {activityMarkup, initiativeIds, collectInitiativeActivity, publishedActiv
 import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
-import {initiativeHeadline,publishInitiativePages,ethpqPage} from './initiative-pages.mjs';
+import {initiativeHeadline,publishInitiativePages,ethpqPage,ethpqAppShell} from './initiative-pages.mjs';
 import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
@@ -272,6 +272,9 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   }
   const credited = creditedRecords(Object.entries(initiativeFeeds ?? {}).flatMap(([track,feed]) => (feed?.rows ?? []).map(row => ({...row,track}))));
   publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited);
+  // ethpq.org's copy of the app page. A local preview loads the site's files from its own server.
+  fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
+  fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {

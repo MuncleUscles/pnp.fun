@@ -801,3 +801,15 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .theme-ethpq .initiative-leaders li a { font-weight: 600; }
 .theme-ethpq .initiative-leaders li strong { font: 600 1.25rem/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
 .theme-ethpq .initiative-leaders .result-byline { margin-top: .5rem; }
+
+/* How it works names its host: GenLayer's own mark, one line on what it does, and where to read more. */
+.genlayer-band { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: .9rem clamp(1.2rem,3vw,2.2rem); margin: 2.2rem 0 2.6rem; padding: 1.3rem 0; border-block: 1px solid var(--rule); }
+.genlayer-logo { display: block; line-height: 0; }
+.genlayer-logo img { height: 1.9rem; width: auto; }
+.genlayer-band p { margin: 0; max-width: 46rem; color: var(--muted); line-height: 1.55; }
+.genlayer-band ul { grid-column: 2; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem 1.6rem; font-size: .92rem; }
+.genlayer-band ul a { text-underline-offset: .2em; }
+@media (max-width: 640px) {
+  .genlayer-band { grid-template-columns: minmax(0,1fr); }
+  .genlayer-band ul { grid-column: 1; }
+}

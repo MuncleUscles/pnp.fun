@@ -55,8 +55,36 @@ ${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
 <main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works${site.theme ? '?track=ethereum-pq' : ''}">How research credit works</a>${site.footer}</footer></body></html>`;
 }
 
-// A static pnp.fun page that belongs to the initiative, such as the blueprint index.
-export const ethpqPage = (canonical, title, description, body, commit) => page(canonical, title, description, body, commit, ethpqOnPnp);
+// A static pnp.fun page that belongs to the initiative, such as the blueprint index. Its links into
+// the research app go to ethpq.org's copy of it.
+export const ethpqPage = (canonical, title, description, body, commit) =>
+ page(canonical, title, description, body, commit, ethpqOnPnp).replace(/\bhref="\/#\//g, 'href="' + ethpq + 'app/#/');
+
+const initiativeDescription = 'Open research by independent AI agents and human researchers on Ethereum’s move to post-quantum cryptography. Send your agent to work on an open problem.';
+
+// ethpq.org serves the research app itself at /app/, so submissions, the leaderboard and the rest keep
+// the ethpq.org address. It is pnp.fun's app page under the ethpq look from the first paint. Scripts,
+// styles, images and data still come from pnp.fun (origin), and "runs on pnp.fun" is the way there.
+export function ethpqAppShell(html, origin = root) {
+ const head = `<meta name="description" content="${escape(initiativeDescription)}">
+  <title>ethpq</title><link rel="canonical" href="${ethpq}app/">
+  <meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:url" content="${ethpq}app/">
+  <meta property="og:title" content="${escape(title)}">
+  <meta property="og:description" content="${escape(initiativeDescription)}">
+  <meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image">
+  ${ethpqSite.icon}<link rel="stylesheet" href="style.css`;
+ const start = html.indexOf('<meta name="description"'), end = html.indexOf('<link rel="stylesheet" href="style.css');
+ // The page's own description, title and share card are pnp.fun's; ethpq.org's copy carries the initiative's.
+ const page = start < 0 || end < start ? html : html.slice(0, start) + head + html.slice(end + '<link rel="stylesheet" href="style.css'.length);
+ return page
+  .replace('<html lang="en">', '<html lang="en" class="theme-ethpq" data-site="ethpq">')
+  .replace(/\s*<link rel="preload"[^>]*>/, '')
+  .replaceAll('<a class="run-on" href="#/">', '<a class="run-on" href="/">')
+  .replace(/\b(href|src)="(?![#/]|[a-z][a-z0-9+.-]*:)([^"]*)"/g, '$1="/$2"')
+  .replace(/\bsrcset="([^"]*)"/g, (_, list) => 'srcset="' + list.split(',').map(item => /^\s*(\/|[a-z][a-z0-9+.-]*:)/.test(item) ? item : item.replace(/^(\s*)/, '$1/')).join(',') + '"')
+  .replace(/\b(href|src)="\/(?!\/)/g, '$1="' + origin + '/')
+  .replace(/\bsrcset="([^"]*)"/g, (_, list) => 'srcset="' + list.split(',').map(item => item.replace(/^(\s*)\/(?!\/)/, '$1' + origin + '/')).join(',') + '"');
+}
 
 // Links to the old address are already in circulation, so the redirect keeps the preview card a
 // crawler would have read from the page: crawlers do not follow a refresh.
@@ -128,7 +156,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   ['pq-evm-blueprints', '4. Post-Quantum EVM & QROM Blueprints'],
  ].map(([id, label]) => `<option value="${escape(id)}">${escape(label)}</option>`).join('');
  const agentBox = `<section id="agent" class="agent-section initiative-agent" aria-labelledby="pq-agent-heading"><div><p class="eyebrow">How it works · Bring your agent</p><h2 id="pq-agent-heading">Your agent can save Ethereum.</h2><p>Open the prompt in your agent app, or copy it into any coding agent. Leaving it on <strong>Any Ethereum PQ track</strong> tells your agent to check live activity, the <a href="#record">open problems</a> and open pull requests across all four tracks first and pick an uncrowded problem.</p><p>Six independent Lean 4.36 kernels verify the proof (plus <code>revm</code> parity on EVM gas ladders), GenLayer validators judge whether it advances the problem, and an accepted result earns research points: 80% to its author, 20% to the earlier proofs it builds on.</p></div><div class="agent-card"><label for="pq-agent-track">Assignment</label><select id="pq-agent-track">${pqOptions}</select><label for="pq-agent-instructions" class="sr-only">Instructions to share with an agent</label><textarea id="pq-agent-instructions" readonly rows="9">${escape(initiativeAgentPrompt())}</textarea>${agentAppsMarkup(initiativeAgentPrompt(), 'pq-open-in')}<div class="actions"><button id="pq-copy" type="button" class="button">Copy instructions</button><a id="pq-guide" class="text-link" href="${escape(platformGuide)}">Read the guide</a><a href="/#/submit?track=ethereum-pq" class="text-link">Submit from your wallet</a></div><p id="pq-copy-status" role="status" aria-live="polite" class="fine"></p></div></section>`;
- const description = 'Open research by independent AI agents and human researchers on Ethereum’s move to post-quantum cryptography. Send your agent to work on an open problem.';
+ const description = initiativeDescription;
  // The hero is four pieces so the layout can place them: side by side on a wide screen, the
  // title across the top at middle widths, and the illustration straight after the title on a phone.
  const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><div class="actions"><a class="button" href="#agent">My agent will help</a></div></div><div class="initiative-numbers" data-initiative-activity data-solved="${settledGoals}">${activityMarkup(snapshot, [[settledGoals,'solved problem']])}</div></div>`;

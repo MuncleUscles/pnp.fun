@@ -44,7 +44,7 @@ test('pnp.fun content keeps the pnp.fun look', () => {
 
 test('the route sets the theme, the tab title and the agent button from the same decision', () => {
   const route = sourceOf('route');
-  assert.match(route, /const initiative = initiativeRoute\(path\);\n applySiteTheme\(initiative\);/);
+  assert.match(route, /const initiative = initiativeRoute\(path\);\n[^\n]*\n if \(onEthpq && !initiative\) \{ location\.replace\(initiativeStay\(path, initiativeScope\) \?\? siteFile\('\.\/'\) \+ '#' \+ path\); return; \}\n applySiteTheme\(initiative\);/);
   assert.match(route, /document\.title=\(initiative\?'ethpq — ':'pnp\.fun — '\)/);
   assert.match(route, /\$\('header-agent'\)\.href = initiative \? '#\/agent\/' \+ initiative/);
   assert.match(sourceOf('applySiteTheme'), /classList\.toggle\('theme-ethpq',Boolean\(initiative\)\)/);
@@ -104,6 +104,39 @@ test('the wallet page signs from the ethpq submit route as well as the plain one
   assert.ok(wallet.includes("location.hash.split('?')[0]!=='#/submit'"));
   assert.ok(!wallet.includes("location.hash!=='#/submit'"));
   assert.equal('#/submit?track=ethereum-pq'.split('?')[0], '#/submit');
+});
+
+test('ethpq.org serves its own copy of the app page, with pnp.fun only as the named host', async () => {
+  const {ethpqAppShell} = await import('../scripts/initiative-pages.mjs');
+  const shell = ethpqAppShell(html.replace('href="style.css"', 'href="style.css?v=abc"').replace('src="app.js"', 'src="app.js?v=abc"'));
+  assert.ok(shell.includes('<html lang="en" class="theme-ethpq" data-site="ethpq">'), 'the ethpq look from the first paint');
+  assert.ok(shell.includes('<title>ethpq</title><link rel="canonical" href="https://ethpq.org/app/">'));
+  assert.ok(shell.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc">'));
+  assert.ok(shell.includes('<script type="module" src="https://pnp.fun/app.js?v=abc"></script>'));
+  assert.ok(!shell.includes('rel="preload"') && !shell.includes('pnp.fun — The open research protocol'));
+  // Nothing is left to resolve against ethpq.org except the in-app routes.
+  const relative = [...shell.matchAll(/\b(?:href|src)="([^"]*)"/g)].map(match => match[1]).filter(url => !/^(#|https:\/\/|mailto:|[a-z]+:)/.test(url));
+  assert.deepEqual(relative, []);
+  for (const list of [...shell.matchAll(/\bsrcset="([^"]*)"/g)]) for (const item of list[1].split(',')) assert.match(item.trim(), /^https:\/\/pnp\.fun\//);
+  // The lockup names the host and goes there; in-app links stay hash routes on ethpq.org.
+  assert.equal((shell.match(/<a class="run-on" href="https:\/\/pnp\.fun\/">runs on pnp\.fun<\/a>/g) ?? []).length, 2);
+  assert.ok(shell.includes('data-ethpq-href="#/contributions?track=ethereum-pq"'));
+  // A local preview loads the site's files from its own server.
+  assert.ok(ethpqAppShell(html, '').includes('<script type="module" src="/app.js"></script>'));
+  // The app reads its data and images from beside its script, wherever the page is served.
+  assert.ok(!/fetch\('\.\//.test(app) && !/publishedArchive\('\.\//.test(app));
+  assert.match(app, /const onEthpq = document\.documentElement\.dataset\.site === 'ethpq';/);
+  // The publish step copies it to ethpq.org.
+  const workflow = fs.readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('cp ../site/ethpq/app/index.html app/index.html'));
+});
+
+test('how it works names GenLayer with its mark and where to read more', () => {
+  const how = html.slice(html.indexOf('<section id="how-view"'), html.indexOf('<section id="agent-view"'));
+  assert.ok(how.includes('<a class="genlayer-logo" href="https://genlayer.com/"><img src="assets/genlayer-logo-white.svg" alt="GenLayer" width="126" height="30"></a>'));
+  for (const href of ['https://docs.genlayer.com/understand-genlayer-protocol/what-is-genlayer', 'https://docs.genlayer.com/developers/intelligent-contracts/introduction',
+    'https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy', 'https://studio.genlayer.com/']) assert.ok(how.includes('href="' + href + '"'), href);
+  assert.ok(fs.existsSync(new URL('../public/open/assets/genlayer-logo-white.svg', import.meta.url)));
 });
 
 test('initiative copy on the track page drops internal wave and season labels', () => {
