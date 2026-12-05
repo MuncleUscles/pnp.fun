@@ -16,7 +16,9 @@ function responseLimit(bytes){
 export function serializeEvidenceFile(file,data){
   requireEvidence(typeof file==='string'&&FILE.test(file),'invalid evidence path');
   requireEvidence(data!==null&&typeof data==='object'&&!Array.isArray(data),'JSON object required');
-  const compact=Buffer.from(JSON.stringify(data)+'\n');
+  const json=JSON.stringify(data);
+  requireEvidence(!/glk_[A-Za-z0-9._~-]{8,200}/.test(json),'Studio API key must not appear in evidence');
+  const compact=Buffer.from(json+'\n');
   requireEvidence(compact.length<=MAX_EVIDENCE_BYTES,'compact JSON exceeds 8 MiB');
   if(file==='index.json'){
     const formatted=Buffer.from(JSON.stringify(data,null,2)+'\n');

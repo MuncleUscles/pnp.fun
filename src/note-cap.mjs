@@ -8,7 +8,7 @@ export const NOTE_ACCOUNT_LIMIT=1;
 export const NOTE_POINT_CAP=75;
 export const RELATED_CONTRIBUTION_LIMIT=16; // research_v5.py register() ceiling
 export const SAME_AUTHOR_RELATED_LIMIT=10;
-export const CREDITED_INDEX_SCAN_LIMIT=20;
+export const CREDITED_INDEX_SCAN_LIMIT=12; // research_v5.py already loads credited_order[-50:] on chain
 export const NOTE_LIMIT_WARNING='Research notes are limited to at most 1 credited note per GitHub account per track (75-point cap). Formal 6-kernel Lean proofs are strongly preferred.';
 export const noteAccountLimitMessage=priorNoteId=>
  `Each GitHub account is limited to at most 1 credited non-formal research note per track (already credited in ${priorNoteId}); submit a 6-kernel-verified formal Lean 4.36 proof instead.`;
@@ -39,12 +39,15 @@ export function relatedRecordFromNative(id,record){
   claim:String(field(e,'claim')||''),research_direction:String(field(e,'research_direction')||'')};
 }
 
-// Index entries are newest-first. Scan the most recent credited entries plus
-// every credited research note (bounded by the note cap itself).
-export function creditedIndexIds(entries,{inScope=()=>true,limit=CREDITED_INDEX_SCAN_LIMIT}={}){
+// Index entries are newest-first. Scan the most recent credited entries. A
+// research-note submission (or an unspecified kind) also scans every credited
+// research note so the per-account note cap cannot be bypassed; a formal
+// submission needs only the recent window for related context.
+export function creditedIndexIds(entries,{inScope=()=>true,limit=CREDITED_INDEX_SCAN_LIMIT,evidenceKind}={}){
  const credited=(Array.isArray(entries)?entries:[]).filter(entry=>entry&&entry.status==='credited'&&validContributionId(entry.id)&&inScope(entry));
+ const includeAllNotes=evidenceKind===undefined||evidenceKind==='research-note';
  const ids=[];
- for(const entry of [...credited.slice(0,limit),...credited.filter(entry=>entry.evidenceKind==='research-note')])
+ for(const entry of [...credited.slice(0,limit),...(includeAllNotes?credited.filter(entry=>entry.evidenceKind==='research-note'):[])])
   if(!ids.includes(entry.id))ids.push(entry.id);
  return ids;
 }

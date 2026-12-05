@@ -6,6 +6,8 @@ import path from 'node:path';
 import {studioEndpoint} from '../github/runtime.mjs';
 import {studioReadInterval, withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import {assertNoStudioKey} from '../scripts/build-open-site.mjs';
+import {serializeEvidenceFile} from '../github/evidence-file.mjs';
+import {recordOpenFailure, redactStudioSecrets, safeError} from '../github/open-worker.mjs';
 
 const key = 'glk_' + 'test0123456789abcdef';
 
@@ -58,5 +60,36 @@ test('only the build step receives the key, and no published script asks for it 
   for (const file of fs.readdirSync('public/open').filter(name => name.endsWith('.mjs'))) {
     const source = fs.readFileSync(path.join('public/open', file), 'utf8');
     assert.doesNotMatch(source, /studioEndpoint|github\/runtime\.mjs|glk_/, file);
+  }
+});
+
+test('evidence that contains a Studio API key is refused before it reaches the public branch, without repeating the key', () => {
+  assert.equal(serializeEvidenceFile('index.json', {ok: true}).toString(), '{\n  "ok": true\n}\n');
+  for (const data of [{error: 'POST https://studio.genlayer.com/api/' + key + ' failed'}, {nested: {list: [key]}}]) {
+    assert.throws(() => serializeEvidenceFile('index.json', data),
+      error => /Studio API key must not appear in evidence/.test(error.message) && !error.message.includes(key));
+  }
+  // A short or bare prefix is not a key and is still published.
+  assert.doesNotThrow(() => serializeEvidenceFile('index.json', {note: 'glk_ prefix and glk_short'}));
+});
+
+test('worker errors and saved failures never carry a Studio API key', async () => {
+  const url = 'https://studio.genlayer.com/api/' + key;
+  const message = 'HTTP request failed. URL: ' + url + ' Status: 429';
+  assert.equal(redactStudioSecrets(message), 'HTTP request failed. URL: https://studio.genlayer.com/api/[redacted] Status: 429');
+  assert.equal(safeError(Error(message)), redactStudioSecrets(message));
+  // The configured key is stripped even if it did not match the token shape.
+  const previous = process.env.STUDIO_API_KEY;
+  process.env.STUDIO_API_KEY = ' custom-secret-value \n';
+  try { assert.equal(redactStudioSecrets('saw custom-secret-value here'), 'saw [redacted] here'); }
+  finally { if (previous === undefined) delete process.env.STUDIO_API_KEY; else process.env.STUDIO_API_KEY = previous; }
+
+  for (const args of [{error: Error(message)}, {error: Error('processing stopped'), failure: message}]) {
+    const report = {id: 'pr-1', attestation: {}, transactions: {}}, checks = [];
+    let saved;
+    await recordOpenFailure({report, ...args, save: async () => { saved = JSON.stringify(report); }, check: async (...check) => checks.push(check)});
+    assert(!report.error.includes(key) && report.error.includes('[redacted]'));
+    assert(!saved.includes(key));
+    assert(checks.length > 0 && !JSON.stringify(checks).includes(key));
   }
 });

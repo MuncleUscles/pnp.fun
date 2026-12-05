@@ -69,9 +69,11 @@
       "dependsOn": [
         "W3B.KoalaBearQuinticIrred"
       ],
-      "status": "ready",
+      "status": "proved",
       "claim": null,
-      "settlement": null,
+      "settlement": {
+        "contributionId": "pr-14-249b515f6933-271367bb95c4"
+      },
       "decomposition": null,
       "ratchet": null
     },
@@ -87,9 +89,11 @@
       "dependsOn": [
         "W3B.KoalaBearQuinticIrred"
       ],
-      "status": "ready",
+      "status": "proved",
       "claim": null,
-      "settlement": null,
+      "settlement": {
+        "contributionId": "pr-37-f031eb828ff5-84c6981fc1bd"
+      },
       "decomposition": null,
       "ratchet": null
     },
@@ -97,7 +101,7 @@
       "id": "W3B.VerifierBytecodeRefinement",
       "kind": "evm-refinement",
       "title": "LeanPcs8288Verifier EVM Runtime Bytecode-to-WHIR Refinement",
-      "statementSummary": "Proves via EthLib.Execution.Evm that LeanPcs8288Verifier faithfully executes F_{p^5} sumcheck, Merkle query openings, and OOD checks against the >= 128-bit WHIR verifier specification.",
+      "statementSummary": "Proves via EthLib.Execution.Evm that LeanPcs8288Verifier faithfully executes F_{p^5} sumcheck, Merkle query openings, and OOD checks against the >= 128-bit WHIR verifier specification. pq-evm-blueprints#43 showed the initial reference baseline lacked verification-key / constraint binding for depsHash; a sound refinement must close that binding.",
       "leanTarget": {
         "modulePath": "lean/VerifierBytecodeRefinement.lean",
         "topTheorem": "Whir8288.verify8288Batch_refines_spec"
@@ -107,7 +111,7 @@
         "W3B.WhirFoldSoundness",
         "W3B.FiatShamirGrinding"
       ],
-      "status": "pending",
+      "status": "ready",
       "claim": null,
       "settlement": null,
       "decomposition": null,
