@@ -118,14 +118,14 @@
         "keccak24RoundUpperRef": "MuncleUscles/keccak-proving#10",
         "keccakTwoRoundLowerGates": 1614,
         "keccakTwoRoundLowerRef": "MuncleUscles/keccak-proving#69",
-        "keccak24RoundLowerGates": 1601,
-        "keccak24RoundLowerRef": "MuncleUscles/keccak-proving#19",
+        "keccak24RoundLowerGates": 1606,
+        "keccak24RoundLowerRef": "MuncleUscles/keccak-proving#44",
         "polyRmfe16OptimalWidth": 24,
         "polyRmfe16Ref": "MuncleUscles/keccak-proving#24",
         "polyRmfe32CurrentUpperWidth": 52,
         "polyRmfe32UpperRef": "MuncleUscles/keccak-proving#34",
-        "polyRmfe32CurrentLowerWidth": 50,
-        "polyRmfe32LowerRef": "MuncleUscles/keccak-proving#35"
+        "polyRmfe32CurrentLowerWidth": 51,
+        "polyRmfe32LowerRef": "MuncleUscles/keccak-proving#49"
       },
       "subPools": [
         {
@@ -143,12 +143,12 @@
         },
         {
           "id": "I-B",
-          "title": "Multi-Round (>= 3 Rounds & 24-Round) Super-1,602 AND Lower-Bound Ladder",
+          "title": "Multi-Round (>= 3 Rounds & 24-Round) Super-1,606 AND Lower-Bound Ladder",
           "payoutModel": "discrete-rung-ladder",
           "allocationUsd": 30000,
           "metric": "and_gates_lower_bound",
           "direction": "maximize",
-          "baselineValue": 1602,
+          "baselineValue": 1606,
           "antiCheeseNote": "Must introduce genuine algebraic rank, degree, or linear-invariance techniques; mechanical finite-subspace enlargement earns 0.",
           "rungs": [
             { "thresholdGates": 1650, "payoutUsd": 6000 },
@@ -159,11 +159,11 @@
         },
         {
           "id": "I-C",
-          "title": "Exact Optimal Width d*(32) in {50, 51, 52} for 32-Channel Binary Polynomial RMFE (leanVM#721)",
+          "title": "Exact Optimal Width d*(32) in {51, 52} for 32-Channel Binary Polynomial RMFE (leanVM#721)",
           "payoutModel": "bounded-interval-closure",
           "allocationUsd": 15000,
           "metric": "poly_rmfe_32_width_gap",
-          "currentLowerWidth": 50,
+          "currentLowerWidth": 51,
           "currentUpperWidth": 52,
           "minStepDelta": 1
         },
@@ -304,7 +304,8 @@
         "pr132Ref": "MuncleUscles/post-quantum-signatures#132",
         "pr134TupleQs16": {"sigBytes": 2920, "verifierHashes": 369, "eip7623Gas": 154499, "signingHashes": 9352009, "qs": ["2^16"], "variant": "PORS+FP"},
         "pr134TupleQs20": {"sigBytes": 3096, "verifierHashes": 384, "eip7623Gas": 160228, "signingHashes": 9470293, "qs": ["2^20"], "variant": "PORS+FP"},
-        "pr135GasSweepTargets": {"qs16": {"eip7623Gas": 136356, "sigBytes": 3364, "verifierHashes": 239}, "qs20": {"eip7623Gas": 155364, "sigBytes": 3848}, "status": "open to formally certify and lower-bound"}
+        "pr135GasSweepTargets": {"qs16": {"eip7623Gas": 136356, "sigBytes": 3364, "verifierHashes": 239}, "qs20": {"eip7623Gas": 155364, "sigBytes": 3848}, "status": "open to formally certify and lower-bound"},
+        "pr137AllRadixFloors": {"qs16": {"sigBytes": 2792, "verifierHashes": 449, "eip7623Gas": 167987, "signingHashes": 9698479, "radix": 24, "variant": "PORS+FP"}, "qs20": {"sigBytes": 3000, "verifierHashes": 450, "eip7623Gas": 171509, "signingHashes": 9903881, "radix": 22, "variant": "PORS+FP"}, "ref": "MuncleUscles/post-quantum-signatures#137"}
       },
       "subPools": [
         {
@@ -334,7 +335,7 @@
         {
           "id": "III-C",
           "featured": true,
-          "title": "Featured: Exact Proven SPHINCS- EIP-7623 Gas Floor G* and Signature-Size Floor N* at q_s = 2^16 and 2^20 (5-Tuple Witness + Impossibility Below Each Floor over Full Study Space d >= 1, ethresear.ch/t/25165)",
+          "title": "Featured: Exact Proven SPHINCS- EIP-7623 Gas Floor G* and Power-of-Two / Pure FORS+C Byte Floors at q_s = 2^16 and 2^20 (Following PR #137's 2,792 / 3,000 B All-Radix PORS+FP Floors, ethresear.ch/t/25165)",
           "payoutModel": "pareto-frontier-or-impossibility-floor",
           "allocationUsd": 40000,
           "metric": "sig_bytes",

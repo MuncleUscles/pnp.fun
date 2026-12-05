@@ -31,9 +31,11 @@
         "topTheorem": "PeerDasLeanDaSpecs.keccakColumn_spec_sound"
       },
       "dependsOn": [],
-      "status": "ready",
+      "status": "proved",
       "claim": null,
-      "settlement": null,
+      "settlement": {
+        "contributionId": "pr-13-d9068cdb5bbc-fc16fb69f66f"
+      },
       "decomposition": null,
       "ratchet": null
     },
@@ -49,7 +51,7 @@
       "dependsOn": [
         "DAS.KeccakColumnSpec"
       ],
-      "status": "pending",
+      "status": "ready",
       "claim": null,
       "settlement": null,
       "decomposition": null,

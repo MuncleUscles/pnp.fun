@@ -21,6 +21,7 @@ import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
 import {clientFor,read,clean,sleep,FinalizedExecutionError} from './runtime.mjs';
+import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
 
@@ -28,8 +29,13 @@ export {selectRelatedContributions};
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const terminal=new Set(['invalid','expired']);
-const secrets=()=>[process.env.GITHUB_TOKEN,process.env.VERIFIER_SIGNING_KEY,process.env.EXECUTOR_SIGNING_KEY].filter(Boolean);
-const safeError=error=>secrets().reduce((text,key)=>text.split(key).join('[redacted]'),String(error.message));
+const secrets=()=>[process.env.GITHUB_TOKEN,process.env.VERIFIER_SIGNING_KEY,process.env.EXECUTOR_SIGNING_KEY,process.env.STUDIO_API_KEY?.trim()].filter(Boolean);
+// A Studio transport error can echo the keyed RPC address. Strip configured
+// secrets and any Studio API key token before text reaches logs, PR comments,
+// check runs or the public evidence branch.
+export const redactStudioSecrets=value=>secrets().reduce((text,key)=>text.split(key).join('[redacted]'),String(value))
+ .replace(/glk_[A-Za-z0-9._~-]{8,200}/g,'[redacted]');
+export const safeError=error=>redactStudioSecrets(error?.message);
 
 export async function authorizeWalletWork({intake,candidate,report,requestedRetry}){
  const {claim,commentId}=candidate;
@@ -54,7 +60,7 @@ export function blockedOpenConsensus(error,failure=String(error.message)){
 // per-account research-note cap before registration and choose the bounded
 // related_contributions the GenLayer jury will see as prior context.
 export async function prepareOpenPriorContext({attestation,candidate,authorId,deployment,entries,native,skipError=()=>false}){
- const records=await loadCreditedRecords({ids:creditedIndexIds(entries,{inScope:openTrackScope(deployment)}),
+ const records=await loadCreditedRecords({ids:creditedIndexIds(entries,{inScope:openTrackScope(deployment),evidenceKind:attestation?.evidence?.evidence_kind}),
   readRecord:id=>native('get',[id]),skipError});
  assertNoteAllowance({evidenceKind:attestation?.evidence?.evidence_kind,authorId,records});
  const s=attestation?.evidence?.submission||{};
@@ -213,6 +219,7 @@ export function openClaimFailureOutcome(report,error){
 }
 
 export async function recordOpenFailure({report,error,failure=String(error.message),save,check,finalizedCheck}){
+ failure=redactStudioSecrets(failure);
  const {status,registrationRejection}=openClaimFailureOutcome(report,error);
  report.status=status;
  if(registrationRejection){
@@ -542,13 +549,16 @@ async function main(){
  if(!verifierKey||!executorKey||createAccount(verifierKey).address.toLowerCase()!==d.verifier.toLowerCase()||
   createAccount(executorKey).address.toLowerCase()!==d.executor.toLowerCase())throw Error('Wrong enrolled operator');
  const verifier=clientFor(verifierKey),executor=clientFor(executorKey);
- const native=(method,args)=>read(executor,d.contract,method,args);
+ // Pace every contract read (keyed: 100 ms, anonymous: 3 s, with -32029 retry);
+ // verifier and executor write signing stay on the unwrapped clients.
+ const reader=withStudioBatchPacing(executor);
+ const native=(method,args)=>read(reader,d.contract,method,args);
 
  const requestedRetry=process.env.REVIEW_RETRY_HASH||undefined;
  if(requestedRetry&&!/^0x[a-f0-9]{64}$/.test(requestedRetry))throw Error('Invalid retry transaction hash');
  // Recheck at the signing boundary, including manually dispatched runs.
- const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem),candidate,report,requestedRetry,
-  newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,executor)});
+ const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem,reader),candidate,report,requestedRetry,
+  newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,reader)});
  async function tx(stage,client,method,args,recoverOnly=false){
   async function publishReview(){
    const hash=report.transactions[stage]?.hash;

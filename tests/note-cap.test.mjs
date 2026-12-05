@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {privateKeyToAccount} from 'viem/accounts';
 import {selectRelatedContributions as workerSelect} from '../github/open-worker.mjs';
-import {creditedIndexIds,findCreditedNote,relatedRecordFromNative,selectRelatedContributions,noteAccountLimitMessage,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
+import {CREDITED_INDEX_SCAN_LIMIT,creditedIndexIds,findCreditedNote,relatedRecordFromNative,selectRelatedContributions,noteAccountLimitMessage,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
 import {assertPreflightNoteAllowance,formatPreflightComment} from '../github/open-preflight.mjs';
 import {formatOpenTrackingComment} from '../github/open-worker.mjs';
 import {prepareWalletSubmission} from '../public/open/wallet-submission.mjs';
@@ -63,6 +63,24 @@ test('native records are normalised and the note lookup only counts credited not
  assert.equal(ids.length,41);
  assert.equal(ids.at(-1),id(45));
  assert(!ids.includes(id(99)));
+});
+
+test('formal submissions scan only the recent credited window; research notes still scan every older note',()=>{
+ assert.equal(CREDITED_INDEX_SCAN_LIMIT,12);
+ // Newest-first: 30 credited records, every fifth one an older research note.
+ const entries=Array.from({length:30},(_,i)=>({id:id(i+1),status:'credited',evidenceKind:i%5===4?'research-note':'formal'}));
+ const recent=entries.slice(0,12).map(e=>e.id);
+ const olderNotes=entries.slice(12).filter(e=>e.evidenceKind==='research-note').map(e=>e.id);
+ assert.deepEqual(olderNotes,[id(15),id(20),id(25),id(30)]);
+ const formal=creditedIndexIds(entries,{evidenceKind:'formal'});
+ assert.deepEqual(formal,recent);
+ assert(formal.length<=CREDITED_INDEX_SCAN_LIMIT);
+ for(const note of olderNotes)assert(!formal.includes(note));
+ const note=creditedIndexIds(entries,{evidenceKind:'research-note'});
+ assert.deepEqual(note,[...recent,...olderNotes]);
+ // An unspecified kind keeps the conservative behaviour (all notes scanned).
+ assert.deepEqual(creditedIndexIds(entries),note);
+ assert.deepEqual(creditedIndexIds(entries,{evidenceKind:'research-note',limit:0}),entries.filter(e=>e.evidenceKind==='research-note').map(e=>e.id));
 });
 
 const deployment={repository:'Owner/problem',chainId:61999,contract:'0x'+'9'.repeat(40),predecessor:{address:'0x'+'8'.repeat(40)}};
