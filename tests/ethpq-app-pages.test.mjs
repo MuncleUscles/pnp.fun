@@ -44,7 +44,7 @@ test('pnp.fun content keeps the pnp.fun look', () => {
 
 test('the route sets the theme, the tab title and the agent button from the same decision', () => {
   const route = sourceOf('route');
-  assert.match(route, /const initiative = initiativeRoute\(path\);\n[^\n]*\n if \(onEthpq && !initiative\) \{ location\.replace\(initiativeStay\(path, initiativeScope\) \?\? siteFile\('\.\/'\) \+ '#' \+ path\); return; \}\n applySiteTheme\(initiative\);/);
+  assert.match(route, /const initiative = initiativeRoute\(path\);\n[^\n]*\n if \(onEthpq && !initiative\) \{ location\.replace\(initiativeStay\(path, initiativeScope\) \?\? siteFile\('\.\/'\) \+ '#' \+ path\); return; \}\n[^\n]*\n if \(!onEthpq && initiative\) \{ location\.replace\(ethpqApp \+ '#' \+ path\); return; \}\n applySiteTheme\(initiative\);/);
   assert.match(route, /document\.title=\(initiative\?'ethpq — ':'pnp\.fun — '\)/);
   assert.match(route, /\$\('header-agent'\)\.href = initiative \? '#\/agent\/' \+ initiative/);
   assert.match(sourceOf('applySiteTheme'), /classList\.toggle\('theme-ethpq',Boolean\(initiative\)\)/);
@@ -129,6 +129,19 @@ test('ethpq.org serves its own copy of the app page, with pnp.fun only as the na
   // The publish step copies it to ethpq.org.
   const workflow = fs.readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
   assert.ok(workflow.includes('cp ../site/ethpq/app/index.html app/index.html'));
+});
+
+test('off ethpq.org an initiative page goes to ethpq.org, by redirect and from the link itself', () => {
+  // ethpq.org's app is one address: pnp.fun names it in full, a preview finds the copy its build wrote.
+  assert.match(app, /const ethpqHome = onEthpq \? [^\n]* : location\.hostname === 'pnp\.fun' \? 'https:\/\/ethpq\.org\/' : new URL\('ethpq\/', document\.baseURI\)\.pathname;/);
+  assert.match(app, /const ethpqApp = ethpqHome \+ 'app\/';/);
+  // The two redirects ask the same question of the same route, so a page has one home and they cannot loop.
+  const redirects = [...sourceOf('route').matchAll(/if \((!?)onEthpq && (!?)initiative\) \{ location\.replace/g)].map(match => [match[1], match[2]]);
+  assert.deepEqual(redirects, [['', '!'], ['!', '']]);
+  // A link into the initiative is sent there as it is used, so a new tab opens on ethpq.org at once.
+  assert.match(app, /const stays=onEthpq\?initiative&&initiativeStay\(leaves\.slice\(1\),initiative\):initiativeRoute\(leaves\.slice\(1\)\)!==null&&ethpqApp\+leaves;/);
+  // The submit page without a track stays on pnp.fun, as does everything about pnp.fun's own tracks.
+  for (const path of ['/submit', '/contributions', '/leaderboard', '/problems/p-vs-np', '/agent/yang-mills', '/appeals/0xabc']) assert.equal(initiativeRoute(path), null, path);
 });
 
 test('how it works names GenLayer with its mark and where to read more', () => {
