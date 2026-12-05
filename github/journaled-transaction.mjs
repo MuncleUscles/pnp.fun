@@ -9,6 +9,12 @@ const ADDRESS = /^0x[0-9a-f]{40}$/i;
 const HASH = /^0x[0-9a-f]{64}$/i;
 const activeJournals = new WeakMap();
 const KNOWN_MATCH = new Set(['STUDIO_MATCH_UNFINALIZED', 'STUDIO_MATCH_UNAVAILABLE', 'STUDIO_MATCH_INVALID']);
+export const UNBROADCAST_GRACE_MS = 120_000;
+
+function validNonceCount(value) {
+  const count = typeof value === 'bigint' ? Number(value) : typeof value === 'number' ? value : NaN;
+  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+}
 
 function expectedSender(address, intent) {
   return typeof address === 'string' && address.toLowerCase() === intent.sender;
@@ -24,13 +30,14 @@ function sameIntent(saved, expected) {
 // An intent-only stage protects an uncertain broadcast even while Studio history lags.
 export async function journaledTransaction({
   client, address, sender, method, args, independent = false, transactions, stage, save, recoverOnly = false,
+  staleIntentAt, now = Date.now,
 }) {
   if (typeof address !== 'string' || !ADDRESS.test(address) ||
       typeof sender !== 'string' || !ADDRESS.test(sender) ||
       typeof method !== 'string' || !method || !Array.isArray(args) ||
       typeof independent !== 'boolean' || typeof recoverOnly !== 'boolean' ||
       !transactions || typeof transactions !== 'object' || Array.isArray(transactions) ||
-      typeof stage !== 'string' || !stage || typeof save !== 'function') {
+      typeof stage !== 'string' || !stage || typeof save !== 'function' || typeof now !== 'function') {
     throw Error('An exact transaction and persistent journal stage are required');
   }
 
@@ -96,7 +103,7 @@ export async function journaledTransaction({
           remember({ hash: error.hash });
           await save();
         } else if (!entry && error.code === 'AMBIGUOUS_STUDIO_HISTORY') {
-          remember({});
+          remember({ ambiguousHistory: true });
           await save();
         }
         throw error;
@@ -107,20 +114,60 @@ export async function journaledTransaction({
         await save();
         return entry;
       }
-      if (entry) throw Error(`Ambiguous broadcast for journal stage ${stage}. No matching call is visible yet.`);
-      if (recoverOnly) throw Error(`No existing call found for recovery-only journal stage ${stage}`);
+      if (entry) {
+        const recordedNonce = Number.isSafeInteger(entry.nonce) && entry.nonce >= 0 ? entry.nonce : null;
+        const recordedAt = Date.parse(entry.signedAt ?? staleIntentAt ?? '');
+        const ageConfirmed = Number.isFinite(recordedAt) && now() - recordedAt >= UNBROADCAST_GRACE_MS;
+        let droppedConfirmed = false;
+        if (!entry.transportFailure && !entry.ambiguousHistory &&
+            typeof client?.getTransactionCount === 'function' && (recordedNonce !== null || ageConfirmed)) {
+          const [latestRaw, pendingRaw] = await Promise.all([
+            client.getTransactionCount({ address: sender, blockTag: 'latest' }),
+            client.getTransactionCount({ address: sender, blockTag: 'pending' }),
+          ]);
+          const latestCount = validNonceCount(latestRaw);
+          const pendingCount = validNonceCount(pendingRaw);
+          const nonceConsumed = recordedNonce !== null && latestCount !== null && latestCount > recordedNonce;
+          const nonceSettled = latestCount !== null && latestCount === pendingCount &&
+            (recordedNonce === null || latestCount >= recordedNonce);
+          if (nonceSettled && (nonceConsumed || ageConfirmed)) {
+            const rechecked = await recoverReceipt(client, expected);
+            if (rechecked) {
+              remember({ hash: rechecked.hash, receipt: clean(rechecked.receipt) });
+              await save();
+              return entry;
+            }
+            droppedConfirmed = true;
+          }
+        }
+        if (!droppedConfirmed) {
+          throw Error(`Ambiguous broadcast for journal stage ${stage}. No matching call is visible yet.`);
+        }
+        delete transactions[stage];
+        entry = undefined;
+        await save();
+      }
+      if (recoverOnly) {
+        throw Object.assign(Error(`No existing call found for recovery-only journal stage ${stage}`), {
+          code: 'RECOVERY_STAGE_MISSING',
+        });
+      }
       const account = typeof client.account === 'string' ? client.account : client.account?.address;
       if (!expectedSender(account, intent)) throw Error(`Journal stage ${stage} signing client has an unexpected sender`);
 
-      async function saveBeforeSigning() {
+      async function saveBeforeSigning(meta = {}) {
         if (entry) throw Error(`Journal stage ${stage} already has a signing intent`);
-        remember({});
+        const fields = {};
+        if (typeof meta?.signedAt === 'string' && Number.isFinite(Date.parse(meta.signedAt))) fields.signedAt = meta.signedAt;
+        if (Number.isSafeInteger(meta?.nonce) && meta.nonce >= 0) fields.nonce = meta.nonce;
+        remember(fields);
         try {
           await save();
         } catch (saveError) {
           // A partial save can leave a durable intent. Roll back only while this
           // attempt is known to be unsigned.
           delete transactions[stage];
+          entry = undefined;
           try { await save(); } catch { /* A surviving intent requires reconciliation. */ }
           throw saveError;
         }

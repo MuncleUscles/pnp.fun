@@ -263,7 +263,8 @@ export async function recoverStaleOpenRegistration({github,candidate,deployment,
  if(candidate.recoveryOnly!==true)throw Error('Cleanup-only saved claim required');
  // These callbacks verify the exact native receipt and evidence digest; no
  // archive status is sufficient to grant cancellation authority.
- await confirmRegistration();
+ const confirmed=await confirmRegistration();
+ if(confirmed===null)return {status:'unregistered'};
  const record=await readRecord();
  if(!['submitted','provisional','challenged','approved','expired'].includes(record.status))
   throw Error('Cleanup cannot alter credited or rejected native work');
@@ -470,6 +471,7 @@ async function main(){
  }
  const reportPath=`reports/${id}.json`;
  const savedReport=(await getFile(reportPath))?.data;
+ const priorUpdatedAt=savedReport?.updatedAt;
  const report=savedReport||{
   id,mode:'live-github-studio',contract:d.contract,chainId:d.chainId,repository:d.repository,pr:claim.pr,
   head:claim.head,base:claim.base,claim:envelope,commentId,commentCreatedAt:createdAt,transactions:{},
@@ -548,7 +550,7 @@ async function main(){
   const result=await transact({
    client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
    independent:['adjudicate','review_impact'].includes(method),recoverOnly,transactions:report.transactions,stage,save:saveTransaction,
-   retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,
+   retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
   });
   return result.hash;
  }
@@ -573,12 +575,20 @@ async function main(){
   await save();
   return record;
  }
+ async function confirmRecoveredRegistration(){
+  try{return await tx('register',verifier,'register',[report.evidenceJSON],true);}
+  catch(error){
+   if(error?.code==='RECOVERY_STAGE_MISSING'&&!Object.hasOwn(report.transactions,'register'))return null;
+   throw error;
+  }
+ }
  async function expireIfStale(current){
   const expired=await expireStaleUnmergedClaim({
    pr:current,claim,branchHead:branch=>github.branchHead(branch),
    registered:Object.hasOwn(report.transactions,'register'),expirationStarted:Object.hasOwn(report.transactions,'expire'),
-   confirmRegistration:()=>tx('register',verifier,'register',[report.evidenceJSON],true),
-   readRecord:recordState,release:reason=>tx('expire',executor,'release_unmerged',[id,reason]),
+   confirmRegistration:confirmRecoveredRegistration,
+   readRecord:async()=>Object.hasOwn(report.transactions,'register')?recordState():{status:'unregistered'},
+   release:reason=>tx('expire',executor,'release_unmerged',[id,reason]),
   });
   if(expired&&expireUnregisteredOpenReport(report))await save();
   return expired;
@@ -605,9 +615,17 @@ async function main(){
    // Recovery is deliberately narrower than processing an intact author comment.
    // The saved journal is only a hint; a fresh exact successful native receipt
    // and evidence-bound native record are required before releasing a slot.
-   await recoverStaleOpenRegistration({github,candidate,deployment:d,authorId:attestation.evidence.github_author_id,
-    confirmRegistration:()=>tx('register',verifier,'register',[report.evidenceJSON],true),
+   const recoveredOutcome=await recoverStaleOpenRegistration({github,candidate,deployment:d,authorId:attestation.evidence.github_author_id,
+    confirmRegistration:confirmRecoveredRegistration,
     readRecord:recordState,expire:expireIfStale});
+   if(recoveredOutcome?.status==='unregistered'){
+    if(!invalidateUnregisteredOpenReport(report))throw Error('Registration journal reappeared during unbroadcast recovery');
+    report.recovery='Original signed comment became unavailable after an unbroadcast registration intent was confirmed absent from Studio.';
+    delete report.error;delete report.blockedConsensus;
+    await save();
+    await check('open-mathematics/finalized','failure','Unregistered claim invalidated',report.recovery,id);
+    return;
+   }
    report.completedAt=new Date().toISOString();
    report.recovery='Expired stale unmerged work from its exact saved signed evidence after the original comment became unavailable.';
    delete report.error;delete report.blockedConsensus;
