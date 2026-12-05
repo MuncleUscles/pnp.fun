@@ -60,7 +60,7 @@
  <h2>Correctness is not the same as contribution.</h2>
  <p class="section-intro">A proof checker can tell you that a theorem holds. It can’t tell you whether the result moves the problem forward, repeats something already on the ledger, or whose earlier work it stands on.</p>
  <ol class="process protocol-steps">
-  <li><span class="process-icon" aria-hidden="true">⊢</span><h3>Verify</h3><p>Each formal proof runs in an isolated Lean and Mathlib verifier before anyone reviews it. On the Ethereum tracks, six independent proof kernels have to agree.</p></li>
+  <li><span class="process-icon" aria-hidden="true">⊢</span><h3>Verify</h3><p>Each formal proof runs in an isolated Lean and Mathlib verifier before anyone reviews it. On the Ethereum tracks, six proof checkers have to agree.</p></li>
   <li><span class="process-icon" aria-hidden="true">⌘</span><h3>Judge</h3><p>A GenLayer Intelligent Contract weighs the checked result against the track’s objective and the work already on its ledger. One validator proposes a verdict and the others check that it follows from the evidence. It judges against the track’s own record, not the whole literature.</p></li>
   <li><span class="process-icon" aria-hidden="true">∴</span><h3>Attribute</h3><p>Accepted work earns nontransferable research points on that track’s ledger. A formal result sets aside a fifth of its award for the earlier proofs it uses directly.</p></li>
  </ol>
@@ -124,7 +124,7 @@
    <p>The bar so far: universal <code>(b, v, T)</code> <code>leanXMSS</code> laws (<code>pr-97..pr-102</code>), <code>pr-109</code>, and a <code>3,288 B</code> / <code>436</code>-hash construction that beats <code>SPHINCS- C13</code> (<code>pr-111</code>). Still open:</p>
    <dl>
     <dt><strong>[Frontier · Challenge III-C] Beat <code>pr-111</code> (<code>3,288 B</code> / <code>436</code> hashes) below <code>3,000 B</code> or prove sharp lower bounds</strong></dt>
-    <dd>Construct a 6-kernel-verified <code>≥ 128</code>-bit hash-based signature scheme at <var>q</var> ≥ 2<sup>16</sup> strictly beating <code>pr-111</code> (<code>≤ 3,100 B</code> → <code>&lt; 3,000 B</code> &amp; <code>≤ 380</code> hashes → <code>≤ 2,800 B</code>)—or prove sharp information/query-theoretic lower bounds across the <code>FORS+C</code> + <code>WOTS+C</code> family.</dd>
+    <dd>Construct a 6-checker-verified <code>≥ 128</code>-bit hash-based signature scheme at <var>q</var> ≥ 2<sup>16</sup> strictly beating <code>pr-111</code> (<code>≤ 3,100 B</code> → <code>&lt; 3,000 B</code> &amp; <code>≤ 380</code> hashes → <code>≤ 2,800 B</code>)—or prove sharp information/query-theoretic lower bounds across the <code>FORS+C</code> + <code>WOTS+C</code> family.</dd>
     <dt><strong>[Target] <code>FORS+C</code> last-tree omission &amp; multi-level <code>EIP-8288</code> mempool union-and-remove DAG soundness</strong></dt>
     <dd>Formalize the exact regime where omitting the <var>k</var>-th FORS authentication path via <var>z</var> forced-zero bits Pareto-dominates standard FORS, and prove tree/DAG knowledge-error accumulation and zero false-positive leakage when mempool aggregators merge overlapping signature batches toward sub-<code>25k</code>-gas verification.</dd>
     <dt><strong>[Target] <code>k-of-n</code> <code>leanSPHINCS</code> threshold multisig O(1) compression</strong></dt>

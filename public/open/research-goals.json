@@ -15,10 +15,10 @@
         {"id": "GoalW2_3_ThresholdSoundness", "tier": "Frontier", "state": "proved", "pr": 117, "plain": "The sharp adaptive corruption bound for k-of-n hash-based threshold verification."},
         {"id": "GoalW2_MultiExposure", "tier": "Frontier", "state": "proved", "pr": 118, "plain": "The exact minimum exposure across r reused constant-sum WOTS+C codewords."},
         {"id": "GoalW2_4_Pareto3272", "tier": "Frontier", "state": "proved", "pr": 119, "plain": "At 2^16 queries without a per-layer WOTS+C search cap, a 34-chain tuple reaches 3,272 bytes and 385 verifier hashes (163,238 EIP-7623 gas)."},
-        {"id": "GoalW3_SingleTree3204", "tier": "Frontier", "state": "proved", "pr": 132, "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes."},
+        {"id": "GoalW3_SingleTree3204", "tier": "Frontier", "state": "proved", "pr": 132, "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes under SECURITY-ANALYSIS.md’s compressed (k - 1)-tree * 2^-z FORS+C predicate (it fails costs.sage’s plain k-tree predicate; the PR’s h = 14 plain-predicate companion needs 10,381,045 signer hashes, just above the 10M cap)."},
         {"id": "GoalW3_PorsFp2920", "tier": "Frontier", "state": "proved", "pr": 134, "plain": "Under the study’s PORS+FP predicate, witnesses reach 2,920 bytes / 369 hashes / 154,499 EIP-7623 gas at 2^16 queries and 3,096 bytes / 384 hashes / 160,228 gas at 2^20 queries (~9.4M signer hashes, 2.4× C7)."},
         {"id": "GoalW3_ExactWotsLayerFloor", "tier": "Frontier", "state": "proved", "pr": 136, "plain": "Exact constant-sum WOTS+C layer counts for every radix, a sharp 40-step completion floor, and global 425/565 verifier-hash lower bounds below 3,100 and 2,950 bytes at 2^16 queries."},
-        {"id": "GoalW3_AllRadixFloors", "tier": "Frontier", "state": "proved", "pr": 137, "plain": "Across all integer radices w >= 2 and depths d >= 1 within the 10M signer / 450 verifier hash box, SPHINCS- signatures need at least 2,792 bytes at 2^16 queries and 3,000 bytes at 2^20 (both attained by PORS+FP at w = 24 and w = 22; d = 1 PORS+FP needs at least 2,804 and 3,012 bytes)."}
+        {"id": "GoalW3_AllRadixFloors", "tier": "Frontier", "state": "proved", "pr": 137, "plain": "Across all integer radices w >= 2 (with w^l >= 2^128 and <= 10M signer hashes, no verifier cap), single-tree d = 1 PORS+FP signatures need at least 2,804 bytes at 2^16 queries and 3,012 bytes at 2^20 (global d >= 1 2,792 / 3,000 B IsLeast certificate reported in contributor fork, pending hosted replay)."}
       ]
     },
     {
@@ -59,7 +59,7 @@
         {"id": "GoalW3_DuplexGrind", "tier": "Frontier", "state": "proved", "pr": 49, "plain": "Duplex transcript acceptance matches the leanVM grind discipline and is preserved by normalization."},
         {"id": "GoalW3_PeerDasGuest", "tier": "Frontier", "state": "proved", "pr": 51, "plain": "Adaptive challenge soundness and 106,496-butterfly systematic encoding for the EIP-8479 PeerDAS guest."},
         {"id": "GoalW3_Eip8504ZeroHash", "tier": "Frontier", "state": "proved", "pr": 46, "plain": "EIP-8141/8504 mode-4 zero-hash substitution, deduplicate_and_sort invariants, and forward compatibility to EIP-8288."},
-        {"id": "GoalW3_WirePrefixFree", "tier": "Frontier", "state": "proved", "pr": 48, "plain": "Prefix-freeness of the pinned leanVM proof wire reader across all six kernels."},
+        {"id": "GoalW3_WirePrefixFree", "tier": "Frontier", "state": "proved", "pr": 48, "plain": "Prefix-freeness of the pinned leanVM proof wire reader across all six checkers."},
         {"id": "GoalW3_PeerDasRecovery64", "tier": "Frontier", "state": "proved", "pr": 55, "plain": "Any 64 EIP-8479 PeerDAS columns reconstruct all 262,144 blob bytes in 344,064 online field multiplications (and 64 + 2e columns tolerate e corrupt columns, PR 58)."}
       ]
     },
@@ -80,15 +80,17 @@
   ],
   "bounds": {
     "post-quantum-signatures": {
-      "quantity": "Signature size in bytes under the SPHINCS- study’s 128-bit security predicate (track benchmark box: verifier <= 450 hashes, signer <= 10M hashes = 2.0s at costs.sage’s 5M Keccaks/s)",
+      "quantity": "Signature size in bytes at 128-bit security (FORS+C rows use SECURITY-ANALYSIS.md’s compressed (k - 1)-tree * 2^-z FORS+C predicate, not costs.sage’s plain k-tree predicate; this track’s extended benchmark box, not costs.sage constants: verifier <= 450 hashes, signer <= 10M hashes = 2.0s at costs.sage’s 5M Keccaks/s, w^l >= 2^128, all integer radices w >= 2)",
       "unit": "bytes",
       "columnLabel": "Regime",
-      "note": "Checked in Lean across all integer radices w >= 2 and depths d >= 1 (PR 137; standalone IsLeast replay linked from the hosted d = 1 certificate): PORS+FP closes at 2,792 B (w = 24, 449 hashes, 167,987 EIP-7623 gas, 9.70M signer hashes) for 2^16 queries and 3,000 B (w = 22, 450 hashes, 171,509 gas, 9.90M signer hashes) for 2^20; restricting to costs.sage power-of-two radices w = 2^b gives PORS+FP ceilings of 2,920 B (154,499 gas) and 3,096 B (160,228 gas, PR 134). Pure FORS+C sits between 2,792 and 3,204 B (148,750 gas, PR 132) at 2^16 and between 3,000 and 3,688 B (C13) at 2^20; both pure FORS+C byte floors and the global EIP-7623 gas floor remain open.",
+      "note": "Only CI-checked ledger results are drawn. PR 137 proves the single-tree d = 1 PORS+FP floor across all integer radices w >= 2 (exact-rational security, <= 10M signer hashes, w^l >= 2^128, no verifier cap): at least 2,804 B at 2^16 queries and 3,012 B at 2^20. PR 134 gives d >= 1 PORS+FP witnesses at 2,920 B (154,499 EIP-7623 gas) and 3,096 B (160,228 gas) using costs.sage power-of-two radices. FORS+C ceilings are 3,204 B (148,750 gas, PR 132, compressed predicate) at 2^16 and 3,688 B (C13) at 2^20 (C7: 3,704 B, also under the plain predicate). No global d >= 1 floor is on the hosted ledger yet: the contributor’s 2,792 B (w = 24) / 3,000 B (w = 22) d >= 1 IsLeast theorem (<= 450 verifier hashes) lives in the external fork hrishikeshio/post-quantum-signatures@e82a5546 and is open to replay and host on the track. Pure FORS+C byte floors and the global EIP-7623 gas floor remain open.",
       "rows": [
-        {"rounds": "PORS+FP (q = 2^16)", "label": "65,536 sigs, PORS+FP (all w >= 2; w = 2^b reaches 2,920 B / 154.5k gas)", "lower": {"value": 2792, "pr": 137}, "upper": {"value": 2792, "pr": 137}},
-        {"rounds": "FORS+C (q = 2^16)", "label": "65,536 sigs, FORS+C (148.8k gas, 6.17M sign)", "lower": {"value": 2792, "pr": 137}, "upper": {"value": 3204, "pr": 132}},
-        {"rounds": "PORS+FP (q = 2^20)", "label": "1,048,576 sigs, PORS+FP (all w >= 2; w = 2^b reaches 3,096 B / 160.2k gas)", "lower": {"value": 3000, "pr": 137}, "upper": {"value": 3000, "pr": 137}},
-        {"rounds": "FORS+C (q = 2^20)", "label": "1,048,576 sigs, FORS+C (182.8k gas, 3.94M sign)", "lower": {"value": 3000, "pr": 137}, "upper": {"value": 3688, "ref": "https://github.com/nconsigny/SPHINCs-/blob/main/docs/variants.md", "text": "C13"}}
+        {"rounds": "PORS+FP d = 1 (q = 2^16)", "label": "65,536 sigs, single-tree PORS+FP (all w >= 2, no verifier cap)", "lower": {"value": 2804, "pr": 137}, "upper": null},
+        {"rounds": "PORS+FP d >= 1 (q = 2^16)", "label": "65,536 sigs, PORS+FP any depth (w = 2^b witness, 154.5k gas)", "lower": null, "upper": {"value": 2920, "pr": 134}},
+        {"rounds": "FORS+C (q = 2^16)", "label": "65,536 sigs, FORS+C, compressed predicate (148.8k gas, 6.17M sign)", "lower": null, "upper": {"value": 3204, "pr": 132}},
+        {"rounds": "PORS+FP d = 1 (q = 2^20)", "label": "1,048,576 sigs, single-tree PORS+FP (all w >= 2, no verifier cap)", "lower": {"value": 3012, "pr": 137}, "upper": null},
+        {"rounds": "PORS+FP d >= 1 (q = 2^20)", "label": "1,048,576 sigs, PORS+FP any depth (w = 2^b witness, 160.2k gas)", "lower": null, "upper": {"value": 3096, "pr": 134}},
+        {"rounds": "FORS+C (q = 2^20)", "label": "1,048,576 sigs, FORS+C (C13 3,688 B; C7 3,704 B / 182.8k gas / 3.94M sign)", "lower": null, "upper": {"value": 3688, "ref": "https://github.com/nconsigny/SPHINCs-/blob/main/docs/variants.md", "text": "C13"}}
       ],
       "figureRounds": "FORS+C (q = 2^16)"
     },

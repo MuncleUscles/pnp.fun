@@ -85,14 +85,21 @@ test('the bounds figure shows a settled value, a floor without a ceiling, and a 
   assert.equal(boundsFigureMarkup({rows:[]}), '');
 });
 
-test('the SPHINCS- bounds figure shows the all-radix PORS+FP floors and the open FORS+C gaps', () => {
+test('the SPHINCS- bounds figure draws only hosted, CI-checked bounds and flags the unreplayed fork floor', () => {
   const html = boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {track: 'post-quantum-signatures'});
-  assert.ok(html.includes('exactly 2,792'));
-  assert.ok(html.includes('exactly 3,000'));
-  assert.ok(html.includes('412 bytes unaccounted for'));
-  assert.ok(html.includes('688 bytes unaccounted for'));
-  assert.ok(html.includes('class="bounds-row focus"><p class="bounds-label"><strong>65,536 sigs, FORS+C (148.8k gas, 6.17M sign)</strong>'));
-  assert.ok(!html.includes('Floor open'));
+  // PR 137 on the hosted track proves the single-tree d = 1 PORS+FP floor only.
+  assert.ok(html.includes('at least 2,804, no ceiling proved yet'));
+  assert.ok(html.includes('at least 3,012, no ceiling proved yet'));
+  assert.ok(html.includes('at most 2,920, no global floor proved yet'));
+  assert.ok(html.includes('at most 3,096, no global floor proved yet'));
+  assert.ok(html.includes('at most 3,204, no global floor proved yet'));
+  assert.ok(html.includes('at most 3,688, no global floor proved yet'));
+  // The 2,792 / 3,000 B d >= 1 IsLeast result is not drawn as a ledger bound.
+  assert.ok(!html.includes('exactly 2,792') && !html.includes('exactly 3,000'));
+  assert.ok(!html.includes('2,792 (PR 137)') && !html.includes('3,000 (PR 137)'));
+  assert.ok(html.includes('hrishikeshio/post-quantum-signatures@e82a5546'));
+  assert.ok(html.includes('compressed (k - 1)-tree'));
+  assert.ok(html.includes('class="bounds-row focus"><p class="bounds-label"><strong>65,536 sigs, FORS+C, compressed predicate (148.8k gas, 6.17M sign)</strong>'));
 });
 
 test('the Ethereum page goes from the record and its figures down to the agent card', () => {

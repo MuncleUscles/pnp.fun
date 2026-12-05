@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Hosted zero-wallet PR preflight ("Open-Mathematics-Check").
-// Runs the exact isolated 6-kernel + 32,768-byte statement audit on an open PR
+// Runs the exact isolated 6-checker + 32,768-byte statement audit on an open PR
 // BEFORE the contributor signs a 9-minute claim or spends a Studio transaction.
 // Never uses VERIFIER_SIGNING_KEY / EXECUTOR_SIGNING_KEY and never registers on-chain.
 import fs from 'node:fs';
@@ -146,12 +146,12 @@ export function formatPreflightComment({pr,recordPath,status,elapsedSeconds=null
   return `${PREFLIGHT_MARKER}
 ### Preflight Check Running · head \`${shortHead}\`
 
-Running the exact isolated Lean 4.36 + 6-kernel + \`32,768\`-byte statement check on \`${recordPath}\` (**zero wallet signature or Studio gas used**, typically **2–5 min**, hard cap **18m 20s**)${runPart}.${warnSection}
+Running the exact isolated Lean 4.36 + 6-checker + \`32,768\`-byte statement check on \`${recordPath}\` (**zero wallet signature or Studio gas used**, typically **2–5 min**, hard cap **18m 20s**)${runPart}.${warnSection}
 `;
  }
  if(status==='pass'||status==='note-pass'){
   const metrics=status==='pass'
-   ?`- **6-kernel verification:** Passed (\`leanchecker\`, \`leanchecker-paranoid\`, \`lean4lean\`, \`nanoda\`, \`con-leche\`, \`con-ron\`)\n- **Elapsed verifier time:** **${elapsedSeconds}s** / 1,100s limit\n- **Rendered \`formal_statement\` size:** **${formalStatementBytes} / 32,768 bytes**${formalStatementBytes>22000?' *(approaching limit — keep concise if extending)*':''}\n- **Estimated native evidence size:** **~${estimatedEvidenceBytes} / 65,536 bytes**\n- **Verified proof-body dependencies:** ${verifiedDependencies.length?verifiedDependencies.map(id=>`\`${id}\``).join(', '):'none'}`
+   ?`- **6-checker verification:** Passed (\`leanchecker\`, \`leanchecker-paranoid\`, \`lean4lean\`, \`nanoda\`, \`con-leche\`, \`con-ron\`)\n- **Elapsed verifier time:** **${elapsedSeconds}s** / 1,100s limit\n- **Rendered \`formal_statement\` size:** **${formalStatementBytes} / 32,768 bytes**${formalStatementBytes>22000?' *(approaching limit — keep concise if extending)*':''}\n- **Estimated native evidence size:** **~${estimatedEvidenceBytes} / 65,536 bytes**\n- **Verified proof-body dependencies:** ${verifiedDependencies.length?verifiedDependencies.map(id=>`\`${id}\``).join(', '):'none'}`
    :`- **Research note format check:** Passed (notes are reviewed on merit by GenLayer Studio; no Lean kernel stage)\n- **Research-note limit:** ${NOTE_LIMIT_WARNING}`;
   return `${PREFLIGHT_MARKER}
 ### Preflight Passed — Ready to Sign & Submit · head \`${shortHead}\`
@@ -251,7 +251,7 @@ async function main(){
    },null,2),{mode:0o600});
    const runningBody=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'running',diagnostics:inspected.diagnostics,runUrl});
    await syncPreflightComment({github,prNumber,body:runningBody,comments:inspected.existingComments});
-   await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'in_progress',title:'Running isolated 6-kernel preflight (~2–5m)',summary:runningBody,detailsUrl:runUrl});
+   await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'in_progress',title:'Running isolated 6-checker preflight (~2–5m)',summary:runningBody,detailsUrl:runUrl});
    writeGitHubOutput({ready:'true',needs_lean:'true'});
   }catch(error){
    const pr=prFallback||await github.pr(prNumber).catch(()=>null);
@@ -306,7 +306,7 @@ async function main(){
   await syncPreflightComment({github,prNumber:plan.prNumber,body:passBody});
   await publishPreflightCheckRun(github,{
    headSha:plan.pr.head.sha,status:'completed',conclusion:'success',
-   title:`6-kernel preflight passed (${elapsedSeconds}s · ${formalStatementBytes} / 32,768 B statement)`,
+   title:`6-checker preflight passed (${elapsedSeconds}s · ${formalStatementBytes} / 32,768 B statement)`,
    summary:passBody,detailsUrl:runUrl,
   });
  }catch(error){
@@ -318,7 +318,7 @@ async function main(){
   await syncPreflightComment({github,prNumber:plan.prNumber,body:failBody}).catch(()=>{});
   await publishPreflightCheckRun(github,{
    headSha:plan.pr.head.sha,status:'completed',conclusion:'failure',
-   title:'6-kernel preflight failed',summary:failBody,detailsUrl:runUrl,
+   title:'6-checker preflight failed',summary:failBody,detailsUrl:runUrl,
   });
   throw error;
  }

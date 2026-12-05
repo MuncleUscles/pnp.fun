@@ -168,7 +168,7 @@ export function estimateBundleRisks(bundle,{policyVersion=6}={}){
  if(/maxHeartbeats/.test(clean)||longProof||(Array.isArray(bundle.dependencies)&&bundle.dependencies.length>=(policyVersion===7?5:3))){
   warnings.push({
    code:'verifier-timeout-risk',
-   message:`Verifier wall-clock budget is ${VERIFIER_TIMEOUT_SECONDS}s (18m 20s, -DmaxHeartbeats=2000000) across all dependency stages and all 6 kernels. Split >140-line tactic blocks into small helper lemmas with explicit types and run "pnp preflight PR_NUMBER" before signing.`,
+   message:`Verifier wall-clock budget is ${VERIFIER_TIMEOUT_SECONDS}s (18m 20s, -DmaxHeartbeats=2000000) across all dependency stages and all 6 checkers. Split >140-line tactic blocks into small helper lemmas with explicit types and run "pnp preflight PR_NUMBER" before signing.`,
   });
  }
  return {
