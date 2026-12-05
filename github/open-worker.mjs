@@ -13,7 +13,7 @@ import {readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
 import {StudioAuthority} from '../src/studio.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
-import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,positiveId,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR} from './open-select.mjs';
+import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR} from './open-select.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
@@ -22,6 +22,9 @@ import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
 import {clientFor,read,clean,sleep,FinalizedExecutionError} from './runtime.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
+import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
+
+export {selectRelatedContributions};
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const terminal=new Set(['invalid','expired']);
@@ -47,7 +50,25 @@ export function blockedOpenConsensus(error,failure=String(error.message)){
   /UNDETERMINED|CANCELED|LEADER_TIMEOUT|VALIDATORS_TIMEOUT|Finalized execution failed|failed receipt verification|corrected attribution requires|attribution changed before impact/.test(failure);
 }
 
-export async function openEvidenceJSON({attestation,problem,candidate,authorId,cached}){
+// Read on-chain-confirmed credited records for this track, enforce the
+// per-account research-note cap before registration and choose the bounded
+// related_contributions the GenLayer jury will see as prior context.
+export async function prepareOpenPriorContext({attestation,candidate,authorId,deployment,entries,native,skipError=()=>false}){
+ const records=await loadCreditedRecords({ids:creditedIndexIds(entries,{inScope:openTrackScope(deployment)}),
+  readRecord:id=>native('get',[id]),skipError});
+ assertNoteAllowance({evidenceKind:attestation?.evidence?.evidence_kind,authorId,records});
+ const s=attestation?.evidence?.submission||{};
+ return selectRelatedContributions({currentId:candidate.id,authorId,records,
+  dependencies:(Array.isArray(s.dependencies)?s.dependencies:[]).map(dep=>dep?.id).filter(id=>typeof id==='string'),
+  title:s.title||'',claim:s.claim||'',researchDirection:s.research_direction||''});
+}
+
+function cachedRelatedContributions(cached){
+ try{const value=JSON.parse(cached)?.related_contributions;return Array.isArray(value)?value:undefined;}
+ catch{return undefined;}
+}
+
+export async function openEvidenceJSON({attestation,problem,candidate,authorId,cached,relatedContributions=[]}){
  const {claim,id,commentId,createdAt}=candidate;
  const {evidence:e,submission:s}=await verifyOpenAttestation(attestation,{problem,claim,authorId,commentId,createdAt});
  const context=JSON.stringify({
@@ -66,7 +87,8 @@ export async function openEvidenceJSON({attestation,problem,candidate,authorId,c
   verification:e.verification,claim:s.claim,kind:s.kind,research_direction:s.research_direction,provenance:s.provenance,
   dependencies:s.dependencies.map(dep=>dep.id),verified_dependencies:e.verified_dependencies.map(({id,artifact_hash,proof_body_use})=>({id,artifact_hash,proof_body_use})),
   formal_statement:e.formal_statement,proof:e.proof,context,evidence_kind:e.evidence_kind,artifact_path:e.artifact_path,
-  related_contributions:[],
+  // A saved report keeps its original selection so resuming never re-derives it.
+  related_contributions:(cached!==undefined&&cachedRelatedContributions(cached))||relatedContributions,
  });
  if(Buffer.byteLength(evidenceJSON)>65536)throw Error('Research evidence exceeds the contract limit');
  if(cached!==undefined&&cached!==evidenceJSON)throw Error('Cached report differs from signed verifier evidence');
@@ -363,7 +385,11 @@ export function formatOpenTrackingComment({report,problem,candidate}){
   stage1='Passed';stage2='Rejected on merit';stage3='Skipped';stage4='Closed (0 pts)';
  }else if(report.status==='invalid'||report.status==='expired'||(report.status==='rejected'&&!report.record)){
   const classified=classifyOpenWorkerStatus(report);
-  if(classified.category==='checker-resource-limit'){
+  if(/at most 1 credited non-formal research note per track/.test(errorText)){
+   headline='**Research-note limit reached — not registered, no GenLayer review started.** This GitHub account already has a credited research note on this track, and each account may earn credit for at most one. **No retry is scheduled.**';
+   whoActsNext='**Your agent** — contribute a formal Lean 4.36 proof that passes all 6 kernels (`pnp check --lean` or `Open-Mathematics-Check`), then sign and submit that revision.';
+   stage1='Stopped (research-note limit)';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
+  }else if(classified.category==='checker-resource-limit'){
    headline='**Submission received. Verification stopped: an independent checker hit a resource, stack, timeout, or 32 KB statement limit.** Your proof **has NOT been judged on merit** (0 penalty), and **no retry is scheduled**.';
    whoActsNext=`**Your agent** — simplify large \`decide\`/\`omega\`/\`Rat\` proof terms or move helper definitions out of your \`theorem\` signature, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) on this PR to verify all 6 kernels for free before signing, then push a new commit and post + submit a fresh signed claim.`;
    stage1='Stopped (checker resource/size limit — proof not judged)';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
@@ -601,7 +627,20 @@ async function main(){
  }
  try{
   const attestation=report.attestation||await serviceStep('isolated proof verification',freshClaim);
-  report.evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:pr.user.id,cached:report.evidenceJSON});
+  let relatedContributions=[];
+  if(report.evidenceJSON===undefined&&!candidate.recoveryOnly){
+   const entries=(await getFile('index.json'))?.data?.entries||[];
+   try{
+    relatedContributions=await prepareOpenPriorContext({attestation,candidate,authorId:pr.user.id,deployment:d,entries,
+     native:(method,args)=>serviceStep('Studio prior record read',()=>native(method,args)),
+     skipError:error=>!temporaryResearchFailure(error)});
+   }catch(error){
+    // Nothing was registered; close this claim so the tracker tells the author now.
+    if(error.code==='NOTE_ACCOUNT_LIMIT')invalidateUnregisteredOpenReport(report);
+    throw error;
+   }
+  }
+  report.evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:pr.user.id,cached:report.evidenceJSON,relatedContributions});
   report.attestation=attestation;
   evidenceValidated=true;
   if(candidate.recoveryOnly){

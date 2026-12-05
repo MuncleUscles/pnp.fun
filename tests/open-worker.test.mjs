@@ -15,7 +15,7 @@ import {
  verifyOpenAttestation,writeOpenDependencyManifest,
 } from '../github/open-verify.mjs';
 import {FinalizedExecutionError} from "../github/runtime.mjs";
-import {settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
+import {prepareOpenPriorContext,settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -791,4 +791,52 @@ test('failed reserve payment requires a verified failure and the original native
  const calls=[];
  await settleOpenImpact({id:'result',impact,transactions:{},tx:async(...args)=>calls.push(args)});
  assert.deepEqual(calls,[[stage,'settle_impact',['result',0],false]]);
+});
+
+const creditedNative=(id,{author=AUTHOR,kind='formal',claim='Bounded natural number lemma about controlled fixtures',direction='Reusable bounded proof components'}={})=>
+ ({status:'credited',evidence:{id,github_author_id:String(author),evidence_kind:kind,claim,research_direction:direction,context:JSON.stringify({title:'Prior '+id})}});
+const indexEntry=(deployment,id,changes={})=>({id,status:'credited',repository:deployment.repository,chainId:deployment.chainId,contract:deployment.contract,evidenceKind:'formal',...changes});
+
+test('related contributions are supplied to the jury and a saved selection survives resume',async()=>{
+ const {problem,candidate,attestation}=await fixture({note:true});
+ const d=problem.deployment;
+ const records={[A]:creditedNative(A),[B]:creditedNative(B,{author:99}),'pr-3-cccccccccccc-333333333333':creditedNative('pr-3-cccccccccccc-333333333333',{author:99,claim:'Unrelated graph colouring',direction:'Spectral sparsification'})};
+ const entries=[indexEntry(d,A),indexEntry(d,B),indexEntry(d,'pr-3-cccccccccccc-333333333333'),indexEntry(d,'pr-4-dddddddddddd-444444444444',{status:'rejected'}),
+  indexEntry(d,'pr-5-eeeeeeeeeeee-555555555555',{contract:address('7')}),indexEntry(d,candidate.id)];
+ const reads=[];
+ const related=await prepareOpenPriorContext({attestation,candidate,authorId:AUTHOR,deployment:d,entries,
+  native:async(method,[id])=>{assert.equal(method,'get');reads.push(id);if(!records[id])throw Error('unknown contribution');return records[id];},
+  skipError:error=>error.message==='unknown contribution'});
+ assert.deepEqual(reads,[A,B,'pr-3-cccccccccccc-333333333333',candidate.id]);
+ assert.deepEqual(related,[A,B]);
+ const raw=await openEvidenceJSON({problem,candidate,attestation,authorId:AUTHOR,relatedContributions:related});
+ assert.deepEqual(JSON.parse(raw).related_contributions,[A,B]);
+ // Resuming a saved report reuses its saved selection even if a fresh selection would differ.
+ assert.equal(await openEvidenceJSON({problem,candidate,attestation,authorId:AUTHOR,cached:raw,relatedContributions:[]}),raw);
+ assert.equal(await openEvidenceJSON({problem,candidate,attestation,authorId:AUTHOR,cached:raw,relatedContributions:[B]}),raw);
+ // Reports saved before this change carry an empty list and must still resume unchanged.
+ const legacy=await openEvidenceJSON({problem,candidate,attestation,authorId:AUTHOR});
+ assert.deepEqual(JSON.parse(legacy).related_contributions,[]);
+ assert.equal(await openEvidenceJSON({problem,candidate,attestation,authorId:AUTHOR,cached:legacy,relatedContributions:[A]}),legacy);
+});
+
+test('the worker refuses a second credited research note from the same GitHub account before registration',async()=>{
+ const {problem,candidate,attestation}=await fixture({note:true});
+ const d=problem.deployment,noteId='pr-6-ffffffffffff-666666666666';
+ const entries=[indexEntry(d,A),indexEntry(d,noteId,{evidenceKind:'research-note'})];
+ const native=async(_,[id])=>id===noteId?creditedNative(id,{kind:'research-note'}):creditedNative(id);
+ await assert.rejects(prepareOpenPriorContext({attestation,candidate,authorId:AUTHOR,deployment:d,entries,native}),
+  error=>error.code==='NOTE_ACCOUNT_LIMIT'&&error.message.includes(`already credited in ${noteId}`)&&/at most 1 credited non-formal research note per track/.test(error.message));
+ // Another author's note and this author's formal work never block a first note.
+ const other=async(_,[id])=>id===noteId?creditedNative(id,{kind:'research-note',author:99}):creditedNative(id);
+ assert.deepEqual(await prepareOpenPriorContext({attestation,candidate,authorId:AUTHOR,deployment:d,entries,native:other}),[A,noteId]);
+ // An unconfirmed index claim does not count: the record must be credited on chain.
+ const pending=async(_,[id])=>id===noteId?{...creditedNative(id,{kind:'research-note'}),status:'provisional'}:creditedNative(id);
+ assert.deepEqual(await prepareOpenPriorContext({attestation,candidate,authorId:AUTHOR,deployment:d,entries,native:pending}),[A]);
+ // Transient read failures propagate so the run resumes instead of skipping the cap.
+ await assert.rejects(prepareOpenPriorContext({attestation,candidate,authorId:AUTHOR,deployment:d,entries,
+  native:async()=>{throw Error('GitHub 503');},skipError:error=>error.message!=='GitHub 503'}),/GitHub 503/);
+ // Formal submissions by the same author remain unlimited.
+ const formal=await fixture();
+ assert.deepEqual(await prepareOpenPriorContext({attestation:formal.attestation,candidate:formal.candidate,authorId:AUTHOR,deployment:d,entries,native}),[A,noteId]);
 });
