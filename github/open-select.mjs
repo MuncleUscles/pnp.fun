@@ -26,6 +26,11 @@ export function openIndexScope(entry,deployment){
   typeof entry.contract==='string'&&entry.contract.toLowerCase()===deployment.contract.toLowerCase();
 }
 
+// Inherited predecessor records keep their IDs, so predecessor index entries are
+// candidates too; callers must still confirm each record on the current contract.
+export const openTrackScope=deployment=>entry=>openIndexScope(entry,deployment)||
+ (typeof deployment.predecessor?.address==='string'&&openIndexScope(entry,{...deployment,contract:deployment.predecessor.address}));
+
 export function loadWorkflowOpenProblem(environment){
  if(!environment.OPEN_MATH_PROBLEM_DIR)throw Error('Reviewed problem directory required');
  const problem=loadOpenProblem(environment.OPEN_MATH_PROBLEM_DIR);

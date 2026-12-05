@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {privateKeyToAccount} from 'viem/accounts';
+import {selectRelatedContributions as workerSelect} from '../github/open-worker.mjs';
+import {creditedIndexIds,findCreditedNote,relatedRecordFromNative,selectRelatedContributions,noteAccountLimitMessage,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
+import {assertPreflightNoteAllowance,formatPreflightComment} from '../github/open-preflight.mjs';
+import {formatOpenTrackingComment} from '../github/open-worker.mjs';
+import {prepareWalletSubmission} from '../public/open/wallet-submission.mjs';
+import tracks from '../public/open/wallet-tracks.json' with {type:'json'};
+import {canonical,message,digest} from '../src/security.mjs';
+
+const id=n=>`pr-${n}-${'a'.repeat(12)}-${String(n).padStart(12,'0')}`;
+const rec=(n,changes={})=>({id:id(n),status:'credited',github_author_id:2,title:'Unrelated title',claim:'Spectral graph sparsifiers',research_direction:'Expander constructions',...changes});
+
+test('the worker exports the shared deterministic related-contribution selector',()=>{
+ assert.equal(workerSelect,selectRelatedContributions);
+});
+
+test('related contributions put same-author credited work first, then content overlap, within the 16-ID contract ceiling',()=>{
+ const records=[
+  rec(1,{github_author_id:7}),                                    // same author, newest
+  rec(2,{claim:'Circuit formulas'}),                               // 1 overlapping token
+  rec(3,{status:'rejected',github_author_id:7}),                   // not credited
+  rec(4,{github_author_id:7}),                                     // same author, but a dependency
+  rec(5,{claim:'Monotone circuit lower bounds for formula complexity'}), // 6 overlapping tokens
+  rec(6),                                                          // no overlap
+  rec(7,{id:'current'}),                                           // the submission itself
+  rec(8,{github_author_id:7}),                                     // same author, older
+  rec(9,{id:'challenge:0',github_author_id:7}),                    // never a contribution ID
+  rec(10,{claim:'Monotone circuit lower bounds'}),                 // 4 overlapping tokens
+  rec(11,{claim:'Monotone circuit lower bounds'}),                 // same score, older
+ ];
+ const selected=selectRelatedContributions({currentId:'current',dependencies:[id(4)],authorId:7,
+  title:'Monotone circuit lower bound',claim:'A formula lower bounds argument for monotone circuits',researchDirection:'circuit complexity',records});
+ assert.deepEqual(selected,[id(1),id(8),id(5),id(10),id(11),id(2)]);
+ // Unknown author: only overlap ranking applies.
+ assert.deepEqual(selectRelatedContributions({currentId:'current',authorId:undefined,title:'monotone',records}),[id(5),id(10),id(11)]);
+ // Never exceed the contract ceiling or 10 same-author slots, even if asked for more.
+ const many=Array.from({length:40},(_,i)=>rec(100+i,{github_author_id:i<20?7:3,claim:'monotone circuit '+i}));
+ const capped=selectRelatedContributions({currentId:'x',authorId:7,claim:'monotone circuit',records:many,limit:50});
+ assert.equal(capped.length,16);
+ assert.equal(new Set(capped).size,16);
+ assert.deepEqual(capped.slice(0,10),many.slice(0,10).map(r=>r.id));
+ assert.equal(capped.slice(10).filter(value=>many.find(r=>r.id===value).github_author_id===7).length,6);
+ assert.deepEqual(selectRelatedContributions({currentId:'x',authorId:7,records:many,limit:3}),many.slice(0,3).map(r=>r.id));
+ assert.deepEqual(selectRelatedContributions({records:'not-a-list'}),[]);
+});
+
+test('native records are normalised and the note lookup only counts credited notes by the exact account',()=>{
+ const map=new Map([['status','credited'],['evidence',new Map([['id',id(1)],['github_author_id','5'],['evidence_kind','research-note'],['claim','c'],['research_direction','d'],['context','{"title":"T"}']])]]);
+ const normalised=relatedRecordFromNative(id(1),map);
+ assert.deepEqual(normalised,{id:id(1),status:'credited',github_author_id:5,evidence_kind:'research-note',title:'T',claim:'c',research_direction:'d'});
+ assert.equal(relatedRecordFromNative(id(2),map),null);
+ assert.equal(relatedRecordFromNative(id(1),{status:'approved',evidence:{id:id(1)}}),null);
+ assert.equal(findCreditedNote([normalised],5).id,id(1));
+ assert.equal(findCreditedNote([normalised],'5').id,id(1));
+ assert.equal(findCreditedNote([normalised],6),null);
+ assert.equal(findCreditedNote([{...normalised,evidence_kind:'formal'}],5),null);
+ assert.equal(findCreditedNote([normalised],undefined),null);
+ // Index scan: newest credited entries plus every credited note, de-duplicated.
+ const entries=[...Array.from({length:45},(_,i)=>({id:id(i+1),status:'credited',evidenceKind:i===44?'research-note':'formal'})),{id:id(99),status:'rejected',evidenceKind:'research-note'}];
+ const ids=creditedIndexIds(entries,{limit:40});
+ assert.equal(ids.length,41);
+ assert.equal(ids.at(-1),id(45));
+ assert(!ids.includes(id(99)));
+});
+
+const deployment={repository:'Owner/problem',chainId:61999,contract:'0x'+'9'.repeat(40),predecessor:{address:'0x'+'8'.repeat(40)}};
+const entry=(n,changes={})=>({id:id(n),status:'credited',evidenceKind:'research-note',repository:deployment.repository,chainId:deployment.chainId,contract:deployment.contract,...changes});
+const unknown=()=>Object.assign(Error('unknown contribution'),{data:{receipt:{execution_result:'ERROR',result:'AXVua25vd24gY29udHJpYnV0aW9u'}}});
+
+test('hosted preflight fails a second research note before any signature or Studio gas',async()=>{
+ const problem={deployment};
+ const native={[id(1)]:{status:'credited',evidence:{id:id(1),github_author_id:12,evidence_kind:'research-note'}},
+  [id(2)]:{status:'credited',evidence:{id:id(2),github_author_id:34,evidence_kind:'research-note'}}};
+ const readRecord=async key=>{if(!native[key])throw unknown();return native[key];};
+ const readIndex=async()=>({data:{entries:[entry(1),entry(2,{contract:deployment.predecessor.address}),entry(3),entry(4,{contract:'0x'+'1'.repeat(40)})]}});
+ await assert.rejects(assertPreflightNoteAllowance({problem,authorId:12,readRecord,readIndex}),new RegExp(`already credited in ${id(1)}`));
+ // Inherited predecessor notes are confirmed through the current contract and count too.
+ await assert.rejects(assertPreflightNoteAllowance({problem,authorId:34,readRecord,readIndex}),new RegExp(id(2)));
+ await assertPreflightNoteAllowance({problem,authorId:56,readRecord,readIndex});
+ await assertPreflightNoteAllowance({problem,authorId:12,readRecord,readIndex:async()=>null});
+ // Non-absence read failures are not silently ignored.
+ await assert.rejects(assertPreflightNoteAllowance({problem,authorId:56,readIndex,readRecord:async()=>{throw Error('rpc down');}}),/rpc down/);
+ const pr={number:4,head:{sha:'a'.repeat(40)},base:{repo:{full_name:deployment.repository}}};
+ assert(formatPreflightComment({pr,recordPath:'research/submissions/x.json',status:'note-pass'}).includes(NOTE_LIMIT_WARNING));
+ assert(!formatPreflightComment({pr,recordPath:'research/submissions/x.json',status:'pass',elapsedSeconds:1,formalStatementBytes:1,estimatedEvidenceBytes:1}).includes(NOTE_LIMIT_WARNING));
+});
+
+test('the tracker explains the research-note limit instead of reporting a proof failure',()=>{
+ const problem={deployment:{repository:'Owner/problem',branch:'research'}};
+ const candidate={claim:{pr:4,head:'a'.repeat(40),wallet:'0x'+'1'.repeat(40)},commentId:9};
+ const body=formatOpenTrackingComment({problem,candidate,report:{id:'x',status:'invalid',invalidBeforeRegistration:true,transactions:{},error:noteAccountLimitMessage(id(1))}});
+ assert.match(body,/Research-note limit reached/);
+ assert.match(body,/Stopped \(research-note limit\)/);
+ assert.doesNotMatch(body,/proof or bundle check failed/);
+});
+
+const wallet=privateKeyToAccount('0x'+'31'.repeat(32));
+test('the wallet page blocks a second research note before wallet signing',async()=>{
+ const track='p-vs-np',binding=tracks[track],repository='MuncleUscles/'+track,commentId=232,when=new Date().toISOString(),pr=17;
+ const claim={version:4,chainId:61999,repository,problem:track,contract:binding.ledger,policy:binding.policy,domain:binding.origin ?? 'https://muncleuscles.github.io',
+  submission_path:'research/submissions/note.json',submission_hash:'a'.repeat(64),nonce:'1'.repeat(32),pr,branch:'research',head:'a'.repeat(40),base:'b'.repeat(40),wallet:wallet.address,expires:Date.parse(when)+60000,protocol_commit:'1'.repeat(40)};
+ const signature=await wallet.signMessage({message:message(claim)});
+ const comment={id:commentId,user:{id:9},created_at:when,updated_at:when,issue_url:'https://api.github.com/repos/'+repository+'/issues/17',
+  body:'Open-Mathematics-Claim: '+digest(claim)+'\n```json\n'+canonical({claim,signature})+'\n```'};
+ const pull={user:{id:9},head:{sha:claim.head},base:{ref:'research',sha:claim.base,repo:{full_name:repository}},state:'open',merged:false};
+ let kind='research-note',noteAuthor=9;
+ const reads=[];
+ const readGitHub=async path=>{
+  reads.push(path);
+  if(path.includes('issues'))return comment;
+  if(path.includes('pulls'))return pull;
+  if(path.includes(claim.submission_path))return {evidence:{kind,artifact_path:kind==='research-note'?'research/notes/x.md':'research/artifacts/x.json'}};
+  if(path.includes('index.json?ref=evidence'))return {entries:[{id:id(1),status:'credited',evidenceKind:'research-note',contract:binding.ledger},{id:id(2),status:'credited',evidenceKind:'formal',contract:binding.ledger}]};
+  return {repository,protocol:{commit:claim.protocol_commit}};
+ };
+ const client={readContract:async({address,functionName,args})=>{
+  if(address===binding.ledger){assert.equal(functionName,'get');assert.deepEqual(args,[id(1)]);
+   return {status:'credited',evidence:{id:id(1),github_author_id:noteAuthor,evidence_kind:'research-note'}};}
+  if(functionName==='get_config')return {version:'wallet-intake-v1',ledger:binding.ledger,policy:binding.policy,repository,problem:track};
+  return false;
+ }};
+ const url='https://github.com/'+repository+'/pull/17#issuecomment-232';
+ await assert.rejects(prepareWalletSubmission(url,'',{readGitHub,client}),new RegExp(`at most 1 credited non-formal research note per track \\(already credited in ${id(1)}\\)`));
+ assert(reads.some(path=>path===track+'/contents/'+claim.submission_path+'?ref='+claim.head));
+ noteAuthor=10;
+ assert.equal((await prepareWalletSubmission(url,'',{readGitHub,client})).method,'submit');
+ noteAuthor=9;kind='lemma';
+ assert.equal((await prepareWalletSubmission(url,'',{readGitHub,client})).method,'submit');
+});

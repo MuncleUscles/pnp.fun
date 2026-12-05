@@ -11,13 +11,13 @@
         {"id": "Goal1_GeneralSwapMin", "tier": "Warm-up", "state": "proved", "pr": 99, "plain": "The swap-neighbour minimum holds for every admissible leanXMSS parameter triple."},
         {"id": "Goal2_GeneralMinExposure", "tier": "Target", "state": "proved", "pr": 101, "plain": "The minimum exposure of two codewords, for every admissible parameter triple."},
         {"id": "Goal3_GeneralJumpLaw", "tier": "Frontier", "state": "proved", "pr": 102, "plain": "The jump law for the exposure of non-adjacent codewords."},
-        {"id": "GoalW2_4_BeatC13OrProveFloor", "tier": "Frontier", "state": "proved", "pr": 111, "plain": "A parameter set that beats the 3,704-byte baseline: 3,288 signature bytes and 436 verifier hashes."},
+        {"id": "GoalW2_4_BeatC13OrProveFloor", "tier": "Frontier", "state": "proved", "pr": 111, "plain": "At 2^16 queries (below C7’s 2^20 budget), a FORS+C parameter set reaches 3,288 bytes, 436 verifier hashes, 173,399 EIP-7623 gas, and 2.16M signer hashes."},
         {"id": "GoalW2_3_ThresholdSoundness", "tier": "Frontier", "state": "proved", "pr": 117, "plain": "The sharp adaptive corruption bound for k-of-n hash-based threshold verification."},
         {"id": "GoalW2_MultiExposure", "tier": "Frontier", "state": "proved", "pr": 118, "plain": "The exact minimum exposure across r reused constant-sum WOTS+C codewords."},
-        {"id": "GoalW2_4_Pareto3272", "tier": "Frontier", "state": "proved", "pr": 119, "plain": "A smaller and faster SPHINCS- parameter set: 3,272 signature bytes and 385 verifier hashes."},
-        {"id": "GoalW3_SingleTree3204", "tier": "Frontier", "state": "proved", "pr": 132, "plain": "A single-tree parameter set reaching 316 verifier hashes at 3,204 signature bytes."},
-        {"id": "GoalW3_PorsFp2920", "tier": "Frontier", "state": "proved", "pr": 134, "plain": "Under the SPHINCS- study’s PORS+FP predicate, a parameter set reaches 2,920 signature bytes and 369 verifier hashes."},
-        {"id": "GoalW3_Eip7623GasFloor", "tier": "Frontier", "state": "proved", "pr": 135, "plain": "Under EIP-7623 calldata pricing, the byte-smallest SPHINCS- parameter set is not the gas-cheapest one."}
+        {"id": "GoalW2_4_Pareto3272", "tier": "Frontier", "state": "proved", "pr": 119, "plain": "At 2^16 queries without a per-layer WOTS+C search cap, a 34-chain tuple reaches 3,272 bytes and 385 verifier hashes (163,238 EIP-7623 gas)."},
+        {"id": "GoalW3_SingleTree3204", "tier": "Frontier", "state": "proved", "pr": 132, "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes."},
+        {"id": "GoalW3_PorsFp2920", "tier": "Frontier", "state": "proved", "pr": 134, "plain": "Under the study’s PORS+FP predicate, witnesses reach 2,920 bytes / 369 hashes / 154,499 EIP-7623 gas at 2^16 queries and 3,096 bytes / 384 hashes / 160,228 gas at 2^20 queries (~9.4M signer hashes, 2.4× C7)."},
+        {"id": "GoalW3_ExactWotsLayerFloor", "tier": "Frontier", "state": "proved", "pr": 136, "plain": "Exact constant-sum WOTS+C layer counts for every radix, a sharp 40-step completion floor, and global 425/565 verifier-hash lower bounds below 3,100 and 2,950 bytes at 2^16 queries."}
       ]
     },
     {
@@ -49,7 +49,7 @@
       "openDirections": 5,
       "goals": [
         {"id": "GoalS1", "tier": "Warm-up", "state": "proved", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/1013", "plain": "The statement digest binds without the extra point-length premise."},
-        {"id": "GoalT2", "tier": "Warm-up", "state": "refuted", "pr": 2, "plain": "Transcript operations are injective as written. Refuted at the four-scalar rate boundary."},
+        {"id": "GoalT2", "tier": "Warm-up", "state": "refuted", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/529", "plain": "Warm-up: unpadded duplex operation sequences are injective. Refuted at the four-scalar rate boundary (the known collision tracked in leanVM issue 529)."},
         {"id": "GoalT1", "tier": "Target", "state": "proved", "pr": 7, "plain": "The permutation inputs and the final queue determine the absorbed stream."},
         {"id": "GoalT3", "tier": "Target", "state": "proved", "pr": 9, "plain": "An exact description of when two operation sequences give the same transcript."},
         {"id": "GoalW3_NodeTree", "tier": "Frontier", "state": "proved", "pr": 17, "plain": "The recursive NodeStatement tree binds every leaf execution statement."},
@@ -73,14 +73,15 @@
   ],
   "bounds": {
     "post-quantum-signatures": {
-      "quantity": "Signature size in bytes under the SPHINCS- study’s 128-bit security predicate (verifier <= 450 hashes, signer <= 10M hashes)",
+      "quantity": "Signature size in bytes under the SPHINCS- study’s 128-bit security predicate (track benchmark box: verifier <= 450 hashes, signer <= 10M hashes = 2.0s at costs.sage’s 5M Keccaks/s)",
       "unit": "bytes",
       "columnLabel": "Regime",
-      "note": "Each ceiling is checked in Lean under the SPHINCS- study’s security predicate (PORS+FP at 2,920 bytes, FORS+C at 3,272 bytes); no global byte floor across all d >= 1 has been proved on the ledger yet.",
+      "note": "Ceilings checked in Lean: PORS+FP reaches 2,920 B (154,499 EIP-7623 gas, 9.35M signer hashes) at 2^16 queries and 3,096 B (160,228 gas, 9.47M signer hashes) at 2^20; FORS+C reaches 3,204 B (148,750 gas, 6.17M signer hashes, PR 132) at 2^16 vs C7’s 3,704 B (182,773 gas, 3.94M signer hashes) at 2^20. Neither the global byte floor nor the EIP-7623 gas floor across all d >= 1 is proved yet.",
       "rows": [
-        {"rounds": "PORS+FP (q = 2^16)", "label": "65,536 signatures, PORS+FP", "lower": null, "upper": {"value": 2920, "pr": 134}},
-        {"rounds": "FORS+C (q = 2^16)", "label": "65,536 signatures, FORS+C", "lower": null, "upper": {"value": 3272, "pr": 119}},
-        {"rounds": "q = 2^20", "label": "1,048,576 signatures (q = 2^20)", "lower": null, "upper": {"value": 3688, "ref": "https://github.com/nconsigny/SPHINCs-/blob/main/docs/variants.md", "text": "C13"}}
+        {"rounds": "PORS+FP (q = 2^16)", "label": "65,536 sigs, PORS+FP (154.5k gas, 9.35M sign)", "lower": null, "upper": {"value": 2920, "pr": 134}},
+        {"rounds": "FORS+C (q = 2^16)", "label": "65,536 sigs, FORS+C (148.8k gas, 6.17M sign)", "lower": null, "upper": {"value": 3204, "pr": 132}},
+        {"rounds": "PORS+FP (q = 2^20)", "label": "1,048,576 sigs, PORS+FP (160.2k gas, 9.47M sign)", "lower": null, "upper": {"value": 3096, "pr": 134}},
+        {"rounds": "FORS+C (q = 2^20)", "label": "1,048,576 sigs, FORS+C baseline (182.8k gas, 3.94M sign)", "lower": null, "upper": {"value": 3688, "ref": "https://github.com/nconsigny/SPHINCs-/blob/main/docs/variants.md", "text": "C13"}}
       ],
       "figureRounds": "PORS+FP (q = 2^16)"
     },
