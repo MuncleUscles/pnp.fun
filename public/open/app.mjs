@@ -30,6 +30,8 @@ const $=id=>document.getElementById(id);
 // ethpq.org serves this app too, at /app/. There every page is the initiative's, and its home is one level up.
 const onEthpq = document.documentElement.dataset.site === 'ethpq';
 const ethpqHome = onEthpq ? new URL('../', document.baseURI).pathname : location.hostname === 'pnp.fun' ? 'https://ethpq.org/' : new URL('ethpq/', document.baseURI).pathname;
+// The initiative's research pages live there, in its copy of this app, and nowhere else.
+const ethpqApp = ethpqHome + 'app/';
 if (ethpqHome !== 'https://ethpq.org/') for (const node of document.querySelectorAll('[href^="https://ethpq.org/"],[data-ethpq-href^="https://ethpq.org/"]'))
  for (const name of ['href', 'data-ethpq-href']) if (node.getAttribute(name)?.startsWith('https://ethpq.org/')) node.setAttribute(name, node.getAttribute(name).replace('https://ethpq.org/', ethpqHome));
 const el=(tag,value,cls)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;if(cls)node.className=cls;return node;};
@@ -328,10 +330,12 @@ function initiativeStay(path,initiative){
  return '#'+name+'?'+params;
 }
 // The swap happens as the link is used, so links drawn later (feed rows, back links) are covered too.
+// Off ethpq.org the same moment sends a link into the initiative straight to ethpq.org's copy of the app.
 for(const type of ['click','auxclick','contextmenu'])document.addEventListener(type,event=>{
  const initiative=initiativeRoute(location.hash.slice(1)||'/'),anchor=event.target.closest?.('a[href^="#/"]');
- if(!initiative||!anchor||anchor.classList.contains('run-on'))return;
- const leaves=anchor.getAttribute('href'),stays=initiativeStay(leaves.slice(1),initiative);
+ if(!anchor||anchor.classList.contains('run-on'))return;
+ const leaves=anchor.getAttribute('href');
+ const stays=onEthpq?initiative&&initiativeStay(leaves.slice(1),initiative):initiativeRoute(leaves.slice(1))!==null&&ethpqApp+leaves;
  if(!stays)return;
  anchor.setAttribute('href',stays);
  setTimeout(()=>{if(anchor.getAttribute('href')===stays)anchor.setAttribute('href',leaves);});
@@ -378,6 +382,8 @@ function route(){
  const initiative = initiativeRoute(path);
  // On ethpq.org a page outside the initiative has no place: its ethpq counterpart if it has one, else pnp.fun.
  if (onEthpq && !initiative) { location.replace(initiativeStay(path, initiativeScope) ?? siteFile('./') + '#' + path); return; }
+ // And an initiative page has no place off ethpq.org: an old pnp.fun link to one lands on ethpq.org's copy.
+ if (!onEthpq && initiative) { location.replace(ethpqApp + '#' + path); return; }
  applySiteTheme(initiative);
  if (scope !== null && lastAgentRoute !== path) {
   const params = new URLSearchParams(path.split('?')[1]);

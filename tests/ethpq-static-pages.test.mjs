@@ -43,28 +43,33 @@ const nodes = [
   {id:'D', title:'Top', status:'pending', dependsOn:['B', 'C', 'missing']},
 ];
 
-test('blueprint index wears the ethpq look and links home to ethpq.org', () => {
+test('blueprint index is an ethpq.org page: its home and the app beside it, the rest on pnp.fun', () => {
   const html = blueprintIndex([
     {file:'x&y.blueprint.json', id:'x', problem:'keccak-proving', title:'<script>alert(1)</script> & co', description:'Uses "quotes"', nodes},
     {file:'bare.blueprint.json', id:'bare'},
   ], 'abc123');
   assert.ok(html.includes('<html lang="en" class="theme-ethpq">'));
-  assert.ok(html.includes('<a class="lockup-mark" href="https://ethpq.org/" tabindex="-1" aria-hidden="true"><img src="/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="https://ethpq.org/" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="/">runs on pnp.fun</a>'));
+  assert.ok(html.includes('<a class="lockup-mark" href="../" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="../" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
+  // The header is the one every ethpq page has, and it stays on ethpq.org.
+  for (const href of ['../#tracks', '../app/#/contributions?track=ethereum-pq', '../app/#/leaderboard?track=ethereum-pq', '../app/#/how-it-works?track=ethereum-pq', '../#agent']) assert.ok(html.includes('href="' + href + '"'), href);
+  assert.ok(!/href="(https:\/\/pnp\.fun)?\/#\//.test(html), 'no link into the app on pnp.fun');
+  // A local preview keeps the page's files on its own server.
+  assert.ok(blueprintIndex([], 'abc123', 'http://localhost:1').includes('href="http://localhost:1/style.css?v=abc123"'));
   assert.match(html, /<title>Blueprints · ethpq — runs on pnp\.fun<\/title>/);
   assert.ok(html.includes('<meta property="og:site_name" content="ethpq — runs on pnp.fun">'));
-  assert.ok(html.includes('<link rel="canonical" href="https://pnp.fun/open/blueprints/">'));
+  assert.ok(html.includes('<link rel="canonical" href="https://ethpq.org/blueprints/">'));
   assert.ok(html.includes('/assets/ethpq-poster-3.jpg'));
-  assert.ok(html.includes('href="/style.css?v=abc123"'));
+  assert.ok(html.includes('href="https://pnp.fun/style.css?v=abc123"'));
   assert.ok(!html.includes('<script>alert'));
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt; &amp; co'));
   assert.ok(html.includes('Spec &lt;one&gt;'));
   assert.ok(html.includes('Uses &quot;quotes&quot;'));
-  assert.ok(html.includes('href="/open/blueprints/x%26y.blueprint.json"'));
+  assert.ok(html.includes('href="https://pnp.fun/open/blueprints/x%26y.blueprint.json"'));
   assert.ok(html.includes('4 steps · 1 open to claim · 1 proved'));
   assert.ok(html.includes('Keccak Proving Optimization'));
   assert.equal(html.match(/<circle /g).length, nodes.length);
   assert.ok(html.includes('0 steps · 0 open to claim'), 'a manifest without nodes still lists');
-  assert.ok(html.includes('href="https://ethpq.org/#record"'));
+  assert.ok(html.includes('href="../#record"'));
   assert.doesNotMatch(html, /Wave|Season/);
 });
 

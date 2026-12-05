@@ -93,7 +93,12 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('url=https://ethpq.org/'));
  assert.ok(initiativeHtml.includes('og:image'));
  assert.ok(initiativeHtml.includes('/ethereum-pq/bounties.json'));
- assert.ok(initiativeHtml.includes('/open/blueprints/'));
+ // ethpq.org serves the blueprint index itself; the address it had on pnp.fun forwards there, fragment kept.
+ assert.ok(initiativeHtml.includes('href="blueprints/#') && !initiativeHtml.includes('pnp.fun/open/blueprints/#'));
+ const blueprintsPage=fs.readFileSync(path.join(f.output,'ethpq/blueprints/index.html'),'utf8');
+ assert.ok(blueprintsPage.includes('<link rel="canonical" href="https://ethpq.org/blueprints/">'));
+ const blueprintsMoved=fs.readFileSync(path.join(f.output,'open/blueprints/index.html'),'utf8');
+ assert.ok(blueprintsMoved.includes("location.replace('https://ethpq.org/blueprints/'+location.hash)") && !blueprintsMoved.includes('theme-ethpq'));
  // The card names the starting gas figure and the target; the second baseline lives on the track page.
  assert.ok(initiativeHtml.includes('6,644,467') && initiativeHtml.includes('1,500,000'));
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'ethereum-pq/bounties.json'),'utf8')).schema,'pnp-ecosystem-bounties.v1');

@@ -148,8 +148,9 @@ jobs:
             exit 1
           fi
           cp ../site/ethpq/index.html ../site/ethpq/CNAME ../site/ethpq/.nojekyll .
-          mkdir -p app
+          mkdir -p app blueprints
           cp ../site/ethpq/app/index.html app/index.html
+          cp ../site/ethpq/blueprints/index.html blueprints/index.html
           git add --all
           if git diff --cached --quiet; then
             echo "ethpq.org already shows this page."

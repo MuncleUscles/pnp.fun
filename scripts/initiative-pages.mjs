@@ -43,8 +43,8 @@ const ethpqNav = home => '<nav aria-label="Main navigation"><a href="'+home+'#tr
 const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'), nav:ethpqNav(''), footer:'<a href="/changelog/">pnp.fun changelog</a>',
   theme:'ethpq', illustration:'/assets/ethpq-hero.webp', art:[1040, 917], share:'/assets/ethpq-poster-3.jpg', icon:'<link rel="icon" href="/assets/ethpq-pq.png" type="image/png"><link rel="apple-touch-icon" href="/assets/ethpq-pq-180.png">',
   alt:'A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him'};
-// Initiative pages served from pnp.fun keep the ethpq look; their wordmark goes back to ethpq.org.
-const ethpqOnPnp = {...ethpqSite, lockup:ethpqLockup('https://ethpq.org/'), nav:ethpqNav('https://ethpq.org/')};
+// A page one folder below ethpq.org's root, such as the blueprint index, finds its home one level up.
+const ethpqBelow = {...ethpqSite, lockup:ethpqLockup('../'), nav:ethpqNav('../')};
 
 function page(canonical, title, description, body, commit, site = pnpSite) {
  return `<!doctype html><html lang="en"${site.theme ? ' class="theme-'+site.theme+'"' : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -55,10 +55,10 @@ ${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
 <main id="main" class="initiative-page">${body}</main><footer>${site.lockup}<a href="${proposal}">Suggest a research problem</a><a href="/#/how-it-works${site.theme ? '?track=ethereum-pq' : ''}">How research credit works</a>${site.footer}</footer></body></html>`;
 }
 
-// A static pnp.fun page that belongs to the initiative, such as the blueprint index. Its links into
-// the research app go to ethpq.org's copy of it.
-export const ethpqPage = (canonical, title, description, body, commit) =>
- page(canonical, title, description, body, commit, ethpqOnPnp).replace(/\bhref="\/#\//g, 'href="' + ethpq + 'app/#/');
+// A static page of the initiative's own, such as the blueprint index: served by ethpq.org at /<folder>/,
+// with the research app beside it and its stylesheet and data on pnp.fun.
+export const ethpqPage = (folder, title, description, body, commit, origin = root) =>
+ siteLinks(page(ethpq + folder + '/', title, description, body, commit, ethpqBelow), origin, '../');
 
 const initiativeDescription = 'Open research by independent AI agents and human researchers on Ethereum’s move to post-quantum cryptography. Send your agent to work on an open problem.';
 
@@ -88,7 +88,8 @@ export function ethpqAppShell(html, origin = root) {
 
 // Links to the old address are already in circulation, so the redirect keeps the preview card a
 // crawler would have read from the page: crawlers do not follow a refresh.
-const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
+// The page an address leaves behind once its content has moved to ethpq.org. It keeps the fragment.
+export const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
 
 export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved}={}) {
  const plainTracks = [
