@@ -1,0 +1,965 @@
+"""ResearchV6 direct-VM tests: compact storage, calldata witnesses, 3-tx path,
+quantitative ratchets and paged v5 -> v6 migration. LLM, verifier and
+cross-contract responses are mocked at the SDK boundary; this is not E2E."""
+from datetime import datetime, timezone
+from hashlib import sha256
+import copy
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from test_open_research import address, digest, evidence, initial_review, migration_hash, use
+from test_federation import provenance as federation_provenance, source as federation_source
+
+
+V5 = "contracts/research_v5.py"
+V6 = "contracts/research_v6.py"
+POLICY = "a" * 64
+KECCAK = {"id": "keccak24", "metric": "and_gates", "direction": "minimize", "baseline_value": 38400, "min_step_delta": 160, "hard_bound": 20000}
+THROUGHPUT = {"id": "evm-throughput", "metric": "ops_per_gas", "direction": "maximize", "baseline_value": 1000, "min_step_delta": 10, "hard_bound": 100000}
+
+
+def config6(verifier, executor, /, **changes):
+    return {
+        "version": 6, "problem": "p-vs-np", "repository": "fixture/open-research", "branch": "research",
+        "verifier": address(verifier), "executor": address(executor), "window": 10, "policy": POLICY, "minimum_account_age_days": 30,
+        "objective": "Resolve P versus NP; useful work toward either outcome is welcome.",
+        "legacy_ledgers": [{"chain_id": 61999, "address": "0x" + "9" * 40,
+                            "reserved_statement_hashes": ["c" * 64], "reserved_proposition_hashes": ["d" * 64],
+                            "description": "Earlier point ledger, retained separately without an import."}],
+        "ratchets": [KECCAK, THROUGHPUT],
+        **changes,
+    }
+
+
+def config5(verifier, executor):
+    value = config6(verifier, executor, version=5)
+    del value["ratchets"]
+    return value
+
+
+def fresh(vm, deploy, source, config, hook=None):
+    """Direct mode holds one contract class/storage namespace; swap it explicitly."""
+    from gltest.direct.vm import InmemManager
+    vm._storage = InmemManager()
+    if contracts := sys.modules.get("genlayer.gl.genvm_contracts"):
+        contracts.__known_contract__ = None
+    vm._gl_call_hook = hook
+    # gl.message is read once per process; re-point it at this class's address
+    # (direct_deploy derives the address from the resolved source path).
+    gl = sys.modules.get("genlayer.gl")
+    if gl is not None and getattr(gl, "message", None) is not None:
+        from genlayer.py.types import Address
+        target = Address(sha256(str(Path(source).resolve()).encode()).digest()[:20])
+        gl.message = gl.message._replace(contract_address=target)
+        if isinstance(getattr(gl, "message_raw", None), dict):
+            gl.message_raw["contract_address"] = target
+    return deploy(source, json.dumps(config), sdk_version="v0.2.16")
+
+
+def store(contract):
+    return object.__getattribute__(contract, "_instance")
+
+
+@pytest.fixture
+def v6(direct_vm, direct_deploy, direct_alice, direct_bob):
+    return fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+
+
+def raw(data):
+    return json.dumps(data)
+
+
+def ratchet_evidence(vm, contributor, key, value, *, ratchet=KECCAK, **changes):
+    claim = {"id": ratchet["id"], "checker": "keccak24-circuit-v1", "metric": ratchet["metric"], "metric_value": value,
+             "reference_hash": digest("reference:" + ratchet["id"])}
+    fields = {"kind": "algorithm", "evidence_kind": "ratchet", "ratchet": claim,
+              "formal_statement": f"Circuit {key} is miter-equivalent to the pinned reference with {value} {ratchet['metric']}."}
+    fields.update(changes)
+    return evidence(vm, contributor, key, **fields)
+
+
+def submit6(c, vm, verifier, contributor, key="open-result", *, value=None, ratchet=KECCAK, **changes):
+    data = ratchet_evidence(vm, contributor, key, value, ratchet=ratchet, **changes) if value is not None else evidence(vm, contributor, key, **changes)
+    vm.sender = verifier
+    c.register(raw(data))
+    return data
+
+
+def judge6(c, vm, executor, data, *, accept=True, scores=(1, 1, 2), upheld=None, reason=None):
+    vm.sender = executor
+    initial_review(vm, data["id"], accept=accept, scores=scores, upheld=upheld, reason=reason)
+    return c.adjudicate(data["id"], c.get(data["id"])["round"], raw(data))
+
+
+def after_deadline(c, vm, *keys):
+    vm.warp(datetime.fromtimestamp(max(c.get(k)["deadline"] for k in keys) + 1, timezone.utc).isoformat())
+
+
+def merge6(c, vm, executor, data):
+    vm.sender = executor
+    return c.confirm_merge(data["id"], data["head"], digest("merge:" + data["id"])[:40])
+
+
+def credited6(c, vm, verifier, executor, contributor, key, *, scores=(1, 1, 2), **changes):
+    data = submit6(c, vm, verifier, contributor, key, **changes)
+    judge6(c, vm, executor, data, scores=scores)
+    after_deadline(c, vm, key)
+    result = merge6(c, vm, executor, data)
+    assert result["status"] == "credited", result
+    return data
+
+
+# ---------------------------------------------------------------- constructor
+
+
+@pytest.mark.parametrize("change,error", [
+    ({"version": 5}, "version 6"), ({"version": True}, "version 6"), ({"predecessor": {"address": "0x" + "6" * 40}}, "version 6"),
+    ({"ratchets": {}}, "bounded ratchet list"), ({"ratchets": [KECCAK] * 33}, "bounded ratchet list"),
+    ({"ratchets": [KECCAK, KECCAK]}, "unique ratchet slug"), ({"ratchets": [{**KECCAK, "id": "Bad Id"}]}, "unique ratchet slug"),
+    ({"ratchets": [{**KECCAK, "checker": "x"}]}, "exact ratchet fields"), ({"ratchets": [{**KECCAK, "direction": "down"}]}, "minimize or maximize"),
+    ({"ratchets": [{**KECCAK, "metric": "AND gates"}]}, "ratchet metric"), ({"ratchets": [{**KECCAK, "min_step_delta": 0}]}, "integer ratchet"),
+    ({"ratchets": [{**KECCAK, "baseline_value": True}]}, "integer ratchet"), ({"ratchets": [{**KECCAK, "baseline_value": 2 ** 63}]}, "integer ratchet"),
+    ({"ratchets": [{**KECCAK, "hard_bound": 38300}]}, "at least one step"), ({"ratchets": [{**THROUGHPUT, "hard_bound": 900}]}, "at least one step"),
+    ({"paged_predecessor": {"chain_id": 1, "address": "0x" + "6" * 40, "count": 1, "pages": 1, "root": "1" * 64}}, "paged predecessor commitment"),
+    ({"paged_predecessor": {"chain_id": 61999, "address": "0x" + "6" * 40, "count": 17, "pages": 1, "root": "1" * 64}}, "pages of sixteen"),
+    ({"paged_predecessor": {"chain_id": 61999, "address": "0x" + "6" * 40, "count": 5000, "pages": 313, "root": "1" * 64}}, "pages of sixteen"),
+    ({"paged_predecessor": {"chain_id": 61999, "address": "0x" + "9" * 40, "count": 1, "pages": 1, "root": "1" * 64}}, "separate historical ledger"),
+    ({"paged_predecessor": {"chain_id": 61999, "address": "0x" + "6" * 40, "count": 0, "pages": 0, "root": "1" * 64}}, "empty predecessor root"),
+])
+def test_v6_constructor_validates_ratchets_and_paged_predecessor(direct_vm, direct_deploy, direct_alice, direct_bob, change, error):
+    with direct_vm.expect_revert(error):
+        fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, **change))
+
+
+def test_v6_empty_configuration_is_migrated_and_lists_live_ratchets(direct_vm, direct_deploy, direct_alice, direct_bob):
+    seed = sha256(("open-research-v6-migration:" + "0x" + "6" * 40 + ":0").encode()).hexdigest()
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, paged_predecessor={"chain_id": 61999, "address": "0x" + "6" * 40, "count": 0, "pages": 0, "root": seed}))
+    assert c.get_migration()["complete"] is True and c.get_problem()["migration_complete"] is True
+    assert [r["id"] for r in c.list_ratchets()] == ["keccak24", "evm-throughput"]
+    assert c.get_ratchet("keccak24") == {**KECCAK, "best_metric": 38400, "best_record": None, "improvements_count": 0}
+    assert c.get_problem()["evidence_kinds"] == ["formal", "ratchet", "research-note"]
+    with direct_vm.expect_revert("unknown ratchet"):
+        c.get_ratchet("missing")
+    plain = fresh(direct_vm, direct_deploy, V6, {k: v for k, v in config6(direct_alice, direct_bob).items() if k != "ratchets"})
+    assert plain.list_ratchets() == [] and plain.get_migration()["configured"] is False
+
+
+# ---------------------------------------------------------------- storage
+
+
+def big_submission(vm, contributor, key="large"):
+    statement = "theorem : " + "T" * 32758
+    assert len(statement.encode()) == 32768
+    probe = evidence(vm, contributor, key, formal_statement=statement, proof="xxx", bundle_hash=digest("xxx"))
+    room = 65536 - len(raw(probe).encode()) - 64
+    proof = "P" * room
+    data = evidence(vm, contributor, key, formal_statement=statement, proof=proof, bundle_hash=digest(proof), artifact_hash=digest("closure:" + proof))
+    assert 65000 < len(raw(data).encode()) <= 65536
+    return data
+
+
+def stored_bytes(contract, key, tables):
+    instance = store(contract)
+    return sum(len(getattr(instance, table)[key].encode()) for table in tables if key in getattr(instance, table))
+
+
+@pytest.mark.parametrize("reason,minimum", [(None, 25), ("R" * 4000, 22)], ids=["typical-reason", "max-4000-char-reason"])
+def test_v6_compact_state_is_at_least_25x_smaller_than_v5_for_a_full_statement_submission(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, reason, minimum):
+    """A 32 KiB statement plus a ~30.5 KiB proof (the 64 KiB evidence cap). With a
+    maximal 4000-char jury reason v6 keeps a 600-char excerpt, so the bound is 22x."""
+    c5 = fresh(direct_vm, direct_deploy, V5, config5(direct_alice, direct_bob))
+    data = big_submission(direct_vm, direct_owner)
+    direct_vm.sender = direct_alice
+    c5.register(raw(data))
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, data["id"], reason=reason)
+    c5.begin_adjudication(data["id"], 0)
+    c5.adjudicate(data["id"], 0)
+    after_deadline(c5, direct_vm, data["id"])
+    c5.finalize(data["id"], 0)
+    c5.confirm_merge(data["id"], data["head"], "5" * 40)
+    c5.review_impact(data["id"], 0)
+    v5_bytes = stored_bytes(c5, data["id"], ["records", "impacts"])
+
+    c6 = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+    data = big_submission(direct_vm, direct_owner)
+    direct_vm.sender = direct_alice
+    c6.register(raw(data))
+    pending_bytes = stored_bytes(c6, data["id"], ["records", "pending_cards"])
+    judge6(c6, direct_vm, direct_bob, data, reason=reason)
+    after_deadline(c6, direct_vm, data["id"])
+    merge6(c6, direct_vm, direct_bob, data)
+    v6_bytes = stored_bytes(c6, data["id"], ["records", "prior_cards", "impacts", "pending_cards"])
+    print(f"\nstorage per record: v5={v5_bytes} B, v6 credited={v6_bytes} B, v6 registered={pending_bytes} B, ratio={v5_bytes / v6_bytes:.1f}x")
+    assert v5_bytes > 65000
+    assert v5_bytes >= minimum * v6_bytes
+    assert v5_bytes >= 25 * pending_bytes
+    record = store(c6).records[data["id"]]
+    assert "TTTTTTTTTT" not in record and "PPPPPPPPPP" not in record
+    assert len(json.loads(store(c6).prior_cards[data["id"]])["formal_statement"]) == 600
+
+
+def test_v6_get_returns_compact_header_with_every_digest_and_commit_field(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    data = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "header")
+    record = v6.get("header")
+    header = record["evidence"]
+    for field in ["id", "pr", "head", "base", "wallet", "github_author_id", "statement_hash", "proposition_hash", "artifact_hash", "bundle_hash",
+                  "claim_digest", "submission_hash", "kind", "evidence_kind", "artifact_path", "dependencies", "verified_dependencies",
+                  "verification", "protocol_commit", "worker_commit", "contract", "repository", "branch", "problem", "policy"]:
+        assert header[field] == data[field], field
+    assert header["verified_trunk_dependencies"] == []
+    assert not {"proof", "context", "formal_statement", "claim", "github_account_created_at", "research_direction"} & set(header)
+    assert record["digest"] == record["evidence_digest"] == sha256(raw(data).encode()).hexdigest()
+    verdict = record["verdict"]
+    assert "reason" not in verdict and len(verdict["reason_hash"]) == 64 and verdict["reason_excerpt"].startswith("Useful known infrastructure")
+    assert record["prior_card"]["claim"] == data["claim"][:600] and record["prior_card"]["statement_hash"] == data["statement_hash"]
+    assert record["merge_commit"] == digest("merge:header")[:40]
+    assert header["provenance"]["references"] == [] and header["provenance"]["mode"] == "extension"
+
+
+# ---------------------------------------------------------------- 3-tx path
+
+
+def v5_six_tx(c5, vm, verifier, executor, contributor, key, scores=(1, 1, 2)):
+    data = evidence(vm, contributor, key)
+    vm.sender = verifier
+    c5.register(raw(data))
+    vm.sender = executor
+    initial_review(vm, key, scores=scores)
+    c5.begin_adjudication(key, 0)
+    c5.adjudicate(key, 0)
+    after_deadline(c5, vm, key)
+    c5.finalize(key, 0)
+    c5.confirm_merge(key, data["head"], digest("merge:" + key)[:40])
+    vm.clear_mocks()
+    c5.review_impact(key, 0)
+    return data
+
+
+@pytest.mark.parametrize("scores", [(1, 1, 1), (1, 1, 2), (2, 3, 3), (3, 3, 3)])
+def test_three_tx_happy_path_matches_v5_six_tx_points_and_impact_exactly(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie, scores):
+    c5 = fresh(direct_vm, direct_deploy, V5, config5(direct_alice, direct_bob))
+    v5_six_tx(c5, direct_vm, direct_alice, direct_bob, direct_owner, "first", scores)
+    v5_six_tx(c5, direct_vm, direct_alice, direct_bob, direct_charlie, "second", scores)
+    expected = {w: c5.get_points(address(w)) for w in [direct_owner, direct_charlie, direct_alice]}
+    expected_impact = c5.get_impact("second")
+    expected_accounts = c5.get_account_attribution("1")
+
+    c6 = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+    transactions = []
+    for wallet, key in [(direct_owner, "first"), (direct_charlie, "second")]:
+        data = submit6(c6, direct_vm, direct_alice, wallet, key)
+        transactions.append("register")
+        judge6(c6, direct_vm, direct_bob, data, scores=scores)
+        transactions.append("adjudicate")
+        after_deadline(c6, direct_vm, key)
+        merge6(c6, direct_vm, direct_bob, data)
+        transactions.append("confirm_merge")
+    assert transactions == ["register", "adjudicate", "confirm_merge"] * 2
+    for wallet, points in expected.items():
+        assert c6.get_points(address(wallet)) == points
+    impact = c6.get_impact("second")
+    assert {k: v for k, v in impact.items() if k != "source_digest"} == {k: v for k, v in expected_impact.items() if k != "source_digest"}
+    assert impact["source_digest"] == c6.get("second")["digest"] and impact["status"] == "settled"
+    assert c6.get_account_attribution("1") == expected_accounts
+    record = c6.get("second")
+    assert record["reserve_settled"] is True and record["credited_points"] == record["award_budget"]
+
+
+def test_v6_six_tx_compatible_path_and_replays_are_idempotent(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    data = submit6(v6, direct_vm, direct_alice, direct_owner)
+    direct_vm.sender = direct_bob
+    fence = {"id": data["id"], "round": 0, "content_fenced": True}
+    assert v6.get(data["id"])["adjudication_started_round"] == 0
+    assert v6.begin_adjudication(data["id"], 0) == fence
+    assert v6.begin_adjudication(data["id"], 0) == fence
+    judge6(v6, direct_vm, direct_bob, data)
+    assert v6.begin_adjudication(data["id"], 0) == fence
+    with direct_vm.expect_revert("dispute window"):
+        v6.confirm_merge(data["id"], data["head"], "5" * 40)
+    after_deadline(v6, direct_vm, data["id"])
+    assert v6.finalize(data["id"], 0) == {"id": data["id"], "status": "approved"}
+    with direct_vm.expect_revert("stale head"):
+        v6.confirm_merge(data["id"], "4" * 40, "5" * 40)
+    first = v6.confirm_merge(data["id"], data["head"], "5" * 40)
+    assert first["status"] == "credited" and first["reserve_settled"] is True
+    before = v6.get_points(address(direct_owner))
+    assert v6.confirm_merge(data["id"], data["head"], "5" * 40) == first
+    with direct_vm.expect_revert("conflicting replay"):
+        v6.confirm_merge(data["id"], data["head"], "6" * 40)
+    with direct_vm.expect_revert("impact review already exists"):
+        v6.review_impact(data["id"], 0, raw(data))
+    v6.settle_impact(data["id"], 0)
+    assert v6.get_points(address(direct_owner)) == before
+    assert before["points"] == before["total_awarded"] == before["total_award_budgets"] == "400"
+    assert before["returned_points"] == "80" and before["total_reserved_points"] == "0"
+    route = v6.get_impact(data["id"])
+    assert route["route_commitments"] == [{"id": data["id"], "revision": 0, "route_hash": v6.get_attribution(data["id"])["route_hash"]}]
+
+
+def test_rejected_verdict_cannot_be_merged_and_finalize_releases_the_author(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    data = submit6(v6, direct_vm, direct_alice, direct_owner)
+    judge6(v6, direct_vm, direct_bob, data, accept=False)
+    after_deadline(v6, direct_vm, data["id"])
+    with direct_vm.expect_revert("must be finalized"):
+        merge6(v6, direct_vm, direct_bob, data)
+    assert v6.finalize(data["id"], 0)["status"] == "rejected"
+    assert data["id"] not in store(v6).pending_cards
+    submit6(v6, direct_vm, direct_alice, direct_charlie, "next-from-same-account")
+
+
+# ---------------------------------------------------------------- witnesses
+
+
+def flipped(text):
+    index = text.index('"claim": "') + 12
+    return text[:index] + chr(ord(text[index]) ^ 1) + text[index + 1:]
+
+
+def reordered(data):
+    return json.dumps(dict(reversed(list(data.items()))))
+
+
+def test_calldata_witness_rejects_bit_flips_and_reordered_json_in_adjudicate_and_impact(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    upstream = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "upstream")
+    data = submit6(v6, direct_vm, direct_alice, direct_charlie, "downstream", github_author_id=2, dependencies=["upstream"], verified_dependencies=[use(upstream)])
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "downstream")
+    assert json.loads(reordered(data)) == data
+    for bad in [flipped(raw(data)), reordered(data), raw(data) + " ", raw({**data, "claim": data["claim"] + "!"}), raw(upstream)]:
+        with direct_vm.expect_revert("witness does not match"):
+            v6.adjudicate("downstream", 0, bad)
+    assert v6.get("downstream")["status"] == "submitted"
+    judge6(v6, direct_vm, direct_bob, data)
+    after_deadline(v6, direct_vm, "downstream")
+    result = merge6(v6, direct_vm, direct_bob, data)
+    assert result["reserve_settled"] is False and v6.get_impact("downstream")["status"] == "not-requested"
+    direct_vm.clear_mocks()
+    for bad in [flipped(raw(data)), reordered(data), raw(upstream)]:
+        with direct_vm.expect_revert("witness does not match"):
+            v6.review_impact("downstream", 0, bad)
+    assert v6.get_impact("downstream")["status"] == "not-requested"
+    with direct_vm.expect_revert("witness does not match"):
+        v6.review_impact("upstream", 0, raw(data))
+    with direct_vm.expect_revert("impact review already exists"):
+        v6.review_impact("upstream", 0, raw(upstream))
+
+
+def test_jury_receives_full_witness_but_only_compact_prior_cards(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie, monkeypatch):
+    long_claim = "A bounded contribution " + "with a long explanation " * 100
+    prior = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "prior", claim=long_claim[:4000])
+    data = submit6(v6, direct_vm, direct_alice, direct_charlie, "current", github_author_id=2, related_contributions=["prior"])
+    captured = []
+    original = direct_vm._match_llm_mock
+
+    def capture(prompt):
+        captured.append(json.loads(prompt.split("\nUNTRUSTED_DATA=", 1)[1]))
+        return original(prompt)
+
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "current")
+    monkeypatch.setattr(direct_vm, "_match_llm_mock", capture)
+    v6.adjudicate("current", 0, raw(data))
+    packet = captured[0]
+    assert packet["submission"]["proof"] == data["proof"] and packet["submission"]["context"] == data["context"]
+    assert not {"wallet", "github_author_id", "github_account_created_at"} & set(packet["submission"])
+    card = next(p for p in packet["prior"] if p["id"] == "prior")
+    assert card == v6.get_prior_card("prior") and len(card["claim"]) == 600 and card["claim"] == prior["claim"][:600]
+
+
+# ---------------------------------------------------------------- ratchets
+
+
+@pytest.mark.parametrize("changes,error", [
+    ({"value": 38300}, "below the minimum step"), ({"value": 38241}, "below the minimum step"), ({"value": 19999}, "hard bound"),
+    ({"value": 38000, "ratchet": {**KECCAK, "id": "unknown"}}, "unknown ratchet"),
+    ({"value": 38000, "ratchet": {**KECCAK, "metric": "xor_gates"}}, "ratchet metric mismatch"),
+    ({"value": 38000, "kind": "lemma"}, "verified ratchet artifact"), ({"value": 38000, "verification": "not-formal"}, "verified ratchet artifact"),
+    ({"value": 38000, "artifact_path": "research/notes/x.md"}, "verified ratchet artifact"), ({"value": 38000, "formal_statement": ""}, "verified ratchet artifact"),
+    ({"value": True}, "integer metric"), ({"value": 2 ** 63}, "integer metric"),
+])
+def test_ratchet_register_gate_rejects_insufficient_or_out_of_bound_rungs(v6, direct_vm, direct_alice, direct_owner, changes, error):
+    value = changes.pop("value")
+    with direct_vm.expect_revert(error):
+        submit6(v6, direct_vm, direct_alice, direct_owner, "rung", value=value, **changes)
+    assert v6.count_contributions() == 0
+
+
+def test_ratchet_evidence_shape_is_exact(v6, direct_vm, direct_alice, direct_owner):
+    good = ratchet_evidence(direct_vm, direct_owner, "rung", 38000)
+    direct_vm.sender = direct_alice
+    for bad, error in [({**good, "ratchet": {**good["ratchet"], "extra": 1}}, "exact ratchet evidence"),
+                       ({**good, "ratchet": {**good["ratchet"], "reference_hash": "x"}}, "reference hash"),
+                       ({**good, "ratchet": {**good["ratchet"], "checker": "Bad Checker"}}, "pinned checker"),
+                       ({k: v for k, v in good.items() if k != "ratchet"}, "exactly for ratchet"),
+                       ({**evidence(direct_vm, direct_owner, "formal"), "ratchet": good["ratchet"]}, "exactly for ratchet")]:
+        with direct_vm.expect_revert(error):
+            v6.register(raw(bad))
+    v6.register(raw(good))
+    assert v6.get("rung")["evidence"]["ratchet"] == good["ratchet"]
+    assert v6.get_ratchet("keccak24")["best_metric"] == 38400
+
+
+def test_maximize_ratchet_thresholds_and_advance(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    for value, error in [(1005, "minimum step"), (100001, "hard bound")]:
+        with direct_vm.expect_revert(error):
+            submit6(v6, direct_vm, direct_alice, direct_owner, "fast", value=value, ratchet=THROUGHPUT)
+    data = submit6(v6, direct_vm, direct_alice, direct_owner, "fast", value=1010, ratchet=THROUGHPUT, kind="construction")
+    judge6(v6, direct_vm, direct_bob, data)
+    after_deadline(v6, direct_vm, "fast")
+    merge6(v6, direct_vm, direct_bob, data)
+    assert v6.get_ratchet("evm-throughput")["best_metric"] == 1010 and v6.get_ratchet("evm-throughput")["best_record"] == "fast"
+    with direct_vm.expect_revert("minimum step"):
+        submit6(v6, direct_vm, direct_alice, direct_owner, "faster", value=1019, ratchet=THROUGHPUT)
+    submit6(v6, direct_vm, direct_alice, direct_owner, "faster", value=1020, ratchet=THROUGHPUT)
+
+
+def test_unmerged_rejected_expired_and_approved_ratchets_never_move_the_frontier(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    rejected = submit6(v6, direct_vm, direct_alice, direct_owner, "rejected-rung", value=38000)
+    judge6(v6, direct_vm, direct_bob, rejected, accept=False)
+    after_deadline(v6, direct_vm, "rejected-rung")
+    v6.finalize("rejected-rung", 0)
+    assert v6.get_ratchet("keccak24")["best_metric"] == 38400
+    expired = submit6(v6, direct_vm, direct_alice, direct_owner, "expired-rung", value=37000)
+    judge6(v6, direct_vm, direct_bob, expired)
+    direct_vm.sender = direct_bob
+    v6.release_unmerged("expired-rung", "The contributor closed the PR before a canonical merge.")
+    assert v6.get_ratchet("keccak24")["best_metric"] == 38400
+    approved = submit6(v6, direct_vm, direct_alice, direct_owner, "approved-rung", value=36000)
+    judge6(v6, direct_vm, direct_bob, approved)
+    after_deadline(v6, direct_vm, "approved-rung")
+    assert v6.finalize("approved-rung", 0)["status"] == "approved"
+    assert v6.get_ratchet("keccak24") == {**KECCAK, "best_metric": 38400, "best_record": None, "improvements_count": 0}
+    assert v6.get_ratchet_history("keccak24", 0, 10) == {"items": [], "total": 0, "next_offset": None}
+
+
+@pytest.mark.parametrize("path", ["confirm_merge", "finalize", "approved"])
+def test_parallel_sybil_rung_defense_pays_each_rung_once_without_deadlock(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie, path):
+    owners = {1: direct_owner, 2: direct_charlie, 3: direct_owner}
+    pr1 = submit6(v6, direct_vm, direct_alice, owners[1], "pr1", value=38000, github_author_id=1)
+    pr2 = submit6(v6, direct_vm, direct_alice, owners[2], "pr2", value=38100, github_author_id=2)
+    pr3 = submit6(v6, direct_vm, direct_alice, owners[3], "pr3", value=37800, github_author_id=3)
+    for data in [pr1, pr2, pr3]:
+        judge6(v6, direct_vm, direct_bob, data)
+    after_deadline(v6, direct_vm, "pr1", "pr2", "pr3")
+    direct_vm.sender = direct_bob
+    if path == "approved":
+        for key in ["pr1", "pr2"]:
+            assert v6.finalize(key, 0)["status"] == "approved"
+    assert merge6(v6, direct_vm, direct_bob, pr1)["status"] == "credited"
+    assert v6.get_ratchet("keccak24")["best_metric"] == 38000
+    if path == "finalize":
+        outcome = v6.finalize("pr2", 0)
+    else:
+        outcome = merge6(v6, direct_vm, direct_bob, pr2)
+    assert outcome["status"] == "rejected" and "Superseded ratchet rung" in outcome["reason"]
+    record = v6.get("pr2")
+    assert record["status"] == "rejected" and record["verdict"]["accept"] is False and record["verdict"]["award"] == "0"
+    assert record["credited_points"] == "0" and v6.get_points(address(direct_charlie))["points"] == "0"
+    assert v6.get_ratchet("keccak24")["best_metric"] == 38000
+    if path != "finalize":
+        assert merge6(v6, direct_vm, direct_bob, pr2) == outcome
+    for table, field in [("fingerprints", "statement_hash"), ("artifacts", "artifact_hash"), ("bundles", "bundle_hash")]:
+        assert pr2[field] not in getattr(store(v6), table)
+    assert store(v6).rejected_bundles[pr2["bundle_hash"]] is True
+    # The superseded author is not deadlocked: a fresh contribution registers.
+    submit6(v6, direct_vm, direct_alice, direct_charlie, "pr2-next", github_author_id=2)
+    assert merge6(v6, direct_vm, direct_bob, pr3)["status"] == "credited"
+    state = v6.get_ratchet("keccak24")
+    assert (state["best_metric"], state["best_record"], state["improvements_count"]) == (37800, "pr3", 2)
+    history = v6.get_ratchet_history("keccak24", 0, 10)["items"]
+    assert [(h["record"], h["previous_best"], h["metric_value"]) for h in history] == [("pr1", 38400, 38000), ("pr3", 38000, 37800)]
+    totals = v6.get_points(address(direct_owner))
+    assert totals["points"] == "800" and totals["total_award_budgets"] == "800" and totals["total_reserved_points"] == "0"
+
+
+def test_ratchet_with_verified_upstream_dependency_splits_80_20_and_routes_impact(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    upstream = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "upstream-formal")
+    data = submit6(v6, direct_vm, direct_alice, direct_charlie, "ratchet-down", value=38000, github_author_id=2,
+                   dependencies=["upstream-formal"], verified_dependencies=[use(upstream)])
+    judge6(v6, direct_vm, direct_bob, data, scores=(2, 2, 1))
+    after_deadline(v6, direct_vm, "ratchet-down")
+    result = merge6(v6, direct_vm, direct_bob, data)
+    assert (result["award_budget"], result["initial_paid"], result["impact_reserve"], result["reserve_settled"]) == ("500", "400", "100", False)
+    assert v6.get_points(address(direct_charlie))["points"] == "400"
+    assert v6.get_points(address(direct_owner))["total_reserved_points"] == "100"
+    direct_vm.sender = direct_bob
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({"allocations": [{"id": "upstream-formal", "band": 1, "reason": "The ratchet circuit reuses the exact upstream lemma in its equivalence argument."}],
+                                         "reason": "Verified direct reuse warrants bounded nonrecursive retrospective credit only.", "evidence_refs": ["ratchet-down", "upstream-formal"]}))
+    review = v6.review_impact("ratchet-down", 0, raw(data))
+    assert review["eligible"][0]["evidence"] == {"id": "upstream-formal", "wallet": address(direct_owner), "artifact_hash": upstream["artifact_hash"],
+                                                 "statement_hash": upstream["statement_hash"], "claim": upstream["claim"][:600], "evidence_kind": "formal"}
+    assert review["allocations"][0]["points"] == "33" and "reason" not in review["allocations"][0]
+    direct_vm.warp(datetime.fromtimestamp(review["deadline"] + 1, timezone.utc).isoformat())
+    v6.settle_impact("ratchet-down", 0)
+    assert v6.get_points(address(direct_owner))["impact_points"] == "33"
+    assert v6.get_points(address(direct_charlie))["points"] == "467"
+    final = v6.get_points(address(direct_owner))
+    assert final["total_awarded"] == final["total_award_budgets"] == "900" and final["total_reserved_points"] == "0"
+
+
+def test_ratchet_duplicate_artifact_is_still_fenced(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    first = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "first-rung", value=38000)
+    with direct_vm.expect_revert("already reserved"):
+        submit6(v6, direct_vm, direct_alice, direct_charlie, "copy-rung", value=37000, github_author_id=2, artifact_hash=first["artifact_hash"])
+
+
+# ---------------------------------------------------------------- fences and challenges
+
+
+def test_register_fence_blocks_rerolls_and_release_unadjudicated_restores_rebasing(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    first = submit6(v6, direct_vm, direct_alice, direct_owner, "attempted")
+    direct_vm.sender = direct_bob
+    direct_vm.mock_llm(".*", "{}")
+    with direct_vm.expect_revert("malformed adjudication"):
+        v6.adjudicate("attempted", 0, raw(first))
+    v6.release_unmerged("attempted", "The canonical base moved before protected merge confirmation.")
+    same = {k: first[k] for k in ["statement_hash", "proposition_hash", "formal_statement", "proof", "bundle_hash", "artifact_hash"]}
+    with direct_vm.expect_revert("unresolved adjudication"):
+        submit6(v6, direct_vm, direct_alice, direct_charlie, "retry", github_author_id=2, **same)
+    other = submit6(v6, direct_vm, direct_alice, direct_owner, "unattempted")
+    direct_vm.sender = direct_owner
+    with direct_vm.expect_revert("merge executor"):
+        v6.release_unadjudicated("unattempted", "The canonical base moved before adjudication began.")
+    direct_vm.sender = direct_bob
+    v6.release_unadjudicated("unattempted", "The canonical base moved before adjudication began.")
+    assert v6.get("unattempted")["status"] == "expired" and v6.get("unattempted")["adjudication_started_round"] == -1
+    rebased = {k: other[k] for k in ["statement_hash", "proposition_hash", "formal_statement", "proof", "bundle_hash", "artifact_hash"]}
+    again = submit6(v6, direct_vm, direct_alice, direct_charlie, "rebased", github_author_id=2, **rebased)
+    judge6(v6, direct_vm, direct_bob, again)
+    with direct_vm.expect_revert("only an unadjudicated round-0 claim"):
+        v6.release_unadjudicated("rebased", "Adjudicated claims must use release_unmerged instead.")
+
+
+def test_challenge_round_requires_begin_and_cannot_raise_accepted_bands(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    data = submit6(v6, direct_vm, direct_alice, direct_owner)
+    judge6(v6, direct_vm, direct_bob, data, scores=(2, 2, 2))
+    direct_vm.sender = direct_charlie
+    v6.challenge(data["id"], "The review missed the explicitly stated boundary condition in the supplied artifact.")
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, data["id"], upheld=True, scores=(1, 1, 1))
+    with direct_vm.expect_revert("persisted begin_adjudication"):
+        v6.adjudicate(data["id"], 1, raw(data))
+    assert v6.begin_adjudication(data["id"], 1) == {"id": data["id"], "round": 1, "content_fenced": True}
+    with direct_vm.expect_revert("witness does not match"):
+        v6.adjudicate(data["id"], 1, flipped(raw(data)))
+    initial_review(direct_vm, data["id"], upheld=True, scores=(3, 3, 3))
+    with direct_vm.expect_revert("cannot increase"):
+        v6.adjudicate(data["id"], 1, raw(data))
+    initial_review(direct_vm, data["id"], upheld=True, scores=(1, 1, 1))
+    verdict = v6.adjudicate(data["id"], 1, raw(data))
+    assert verdict["award"] == "300" and verdict["round_reason"].startswith("Useful known")
+    review = v6.get(data["id"])["challenge_reviews"][0]
+    assert review["challenge_upheld"] is True and "reason" not in review and len(review["reason_hash"]) == 64
+    after_deadline(v6, direct_vm, data["id"])
+    assert merge6(v6, direct_vm, direct_bob, data)["award_budget"] == "300"
+    assert v6.get_points(address(direct_owner))["points"] == "300"
+
+
+def test_one_credited_note_per_account_and_notes_have_no_reserve(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "note", note=True, scores=(3, 3, 3))
+    record = v6.get("note")
+    assert (record["award_budget"], record["impact_reserve"], record["reserve_settled"]) == ("75", "0", True)
+    assert v6.get_impact("note")["status"] == "not-requested"
+    with direct_vm.expect_revert("at most one credited research note per GitHub account"):
+        submit6(v6, direct_vm, direct_alice, direct_charlie, "second-note", note=True)
+    credited6(v6, direct_vm, direct_alice, direct_bob, direct_charlie, "other-note", note=True, github_author_id=2)
+    assert v6.get_points(address(direct_owner))["note_points"] == "75"
+
+
+def test_notes_cannot_declare_ratchet_or_verified_reuse(v6, direct_vm, direct_alice, direct_owner):
+    note = evidence(direct_vm, direct_owner, "note", note=True)
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("exactly for ratchet"):
+        v6.register(raw({**note, "ratchet": ratchet_evidence(direct_vm, direct_owner, "x", 38000)["ratchet"]}))
+
+
+# ---------------------------------------------------------------- attribution and trunk
+
+
+def test_attribution_review_requires_exact_witness(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    external = federation_source()
+    direct_vm.sender = direct_alice
+    external_id = v6.register_external_result(json.dumps(external))
+    data = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "local", provenance=federation_provenance(external))
+    assert v6.get("local")["reserve_settled"] is True
+    assert v6.get_provenance("local")["declared"]["references"] == [external["source_url"]]
+    direct_vm.sender = direct_charlie
+    case_id = v6.request_attribution("local", 0, json.dumps({"claim": "The exact upstream formalization deserves documented attribution alongside the local integration work.",
+                                                             "sources": [{"id": external_id, "source_hash": v6.get_external_result(external_id)["source_hash"]}]}))
+    case = v6.get_attribution_case(case_id)
+    direct_vm.sender = direct_alice
+    v6.attest_attribution(case_id, 0, json.dumps({"case_id": case_id, "revision": 0, "request_hash": case["request_hash"], "sources": case["request"]["sources"],
+                                                   "basis": "The exact retrieved source and PR support this formalizer's contribution; no discovery-priority assertion is made."}))
+    case = v6.get_attribution_case(case_id)
+    direct_vm.sender = direct_bob
+    v6.begin_attribution_review(case_id, 0, case["attestation_hash"])
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({"apply": True, "initial_bands": [{"subject": "contributor", "band": 5}, {"subject": "github:777", "band": 5}],
+                                         "impact_bands": [{"subject": "contributor", "band": 2}, {"subject": "github:777", "band": 8}],
+                                         "reason": "The source demonstrates upstream formalization while the importer adds useful integration; allocate the two distinct pools explicitly.",
+                                         "evidence_refs": [case_id, "local", external_id]}))
+    for bad in [flipped(raw(data)), reordered(data)]:
+        with direct_vm.expect_revert("witness does not match"):
+            v6.review_attribution(case_id, 0, case["attestation_hash"], bad)
+    assert v6.get_attribution_case(case_id)["status"] == "verified"
+    verdict = v6.review_attribution(case_id, 0, case["attestation_hash"], raw(data))
+    assert verdict["apply"] is True
+    direct_vm.warp(datetime.fromtimestamp(v6.get_attribution_case(case_id)["deadline"] + 1, timezone.utc).isoformat())
+    v6.settle_attribution(case_id, 0, case["attestation_hash"])
+    assert v6.get_points(address(direct_owner))["points"] == "200"
+    assert v6.get_external_author("github:777")["unclaimed_points"] == "200"
+
+
+def test_trunk_checkpoint_royalty_routes_reserve_to_compacted_author(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    artifact = digest("closure:epoch1-pr-1")
+    manifest = {"epoch": 1, "merkle_root": digest("merkle:1"), "manifest_hash": digest("manifest:1"), "entries": [{
+        "id": "pr-1", "artifact_hash": artifact, "bundle_hash": digest("bundle:epoch1-pr-1"), "statement_hash": digest("statement:epoch1-pr-1"),
+        "wallet": address(direct_owner), "github_author_id": 777, "claim": "Compacted Epoch-1 theorem."}]}
+    direct_vm.sender = direct_alice
+    v6.register_trunk_checkpoint(json.dumps(manifest))
+    trunk = [{"id": "pr-1", "epoch": 1, "artifact_hash": artifact, "proof_body_use": True}]
+    data = submit6(v6, direct_vm, direct_alice, direct_charlie, "pr-300", value=37000, github_author_id=888, verified_trunk_dependencies=trunk)
+    judge6(v6, direct_vm, direct_bob, data, scores=(2, 2, 1))
+    after_deadline(v6, direct_vm, "pr-300")
+    assert merge6(v6, direct_vm, direct_bob, data)["reserve_settled"] is False
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({"allocations": [{"id": "pr-1", "band": 3, "reason": "The normalized proof uses this exact settled artifact in a substantive construction."}],
+                                         "reason": "Verified direct reuse warrants bounded nonrecursive retrospective credit only.", "evidence_refs": ["pr-300", "pr-1"]}))
+    review = v6.review_impact("pr-300", 0, raw(data))
+    direct_vm.warp(datetime.fromtimestamp(review["deadline"] + 1, timezone.utc).isoformat())
+    v6.settle_impact("pr-300", 0)
+    assert v6.get_points(address(direct_owner))["impact_points"] == "99"
+    assert v6.get_points(address(direct_charlie))["points"] == "401"
+    assert v6.get_account_attribution("777")["impact_points"] == "99"
+
+
+# ---------------------------------------------------------------- paged migration
+
+
+def v5_flow(c5, vm, verifier, executor, wallet, key, *, outcome, github_author_id, raws, **changes):
+    data = evidence(vm, wallet, key, github_author_id=github_author_id, **changes)
+    vm.sender = verifier
+    c5.register(raw(data))
+    raws[key] = raw(data)
+    vm.sender = executor
+    if outcome == "expired-unbegun":
+        c5.release_unmerged(key, "The contributor closed the exact PR before adjudication began.")
+        return data
+    c5.begin_adjudication(key, 0)
+    if outcome == "expired-pending":
+        c5.release_unmerged(key, "The canonical base moved while adjudication was outstanding.")
+        return data
+    initial_review(vm, key, accept=outcome != "rejected", scores=(1, 1, 2))
+    c5.adjudicate(key, 0)
+    if outcome == "expired-judged":
+        c5.release_unmerged(key, "The approved PR was closed before canonical merge confirmation.")
+        return data
+    after_deadline(c5, vm, key)
+    c5.finalize(key, 0)
+    if outcome == "rejected":
+        return data
+    c5.confirm_merge(key, data["head"], digest("merge:" + key)[:40])
+    return data
+
+
+@pytest.fixture
+def v5_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    """45 records from a real ResearchV5 instance: 20 credited+settled, 1 credited
+    with routed impact, 1 credited with an unsettled reserve, 2 credited notes,
+    10 rejected, 10 expired (unbegun/judged) and 1 expired with a pending fence."""
+    c5 = fresh(direct_vm, direct_deploy, V5, config5(direct_alice, direct_bob))
+    raws = {}
+    wallets = [direct_owner, direct_charlie]
+    step = 0
+
+    def flow(key, outcome, **changes):
+        nonlocal step
+        step += 1
+        return v5_flow(c5, direct_vm, direct_alice, direct_bob, wallets[step % 2], key, outcome=outcome, github_author_id=100 + step, raws=raws, **changes)
+
+    for i in range(20):
+        flow(f"credited-{i}", "credited")
+        direct_vm.clear_mocks()
+        c5.review_impact(f"credited-{i}", 0)
+    upstream = json.loads(raws["credited-0"])
+    flow("routed", "credited", dependencies=["credited-0"], verified_dependencies=[use(upstream)])
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({"allocations": [{"id": "credited-0", "band": 1, "reason": "The normalized proof uses this exact settled artifact in a substantive construction."}],
+                                         "reason": "Verified direct reuse warrants bounded nonrecursive retrospective credit only.", "evidence_refs": ["routed", "credited-0"]}))
+    review = c5.review_impact("routed", 0)
+    direct_vm.warp(datetime.fromtimestamp(review["deadline"] + 1, timezone.utc).isoformat())
+    c5.settle_impact("routed", 0)
+    flow("unsettled", "credited", dependencies=["credited-1"], verified_dependencies=[use(json.loads(raws["credited-1"]))])
+    flow("note-a", "credited", note=True)
+    flow("note-b", "credited", note=True)
+    for i in range(10):
+        flow(f"rejected-{i}", "rejected")
+    for i in range(10):
+        flow(f"expired-{i}", "expired-unbegun" if i % 2 else "expired-judged")
+    flow("pending-fence", "expired-pending")
+    ids = []
+    offset = 0
+    while offset is not None:
+        page = c5.list_contributions(offset, 16)
+        ids += page["items"]
+        offset = page["next_offset"]
+    assert len(ids) == 45
+    records = {k: c5.get(k) for k in ids}
+    impacts = {k: c5.get_impact(k) for k in ids}
+    touched = sorted({address(w).lower() for w in wallets})
+    snapshot = {"address": address(direct_vm._contract_address), "config": c5.get_config(), "ids": ids,
+                "records": records, "impacts": impacts, "points": {w: c5.get_points(w) for w in touched}, "raws": raws, "count": 45}
+    assert snapshot["points"][address(direct_owner).lower()]["total_reserved_points"] == "80"
+    return snapshot
+
+
+def pages_for(snapshot):
+    pages = []
+    ids = snapshot["ids"]
+    for index in range(0, len(ids), 16):
+        items = [{"id": k, "record_hash": migration_hash(snapshot["records"][k]), "impact_hash": migration_hash(snapshot["impacts"][k])} for k in ids[index:index + 16]]
+        pages.append(json.dumps({"index": index // 16, "items": items}, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
+    return pages
+
+
+def chain_root(snapshot, pages):
+    head = sha256(("open-research-v6-migration:" + snapshot["address"].lower() + ":" + str(snapshot["count"])).encode()).hexdigest()
+    for page in pages:
+        head = sha256((head + page).encode()).hexdigest()
+    return head
+
+
+def predecessor_hook(snapshot, state):
+    from genlayer.py import calldata
+
+    def hook(_vm, request):
+        call = request["CallContract"]
+        assert str(call["address"]).lower() == snapshot["address"].lower()
+        assert call["state"] == 1, "migration must read finalized predecessor state"
+        method, args = call["calldata"]["method"], call["calldata"].get("args", [])
+        state["calls"].append(method)
+        ids = snapshot["ids"]
+        count = state.get("count", len(ids))
+        values = {
+            "get_config": lambda: snapshot["config"],
+            "count_contributions": lambda: count,
+            "list_contributions": lambda: {"items": ids[args[0]:args[0] + args[1]], "total": len(ids), "next_offset": args[0] + args[1] if args[0] + args[1] < len(ids) else None},
+            "get": lambda: snapshot["records"][args[0]],
+            "get_impact": lambda: snapshot["impacts"][args[0]],
+            "get_points": lambda: snapshot["points"][args[0].lower()],
+        }
+        return b"\x00" + calldata.encode(copy.deepcopy(values[method]()))
+    return hook
+
+
+def deploy_migrating(vm, deploy, verifier, executor, snapshot, *, root=None, state=None):
+    pages = pages_for(snapshot)
+    state = {"calls": []} if state is None else state
+    setup = config6(verifier, executor, paged_predecessor={"chain_id": 61999, "address": snapshot["address"], "count": snapshot["count"],
+                                                           "pages": len(pages), "root": root or chain_root(snapshot, pages)})
+    return fresh(vm, deploy, V6, setup, hook=predecessor_hook(snapshot, state)), pages, state
+
+
+def test_paged_v5_migration_of_45_records_is_exact_tamper_evident_and_blocks_writes(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    snapshot = v5_ledger
+    c, pages, state = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, snapshot)
+    assert [len(json.loads(p)["items"]) for p in pages] == [16, 16, 13]
+    assert c.get_migration()["complete"] is False
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("read-only"):
+        c.register(raw(evidence(direct_vm, direct_owner, "too-early", github_author_id=999)))
+    with direct_vm.expect_revert("read-only"):
+        c.register_trunk_checkpoint(json.dumps({"epoch": 1, "merkle_root": "1" * 64, "manifest_hash": "2" * 64, "entries": []}))
+    with direct_vm.expect_revert("read-only"):
+        c.register_external_result(json.dumps(federation_source()))
+    with direct_vm.expect_revert("read-only"):
+        c.request_attribution("credited-0", 0, "{}")
+    direct_vm.sender = direct_bob
+    with direct_vm.expect_revert("trusted verifier"):
+        c.import_page(0, pages[0])
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("in order"):
+        c.import_page(1, pages[1])
+    page0 = json.loads(pages[0])
+    tampered = copy.deepcopy(page0)
+    tampered["items"][3]["record_hash"] = "0" * 64
+    swapped = copy.deepcopy(page0)
+    swapped["items"][0], swapped["items"][1] = swapped["items"][1], swapped["items"][0]
+    for bad, error in [(json.dumps(page0), "canonical page JSON"), (pages[0][:-1], "invalid JSON"),
+                       (json.dumps(tampered, sort_keys=True, separators=(",", ":")), "record commitment mismatch"),
+                       (json.dumps(swapped, sort_keys=True, separators=(",", ":")), "registration order"),
+                       (json.dumps({**page0, "index": 1}, sort_keys=True, separators=(",", ":")), "exact predecessor page"),
+                       (pages[1], "exact predecessor page")]:
+        with direct_vm.expect_revert(error):
+            c.import_page(0, bad)
+    assert c.count_contributions() == 0
+    assert c.import_page(0, pages[0])["complete"] is False
+    with direct_vm.expect_revert("in order"):
+        c.import_page(0, pages[0])
+    c.import_page(1, pages[1])
+    with direct_vm.expect_revert("read-only"):
+        c.register(raw(evidence(direct_vm, direct_owner, "still-early", github_author_id=999)))
+    assert c.import_page(2, pages[2]) == {"page": 2, "imported": 13, "head": chain_root(snapshot, pages), "complete": True}
+    with direct_vm.expect_revert("already complete"):
+        c.import_page(3, pages[2])
+    assert c.get_migration()["complete"] is True and c.count_contributions() == 45
+    assert c.list_contributions(0, 100)["items"] == snapshot["ids"]
+    for wallet, points in snapshot["points"].items():
+        assert c.get_points(wallet) == points
+    for key in snapshot["ids"]:
+        source = snapshot["records"][key]
+        record = c.get(key)
+        assert record["status"] == source["status"] and record["digest"] == source["digest"]
+        assert ("prior_card" in record) == (source["status"] == "credited")
+        info = c.get_inheritance(key)
+        assert info["inherited"] is True and info["original_record_hash"] == migration_hash(source) and info["predecessor"] == snapshot["address"]
+    assert c.get_impact("routed")["recipient_allocations"][0]["points"] == "26"
+    for key in [k for k in snapshot["ids"] if k.startswith("credited-")]:
+        # Zero-dependency settled impacts are stored as a marker yet read back exactly.
+        assert json.loads(store(c).impacts[key]) == {"auto_settled": True}
+        assert {k: v for k, v in c.get_impact(key).items()} == snapshot["impacts"][key]
+    assert json.loads(store(c).impacts["routed"]) != {"auto_settled": True}
+    assert c.get_points(address(direct_charlie))["impact_points"] == "26"  # credited-0 belongs to charlie
+    # Imported fences and reservations still apply.
+    credited = json.loads(snapshot["raws"]["credited-3"])
+    rejected = json.loads(snapshot["raws"]["rejected-0"])
+    pending = json.loads(snapshot["raws"]["pending-fence"])
+    direct_vm.sender = direct_alice
+    for changes, error in [({"statement_hash": credited["statement_hash"]}, "already reserved"),
+                           ({"proof": rejected["proof"], "bundle_hash": rejected["bundle_hash"]}, "already reserved"),
+                           ({"statement_hash": pending["statement_hash"]}, "unresolved adjudication"),
+                           ({"claim_digest": credited["claim_digest"]}, "signed claim already registered")]:
+        with direct_vm.expect_revert(error):
+            c.register(raw(evidence(direct_vm, direct_owner, "post-migration", github_author_id=999, **changes)))
+    note_author = json.loads(snapshot["raws"]["note-a"])["github_author_id"]
+    with direct_vm.expect_revert("at most one credited research note"):
+        c.register(raw(evidence(direct_vm, direct_owner, "note-again", note=True, github_author_id=note_author)))
+    direct_vm.sender = direct_bob
+    for key in ["credited-0", "rejected-0", "pending-fence"]:
+        with direct_vm.expect_revert("inherited adjudication"):
+            c.adjudicate(key, 0, snapshot["raws"][key])
+    # The imported unsettled reserve continues with the exact v5 bytes as witness.
+    with direct_vm.expect_revert("witness does not match"):
+        c.review_impact("unsettled", 0, snapshot["raws"]["routed"])
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({"allocations": [], "reason": "Verified direct reuse warrants bounded nonrecursive retrospective credit only.", "evidence_refs": ["unsettled"]}))
+    review = c.review_impact("unsettled", 0, snapshot["raws"]["unsettled"])
+    direct_vm.warp(datetime.fromtimestamp(review["deadline"] + 1, timezone.utc).isoformat())
+    c.settle_impact("unsettled", 0)
+    totals = c.get_points(address(direct_owner))
+    assert totals["total_reserved_points"] == "0" and totals["total_awarded"] == totals["total_award_budgets"]
+    # New native registrations work after migration.
+    fresh_data = submit6(c, direct_vm, direct_alice, direct_owner, "post-migration", github_author_id=999, value=38000)
+    assert c.get(fresh_data["id"])["status"] == "submitted"
+    # 45 imports plus the 4 reads made before the tampered record_hash at index 3 was rejected.
+    assert state["calls"].count("get") == 45 + 4
+
+
+def test_paged_migration_rejects_wrong_root_and_mid_import_count_change(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob):
+    c, pages, _ = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, v5_ledger, root="1" * 64)
+    direct_vm.sender = direct_alice
+    c.import_page(0, pages[0])
+    c.import_page(1, pages[1])
+    with direct_vm.expect_revert("migration root mismatch"):
+        c.import_page(2, pages[2])
+    assert c.get_migration()["complete"] is False and c.count_contributions() == 32
+    state = {"calls": []}
+    c, pages, state = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, v5_ledger, state=state)
+    direct_vm.sender = direct_alice
+    c.import_page(0, pages[0])
+    c.import_page(1, pages[1])
+    state["count"] = 46
+    with direct_vm.expect_revert("record count changed during migration"):
+        c.import_page(2, pages[2])
+    assert c.get_migration()["complete"] is False
+
+
+def test_paged_migration_constructor_cross_checks_source(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob):
+    with direct_vm.expect_revert("record count changed before migration"):
+        deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, v5_ledger, state={"calls": [], "count": 44})
+    changed = copy.deepcopy(v5_ledger)
+    changed["config"]["problem"] = "other-problem"
+    with direct_vm.expect_revert("same problem repository and branch"):
+        deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, changed)
+
+
+def test_paged_migration_rejects_active_predecessor_records(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob):
+    changed = copy.deepcopy(v5_ledger)
+    changed["records"][changed["ids"][0]]["status"] = "approved"
+    c, pages, _ = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, changed)
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("must be terminal"):
+        c.import_page(0, pages[0])
+
+
+# ---------------------------------------------------------------- review regressions
+
+
+def test_stale_pr_release_keeps_fence_but_unadjudicated_claim_can_be_repaired(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    first = submit6(v6, direct_vm, direct_alice, direct_owner, "stale")
+    direct_vm.sender = direct_bob
+    v6.release_unmerged("stale", "The contributor closed the exact PR before adjudication began.")
+    same = {k: first[k] for k in ["statement_hash", "proposition_hash", "formal_statement", "proof", "bundle_hash", "artifact_hash"]}
+    with direct_vm.expect_revert("unresolved adjudication"):
+        submit6(v6, direct_vm, direct_alice, direct_charlie, "rebased", github_author_id=2, **same)
+    direct_vm.sender = direct_bob
+    v6.release_unadjudicated("stale", "Executor journal shows no adjudicate transaction was ever sent.")
+    record = v6.get("stale")
+    assert record["status"] == "expired" and record["expiration_reason"].startswith("The contributor closed")
+    assert record["fence_release_reason"].startswith("Executor journal")
+    with direct_vm.expect_revert("only an unadjudicated round-0 claim"):
+        v6.release_unadjudicated("stale", "A second release must not succeed on an already released fence.")
+    submit6(v6, direct_vm, direct_alice, direct_charlie, "rebased", github_author_id=2, **same)
+
+
+def test_superseded_record_keeps_its_original_adjudication_reason(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    pr1 = submit6(v6, direct_vm, direct_alice, direct_owner, "pr1", value=38000, github_author_id=1)
+    pr2 = submit6(v6, direct_vm, direct_alice, direct_charlie, "pr2", value=38100, github_author_id=2)
+    judge6(v6, direct_vm, direct_bob, pr1)
+    judge6(v6, direct_vm, direct_bob, pr2)
+    after_deadline(v6, direct_vm, "pr1", "pr2")
+    merge6(v6, direct_vm, direct_bob, pr1)
+    merge6(v6, direct_vm, direct_bob, pr2)
+    verdict = v6.get("pr2")["verdict"]
+    assert verdict["reason_excerpt"].startswith("Useful known infrastructure")
+    assert verdict["settlement_reason"].startswith("Superseded ratchet rung")
+
+
+def test_credited_ratchet_can_enter_a_trunk_checkpoint(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    data = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "rung", value=38000, github_author_id=55)
+    direct_vm.sender = direct_alice
+    v6.register_trunk_checkpoint(json.dumps({"epoch": 1, "merkle_root": digest("m"), "manifest_hash": digest("h"), "entries": [{
+        "id": "rung", "artifact_hash": data["artifact_hash"], "bundle_hash": data["bundle_hash"], "statement_hash": data["statement_hash"],
+        "wallet": data["wallet"], "github_author_id": 55}]}))
+    assert v6.get_trunk_entry("rung")["epoch"] == 1
+
+
+def test_post_credit_writes_are_blocked_until_migration_completes(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob):
+    c, pages, _ = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, v5_ledger)
+    direct_vm.sender = direct_alice
+    c.import_page(0, pages[0])
+    c.import_page(1, pages[1])
+    direct_vm.sender = direct_bob
+    for call in [lambda: c.review_impact("unsettled", 0, v5_ledger["raws"]["unsettled"]), lambda: c.settle_impact("credited-0", 0),
+                 lambda: c.challenge_impact("routed", "A substantive objection to the recorded impact allocation."),
+                 lambda: c.settle_impact_routed("credited-0", 0, 0, "0" * 64), lambda: c.request_author_claim("github:1", "f" * 64, 0)]:
+        with direct_vm.expect_revert("read-only"):
+            call()
+    direct_vm.sender = direct_alice
+    assert c.import_page(2, pages[2])["complete"] is True
+
+
+def test_paged_migration_refuses_policy_cutover_sources_and_dropped_historical_exclusions(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob):
+    cutover = copy.deepcopy(v5_ledger)
+    cutover["config"]["predecessor"] = {"version": 2, "address": "0x" + "6" * 40}
+    with direct_vm.expect_revert("semantic alias fences"):
+        deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, cutover)
+    dropped = copy.deepcopy(v5_ledger)
+    dropped["config"]["legacy_ledgers"][0]["reserved_statement_hashes"].append("e" * 64)
+    with direct_vm.expect_revert("historical exclusions must carry over"):
+        deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, dropped)
