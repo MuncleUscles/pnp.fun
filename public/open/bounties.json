@@ -426,7 +426,7 @@
         },
         {
           "id": "IV-E",
-          "title": "Post-Quantum Rollup Seed Ratchets (~5k-Gas Hash-Onion vs. Stateless EVM PQ-VRF), Stake-Weighted Sortition & QROM Commit-Reveal Voting",
+          "title": "Post-Quantum Rollup Seed Ratchets (~12.8k-Exec-Gas Hash-Onion vs. Stateless EVM PQ-VRF), Stake-Weighted Sortition & QROM Commit-Reveal Voting",
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 15000,
           "topTheorem": "Wave3.RollupPq.stateless_pq_vrf_gas_bound",

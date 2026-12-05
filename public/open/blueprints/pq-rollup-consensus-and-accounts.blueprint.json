@@ -3,8 +3,8 @@
   "id": "pq-rollup-consensus-and-accounts",
   "problem": "pq-evm-blueprints",
   "workstream": "W3-D",
-  "title": "Post-Quantum Rollup Seed Ratchets, EVM VRF, QROM Commit-Reveal, & Today-Deployable Hybrid Accounts",
-  "description": "Collaborative Lean 4 blueprint for post-quantum rollup randomness and accounts that ship on today's EVM: the PREVRANDAO selective-withholding bias, a ~5k-gas Keccak hash-onion seed ratchet versus a stateless hash-based EVM VRF, exact stake-weighted rejection sortition, QROM-sound commit-reveal voting, a 3,204-byte SPHINCS- (FORS+C) Yul verifier, and an ERC-4337 / Safe hybrid ECDSA + PQ account with an irreversible sunset fuse.",
+  "title": "Rollup Consensus Seed Ratchets / PQ-VRF, QROM Commit-Reveal Voting, & Today-Deployable ERC-4337 Hybrid Accounts",
+  "description": "Post-quantum randomness and authorization for rollup validator sets deployable on today's EVM: PREVRANDAO selective-submission bias on fast-block L2s, Keccak-256 hash-onion seed ratchets (k! multi-queue ordering bias and slot-indexed zero-bias repair), stake-weighted rejection-sampling sortition, a stateless post-quantum EVM VRF gas ladder, QROM commit-reveal voting, a 3,204-byte SPHINCS- Yul verifier, and an ERC-4337 hybrid ECDSA + SPHINCS- account with an irreversible ECDSA sunset fuse. Reference baseline: baselines/pq-rollup-consensus-and-accounts/.",
   "policyVersion": 7,
   "trunkEpoch": 0,
   "trunkCheckpointRef": null,
@@ -21,8 +21,8 @@
     {
       "id": "W3D.L1PrevrandaoRollupBias",
       "kind": "lemma",
-      "title": "L1 PREVRANDAO Selective-Withholding Bias Bound for Rollup Seeds",
-      "statementSummary": "Bounds the advantage of a last-revealer L1 proposer who may withhold its block to re-roll PREVRANDAO: a rollup committee seeded from a single PREVRANDAO value admits a computable selective-abort bias, so a rollup must not use raw PREVRANDAO as its sole seed.",
+      "title": "Delayed Parent-Chain PREVRANDAO Selective-Submission Bias on Fast-Block Rollups",
+      "statementSummary": "Proves that on L2/Orbit chains whose execution slots are finer than 12s L1 PREVRANDAO updates (or where an activator/sequencer observes PREVRANDAO before submitting), any m-slot timing window gives an explicit committee-capture probability boost over uniform k-of-N selection.",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.prevrandao_selective_bias"
@@ -37,8 +37,8 @@
     {
       "id": "W3D.HashOnionSeedRatchet",
       "kind": "lemma",
-      "title": "Keccak Hash-Onion Seed Ratchet: Binding, Forward-Unpredictable Reveals (~5k Gas per Step)",
-      "statementSummary": "Proves that a Keccak-256 hash chain committed at its head (s_{i-1} = H(s_i)) gives a seed ratchet where each reveal is uniquely checkable with one hash against the stored previous value, and later seeds stay unpredictable in the QROM until revealed; the on-chain check is a single KECCAK256 plus one SSTORE.",
+      "title": "Keccak-256 Hash-Onion Seed Ratchet (~12.8k Exec Gas), k!-Queue Ordering Bias, & Slot-Indexed Zero-Bias Repair",
+      "statementSummary": "Formalizes the 32-byte-calldata stateful preimage ratchet (keccak256(preimage) == tip[op], newSeed = keccak256(DOMAIN || seed || preimage)): proves 0-bit single-queue grinding (publish-or-withhold uniqueness) under QROM preimage security, proves the exact k! ordering bound across k >= 2 concurrent queues, and proves that epoch/slot-indexed position-bound Merkle/WOTS preimage leaves restore 0 ordering bias in <= 15,000 EVM gas.",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.hashOnion_ratchet_sound"
@@ -53,8 +53,8 @@
     {
       "id": "W3D.WeightedRejectionSortition",
       "kind": "lemma",
-      "title": "Exact Stake-Weighted Committee Sortition by Rejection Sampling",
-      "statementSummary": "Proves that rejection sampling over a ratcheted seed, drawing uniform 256-bit words and accepting below the largest multiple of total stake, selects each validator with probability exactly proportional to stake (no modulo bias), with a bounded expected number of draws.",
+      "title": "O(1)-Eligibility Stake-Weighted Rejection Sampling & Adversarial Committee Tail Bounds",
+      "statementSummary": "Proves that rejection sampling against any monotone maxStake >= max_i stake_i realizes exact stake-proportional k-of-N selection without replacement (without rebuilding cumulative stake arrays at epoch boundaries), and bounds majority capture of 5-validator and appeal committees.",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.weighted_rejection_sortition_exact"
@@ -71,8 +71,8 @@
     {
       "id": "W3D.StatelessPqVrfEvm",
       "kind": "synthesis-record",
-      "title": "Stateless Post-Quantum EVM VRF: Gas Frontier from 500,000 Toward 50,000",
-      "statementSummary": "Quantitative synthesis ratchet minimizing EVM verification gas of a stateless hash-based post-quantum VRF (uniqueness and pseudorandomness proved, no per-epoch on-chain state), bounded below the PREVRANDAO bias result and composed with exact weighted sortition; baseline 500,000 gas, target <= 50,000 gas.",
+      "title": "Stateless Input-Bound >= 128-Bit Post-Quantum EVM VRF (advanceSeed Drop-In Gas Ladder)",
+      "statementSummary": "Specifies, proves >= 128-bit uniqueness + pseudorandomness of, and minimizes Glamsterdam revm gas for a stateless input-bound post-quantum EVM VRF (y = PRF(sk, seed) verified against pk = Commit(sk)) eliminating per-operator state and multi-queue ordering freedom (rungs: <= 250k -> <= 100k -> <= 50k gas).",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.stateless_pq_vrf_gas_bound"
@@ -98,8 +98,8 @@
     {
       "id": "W3D.QromCommitRevealVoting",
       "kind": "lemma",
-      "title": "QROM-Sound Hash Commit-Reveal Voting (Hiding and Binding Against Quantum Adversaries)",
-      "statementSummary": "Proves that salted Keccak-256 commitments H(vote || salt) used for on-chain commit-reveal voting are computationally binding and hiding in the quantum random oracle model (compressed-oracle bound via QuantumFoundations + VCVio), so no quantum voter can open a commitment to two votes or learn votes before the reveal phase.",
+      "title": "QROM Hiding, Binding, & Salt-Entropy Bounds for Multi-Validator Commit-Reveal Voting",
+      "statementSummary": "Proves concrete QROM (QuantumFoundations + VCVio compressed-oracle) hiding against superposition Grover search and binding/non-malleability against adaptive-abort equivocation for domain-separated keccak256(domain || txId || round || validator || vote || salt) commit-reveal consensus rounds.",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.qrom_commit_reveal_sound"
@@ -114,8 +114,8 @@
     {
       "id": "W3D.SphincsMinus3204YulVerifier",
       "kind": "evm-refinement",
-      "title": "3,204-Byte SPHINCS- (FORS+C) Yul Verifier Refines the EthLib Specification",
-      "statementSummary": "Proves that a Yul verifier for the 3,204-byte SPHINCS- FORS+C parameter set (post-quantum-signatures PR 132, 148,750 EIP-7623 gas at q_s = 2^16) accepts exactly the signatures accepted by the EthLib.Cryptography.Sphincs reference verifier, over EthLib.Execution.Evm semantics, deployable today without a precompile.",
+      "title": "Today-Deployable Yul/Solidity Verifier for 3,204-Byte SPHINCS- (FORS+C, 316 Hashes, ~148.8k Gas)",
+      "statementSummary": "Implements executable Osaka/Arbitrum-compatible Yul/Solidity bytecode for post-quantum-signatures#132's 3,204 B / 316-hash SPHINCS- parameter set (n=16, h=13, d=1, k=10, a=16, z=16, w=16, l=32, T=335 at q_s = 2^16) and proves EthLib.Execution.Evm refinement + revm gas within 150k gas (2.45x smaller than 7,856 B NIST SLH-DSA-128s).",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.sphincsMinus3204_yul_refines_spec"
@@ -130,8 +130,8 @@
     {
       "id": "W3D.Erc4337HybridSunsetAccount",
       "kind": "evm-refinement",
-      "title": "ERC-4337 / Safe Hybrid (ECDSA + PQ) Account with an Irreversible Sunset Fuse",
-      "statementSummary": "Proves that an ERC-4337 or Safe account requiring both ECDSA and the verified SPHINCS- signature, with a one-way sunset fuse that permanently disables the ECDSA path, admits no execution path (validateUserOp, module, fallback, delegatecall, or upgrade) that authorizes a transaction with an ECDSA signature alone after the fuse is blown.",
+      "title": "ERC-4337 & Safe Hybrid (ECDSA ∧ SPHINCS-) Smart Account with Irreversible Legacy Sunset Fuse",
+      "statementSummary": "Today-deployable ERC-4337 IAccount / Safe guard requiring dual ECDSA + SPHINCS- signatures for validator operators, governance, and treasuries during transition, with a one-way sunsetEcdsa() fuse proven over EthLib.Execution.Evm to leave zero ECDSA-only recovery, module, fallback, or EIP-7702 bypass paths.",
       "leanTarget": {
         "modulePath": "lean/PqRollupConsensusSpec.lean",
         "topTheorem": "Wave3.RollupPq.erc4337_hybrid_sunset_no_bypass"
