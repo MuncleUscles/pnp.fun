@@ -383,45 +383,70 @@
           "id": "IV-A",
           "title": "EIP-8141 + EIP-8504 (#12672) -> EIP-8288 Account Forward-Compatibility & Frame Introspection",
           "payoutModel": "blueprint-dag-nodes",
-          "allocationUsd": 35000,
+          "allocationUsd": 25000,
           "topTheorem": "EipAccountSpecs.forward_compat_8504_8288",
           "nodes": [
-            { "nodeId": "EIPAA.FrameIntrospectionSpec", "payoutUsd": 8000 },
-            { "nodeId": "EIPAA.ZeroHashSigSubstitution", "payoutUsd": 9000 },
-            { "nodeId": "EIPAA.FocilFrameIsolation", "payoutUsd": 8000 },
-            { "nodeId": "EIPAA.ForwardCompat8504To8288", "payoutUsd": 10000 }
+            { "nodeId": "EIPAA.FrameIntrospectionSpec", "payoutUsd": 6000 },
+            { "nodeId": "EIPAA.ZeroHashSigSubstitution", "payoutUsd": 6500 },
+            { "nodeId": "EIPAA.FocilFrameIsolation", "payoutUsd": 5500 },
+            { "nodeId": "EIPAA.ForwardCompat8504To8288", "payoutUsd": 7000 }
           ]
         },
         {
           "id": "IV-B",
           "title": "EIP-8298 (SETCODEFROM 0xA7) + EIP-7702 Irreversible ECDSA Retirement over EthLib.Execution.Evm",
           "payoutModel": "blueprint-dag-nodes",
-          "allocationUsd": 25000,
+          "allocationUsd": 15000,
           "nodes": [
-            { "nodeId": "EIPAA.SetCodeFromSemantics", "payoutUsd": 12000 },
-            { "nodeId": "EIPAA.IrreversibleEcdsaRetirement", "payoutUsd": 13000 }
+            { "nodeId": "EIPAA.SetCodeFromSemantics", "payoutUsd": 7000 },
+            { "nodeId": "EIPAA.IrreversibleEcdsaRetirement", "payoutUsd": 8000 }
           ]
         },
         {
           "id": "IV-C",
           "title": "Post-Quantum PeerDAS (EIP-8479 / LeanDA) & L1 Rollup Blob-Opening Verifier Replacing 0x0a KZG",
           "payoutModel": "blueprint-dag-nodes",
-          "allocationUsd": 30000,
+          "allocationUsd": 25000,
           "topTheorem": "PeerDasLeanDaSpecs.rollup_blob_opening_refines_spec",
           "nodes": [
-            { "nodeId": "DAS.KeccakColumnSpec", "payoutUsd": 6000 },
-            { "nodeId": "DAS.ReedSolomonSamplingSound", "payoutUsd": 8000 },
-            { "nodeId": "DAS.LeanDa8288Folding", "payoutUsd": 7000 },
-            { "nodeId": "DAS.RollupPointOpeningBridge", "payoutUsd": 9000 }
+            { "nodeId": "DAS.KeccakColumnSpec", "payoutUsd": 5000 },
+            { "nodeId": "DAS.ReedSolomonSamplingSound", "payoutUsd": 6500 },
+            { "nodeId": "DAS.LeanDa8288Folding", "payoutUsd": 6000 },
+            { "nodeId": "DAS.RollupPointOpeningBridge", "payoutUsd": 7500 }
           ]
         },
         {
           "id": "IV-D",
           "title": "leanVM LeanVmGuest.lean statementPreimage <-> EIP-8288 dependencies(block) Conformance",
           "payoutModel": "blueprint-milestone",
-          "allocationUsd": 20000,
+          "allocationUsd": 15000,
           "blueprintNodes": [
             "EIPAA.GuestTo8288Bridge"
+          ]
+        },
+        {
+          "id": "IV-E",
+          "title": "Post-Quantum Rollup Seed Ratchets (~5k-Gas Hash-Onion vs. Stateless EVM PQ-VRF), Stake-Weighted Sortition & QROM Commit-Reveal Voting",
+          "payoutModel": "blueprint-dag-nodes",
+          "allocationUsd": 15000,
+          "topTheorem": "Wave3.RollupPq.stateless_pq_vrf_gas_bound",
+          "nodes": [
+            { "nodeId": "W3D.L1PrevrandaoRollupBias", "payoutUsd": 2500 },
+            { "nodeId": "W3D.HashOnionSeedRatchet", "payoutUsd": 3500 },
+            { "nodeId": "W3D.WeightedRejectionSortition", "payoutUsd": 2500 },
+            { "nodeId": "W3D.StatelessPqVrfEvm", "payoutUsd": 3500 },
+            { "nodeId": "W3D.QromCommitRevealVoting", "payoutUsd": 3000 }
+          ]
+        },
+        {
+          "id": "IV-F",
+          "title": "Today-Deployable 3,204-Byte SPHINCS- (FORS+C) Yul Verifier & ERC-4337 / Safe Hybrid (ECDSA + PQ) Account with Irreversible Sunset Fuse",
+          "payoutModel": "blueprint-dag-nodes",
+          "allocationUsd": 15000,
+          "topTheorem": "Wave3.RollupPq.erc4337_hybrid_sunset_no_bypass",
+          "nodes": [
+            { "nodeId": "W3D.SphincsMinus3204YulVerifier", "payoutUsd": 8000 },
+            { "nodeId": "W3D.Erc4337HybridSunsetAccount", "payoutUsd": 7000 }
           ]
         }
       ]

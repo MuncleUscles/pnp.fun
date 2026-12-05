@@ -35,6 +35,7 @@ const WALLET_BP = path.join(ROOT, 'public/open/blueprints/pq-account-eips.bluepr
 const PEERDAS_BP = path.join(ROOT, 'public/open/blueprints/peerdas-leanda-blobs.blueprint.json');
 const PCS_BP = path.join(ROOT, 'public/open/blueprints/leanpcs-8288-privacy.blueprint.json');
 const QROM_BP = path.join(ROOT, 'public/open/blueprints/qrom-hash-signatures.blueprint.json');
+const ROLLUP_BP = path.join(ROOT, 'public/open/blueprints/pq-rollup-consensus-and-accounts.blueprint.json');
 const CLI_PATH = path.join(ROOT, 'scripts/blueprint-cli.mjs');
 
 function makeWallet(n) {
@@ -112,6 +113,55 @@ test('seeded Wave 3 Blueprint DAG manifests validate and compute multi-layer par
     'EIPAA.SetCodeFromSemantics',
     'EIPAA.ZeroHashSigSubstitution',
   ]);
+});
+
+test('W3-D rollup consensus & hybrid account blueprint validates, schedules, and unlocks downstream steps', () => {
+  const dag = JSON.parse(fs.readFileSync(ROLLUP_BP, 'utf8'));
+  const pcs = JSON.parse(fs.readFileSync(PCS_BP, 'utf8'));
+  assert.equal(dag.workstream, 'W3-D');
+  assert.equal(dag.problem, 'pq-evm-blueprints');
+  assert.equal(dag.policyVersion, 7);
+  assert.deepEqual(dag.upstreamPins, pcs.upstreamPins);
+  assert.equal(validateBlueprintDag(dag).valid, true);
+
+  const sched = topologicalSchedule(dag);
+  assert.equal(sched.blueprintId, 'pq-rollup-consensus-and-accounts');
+  assert.equal(sched.totalNodes, 7);
+  assert.equal(sched.criticalPathLength, 3);
+  const roots = ['W3D.HashOnionSeedRatchet', 'W3D.L1PrevrandaoRollupBias', 'W3D.QromCommitRevealVoting', 'W3D.SphincsMinus3204YulVerifier'];
+  assert.deepEqual(sched.layers[0], roots);
+  assert.deepEqual(sched.layers[1], ['W3D.Erc4337HybridSunsetAccount', 'W3D.WeightedRejectionSortition']);
+  assert.deepEqual(sched.layers[2], ['W3D.StatelessPqVrfEvm']);
+  for (const node of dag.nodes) {
+    assert.equal(node.leanTarget.modulePath, 'lean/PqRollupConsensusSpec.lean');
+    assert.match(node.leanTarget.topTheorem, /^Wave3\.RollupPq\./);
+    assert.equal(node.status, node.dependsOn.length ? 'pending' : 'ready', node.id);
+    if (node.kind !== 'synthesis-record') assert.equal(node.ratchet, null, node.id);
+  }
+  const vrf = dag.nodes.find((n) => n.id === 'W3D.StatelessPqVrfEvm');
+  assert.equal(vrf.kind, 'synthesis-record');
+  assert.deepEqual(vrf.ratchet, {metric: 'evm_gas', direction: 'minimize', baselineValue: 500000, targetThreshold: 50000, currentBest: null, history: [], open: true});
+
+  const initial = computeReadiness(dag);
+  assert.deepEqual([...initial.ready].sort(), roots);
+  assert.deepEqual([...initial.blocked].sort(), ['W3D.Erc4337HybridSunsetAccount', 'W3D.StatelessPqVrfEvm', 'W3D.WeightedRejectionSortition']);
+  assert.deepEqual(initial.frontierOpen, []);
+
+  const prove = (d, nodeId) => markNodeProved(d, {nodeId, contributionId: `pr-${nodeId}`, bundleHash: sha256(nodeId)}).dag;
+  assert.throws(() => prove(dag, 'W3D.WeightedRejectionSortition'), /blocked by unproved dependencies: W3D.HashOnionSeedRatchet/);
+
+  const afterYul = prove(dag, 'W3D.SphincsMinus3204YulVerifier');
+  assert.ok(computeReadiness(afterYul).ready.includes('W3D.Erc4337HybridSunsetAccount'));
+
+  const afterOnion = prove(afterYul, 'W3D.HashOnionSeedRatchet');
+  const midReady = computeReadiness(afterOnion);
+  assert.ok(midReady.ready.includes('W3D.WeightedRejectionSortition'));
+  assert.ok(midReady.blocked.includes('W3D.StatelessPqVrfEvm'), 'VRF still waits on the PREVRANDAO bias and sortition');
+
+  const afterSortition = prove(prove(afterOnion, 'W3D.WeightedRejectionSortition'), 'W3D.L1PrevrandaoRollupBias');
+  const vrfReady = computeReadiness(afterSortition);
+  assert.ok(vrfReady.ready.includes('W3D.StatelessPqVrfEvm'));
+  assert.deepEqual(vrfReady.frontierOpen, ['W3D.StatelessPqVrfEvm']);
 });
 
 test('DAG validation rejects self-loops and multi-node cycles', () => {
