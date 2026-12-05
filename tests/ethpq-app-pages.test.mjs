@@ -129,6 +129,7 @@ test('ethpq.org serves its own copy of the app page, with pnp.fun only as the na
   // The publish step copies it to ethpq.org.
   const workflow = fs.readFileSync(new URL('../.github/workflows/pages.yml', import.meta.url), 'utf8');
   assert.ok(workflow.includes('cp ../site/ethpq/app/index.html app/index.html'));
+  assert.ok(workflow.includes('mkdir -p app blueprints') && workflow.includes('cp ../site/ethpq/blueprints/index.html blueprints/index.html'));
 });
 
 test('off ethpq.org an initiative page goes to ethpq.org, by redirect and from the link itself', () => {
@@ -142,6 +143,17 @@ test('off ethpq.org an initiative page goes to ethpq.org, by redirect and from t
   assert.match(app, /const stays=onEthpq\?initiative&&initiativeStay\(leaves\.slice\(1\),initiative\):initiativeRoute\(leaves\.slice\(1\)\)!==null&&ethpqApp\+leaves;/);
   // The submit page without a track stays on pnp.fun, as does everything about pnp.fun's own tracks.
   for (const path of ['/submit', '/contributions', '/leaderboard', '/problems/p-vs-np', '/agent/yang-mills', '/appeals/0xabc']) assert.equal(initiativeRoute(path), null, path);
+});
+
+test('the agent prompts send an agent to ethpq.org for the initiative\'s pages', async () => {
+  const {agentPrompt, agentTracks, initiativeAgentPrompt} = await import('../public/open/agent-guide.mjs');
+  const prompts = initiativeIds.map(id => [id, agentPrompt(agentTracks.find(track => track.id === id))]);
+  for (const [id, prompt] of [...prompts, [initiativeScope, initiativeAgentPrompt()]]) {
+    assert.ok(!prompt.includes('pnp.fun/#/'), id + ': no app page on pnp.fun');
+    assert.ok(!prompt.includes('pnp.fun/open/blueprints/`'), id + ': the blueprint index is on ethpq.org');
+  }
+  for (const [id, prompt] of prompts) assert.ok(prompt.includes('https://ethpq.org/app/#/problems/' + id), id);
+  assert.ok(prompts.some(([, prompt]) => prompt.includes('https://ethpq.org/blueprints/')));
 });
 
 test('how it works names GenLayer with its mark and where to read more', () => {

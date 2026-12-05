@@ -154,6 +154,12 @@ test('root paths are pointed at another site only when one is named', () => {
   assert.equal(siteLinks(html, 'https://pnp.fun'),
     '<a href="app/#/problems">x</a><img src="https://pnp.fun/assets/a.webp"><a href="#tracks">y</a><a href="//cdn.example/x">z</a><a href="https://github.com/">g</a>');
   assert.equal(siteUrl('/ethereum-pq/progress.json'), '/ethereum-pq/progress.json');
+  // ethpq.org's own pages are the app and the blueprint index; a manifest file is still pnp.fun's.
+  const own = '<a href="/open/blueprints/#bp">b</a><a href="/open/blueprints/">i</a><a href="/open/blueprints/x.blueprint.json">m</a><a href="/#/agent">a</a>';
+  assert.equal(siteLinks(own, 'https://pnp.fun'),
+    '<a href="blueprints/#bp">b</a><a href="blueprints/">i</a><a href="https://pnp.fun/open/blueprints/x.blueprint.json">m</a><a href="app/#/agent">a</a>');
+  assert.equal(siteLinks(own, 'https://pnp.fun', '../'),
+    '<a href="../blueprints/#bp">b</a><a href="../blueprints/">i</a><a href="https://pnp.fun/open/blueprints/x.blueprint.json">m</a><a href="../app/#/agent">a</a>');
 });
 
 test('the Pages workflow publishes ethpq.org after pnp.fun, with a pinned action and no forced push', () => {

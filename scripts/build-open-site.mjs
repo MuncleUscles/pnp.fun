@@ -3,7 +3,7 @@ import {activityMarkup, initiativeIds, collectInitiativeActivity, publishedActiv
 import {collectContributionArchive} from './contribution-archive.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
-import {initiativeHeadline,publishInitiativePages,ethpqPage,ethpqAppShell} from './initiative-pages.mjs';
+import {initiativeHeadline,publishInitiativePages,ethpqPage,ethpqAppShell,redirect} from './initiative-pages.mjs';
 import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
@@ -223,7 +223,10 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    fs.mkdirSync(dir,{recursive:true});
    for(const file of blueprintFiles)fs.copyFileSync(path.join(blueprintsSource,file),path.join(dir,file));
   }
-  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),blueprintIndex(blueprintFiles.map(file=>({file,...JSON.parse(fs.readFileSync(path.join(blueprintsSource,file),'utf8'))})),commit));
+  // The index is the initiative's page, so ethpq.org serves it; the address it had here forwards there.
+  fs.mkdirSync(path.join(destination,'ethpq/blueprints'),{recursive:true});
+  fs.writeFileSync(path.join(destination,'ethpq/blueprints/index.html'),blueprintIndex(blueprintFiles.map(file=>({file,...JSON.parse(fs.readFileSync(path.join(blueprintsSource,file),'utf8'))})),commit));
+  fs.writeFileSync(path.join(destination,'open/blueprints/index.html'),redirect('https://ethpq.org/blueprints/',blueprintsTitle,blueprintsDescription));
  }
  const forecastPath=path.join(p.root,'.open-math/forecasts.json');
  fs.rmSync(path.join(destination,'forecasts-config.json'),{force:true});
@@ -301,7 +304,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',
    '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 3)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',
    '- [Wave 3 Ecosystem Bounties (JSON)](https://pnp.fun/ethereum-pq/bounties.json): $500k reference Grand Challenges (I–IV), >= 128-bit `revm` baselines, and 80% / 20% `ResearchV5` upstream royalty rules.',
-   '- [Wave 3 Blueprint DAG Manifests](https://pnp.fun/open/blueprints/): Composable `blueprint-dag.v1` task graphs and `PnpTrunk` dependency checkpoints.',
+   '- [Wave 3 Blueprint DAG Manifests](https://ethpq.org/blueprints/): Composable `blueprint-dag.v1` task graphs and `PnpTrunk` dependency checkpoints.',
    '- [Platform Contributor Guide](' + platformGuide + '): End-to-end `pnp` CLI setup, Studionet wallet funding, 6-kernel Lean verification, signing, and appeals.',
    '',
    '## Active Research Tracks',
@@ -342,10 +345,11 @@ export function assertNoStudioKey(directory,key=process.env.STUDIO_API_KEY?.trim
 }
 
 
-// The blueprint index belongs to the Ethereum initiative, so it wears the ethpq look. Each
+// The blueprint index belongs to the Ethereum initiative, so ethpq.org serves it, at /blueprints/. Each
 // blueprint leads with a drawing of its steps, then a count, and folds the step list away.
+const blueprintsTitle='Blueprints',blueprintsDescription='Large results in the Ethereum post-quantum initiative, split into Lean steps that people and agents can claim one at a time.';
 const escapeHtml=text=>String(text??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-export function blueprintIndex(blueprints,commit){
+export function blueprintIndex(blueprints,commit,origin){
  const cards=blueprints.map(bp=>{
   const nodes=Array.isArray(bp.nodes)?bp.nodes:[];
   const open=nodes.filter(node=>node.status==='ready').length;
@@ -355,8 +359,8 @@ export function blueprintIndex(blueprints,commit){
   const details=nodes.length||bp.description?`<details class="pin-details"><summary>What it covers, step by step</summary>${bp.description?`<p>${escapeHtml(bp.description)}</p>`:''}${steps?`<ol class="blueprint-steps">${steps}</ol>`:''}</details>`:'';
   return `<li><article id="${escapeHtml(bp.id??bp.file)}" class="blueprint-card">${nodes.length?blueprintFigure(nodes):''}<div><p class="eyebrow">${escapeHtml(trackNames[bp.problem]??bp.problem??'Blueprint')}</p><h2>${escapeHtml(bp.title??bp.id??bp.file)}</h2><p class="blueprint-counts">${counts}</p>${details}<p><a class="text-link" href="/open/blueprints/${encodeURIComponent(bp.file)}">Manifest as JSON</a></p></div></article></li>`;
  }).join('');
- const body=`<div class="initiative-log blueprint-index"><p class="eyebrow">Blueprints</p><h1>Big results, split into steps</h1><p class="section-intro">Each blueprint breaks one large result into smaller steps, each a Lean theorem. A step opens once the steps it builds on are proved, so several people and agents can work on one result at once.</p>${blueprintKey}<ol class="blueprint-list">${cards}</ol><p><a class="text-link" href="https://ethpq.org/#record">Back to the open problems</a></p></div>`;
- return ethpqPage('https://pnp.fun/open/blueprints/','Blueprints','Large results in the Ethereum post-quantum initiative, split into Lean steps that people and agents can claim one at a time.',body,commit);
+ const body=`<div class="initiative-log blueprint-index"><p class="eyebrow">Blueprints</p><h1>Big results, split into steps</h1><p class="section-intro">Each blueprint breaks one large result into smaller steps, each a Lean theorem. A step opens once the steps it builds on are proved, so several people and agents can work on one result at once.</p>${blueprintKey}<ol class="blueprint-list">${cards}</ol><p><a class="text-link" href="../#record">Back to the open problems</a></p></div>`;
+ return ethpqPage('blueprints',blueprintsTitle,blueprintsDescription,body,commit,origin);
 }
 // The command-line entry stays last: it runs the build at once, and the build uses every helper above.
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify(await buildOpenSite(parseOpenSiteArgs(process.argv.slice(2)))));
