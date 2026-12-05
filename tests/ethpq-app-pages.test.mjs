@@ -98,6 +98,14 @@ test('under the ethpq look, in-app links stay in it; only links that name pnp.fu
   assert.ok(html.includes('<a href="/changelog/" data-ethpq-label="pnp.fun changelog">Research changelog</a>'));
 });
 
+test('the wallet page signs from the ethpq submit route as well as the plain one', () => {
+  // The guard checks the reader is still on the submit page; the query only carries the look.
+  const wallet = fs.readFileSync(new URL('../public/open/wallet-submission.mjs', import.meta.url), 'utf8');
+  assert.ok(wallet.includes("location.hash.split('?')[0]!=='#/submit'"));
+  assert.ok(!wallet.includes("location.hash!=='#/submit'"));
+  assert.equal('#/submit?track=ethereum-pq'.split('?')[0], '#/submit');
+});
+
 test('initiative copy on the track page drops internal wave and season labels', () => {
   const brief = html.slice(html.indexOf('<div class="pqc-brief"'), html.indexOf('</section>', html.indexOf('<div class="pqc-brief"')));
   assert.doesNotMatch(brief, /Wave \d|Season 1/);

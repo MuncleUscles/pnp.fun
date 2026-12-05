@@ -101,7 +101,7 @@ export function initWalletSubmission(){
      await wallet.request({method:'wallet_addEthereumChain',params:[{chainId,chainName:'GenLayer Studio',nativeCurrency:studionet.nativeCurrency,rpcUrls:studionet.rpcUrls.default.http}]});}
    }
    const fresh=await prepareWalletSubmission(...values(),{client});
-   if(current!==revision||location.hash!=='#/submit'||!eq(account,fresh.wallet)||fresh.address!==selected.address||
+   if(current!==revision||location.hash.split('?')[0]!=='#/submit'||!eq(account,fresh.wallet)||fresh.address!==selected.address||
       fresh.method!==selected.method||canonical(fresh.args)!==canonical(selected.args))throw Error('Review the request again before signing.');
    if(fresh.exists){status.textContent='Your wallet request is already finalized.';button.hidden=true;return;}
    const signer=withStudioFees(createClient({chain:studionet,account,provider:wallet}));
