@@ -1,8 +1,8 @@
 # Ethereum Post-Quantum Verification & Optimization Bounty Program (Wave 3 Co-Sponsorship Prospectus)
 
 - **Program Operator & Anchor Co-Funder:** Edgars Nemše (`@MuncleUscles` / [pnp.fun](https://pnp.fun/ethereum-pq/))
-- **Manifest Schema:** [`bounties.v1.json`](bounties.v1.json)
-- **Live Verification Tracks:** [`MuncleUscles/pq-evm-blueprints`](pq-evm-blueprints-repo/README.md) (`Policy v7`), `MuncleUscles/keccak-proving`, `MuncleUscles/post-quantum-signatures`, `MuncleUscles/verified-ethereum`
+- **Manifest Schema:** [`public/open/bounties.json`](../public/open/bounties.json)
+- **Live Verification Tracks:** [`MuncleUscles/pq-evm-blueprints`](https://github.com/MuncleUscles/pq-evm-blueprints) (`Policy v7`), `MuncleUscles/keccak-proving`, `MuncleUscles/post-quantum-signatures`, `MuncleUscles/verified-ethereum`
 - **Target Institutional Co-Sponsors:** Ethereum Foundation (`leanEthereum` / Post-Quantum Initiative), L2 Rollup Foundations, Account-Abstraction & Smart-Wallet Teams, and Post-Quantum Privacy / ZK Prover Labs
 
 ---
@@ -123,6 +123,6 @@ Every settled milestone and frontier payout splits **automatically on-chain** vi
 
 ### Escrow & Payout Workflow
 
-1. **Pin & Publish:** Co-sponsor selects target sub-pools in [`bounties.v1.json`](bounties.v1.json); exact theorem/bytecode acceptance criteria are committed to `.open-math/open-policy.json` and the track’s `blueprint-dag.v1.json` on `main`.
+1. **Pin & Publish:** Co-sponsor selects target sub-pools in [`public/open/bounties.json`](../public/open/bounties.json); exact theorem/bytecode acceptance criteria are committed to `.open-math/open-policy.json` and the track’s `blueprint-dag.v1.json` on `main`.
 2. **Verify Automatically:** Candidate PRs on `research` undergo automated `lean --trust=0` + 6-kernel verification (`leanchecker`, `leanchecker-paranoid`, `lean4lean`, `nanoda`, `con-leche`, `con-ron`), `revm` / Glamsterdam differential vector execution, and GenLayer multi-validator merit/attribution review.
 3. **Challenge & Settle:** After clearing the public evidence-challenge window and merging to `research`, `80%` settles to the solver’s signed wallet and `20%` distributes pro-rata across verified upstream proof dependencies recorded on the `ResearchV5` ledger.
