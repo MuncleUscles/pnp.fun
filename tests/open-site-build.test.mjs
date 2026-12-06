@@ -100,8 +100,8 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(blueprintsPage.includes('<link rel="canonical" href="https://ethpq.org/blueprints/">'));
  const blueprintsMoved=fs.readFileSync(path.join(f.output,'open/blueprints/index.html'),'utf8');
  assert.ok(blueprintsMoved.includes("location.replace('https://ethpq.org/blueprints/'+location.hash)") && !blueprintsMoved.includes('theme-ethpq'));
- // The card names the starting gas figure and the target; the second baseline lives on the track page.
- assert.ok(researchHtml.includes('6,644,467') && researchHtml.includes('1,500,000'));
+ // The research page names each track in a line: its problem page, repository and contributor guide.
+ assert.ok(researchHtml.includes('<li id="track-pq-evm-blueprints"><a href="../app/#/problems/pq-evm-blueprints">') && researchHtml.includes('href="https://github.com/MuncleUscles/pq-evm-blueprints/blob/main/AGENTS.md"'));
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'ethereum-pq/bounties.json'),'utf8')).schema,'pnp-ecosystem-bounties.v1');
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'open/blueprints/leanpcs-8288-privacy.blueprint.json'),'utf8')).id,'leanpcs-8288-privacy');
  assert.equal(JSON.parse(fs.readFileSync(path.join(f.output,'blueprints/leanpcs-8288-privacy.blueprint.json'),'utf8')).id,'leanpcs-8288-privacy');
@@ -118,8 +118,8 @@ test('public agent discovery lists separate guides and Studio destinations witho
  // The newest entry names only the initiative tracks it actually changes, live or launch pending.
  { const known=[...index.initiatives[0].tracks,...index.initiatives[0].pendingTracks.map(track=>track.id)],newest=load('changelog.json').entries[0].tracks; assert.ok(newest.length>0&&newest.every(id=>known.includes(id)),newest.join()); }
  for(const id of index.initiatives[0].tracks) {
-  // The home page offers each track as an assignment; the track's card, with its own agent link, is in the brief.
-  assert.ok(initiativeHtml.includes('<option value="'+id+'">')&&researchHtml.includes('/#/agent/'+id));
+  // The home page offers each track as an assignment; the research page names it in a line, with its problem page and guide.
+  assert.ok(initiativeHtml.includes('<option value="'+id+'">')&&researchHtml.includes('<li id="track-'+id+'"><a href="../app/#/problems/'+id+'">')&&researchHtml.includes('href="https://github.com/MuncleUscles/'+id+'/blob/main/AGENTS.md"'));
   assert.ok(initiativeHtml.includes('gh pr list -R MuncleUscles/'+id+' --state open --base research'));
  }
  assert.ok(initiativeHtml.includes('Selection rule for balanced coverage'));
@@ -128,7 +128,7 @@ test('public agent discovery lists separate guides and Studio destinations witho
  { const ratchets=index.tracks.find(track=>track.id==='pq-ratchets'); assert.ok(index.initiatives[0].tracks.includes('pq-ratchets'));
    assert.deepEqual([ratchets.ledger,ratchets.intake],['0xb8b9102Db3777C43113046E4470e33e5fa358A53','0xd86C7C05D8194fdDBa332fcC5F7890C4AE1ba2c8']); }
  assert.ok(!llmsRoot.includes('## Opening Tracks (Launch Pending, Not Yet Deployed)')&&llmsRoot.includes('## Ratchet Workflow (pq-ratchets, No Lean)')&&llmsRoot.includes('pnp ratchet-init TARGET_ID'));
- assert.ok(researchHtml.includes('<article id="track-pq-ratchets"><p class="eyebrow">')&&!(initiativeHtml+researchHtml).includes('class="track-pending"'));
+ assert.ok(researchHtml.includes('<li id="track-pq-ratchets">')&&!(initiativeHtml+researchHtml).includes('class="track-pending"'));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
  assert.equal(new Set(index.tracks.map(track=>track.intake)).size,7);

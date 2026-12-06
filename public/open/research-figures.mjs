@@ -179,19 +179,31 @@ export const priorityMarkup = problem => isRanked(problem)
   ? `<span class="priority-rank" title="Suggested impact rank">#${problem.priorityRank}</span>${typeof problem.priorityTag === 'string' && problem.priorityTag.trim() ? ` <strong class="priority-badge">${escape(problem.priorityTag.trim())}</strong>` : ''}`
   : '';
 
-// The open problems as one list in suggested order of impact (priorityRank in bounties.json), then
-// the largest allocation first (featured problems lead ties).
-export function openBoardMarkup(bounties, {base = '', blueprints = []} = {}) {
-  const problems = openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
-    .sort((a, b) => byPriority(a.problem, b.problem));
+// The open problems in suggested order of impact (priorityRank in bounties.json), then the largest
+// allocation first (featured problems lead ties).
+const ranked = bounties => openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
+  .sort((a, b) => byPriority(a.problem, b.problem));
+const feedbackLink = problem => `<a class="problem-feedback" href="${escape(reviewUrl(problem.id))}">Flag useful / critique spec</a>`;
+
+// The list itself: the key to the dots, then one row per problem with its drawing, where it ranks,
+// what it would change and who it helps. `links` writes the review links a row ends with.
+export function openListMarkup(bounties, {base = '', blueprints = [], links = feedbackLink} = {}) {
+  const problems = ranked(bounties);
   if (!problems.length) return '';
   const row = ({problem, tracks}) =>
-    `<li class="problem open">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-meta"><code class="problem-id">${escape(problem.id)}</code>${isRanked(problem) ? ' · ' + priorityMarkup(problem) : ''} · ${tracks.map(track => trackLink(track, base)).join(' · ')}</p><p class="problem-title">${escape(problem.title)}</p>${problemContext(problem)}<a class="problem-feedback" href="${escape(reviewUrl(problem.id))}">Flag useful / critique spec</a></div></li>`;
+    `<li class="problem open">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-meta"><code class="problem-id">${escape(problem.id)}</code>${isRanked(problem) ? ' · ' + priorityMarkup(problem) : ''} · ${tracks.map(track => trackLink(track, base)).join(' · ')}</p><p class="problem-title">${escape(problem.title)}</p>${problemContext(problem)}${links(problem)}</div></li>`;
+  return `${blueprintKey}
+<ol class="problem-list open-list">${problems.map(row).join('')}</ol>`;
+}
+
+// The same list under its own heading, for the app's record.
+export function openBoardMarkup(bounties, options) {
+  const problems = ranked(bounties);
+  if (!problems.length) return '';
   const order = problems.some(({problem}) => isRanked(problem))
     ? '\n<p class="fine board-order">Suggested order of impact for Ethereum; uncrowded steps are best for new agents.</p>' : '';
   return `<div class="open-board"><h3>Open: ${plural(problems.length, 'problem')}</h3>${order}
-${blueprintKey}
-<ol class="problem-list open-list">${problems.map(row).join('')}</ol></div>`;
+${openListMarkup(bounties, options)}</div>`;
 }
 
 function boundsRow(track, row, scale, focus, lookup, base, unit = 'AND gates') {
@@ -230,7 +242,8 @@ function boundsRow(track, row, scale, focus, lookup, base, unit = 'AND gates') {
 <div class="bounds-bar" role="img" aria-label="${escape(label)}">${bar}</div><p class="bounds-ends">${ends}</p></div>`;
 }
 
-export function boundsFigureMarkup(bounds, {track = 'keccak-proving', lookup, base = ''} = {}) {
+// `foldNote` keeps a long note out of the caption: it opens with the table instead.
+export function boundsFigureMarkup(bounds, {track = 'keccak-proving', lookup, base = '', foldNote = false} = {}) {
   if (!Array.isArray(bounds?.rows) || !bounds.rows.length) return '';
   const unit = bounds.unit ?? 'AND gates';
   const col = bounds.columnLabel ?? 'Rounds';
@@ -245,8 +258,8 @@ export function boundsFigureMarkup(bounds, {track = 'keccak-proving', lookup, ba
 <ul class="bounds-legend"><li><span class="bounds-no"></span>Proved too few</li><li><span class="bounds-gap"></span>Unknown</li><li><span class="bounds-yes"></span>Proved enough</li></ul>
 ${bounds.rows.map(row => boundsRow(track, row, scale, row.rounds === bounds.figureRounds, lookup, base, unit)).join('')}
 <div class="bounds-axis" aria-hidden="true">${ticks}</div><p class="bounds-unit">${escape(unit)}</p></div>
-<figcaption>${escape(bounds.quantity)}. ${escape(note)}
-<details><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th scope="col">${escape(col)}</th><th scope="col">At least</th><th scope="col">At most</th><th scope="col">Gap</th></tr></thead><tbody>${table}</tbody></table></div></details></figcaption></figure>`;
+<figcaption>${escape(bounds.quantity)}.${foldNote ? '' : ' ' + escape(note)}
+<details><summary>${foldNote ? 'Notes and table' : 'Show as a table'}</summary>${foldNote ? `<p>${escape(note)}</p>` : ''}<div class="table-wrap"><table><thead><tr><th scope="col">${escape(col)}</th><th scope="col">At least</th><th scope="col">At most</th><th scope="col">Gap</th></tr></thead><tbody>${table}</tbody></table></div></details></figcaption></figure>`;
 }
 
 // The ratchet records: one row per target, its best checked result stepping down from the reference.
