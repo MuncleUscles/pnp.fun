@@ -332,6 +332,9 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.writeFileSync(path.join(destination,'llms.txt'),llms);
   fs.mkdirSync(path.join(destination,'open'),{recursive:true});
   fs.writeFileSync(path.join(destination,'open/llms.txt'),llms);
+  // ethpq.org is where the initiative is announced, so agents arriving there find the same directory.
+  fs.writeFileSync(path.join(destination,'ethpq/llms.txt'),llms);
+  fs.writeFileSync(path.join(destination,'ethpq/agent.json'),JSON.stringify(manifest,null,2)+'\n');
  }
  fs.writeFileSync(path.join(destination,'.nojekyll'),'');
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});

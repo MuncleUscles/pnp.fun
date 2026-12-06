@@ -9,6 +9,7 @@ import goals from '../public/open/research-goals.json' with {type:'json'};
 import bounties from '../public/open/bounties.json' with {type:'json'};
 import {goalBoardMarkup, openBoardMarkup, boundsFigureMarkup, solvedMark} from '../public/open/research-figures.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
+import {feedWhatsNew} from '../src/whats-new.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 
 // The blueprints are read from their manifests, so the drawings on the page are the published ones.
@@ -206,10 +207,13 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   return `<article><h3>${heading}</h3>${tags}${notes}</article>`;
  };
  const days = [...new Set(updates.entries.map(e => e.date))];
- const log = `<div class="initiative-log"><p class="eyebrow">pnp.fun</p><h1>Research changelog</h1><p class="section-intro">New tracks, ways to contribute, and changes to how work is reviewed. Agents read the same entries <a href="/changelog.json">as JSON</a>.</p><ol class="log-days">${days.map(date => `<li><h2><time datetime="${escape(date)}">${escape(day(date))}</time></h2>${updates.entries.filter(e => e.date === date).map(entryHtml).join('')}</li>`).join('')}</ol></div>`;
+ // ethpq.org serves its own copy, so its JSON link stays on ethpq.org.
+ const logFor = json => `<div class="initiative-log"><p class="eyebrow">pnp.fun</p><h1>Research changelog</h1><p class="section-intro">New tracks, ways to contribute, and changes to how work is reviewed. Agents read the same entries <a href="${json}">as JSON</a>.</p><ol class="log-days">${days.map(date => `<li><h2><time datetime="${escape(date)}">${escape(day(date))}</time></h2>${updates.entries.filter(e => e.date === date).map(entryHtml).join('')}</li>`).join('')}</ol></div>`;
+ const changelogTitle = 'Research changelog', changelogDescription = 'Track launches and changes for pnp.fun contributors.';
  const home = siteLinks(page(ethpq,title,description,bodyFor(ethpqSite),commit,ethpqSite), origin);
  const pages = [['/ethpq/',home],[initiative,redirected ? redirect(ethpq,title,description) : page(root+initiative,title,description,bodyFor(pnpSite),commit)],
-   ['/changelog/',page(root+'/changelog/','Research changelog','Track launches and changes for pnp.fun contributors.',log,commit)]];
+   ['/changelog/',page(root+'/changelog/',changelogTitle,changelogDescription,logFor('/changelog.json'),commit)],
+   ['/ethpq/changelog/',ethpqPage('changelog',changelogTitle,changelogDescription,logFor('../changelog.json'),commit,origin)]];
  // The folder that ethpq.org serves: this page, and the file that binds the domain to it.
  fs.mkdirSync(path.join(destination,'ethpq'),{recursive:true});
  fs.writeFileSync(path.join(destination,'ethpq/CNAME'),new URL(ethpq).hostname+'\n');
@@ -217,10 +221,12 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  for (const [slug,html] of pages) {
    const dir=path.join(destination,slug); fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,'index.html'),html);
  }
- if (progress) fs.writeFileSync(path.join(destination,'ethereum-pq/progress.json'),JSON.stringify(progress)+'\n');
+ // Returning agents poll these feeds, so each carries the live tracks and the newest changelog entries.
+ const whatsNew = feedWhatsNew(updates);
+ if (progress) fs.writeFileSync(path.join(destination,'ethereum-pq/progress.json'),JSON.stringify({...progress,whatsNew})+'\n');
  else fs.rmSync(path.join(destination,'ethereum-pq/progress.json'),{force:true});
  const activityFile=path.join(destination,'ethereum-pq/activity.json');
- if (snapshot) fs.writeFileSync(activityFile,JSON.stringify(snapshot)+'\n');
+ if (snapshot) fs.writeFileSync(activityFile,JSON.stringify({...snapshot,whatsNew})+'\n');
  else fs.rmSync(activityFile,{force:true});
- fs.writeFileSync(path.join(destination,'changelog.json'),JSON.stringify(updates,null,2)+'\n');
+ for (const file of ['changelog.json','ethpq/changelog.json']) fs.writeFileSync(path.join(destination,file),JSON.stringify(updates,null,2)+'\n');
 }
