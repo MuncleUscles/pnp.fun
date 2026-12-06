@@ -43,12 +43,21 @@ async function signedComment({id,pr,head=HEAD,base=OLD_BASE,author=AUTHOR}){
 }
 
 // Minimal GitHub double with per-PR comment lists and a POST log.
-function githubDouble({prs,comments,head=NEW_BASE,runs=null}){
+// `ancestors` lists 'a...b' pairs GitHub reports as ancestor-snapshot ahead; every other
+// compare is a 404 (outside the canonical window). `trees` maps commit SHA -> tree entries.
+function githubDouble({prs,comments,head=NEW_BASE,runs=null,ancestors=[],trees={},rules=[]}){
  const posted=[];
+ const treeSha=sha=>'0'+sha.slice(1);
  return {posted,
   branchHead:async()=>head,
   pr:async n=>prs.find(p=>p.number===n),
+  commit:async sha=>({sha,tree:{sha:treeSha(sha)}}),
   request:async(url,opts)=>{
+   if(url==='/rules/branches/research?per_page=100')return rules;
+   let c=url.match(/^\/compare\/([a-f0-9]{40})\.\.\.([a-f0-9]{40})$/);
+   if(c){if(!ancestors.includes(c[1]+'...'+c[2]))throw Error('GitHub 404');return {status:'ahead',ahead_by:1,behind_by:0,merge_base_commit:{sha:c[1]}};}
+   c=url.match(/^\/git\/trees\/([a-f0-9]{40})\?recursive=1$/);
+   if(c){const owner=Object.keys(trees).find(k=>treeSha(k)===c[1]);if(!owner)throw Error('GitHub 404');return {sha:c[1],truncated:false,tree:trees[owner]};}
    if(url.startsWith('/pulls?state=open&base=research'))return prs.filter(p=>p.state==='open');
    let m=url.match(/^\/issues\/(\d+)\/comments\?per_page=100$/);if(m)return comments[m[1]]??[];
    m=url.match(/^\/issues\/(\d+)\/comments$/);
@@ -62,7 +71,7 @@ function githubDouble({prs,comments,head=NEW_BASE,runs=null}){
 const openPR=(number,{base=OLD_BASE,head=HEAD,author=AUTHOR,state='open'}={})=>({number,state,merged:state!=='open',user:{id:author},
  head:{sha:head},base:{ref:'research',sha:base,repo:{full_name:'Owner/problem'}}});
 
-test('Fix 1: notifySupersededOpenClaims posts the exact advanced-branch hint once, only for stale signed claims',async()=>{
+test('Fix 1 (ancestor-snapshot): notifySupersededOpenClaims posts the slug-collision hint once, only for colliding signed claims',async()=>{
  const stale=await signedComment({id:101,pr:11}),current=await signedComment({id:102,pr:12,base:NEW_BASE}),
   reported=await signedComment({id:103,pr:13}),hinted=await signedComment({id:104,pr:14}),foreign=await signedComment({id:105,pr:15,author:99});
  const prs=[openPR(10),openPR(11),openPR(12,{base:NEW_BASE}),openPR(13),openPR(14),openPR(15),openPR(16)];
@@ -70,25 +79,38 @@ test('Fix 1: notifySupersededOpenClaims posts the exact advanced-branch hint onc
  const github=githubDouble({prs,comments});
  const reportId=`pr-13-${HEAD.slice(0,12)}-`;
  const readEvidence=async file=>file.startsWith('reports/'+reportId)?{id:'x'}:null;
- const notified=await notifySupersededOpenClaims({github,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence});
- assert.deepEqual(notified,[{pr:11,commentId:101}]);
+ const mergedPaths=['research/submissions/fixture.json','research/artifacts/fixture.json'];
+ const notified=await notifySupersededOpenClaims({github,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence,mergedPaths});
+ assert.deepEqual(notified,[{pr:11,commentId:101,reason:'slug-collision'}]);
  assert.equal(github.posted.length,1);
  const body=github.posted[0].body;
- assert.ok(body.startsWith('<!-- open-mathematics-claim-hint:101 -->\n### Claim Not Queued — Canonical `research` Branch Advanced'));
- assert.match(body,/signed against `999999999999`, current `research` head is `cccccccccccc`/);
+ assert.ok(body.startsWith('<!-- open-mathematics-claim-hint:101 -->\n### Claim Not Queued — Submission Slug Already Exists on research'));
+ assert.match(body,/same slug `fixture`/);
  assert.match(body,/git fetch origin research && git rebase origin\/research && git push --force-with-lease/);
  // Identical to the selection-time diagnostic, which then recognises the marker and stays silent.
  const event={action:'created',issue:{number:11,pull_request:{}},comment:stale};
- const fresh=githubDouble({prs,comments:{11:[stale]}});
+ const mergedTree=[{path:'research',type:'tree',mode:'040000',sha:commit('4')},{path:'research/submissions',type:'tree',mode:'040000',sha:commit('5')},
+  {path:mergedPaths[0],type:'blob',mode:'100644',sha:commit('6')},{path:mergedPaths[1],type:'blob',mode:'100644',sha:commit('7')}];
+ const fresh=githubDouble({prs,comments:{11:[stale]},ancestors:[`${OLD_BASE}...${NEW_BASE}`],trees:{[NEW_BASE]:mergedTree}});
  const diagnosed=await diagnoseSkippedClaimComment({github:fresh,problem,eventName:'issue_comment',event,readEvidence:async()=>null,intake:null});
  assert.equal(diagnosed,body);
  assert.equal(await diagnoseSkippedClaimComment({github,problem,eventName:'issue_comment',event,readEvidence:async()=>null,intake:null}),null);
  // Idempotent on a second merge notification.
- assert.deepEqual(await notifySupersededOpenClaims({github,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence}),[]);
+ assert.deepEqual(await notifySupersededOpenClaims({github,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence,mergedPaths}),[]);
  assert.equal(github.posted.length,1);
  // Red-team S4: a marker pasted by a user cannot suppress the notice.
  const spoofed=githubDouble({prs:[openPR(10),openPR(11)],comments:{11:[stale,{id:7,user:{id:99,type:'User'},body:'<!-- open-mathematics-claim-hint:101 -->'}]}});
- assert.deepEqual(await notifySupersededOpenClaims({github:spoofed,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence:async()=>null}),[{pr:11,commentId:101}]);
+ assert.deepEqual(await notifySupersededOpenClaims({github:spoofed,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence:async()=>null,mergedPaths}),[{pr:11,commentId:101,reason:'slug-collision'}]);
+ // A non-colliding sibling whose signed base is still a canonical ancestor is not told to rebase.
+ const quiet=githubDouble({prs:[openPR(10),openPR(11)],comments:{11:[stale]},ancestors:[`${OLD_BASE}...${NEW_BASE}`]});
+ assert.deepEqual(await notifySupersededOpenClaims({github:quiet,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence:async()=>null,
+  mergedPaths:['research/submissions/other.json','research/notes/other.md']}),[]);
+ assert.equal(quiet.posted.length,0);
+ // Outside the 250-commit ancestor window, the classic rebase hint is still posted.
+ const far=githubDouble({prs:[openPR(10),openPR(11)],comments:{11:[stale]}});
+ assert.deepEqual(await notifySupersededOpenClaims({github:far,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence:async()=>null,
+  mergedPaths:['research/submissions/other.json','research/notes/other.md']}),[{pr:11,commentId:101,reason:'outside-ancestor-window'}]);
+ assert.ok(far.posted[0].body.includes('### Claim Not Queued — Canonical `research` Branch Advanced'));
 });
 
 test('Fix 1: notifySupersededOpenClaims reads the branch head when none is given, caps work at 12 PRs, and isolates per-PR failures',async()=>{

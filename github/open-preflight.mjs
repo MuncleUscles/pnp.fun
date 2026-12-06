@@ -12,6 +12,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {decodeOpenSubmission,openSubmissionBlobs,validateOpenArtifactBytes} from '../src/open-research.mjs';
+import {isCanonicalAncestor,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch} from '../src/canonical-ancestor.mjs';
 import {estimateBundleRisks} from '../src/full-lean.mjs';
 import {botComment,loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure,nativeRatchetConfig,runIsolatedRatchet} from './open-verify.mjs';
@@ -99,9 +100,11 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  }
  if(requestedHead&&!String(pr.head?.sha||'').toLowerCase().startsWith(requestedHead))
   throw Error(`PR head changed to ${String(pr.head?.sha||'').slice(0,12)}; comment Open-Mathematics-Check for the current head`);
+ if(pr.mergeable===false)
+  throw Error(`PR #${prNumber} conflicts with ${d.branch}; rebase onto upstream/${d.branch} (and rename a duplicate slug) first.`);
  const canonicalBase=await github.branchHead(d.branch);
- if(pr.base.sha!==canonicalBase)
-  throw Error(`PR base (${pr.base.sha.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}). Rebase onto upstream/${d.branch} first.`);
+ if(pr.base.sha!==canonicalBase&&!await isCanonicalAncestor(github,pr.base.sha,canonicalBase))
+  throw Error(`PR base (${pr.base.sha.slice(0,12)}) is not within the last 250 commits of canonical ${d.branch} (${canonicalBase.slice(0,12)}). Rebase onto upstream/${d.branch} first.`);
  await fetchGitHubIdentity({github,authorId:pr.user.id,login:pr.user.login,at:now,minimumAgeDays:d.minimumGitHubAccountAgeDays});
 
  const comments=await github.request(`/issues/${prNumber}/comments?per_page=100`);
@@ -109,8 +112,17 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  try{checkRuns=await preflightCheckRunHistory(github,pr.head.sha);}catch{}
  enforcePreflightRateLimit(comments,{prAuthorId:pr.user.id,repoOwner,checkRuns,now});
 
- const [head,base]=await Promise.all([github.commit(pr.head.sha),github.commit(pr.base.sha)]);
- if(head.sha!==pr.head.sha||base.sha!==pr.base.sha)throw Error('Immutable head/base commit binding required');
+ // The signed base is the contribution commit's parent: any of the last 250 canonical commits.
+ const head=await github.commit(pr.head.sha);
+ if(head.sha!==pr.head.sha||head.parents?.length!==1||!/^[a-f0-9]{40}$/.test(head.parents[0]?.sha||''))
+  throw Error('PR must be one contribution commit directly on a canonical research commit');
+ const signedBase=head.parents[0].sha;
+ if(signedBase!==canonicalBase&&await requiresUpToDateBranch(github,d.branch))
+  throw Error(`PR commit parent (${signedBase.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}) and this track requires up-to-date branches. Rebase onto upstream/${d.branch} first.`);
+ if(!await isCanonicalAncestor(github,signedBase,canonicalBase))
+  throw Error(`PR commit parent (${signedBase.slice(0,12)}) is not within the last 250 commits of canonical ${d.branch} (${canonicalBase.slice(0,12)}). Rebase onto upstream/${d.branch} first.`);
+ const base=await github.commit(signedBase);
+ if(base.sha!==signedBase)throw Error('Immutable head/base commit binding required');
  const [tree,baseTree]=await Promise.all([
   github.request(`/git/trees/${head.tree.sha}?recursive=1`),
   github.request(`/git/trees/${base.tree.sha}?recursive=1`),
@@ -122,7 +134,9 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
   return !prior||prior.sha!==e.sha;
  });
  if(!submissionEntry)throw Error('PR must add one new research/submissions/<slug>.json file on current research base');
- const files=openSubmissionBlobs({claim:{base:pr.base.sha,submission_path:submissionEntry.path},tree,baseTree,head});
+ const files=openSubmissionBlobs({claim:{base:signedBase,submission_path:submissionEntry.path},tree,baseTree,head});
+ if(canonicalBase!==signedBase&&!pathsAbsentFromTree(await readCommitTree(github,canonicalBase),[submissionEntry.path,files.artifactPath]))
+  throw Error(`Submission slug already exists on canonical ${d.branch}: rename ${submissionEntry.path} and its artifact to a new unique slug.`);
  // The record decides the artifact limit: ratchet artifacts (Policy v8) may be up to 48 MiB.
  const recordBytes=await readImmutableBlob(github,files.submissionSha,16000);
  const parsedRecord=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(recordBytes));
@@ -134,6 +148,7 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  const diagnostics=bundle?estimateBundleRisks(bundle,{policyVersion:problem.policy.version}):null;
  return {
   pr,
+  signedBase,
   recordPath:submissionEntry.path,
   artifactPath:files.artifactPath,
   recordBytes,

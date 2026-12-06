@@ -25,7 +25,9 @@ function fixture(){
     pr:async()=>{calls.pr++;return pr();},branchHead:async()=>base,protection:async()=>structuredClone(policy),
     checks:async(_,name)=>{calls.checks++;return [structuredClone(name===finalCheck.name?finalCheck:evidenceCheck)];},
     merge:async(n,sha)=>{assert.equal(n,7);assert.equal(sha,head);calls.merged++;return {merged:true,sha:merge};},
-    commit:async()=>({parents:[{sha:base},{sha:head}]}),canonicalMerge:async()=>true};
+    // Exact-base merge proof: head is one commit on base and the merge tree equals the head tree.
+    commit:async sha=>sha===head?{sha,parents:[{sha:base}],tree:{sha:'e'.repeat(40)}}:{sha,parents:[{sha:base},{sha:head}],tree:{sha:'e'.repeat(40)}},
+    canonicalMerge:async()=>true};
   const chain={finalizedDecision:async()=>decision,publishFinalCheck:async()=>{calls.published++;return structuredClone(finalCheck);},
     confirmMerge:async()=>{calls.credited++;}};
   return {id:decision.id,chain,github,evidenceCheck:evidenceCheck.name,

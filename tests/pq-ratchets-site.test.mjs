@@ -66,8 +66,9 @@ test('the live track joins every ledger read, route, filter and agent assignment
   for (const t of agentTracks.filter(t => initiativeIds.includes(t.id))) assert.ok(prompt.includes('gh pr list -R ' + t.repository + ' --state open --base research'), t.id);
 });
 
-test('the newest changelog entry announces the launch with the deployed addresses', () => {
-  const entry = updates.entries[0];
+test('the pq-ratchets launch changelog entry announces the launch with the deployed addresses', () => {
+  // Later releases may be prepended; the launch entry stays the newest pq-ratchets-only entry.
+  const entry = updates.entries.find(e => e.tracks.length === 1 && e.tracks[0] === 'pq-ratchets' && !e.superseded);
   assert.deepEqual(Object.keys(entry), ['date', 'title', 'summary', 'tracks', 'url']);
   assert.deepEqual(entry.tracks, ['pq-ratchets']);
   assert.match(entry.summary, /is open for submissions/);

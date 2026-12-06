@@ -1,13 +1,13 @@
 // Reviewed migration snapshot: read authoritative finalized state; never invent credits.
-import fs from 'node:fs';import {clientFor,read,saveJSON} from '../github/runtime.mjs';import {GitHub} from '../src/github.mjs';import {canonical,digest} from '../src/security.mjs';import {verifyReceipt} from '../src/studio.mjs';
+import fs from 'node:fs';import {clientFor,read,saveJSON} from '../github/runtime.mjs';import {GitHub} from '../src/github.mjs';import {CanonicalMergeMismatch,verifyCanonicalMergeCommit} from '../src/canonical-ancestor.mjs';import {canonical,digest} from '../src/security.mjs';import {verifyReceipt} from '../src/studio.mjs';
 const file=process.env.SOURCE_DEPLOYMENT_FILE;if(!file)throw Error('Explicit source deployment metadata required');const d=JSON.parse(fs.readFileSync(file));
 const c=clientFor(),gh=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN}),ids=await read(c,d.contract,'list_contributions',[]);
 if(!ids.length||ids.length>100)throw Error('Bounded nonempty finalized ledger required');
 const records=[],impacts=[],wallets=new Map(),provenance=[];
 for(const id of ids){
  const record=await read(c,d.contract,'get',[id]);if(record.status!=='credited')throw Error('Cannot freeze unsettled record '+id);
- const pr=await gh.pr(Number(record.evidence.pr));if(!pr.merged||pr.head.sha!==record.evidence.head||pr.merge_commit_sha!==record.merge_commit||!await gh.canonicalMerge(d.branch,record.merge_commit))throw Error('Canonical historical merge mismatch');
- const commit=await gh.commit(record.merge_commit);if(commit.parents.length!==2||commit.parents[0].sha!==record.evidence.base||commit.parents[1].sha!==record.evidence.head)throw Error('Historical merge parent mismatch');
+ const pr=await gh.pr(Number(record.evidence.pr));if(!pr.merged||pr.head.sha!==record.evidence.head||pr.merge_commit_sha!==record.merge_commit)throw Error('Canonical historical merge mismatch');
+ await verifyCanonicalMergeCommit({github:gh,branch:d.branch,headSha:record.evidence.head,baseSha:record.evidence.base,mergeSha:record.merge_commit}).catch(error=>{if(error instanceof CanonicalMergeMismatch)throw Error('Historical merge parent mismatch: '+error.message);throw error;});
  const res=await fetch(`https://raw.githubusercontent.com/${d.repository}/evidence/reports/${id}.json`,{signal:AbortSignal.timeout(15000)});if(!res.ok)throw Error('Historical receipt unavailable');const report=await res.json();
  const tx=report.transactions.merge;const receipt=await c.getTransaction({hash:tx.hash});verifyReceipt(receipt,{hash:tx.hash,address:report.contract,method:'confirm_merge',args:[id,record.evidence.head,record.merge_commit]});
  records.push({id,record});wallets.set(record.evidence.wallet.toLowerCase(),record.evidence.wallet);provenance.push({id,sourceContract:report.contract,mergeTransaction:tx.hash,mergeCommit:record.merge_commit});

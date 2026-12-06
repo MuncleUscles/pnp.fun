@@ -16,8 +16,12 @@ const temporary = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chan
 
 test('the two pre-launch pq-ratchets entries are marked superseded and the launch entry is not', () => {
   const superseded = updates.entries.filter(e => e.superseded);
-  assert.deepEqual(superseded.map(e => updates.entries.indexOf(e)), [1, 2]);
+  // Newer releases may be prepended; the two superseded entries sit directly below the launch entry.
+  const launch = updates.entries.findIndex(e => e.title.startsWith('Post-Quantum EVM & Circuit Ratchets (pq-ratchets) opens'));
+  assert.ok(launch >= 0);
+  assert.deepEqual(superseded.map(e => updates.entries.indexOf(e)), [launch + 1, launch + 2]);
   for (const e of superseded) assert.ok(e.summary.startsWith('[Superseded — pq-ratchets is now live at https://github.com/MuncleUscles/pq-ratchets; see the launch entry above.] Launch pending'), e.title);
+  assert.equal(updates.entries[launch].superseded, undefined);
   assert.equal(updates.entries[0].superseded, undefined);
   assert.ok(!updates.entries.filter(e => !e.superseded).some(e => e.summary.startsWith('Launch pending')), 'no live entry still says launch pending');
 });
