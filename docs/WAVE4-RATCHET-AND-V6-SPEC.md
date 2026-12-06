@@ -266,15 +266,13 @@ Because of steps 5 and 7, each page is fully determined by the finalized v5 stat
 | `get` | compact record + `evidence_digest` + `prior_card` when credited |
 | `get_provenance` | `declared` is `{mode, references}`. The full declaration is in the witness |
 
-Worker changes (still to do; the checker backends of §9 are done):
+Worker and verifier changes (Phase C, `protocolVersion: 6`, Policy v8):
 
-- Persist the exact `evidence_json` per record and pass it as the witness.
-- Skip `begin_adjudication` and `finalize` on the happy path.
-- Skip `review_impact` when `get_impact(id).status == "settled"`.
-- Treat `confirm_merge → rejected` as terminal.
-- Check the frontier (`get_ratchet`) before merging a ratchet PR.
-- Build the ratchet evidence from `scripts/verify_ratchet.py` isolated output only, passing the contract's `get_ratchet(id)` config as `--ratchet-config`.
-- Run the paged migration script that generalizes `scripts/prepare-open-successor.mjs`.
+- Policy v8 keeps the v7 Lean pins and sets `checker` to `serialized-kernels-v1` (Lean only, no ratchets), `equivalence-ratchet-v1` (ratchets only) or `hybrid-lean-and-ratchet-v1` (both). Optional `ratchets` (≤ 32) use the contract's exact 8-field schema and become the v6 constructor's `ratchets`. Policy v8 requires a v6 deployment.
+- A v6 deployment requires a cold `upgrader` (distinct from verifier and executor), may carry `pagedPredecessor`, `initialCodeHash` and `freezeOnDeploy`, and is checked against `contracts/research_v6.py`. `requireOpenNative` also reads `get_upgrade_state`: the live `current_code_hash` must be empty at revision 1 or equal the deployment's `codeHash`.
+- Ratchet submissions (`evidence.kind == "ratchet"`, `evidence.ratchet = <id>`) send the raw artifact (≤ 48 MiB) to `scripts/verify_ratchet.py` under `TRUSTED_RATCHET_IMAGE`, with the native `get_ratchet(id)` config, which must equal the reviewed policy entry. The verifier also pre-checks the live frontier. The attested evidence carries the `ratchet` claim, `artifact_hash = sha256(raw)` and the bounded `ratchet-summary-v1` as `proof` (§5).
+- The worker persists the exact `evidence_json`, passes it as the witness to `adjudicate` and `review_impact`, skips `begin_adjudication` at round 0, and calls `confirm_merge` directly after the window (`StudioAuthorityV6` binds the independent `adjudicate(id, round, evidence_json)` receipt). `finalize` runs only for rejected verdicts and for ratchet rungs that `get_ratchet` shows as superseded; those PRs are never merged. `review_impact` is skipped when `get_impact(id).status == "settled"` after merge. `release_unadjudicated` is used for a stale claim with no adjudication attempt, otherwise `release_unmerged`.
+- `scripts/prepare-open-v6-migration.mjs` (`src/open-v6-migration.mjs`) captures a v5 ledger twice, writes `paged_predecessor.json` and canonical page files, and drives `import_page` in order. Its hash chain matches functions extracted from `contracts/research_v6.py`, bit for bit (tested).
 
 ## 9. Phase B: P-time equivalence checker backends
 

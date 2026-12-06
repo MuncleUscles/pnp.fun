@@ -19,6 +19,7 @@ import {clientFor,read} from './runtime.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
 import {FULL_LEAN,fullLeanLimits,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
+import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
 
 const PROTOCOL_ROOT=fileURLToPath(new URL('../',import.meta.url));
 const ATTESTATION_DOMAIN='Open Mathematics open research attestation v5\n';
@@ -33,6 +34,9 @@ const MAX_NOTE=12000;
 const MAX_RECORD=16000;
 const MAX_CLOSURE=262144;
 const MAX_VERIFIER_OUTPUT=196608;
+const MAX_RATCHET_OUTPUT=393216;
+const RATCHET_ARTIFACT=/^research\/artifacts\/[a-z0-9][a-z0-9-]{0,63}\.json$/;
+export const RATCHET_EVIDENCE_CHECKER='open-mathematics-ratchet-v1';
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const sameAddress=(left,right)=>typeof left==='string'&&typeof right==='string'&&left.toLowerCase()===right.toLowerCase();
 const ensure=(condition,reason)=>{if(!condition)throw Error(reason);};
@@ -84,13 +88,13 @@ export async function readOpenBlobs(github,claim,problem){
  ensure(head.sha===claim.head&&base.sha===claim.base,'Immutable head/base commit binding required');
  const [tree,baseTree]=await Promise.all([readTree(github,head.tree?.sha),readTree(github,base.tree?.sha)]);
  const paths=openSubmissionBlobs({claim,tree,baseTree,head});
- const artifactLimit=paths.artifactPath.endsWith('.md')?MAX_NOTE:MAX_FORMAL;
- const [artifactBytes,recordBytes]=await Promise.all([
-  readBlob(github,paths.artifactSha,artifactLimit),readBlob(github,paths.submissionSha,MAX_RECORD),
- ]);
+ const recordBytes=await readBlob(github,paths.submissionSha,MAX_RECORD);
  ensure(sha256(recordBytes)===claim.submission_hash,'Signed submission record changed');
  const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem});
  ensure(submission.evidence.artifact_path===paths.artifactPath,'Submission artifact and immutable tree differ');
+ const kind=submission.evidence.kind;
+ const artifactLimit=kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='research-note'?MAX_NOTE:MAX_FORMAL;
+ const artifactBytes=await readBlob(github,paths.artifactSha,artifactLimit);
  return {artifactBytes,recordBytes,submission};
 }
 
@@ -100,7 +104,7 @@ function declaredDependencies(submission){
 
 function parseBundle(artifactText,policyVersion=6){
  const bundle=parseProblemJSON(Buffer.from(artifactText));
- if(bundle.version===2)return validateFullLeanBundle(bundle,{policyVersion:policyVersion===7?7:6});
+ if(bundle.version===2)return validateFullLeanBundle(bundle,{policyVersion:policyVersion>=7?7:6});
  ensure(object(bundle)&&Object.keys(bundle).length===5&&bundle.version===1&&
   Array.isArray(bundle.definitions)&&Array.isArray(bundle.dependencies)&&
   typeof bundle.statement==='string'&&typeof bundle.proof==='string','Exact formal bundle required');
@@ -108,7 +112,7 @@ function parseBundle(artifactText,policyVersion=6){
 }
 
 function validateBundleDeps(bundle,expectedIds,policyVersion=6){
- const maxDirect=policyVersion===7&&bundle.version===2?8:4;
+ const maxDirect=policyVersion>=7&&bundle.version===2?8:4;
  ensure(bundle.dependencies.length<=maxDirect&&bundle.dependencies.every(item=>
   object(item)&&Object.keys(item).length===2&&typeof item.id==='string'&&ID.test(item.id)&&
   typeof item.bundle_hash==='string'&&HASH.test(item.bundle_hash))&&
@@ -133,9 +137,13 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
   typeof e.artifact_path==='string'&&/^research\/artifacts\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(e.artifact_path);
  const noteRecord=type==='research-note'&&e.verification==='not-formal'&&
   typeof e.artifact_path==='string'&&/^research\/notes\/[a-z0-9][a-z0-9-]{0,63}\.md$/.test(e.artifact_path);
- ensure(formalRecord||(!formal&&noteRecord),'A formal proof dependency requires a prior kernel-verified artifact');
+ // A credited ratchet can be cited by non-formal work; Lean cannot import it.
+ const ratchetRecord=type==='ratchet'&&e.verification==='verified'&&object(e.ratchet)&&
+  typeof e.artifact_path==='string'&&RATCHET_ARTIFACT.test(e.artifact_path);
+ ensure(formalRecord||(!formal&&(noteRecord||ratchetRecord)),'A formal proof dependency requires a prior kernel-verified artifact');
  ensure([e.head,e.base,record.merge_commit].every(value=>typeof value==='string'&&COMMIT.test(value))&&
-  typeof e.bundle_hash==='string'&&HASH.test(e.bundle_hash)&&e.artifact_hash===e.bundle_hash,
+  typeof e.bundle_hash==='string'&&HASH.test(e.bundle_hash)&&
+  (ratchetRecord?typeof e.artifact_hash==='string'&&HASH.test(e.artifact_hash):e.artifact_hash===e.bundle_hash),
  'Credited dependency is missing immutable artifact commitments');
  const [head,merge,canonicalMerge]=await Promise.all([
   github.commit(e.head),github.commit(record.merge_commit),github.canonicalMerge(d.branch,record.merge_commit),
@@ -147,22 +155,26 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
  const tree=await readTree(github,head.tree?.sha);
  const entry=tree.tree.find(item=>item.path===e.artifact_path);
  ensure(entry?.type==='blob'&&entry.mode==='100644','Credited dependency artifact must be a plain immutable file');
+ if(ratchetRecord)return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,bytes:Buffer.alloc(0),dependencies:[]};
  const maximum=formalRecord?MAX_FORMAL:MAX_NOTE;
  const bytes=await readBlob(github,entry.sha,maximum);
  const proof=validateOpenArtifactBytes(bytes,type,{policyVersion:problem.policy.version});
- ensure(sha256(bytes)===e.bundle_hash&&proof===e.proof,'Credited dependency bytes differ from its native commitment');
+ // ResearchV6 keeps a compact header (no proof text); sha256(bytes) == bundle_hash is the
+ // same binding the contract enforced on the exact registered proof bytes.
+ const compact=d.protocolVersion===6&&e.proof===undefined;
+ ensure(sha256(bytes)===e.bundle_hash&&(compact||proof===e.proof),'Credited dependency bytes differ from its native commitment');
  if(formalRecord){
   const bundle=parseBundle(proof,problem.policy.version);
-  const modern=problem.policy.version===6||problem.policy.version===7;
-  ensure((e.policy!==policyHash||!sameAddress(e.contract,d.contract)||modern||bundle.statement===e.formal_statement)&&Array.isArray(e.dependencies),'Credited formal statement commitment mismatch');
+  const modern=problem.policy.version>=6;
+  ensure((e.policy!==policyHash||!sameAddress(e.contract,d.contract)||modern||(compact&&e.formal_statement===undefined)||bundle.statement===e.formal_statement)&&Array.isArray(e.dependencies),'Credited formal statement commitment mismatch');
   validateBundleDeps(bundle,e.dependencies,problem.policy.version);
   const fence=(e.policy!==policyHash||!sameAddress(e.contract,d.contract))&&d.predecessor?.version===2?d.predecessor.semantic_fences?.find(item=>item.id===id)?.statement_hash:undefined;
   const statement_hash=fence??e.statement_hash;
-  if(problem.policy.version===7||statement_hash!==undefined){
+  if(problem.policy.version>=7||statement_hash!==undefined){
    ensure(typeof statement_hash==='string'&&HASH.test(statement_hash),'Credited formal statement commitment mismatch');
   }
   let export_closure_hash;
-  if(problem.policy.version===7&&e.policy===policyHash&&sameAddress(e.contract,d.contract)){
+  if(problem.policy.version>=7&&e.policy===policyHash&&sameAddress(e.contract,d.contract)){
    const saved=(await readEvidenceFile(github,`reports/${id}.json`))?.data??null;
    if(saved!==null){
     const att=saved.attestation;
@@ -187,7 +199,7 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
 }
 
 export async function resolveOpenDependencies({github,problem,claim,submission,artifactText,readRecord,readInheritance}){
- const policyVersion=problem?.policy?.version===7?7:6,limits=fullLeanLimits(policyVersion);
+ const policyVersion=leanPolicyVersion(problem?.policy),limits=fullLeanLimits(policyVersion);
  const formal=submission.evidence.kind==='formal',expectedIds=declaredDependencies(submission);
  const bundle=formal?parseBundle(artifactText,policyVersion):null;
  if(formal)validateBundleDeps(bundle,expectedIds,policyVersion);
@@ -242,7 +254,7 @@ function expectedIdentity(problem,claim){
 }
 
 function validateFormalResult(result,{problem,claim,artifactText,submission,direct,closure}){
- const v6=problem.policy.version===6,v7=problem.policy.version===7,modern=v6||v7;
+ const v6=problem.policy.version===6,v7=problem.policy.version>=7,modern=v6||v7;
  const limits=fullLeanLimits(v7?7:6);
  const bundle=parseBundle(artifactText,problem.policy.version);
  const expectedIds=declaredDependencies(submission);
@@ -335,9 +347,47 @@ export function noteResult(problem,claim,artifactText){
   proof_body_uses:[],verified_dependencies:[]};
 }
 
+export function ratchetStatementHash({id,artifact_hash,metric_value}){
+ return sha256('Open Mathematics ratchet v1\n'+stableJSON({id,artifact_hash,metric_value}));
+}
+
+/** Evidence fields for a ratchet, from validated isolated verifier output. Pure; tested directly. */
+export function ratchetResult({problem,claim,config,verifierResult,artifactBytes,submission,image}){
+ validateRatchetResult(verifierResult,{config,artifactBytes,image});
+ const proof=ratchetSummary({result:verifierResult,config,artifactBytes,artifactPath:submission.evidence.artifact_path});
+ const ratchet={...verifierResult.ratchet},artifact_hash=verifierResult.artifact_hash;
+ const formal_statement=ratchetFormalStatement({config,metricValue:ratchet.metric_value,artifactHash:artifact_hash});
+ return {...expectedIdentity(problem,claim),checker:RATCHET_EVIDENCE_CHECKER,ratchet_checker:config.checker,mode:'isolated',
+  production_verified:true,verified:true,verification:'verified',image:verifierResult.image,ratchet,
+  artifact_hash,bundle_hash:sha256(proof),formal_statement,proposition_hash:sha256(formal_statement),
+  statement_hash:ratchetStatementHash({id:ratchet.id,artifact_hash,metric_value:ratchet.metric_value}),
+  proof_body_uses:[],verified_dependencies:[],proof};
+}
+
+function validateRatchetEvidence(result,{problem,claim,submission}){
+ const config=policyRatchets(problem.policy).find(r=>r.id===submission.evidence.ratchet);
+ ensure(config,'Ratchet is not enrolled in this track policy');
+ const r=result.ratchet;
+ ensure(object(r)&&Object.keys(r).length===5&&r.id===config.id&&r.checker===config.checker&&r.metric===config.metric&&
+  r.reference_hash===config.reference_hash&&Number.isSafeInteger(r.metric_value),'Ratchet attestation differs from the reviewed policy');
+ const expected={...expectedIdentity(problem,claim),checker:RATCHET_EVIDENCE_CHECKER,ratchet_checker:config.checker,mode:'isolated',
+  production_verified:true,verified:true,verification:'verified',
+  formal_statement:ratchetFormalStatement({config,metricValue:r.metric_value,artifactHash:result.artifact_hash})};
+ for(const [key,value] of Object.entries(expected))ensure(result[key]===value,'Ratchet verifier result '+key+' mismatch');
+ ensure(typeof result.image==='string'&&IMAGE_V7.test(result.image)&&typeof result.artifact_hash==='string'&&HASH.test(result.artifact_hash)&&
+  result.proposition_hash===sha256(result.formal_statement)&&
+  result.statement_hash===ratchetStatementHash({id:r.id,artifact_hash:result.artifact_hash,metric_value:r.metric_value}),'Ratchet commitments mismatch');
+ ensure(Array.isArray(result.proof_body_uses)&&!result.proof_body_uses.length&&Array.isArray(result.verified_dependencies)&&!result.verified_dependencies.length,
+  'Ratchets carry no Lean proof-body dependency uses');
+ ensure(!['axioms','theorem','theorems','assembly_hash','full_kernel'].some(field=>Object.hasOwn(result,field)),'Ratchets cannot carry Lean kernel results');
+ if(typeof result.proof==='string')validateRatchetSummary(result.proof,{...result,artifact_path:submission.evidence.artifact_path});
+ return result;
+}
+
 export function validateOpenResult(result,options){
  ensure(object(result),'Missing open research verifier result');
  if(options.submission.evidence.kind==='formal')return validateFormalResult(result,options);
+ if(options.submission.evidence.kind==='ratchet')return validateRatchetEvidence(result,options);
  const expected=noteResult(options.problem,options.claim,options.artifactText);
  for(const [key,value] of Object.entries(expected))ensure(stableJSON(result[key])===stableJSON(value),'Research note result '+key+' mismatch');
  ensure(!['axioms','theorem','theorems','result','assembly_hash'].some(field=>Object.hasOwn(result,field)),
@@ -362,7 +412,9 @@ export async function verifyOpenAttestation(attestation,{problem,claim,authorId,
   positiveId(authorId)&&e.github_author_id===authorId&&e.wallet===claim.wallet,'Attestation identity mismatch');
  validateGitHubIdentityEvidence(e,{at:createdAt,minimumAgeDays:d.minimumGitHubAccountAgeDays});
  ensure(typeof e.proof==='string'&&typeof e.submission_text==='string','Exact attested artifact and submission bytes required');
- const artifactText=validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version});
+ // A ratchet's proof is its bounded summary (bound to the raw artifact hash), never the raw artifact.
+ const artifactText=e.evidence_kind==='ratchet'?validateRatchetSummary(e.proof,e)&&e.proof:
+  validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version});
  const recordBytes=Buffer.from(e.submission_text);
  ensure(sha256(recordBytes)===claim.submission_hash,'Attested submission bytes differ from signed record');
  const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem});
@@ -386,7 +438,7 @@ export function openVerifierFailure({stdout,stderr}){
 
 function runFormal({problem,claim,artifactBytes,artifactText,submission,dependencies}){
  const image=process.env.TRUSTED_LEAN_IMAGE;
- const imageRe=problem.policy.version===7?IMAGE_V7:IMAGE_V6;
+ const imageRe=problem.policy.version>=7?IMAGE_V7:IMAGE_V6;
  ensure(typeof image==='string'&&imageRe.test(image)&&(!problem.policy.image||image===problem.policy.image),'Pinned Lean image ID required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-artifacts-'));
  try{
@@ -396,7 +448,7 @@ function runFormal({problem,claim,artifactBytes,artifactText,submission,dependen
   const args=['scripts/verify_open.py',candidate,'--policy',path.join(problem.root,problem.descriptor.policy.path),
    '--policy-hash',problem.policyHash,'--dependencies',manifest,'--head',claim.head,'--base',claim.base,
    '--protocol-commit',claim.protocol_commit,'--repository',claim.repository];
-  const run=spawnSync('python3',args,{cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:(problem.policy.version===6||problem.policy.version===7)?1200000:90000,maxBuffer:MAX_VERIFIER_OUTPUT,
+  const run=spawnSync('python3',args,{cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:problem.policy.version>=6?1200000:90000,maxBuffer:MAX_VERIFIER_OUTPUT,
    env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:image}});
   if(run.status!==0)throw Error('Isolated verifier rejected: '+openVerifierFailure(run));
   const result=validateOpenResult(JSON.parse(run.stdout),{
@@ -407,6 +459,42 @@ function runFormal({problem,claim,artifactBytes,artifactText,submission,dependen
  }finally{
   fs.rmSync(dir,{recursive:true,force:true});
  }
+}
+
+export function ratchetVerifierFailure({stdout,stderr}){
+ try{
+  const report=JSON.parse(stdout);
+  if(report?.result==='fail'&&report.production_verified===false&&typeof report.error==='string'&&report.error)return report.error.slice(0,2800);
+ }catch{
+  // No valid failure object was produced. Keep a bounded process diagnostic.
+ }
+ return stderr?.slice(-2800)||'ratchet check did not finish';
+}
+
+function runRatchet({problem,claim,artifactBytes,submission,config}){
+ const image=process.env.TRUSTED_RATCHET_IMAGE;
+ ensure(typeof image==='string'&&IMAGE_V7.test(image),'Pinned TRUSTED_RATCHET_IMAGE required');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-ratchet-'));
+ try{
+  const artifact=path.join(dir,'artifact.json'),cfg=path.join(dir,'ratchet.json');
+  fs.writeFileSync(artifact,artifactBytes,{mode:0o600});
+  fs.writeFileSync(cfg,JSON.stringify(config),{mode:0o600});
+  const run=spawnSync('python3',['scripts/verify_ratchet.py','--checker',config.checker,'--artifact',artifact,'--ratchet-config',cfg],
+   {cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:1560000,maxBuffer:MAX_RATCHET_OUTPUT,env:{PATH:process.env.PATH,TRUSTED_RATCHET_IMAGE:image}});
+  if(run.status!==0)throw Error('Isolated ratchet verifier rejected: '+ratchetVerifierFailure(run));
+  return ratchetResult({problem,claim,config,verifierResult:JSON.parse(run.stdout),artifactBytes,submission,image});
+ }finally{
+  fs.rmSync(dir,{recursive:true,force:true});
+ }
+}
+
+/** The native ratchet config must equal the reviewed policy entry, and the metric must beat the live best. */
+export async function nativeRatchetConfig({problem,submission,readNative}){
+ const live=await readNative('get_ratchet',[submission.evidence.ratchet]);
+ const config=ratchetConfigOf(live);
+ const reviewed=policyRatchets(problem.policy).find(r=>r.id===config.id);
+ ensure(reviewed&&stableJSON(reviewed)===stableJSON(config),'Native ratchet config differs from the reviewed policy');
+ return {config,best:live.best_metric};
 }
 
 async function main(){
@@ -432,17 +520,23 @@ async function main(){
  const client=clientFor();
  await requireOpenNative(problem,client);
  const {artifactBytes,recordBytes,submission}=await readOpenBlobs(github,claim,problem);
- const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
+ const kind=submission.evidence.kind;
+ const artifactText=validateOpenArtifactBytes(artifactBytes,kind,{policyVersion:problem.policy.version});
  const dependencies=await resolveOpenDependencies({github,problem,claim,submission,artifactText,
   readRecord:id=>read(client,d.contract,'get',[id]),readInheritance:id=>read(client,d.contract,'get_inheritance',[id])});
- const result=submission.evidence.kind==='formal'?
+ let result;
+ if(kind==='ratchet'){
+  const {config,best}=await nativeRatchetConfig({problem,submission,readNative:(method,args)=>read(client,d.contract,method,args)});
+  result=runRatchet({problem,claim,artifactBytes,submission,config});
+  ensure(ratchetBeats(config,result.ratchet.metric_value,best),`Ratchet ${config.metric} ${result.ratchet.metric_value} does not beat the live best ${best} by ${config.min_step_delta}`);
+ }else result=kind==='formal'?
   runFormal({problem,claim,artifactBytes,artifactText,submission,dependencies}):noteResult(problem,claim,artifactText);
  const claimDigest=digest(claim);
  const evidence={...result,claim_digest:claimDigest,worker_commit:problem.descriptor.protocol.commit,
   wallet:claim.wallet,pr:claim.pr,chainId:d.chainId,contract:d.contract,branch:d.branch,
   submission_path:claim.submission_path,submission_hash:claim.submission_hash,submission_text:text(recordBytes),
-  github_author_id:pr.user.id,...identity,comment_id:commentId,comment_created_at:createdAt,submission,proof:artifactText,
-  evidence_kind:submission.evidence.kind,artifact_path:submission.evidence.artifact_path};
+  github_author_id:pr.user.id,...identity,comment_id:commentId,comment_created_at:createdAt,submission,
+  proof:kind==='ratchet'?result.proof:artifactText,evidence_kind:kind,artifact_path:submission.evidence.artifact_path};
  const verifier=privateKeyToAccount(process.env.VERIFIER_SIGNING_KEY);
  ensure(sameAddress(verifier.address,d.verifier),'Wrong enrolled verifier');
  const attestation={evidence,claimDigest,verifier:verifier.address,

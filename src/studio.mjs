@@ -34,6 +34,25 @@ export function verifyReceipt(r,{independent=false,...expected}){
   if(independent&&!r.consensus_data?.validators?.some(v=>v.mode==='validator'&&v.vote==='agree'&&v.execution_result==='SUCCESS'))throw Error('Independent adjudication required');
   return true;
 }
+// ResearchV6 3-transaction path: confirm_merge absorbs finalize, so the binding
+// receipt is the independent adjudicate(id, round, evidence_json) call and a
+// provisional accepted record past its deadline is executable.
+export class StudioAuthorityV6 {
+  constructor({client,contract,chainId,policy,registry,github,appId,verifierAppId,branch='main',now=Date.now}){Object.assign(this,{client,contract,chainId,policy,registry,github,appId,verifierAppId,branch,now});}
+  async finalizedDecision(id){
+    if(await this.client.getChainId()!==this.chainId)throw Error('Wrong chain');
+    const binding=this.registry.get(id);if(!binding||binding.mode!=='live')throw Error('Live evidence enrollment required');
+    const r=normalize(await this.client.readContract({address:this.contract,functionName:'get',args:[id],transactionHashVariant:'latest-final'}));
+    if(r.evidence.policy!==this.policy||r.digest!==binding.evidenceDigest||digest(binding.evidenceJSON)!==r.digest)throw Error('Evidence commitment mismatch');
+    const a=await this.client.getTransaction({hash:binding.adjudicationTx});
+    verifyReceipt(a,{hash:binding.adjudicationTx,address:this.contract,method:'adjudicate',args:[id,Number(binding.round),binding.evidenceJSON],independent:true});
+    if(Number(binding.round)!==Number(r.round))throw Error('Adjudication receipt predates challenge round');
+    const deadline=Number(r.deadline)*1000,accepted=r.verdict?.accept===true;
+    const status=r.status==='credited'||r.status==='approved'||(r.status==='provisional'&&accepted&&this.now()>=deadline)?'approved':r.status;
+    return {id,authority:'genlayer-finalized',executionSucceeded:true,leaderOnly:false,validatorAgreement:true,mode:'live',repository:r.evidence.repository,pr:Number(r.evidence.pr),head:r.evidence.head,base:r.evidence.base,branch:this.branch,status,deadline,openChallenges:r.status==='challenged'?1:0,reason:r.verdict?.reason??r.verdict?.reason_excerpt,appId:this.appId,verifierAppId:this.verifierAppId,receiptHash:binding.adjudicationTx};
+  }
+  async publishFinalCheck(d){return StudioAuthority.prototype.publishFinalCheck.call(this,d);}
+}
 export class StudioAuthority {
   constructor({client,contract,chainId,policy,registry,github,appId,verifierAppId,branch='main'}){Object.assign(this,{client,contract,chainId,policy,registry,github,appId,verifierAppId,branch});}
   async finalizedDecision(id){

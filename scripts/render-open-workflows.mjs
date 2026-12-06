@@ -10,7 +10,8 @@ if(fs.existsSync(accountsFile)){
  if(accounts?.implementationCommit!==protocolCommit)throw Error('GitHub account implementation pin must equal the workflow protocol commit');
 }
 const policy=JSON.parse(fs.readFileSync(path.join(directory,descriptor.policy.path),'utf8'));
-const v7=policy.version===7;
+// Policy v8 reuses the reviewed v7 Lean image and pins.
+const v7=policy.version===7||policy.version===8;
 const buildScript=v7?'github/build-full-lean-v7.sh':policy.version===6?'github/build-full-lean.sh':'github/build-verifier.sh';
 const v7ImageRef=v7&&typeof policy.image==='string'?policy.image:null;
 if(v7ImageRef!==null&&!/^([A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/.test(v7ImageRef))throw Error('Policy v7 image must be a sha256-pinned reference');
