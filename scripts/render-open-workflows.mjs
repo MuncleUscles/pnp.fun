@@ -23,7 +23,8 @@ const ratchetBuild=v8?`      - name: Build pinned isolated ratchet checker
         if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_ratchet != 'false'
         run: bash github/build-ratchet-v1.sh${ratchetEnv}
 `:'';
-const researchPermissions=v7?`permissions:\n  contents: write\n  pull-requests: write\n  checks: write\n  packages: read`:`permissions:\n  contents: write\n  pull-requests: write\n  checks: write`;
+// actions: read lets the worker fetch signed preverify artifacts on every policy.
+const researchPermissions=v7?`permissions:\n  contents: write\n  pull-requests: write\n  checks: write\n  actions: read\n  packages: read`:`permissions:\n  contents: write\n  pull-requests: write\n  checks: write\n  actions: read`;
 const checkouts=`      - name: Read this exact reviewed problem configuration
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

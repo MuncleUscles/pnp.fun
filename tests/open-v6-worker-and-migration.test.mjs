@@ -356,10 +356,16 @@ test('ResearchV6 completion reports points clarity (auto-settled reserve: credit
  assert.equal(h.report.mergeCommit,commit('f'));
  assert.ok(saves>=1);
  assert.deepEqual(posted,[],'sibling without a signed claim is read but not commented on');
- // The notifier ran: it listed open PRs and read the stale sibling's comments (not the merged PR's).
+ assert.equal(h.report.supersededNotified,true);
+ // Siblings are scanned once per merge: a later completion pass does not re-scan them.
  const notifier=[];const tracing={...github,request:async(url,opts)=>{notifier.push(url);return github.request(url,opts);}};
  await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{},github:tracing,problem,readEvidence:async()=>null});
+ assert.deepEqual(notifier,[]);
+ // The notifier ran: it listed open PRs and read the stale sibling's comments (not the merged PR's).
+ delete h.report.supersededNotified;
+ await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{},github:tracing,problem,readEvidence:async()=>null});
  assert.deepEqual(notifier,['/pulls?state=open&base=research&per_page=100&page=1','/issues/9/comments?per_page=100']);
+ delete h.report.supersededNotified;
  // A notifier failure never fails the completed merge.
  const broken={request:async()=>{throw Error('GitHub 502');}};
  await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{},github:broken,problem,readEvidence:async()=>null});
@@ -368,7 +374,7 @@ test('ResearchV6 completion reports points clarity (auto-settled reserve: credit
 test('ResearchV6 main() routes both protocol paths through the shared completion step',()=>{
  const src=fs.readFileSync(path.join(ROOT,'github/open-worker.mjs'),'utf8');
  const main=src.slice(src.indexOf('async function main(){'));
- assert.equal((main.match(/await completeContribution\(\);/g)||[]).length,2);
+ assert.equal((main.match(/await completeContribution\(/g)||[]).length,2);
  assert.doesNotMatch(main,/report\.points=await native\('get_points'/);
 });
 

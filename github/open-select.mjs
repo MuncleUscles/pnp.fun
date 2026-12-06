@@ -9,6 +9,7 @@ import {GitHub} from '../src/github.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
+import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
 import {loadOpenProblem,validateOpenClaim,verifyOpenCheckout} from '../src/open-research.mjs';
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
@@ -540,6 +541,26 @@ Signed claim comment \`${commentId}\` matches PR #${prNumber} (\`${parsedClaim.h
  return body;
 }
 
+const NO_BUILD={needs_lean:false,needs_ratchet:false};
+
+/**
+ * Build-cost optimization only. A saved attestation, a cleanup-only claim or a
+ * signed pre-verification result means the worker never runs the verifier, so
+ * no Docker image is needed. The worker re-verifies everything it relies on and
+ * retries (rather than rejecting) if the cache disappears before it runs.
+ */
+export async function selectedBuildPlan({github,problem,selected,readEvidence,
+ buildPlan=openBuildPlan,fetchPreverify=fetchVerifiedPreverifyArtifact}){
+ if(!selected)return {needs_lean:true};
+ try{
+  const saved=await readEvidence(`reports/${selected.id}.json`);
+  if(saved?.attestation||selected.recoveryOnly===true)return NO_BUILD;
+  const pr=await github.pr(selected.claim.pr);
+  if(await fetchPreverify({github,problem,candidate:selected,authorId:pr?.user?.id}))return NO_BUILD;
+ }catch{}
+ return buildPlan({github,problem,candidate:selected});
+}
+
 async function main(){
  const problem=loadWorkflowOpenProblem(process.env);
  verifyOpenCheckout(problem,PROTOCOL_ROOT);
@@ -554,7 +575,7 @@ async function main(){
   catch(hintError){console.warn('Could not post skipped-claim diagnostic hint:',String(hintError.message));}
  }
  if(!process.env.GITHUB_OUTPUT)throw Error('GitHub output file required');
- const plan=selected?await openBuildPlan({github,problem,candidate:selected}):{needs_lean:true};
+ const plan=await selectedBuildPlan({github,problem,selected,readEvidence});
  fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\nneeds_ratchet=${plan.needs_ratchet===true?'true':'false'}\n`);
  console.log(selected?`Selected public claim comment ${selected.commentId}.`:'No eligible signed claims in the bounded queue.');
 }

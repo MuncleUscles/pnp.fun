@@ -277,7 +277,7 @@ test('v7 dependency resolver accepts 8 direct deps, depth 12 and 16 closure arti
 
 test('workflow renderer binds policy v7 image digest and packages permission while keeping v6/v5 unchanged',t=>{
  const pinnedImage='ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:'+hash('f');
- for(const [version,expected,image] of [[7,'github/build-full-lean-v7.sh',pinnedImage],[6,'github/build-full-lean.sh',undefined],[5,'github/build-verifier.sh',undefined]]){
+ for(const [version,expected,image] of [[8,'github/build-full-lean-v7.sh',pinnedImage],[7,'github/build-full-lean-v7.sh',pinnedImage],[6,'github/build-full-lean.sh',undefined],[5,'github/build-verifier.sh',undefined]]){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workflow-v7-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   fs.mkdirSync(path.join(dir,'.open-math'));
@@ -289,7 +289,8 @@ test('workflow renderer binds policy v7 image digest and packages permission whi
   execFileSync(process.execPath,['scripts/render-open-workflows.mjs',dir,commit('6')],{encoding:'utf8'});
   const research=fs.readFileSync(path.join(dir,'.github/workflows/research.yml'),'utf8');
   assert.ok(research.includes(`run: bash ${expected}`),`expected ${expected} for v${version}`);
-  if(version===7){
+  assert.match(research,/^permissions:\n  contents: write\n  pull-requests: write\n  checks: write\n  actions: read\n/m);
+  if(version>=7){
    assert.ok(research.includes('packages: read'));
    assert.ok(research.includes(`FULL_LEAN_V7_IMAGE: ${pinnedImage}`));
   }else{
