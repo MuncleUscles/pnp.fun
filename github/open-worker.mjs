@@ -27,6 +27,8 @@ import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
+import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
+import {nativeRatchetConfig} from './open-verify.mjs';
 
 export {selectRelatedContributions};
 
@@ -149,7 +151,9 @@ export async function settleOpenImpact({id,impact,transactions,tx,recoverOnly=fa
  return tx(`settle-impact-r${round}-route0-${route}`,'settle_impact_routed',[id,round,0,route],recoverOnly);
 }
 
-export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow,recordState,save,witness}){
+// deferWindow lets a fresh merge return while the post-merge impact window runs;
+// a later worker pass (drainElapsedCreditedImpacts or a resumed claim) settles it.
+export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow,recordState,save,witness,deferWindow=false,now=Date.now}){
  let impact=await native('get_impact',[id]);
  // ResearchV6 passes the exact registered bytes as a witness to review_impact.
  const review=round=>witness===undefined?[id,round]:[id,round,witness];
@@ -157,7 +161,7 @@ export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow
  if(witness!==undefined&&impact.status==='settled'&&!Object.keys(report.transactions).some(stage=>stage.startsWith('impact-'))){
   report.impact=impact;
   await recordState({settledImpact:impact});
-  return;
+  return {deferred:false};
  }
  // confirm_merge pays documentary work in full. An empty impact record is
  // the contract's final state for a note that has never started impact review.
@@ -174,7 +178,7 @@ export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow
      !/^[0-9a-f]{40}$/.test(record.merge_commit) || record.merge_commit!==report.outcome?.mergeCommit)
    throw Error('Native research note does not match the confirmed merge and fully paid award');
   report.impact=impact;
-  return;
+  return {deferred:false};
  }
  if(['not-requested','challenged'].includes(impact.status)){
   const round=Number(impact.round||0);
@@ -192,6 +196,12 @@ export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow
  await save();
  if(impact.status==='provisional'){
   await tx(`impact-r${impact.round}`,'review_impact',review(Number(impact.round)),true);
+  const remainingMs=Number(impact.deadline)*1000+1500-now();
+  if(deferWindow===true&&Number.isFinite(remainingMs)&&remainingMs>15000){
+   report.impact=impact;
+   await save();
+   return {deferred:true};
+  }
   await waitWindow(impact);
   impact=await native('get_impact',[id]);
   if(impact.status==='challenged')throw Error('Impact challenge paused reserve settlement. Credit issued at merge remains settled.');
@@ -212,6 +222,7 @@ export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow
  }
  // Reserve settlement can increase the downstream author's net credit.
  await recordState({settledImpact});
+ return {deferred:false};
 }
 
 export function expireUnregisteredOpenReport(report){
@@ -360,8 +371,8 @@ export async function runOpenV6Decision({id,report,claim,native,tx,recordState,w
  }
  if(record.status==='rejected')return {record,rejected:true};
  if(record.status!=='credited')throw Error('Contribution awaits a resolved contract decision');
- await reconcileImpact(record);
- return {record,rejected:false};
+ const impact=await reconcileImpact(record);
+ return {record,rejected:false,deferred:impact?.deferred===true};
 }
 
 export async function recoverStaleOpenRegistration({github,candidate,deployment,authorId,confirmRegistration,readRecord,expire}){
@@ -383,6 +394,32 @@ export async function recoverStaleOpenRegistration({github,candidate,deployment,
 }
 
 const execVerifier=promisify(execFile);
+
+/**
+ * Use a signed pre-verification result when one exists for this exact claim,
+ * otherwise run the pinned verifier. A cached ratchet attestation is re-checked
+ * against the live frontier because another rung may have merged meanwhile.
+ */
+export async function preverifiedOrRun({problem,candidate,authorId,github,native,evidenceKind,run,fetchPreverify=fetchVerifiedPreverifyArtifact,env=process.env}){
+ const cached=await fetchPreverify({github,problem,candidate,authorId});
+ if(cached?.ok===true){
+  const e=cached.attestation.evidence;
+  if(e?.evidence_kind==='ratchet'){
+   const {config,best}=await nativeRatchetConfig({problem,submission:e.submission,readNative:native});
+   const value=e.ratchet?.metric_value;
+   if(!ratchetBeats(config,value,best))
+    throw Error(`Proof verifier rejected: Ratchet ${config.metric} ${value} does not beat the live best ${best} by ${config.min_step_delta}`);
+  }
+  return cached.attestation;
+ }
+ if(cached?.ok===false)throw Object.assign(Error(cached.error),cached.code?{code:cached.code}:{});
+ // The selector skips the image build when it saw a cached result. If that cache
+ // vanished before this step, retry later instead of recording a missing-image rejection.
+ const needed=evidenceKind==='research-note'?null:evidenceKind==='ratchet'?'TRUSTED_RATCHET_IMAGE':'TRUSTED_LEAN_IMAGE';
+ if(needed&&!env[needed])
+  throw Object.assign(Error('Pre-verification cache missed after the verifier image build was skipped; retrying'),{code:'RESEARCH_NETWORK'});
+ return run();
+}
 
 export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-open-claim-'));
@@ -459,7 +496,13 @@ export function formatOpenTrackingComment({report,problem,candidate}){
   report.record?.evidence?.evidence_kind==='research-note'||/at most 1 credited non-formal research note per track/.test(errorText);
 
  let headline,whoActsNext,stage1,stage2,stage3,stage4;
- if(report.status==='credited'){
+ if(report.status==='credited'&&!report.completedAt&&report.impact?.status==='provisional'){
+  const pts=report.record?.credited_points||'0';
+  const until=Number.isFinite(Number(report.impact.deadline))?new Date(Number(report.impact.deadline)*1000).toISOString():'shortly';
+  headline=`**Merged & credited!** \`${report.id}\` merged to \`${d.branch}\` and credited **${pts} research points** to \`${claim.wallet}\`. The 20% impact reserve settles automatically after its 5-minute window (until \`${until}\`).`;
+  whoActsNext='**Platform worker (automatic)** — nothing for you to do; a later worker pass settles the impact reserve.';
+  stage1='Passed';stage2='Accepted';stage3='Cleared';stage4='Merged & credited (20% impact reserve settles after 5m window)';
+ }else if(report.status==='credited'){
   const pts=report.record?.credited_points||'0';
   const reservePaid=report.impact?.paid_points&&report.impact.paid_points!=='0'?` (+ ${report.impact.paid_points} pts routed to upstream dependencies)`:'';
   headline=`**Merged & credited!** \`${report.id}\` merged to \`${d.branch}\` and credited **${pts} research points** to \`${claim.wallet}\`${reservePaid}.`;
@@ -623,21 +666,140 @@ export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,
 // Shared v5/v6 completion: points clarity fields, then the best-effort post-merge
 // sibling stale-claim notifier. ResearchV6 merges through the same journal, so
 // report.mergeCommit and report.record are set identically on both protocols.
-export async function completeOpenContribution({report,claim,native,save,github,problem,readEvidence}){
+// Best effort only: a notification failure must never fail a completed merge.
+// Callers set report.supersededNotified and save first, so sibling PRs are scanned once.
+async function notifySiblingsOnce({report,claim,github,problem,readEvidence}){
+ try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence,
+  mergedPaths:[claim.submission_path,report.attestation?.evidence?.artifact_path]});}
+ catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
+}
+
+export async function completeOpenContribution({report,claim,native,save,github,problem,readEvidence,deferredImpact=false}){
+ if(deferredImpact)return deferImpactCompletion({report,claim,native,save,github,problem,readEvidence});
  recordCompletionPoints(report,await native('get_points',[claim.wallet]));
  report.completedAt=new Date().toISOString();
  delete report.error;
  delete report.temporaryFailure;
  delete report.blockedConsensus;
+ const notify=Boolean(report.mergeCommit)&&report.supersededNotified!==true;
+ if(notify)report.supersededNotified=true;
  await save();
- if(report.mergeCommit){
-  // Best effort only: a notification failure must never fail a completed merge.
-  try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence,
-   mergedPaths:[claim.submission_path,report.attestation?.evidence?.artifact_path]});}
-  catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
- }
+ if(notify)await notifySiblingsOnce({report,claim,github,problem,readEvidence});
  console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
  return report;
+}
+
+// Merged and credited; the impact reserve window is still running. completedAt
+// stays unset so the index keeps needsResume: true for the drain/resume pass.
+export async function deferImpactCompletion({report,claim,native,save,github,problem,readEvidence}){
+ recordCompletionPoints(report,await native('get_points',[claim.wallet]));
+ delete report.completedAt;
+ delete report.error;
+ delete report.temporaryFailure;
+ delete report.blockedConsensus;
+ const notify=Boolean(report.mergeCommit)&&report.supersededNotified!==true;
+ if(notify)report.supersededNotified=true;
+ await save();
+ if(notify)await notifySiblingsOnce({report,claim,github,problem,readEvidence});
+ console.log('Contribution merged and credited:',report.record?.credited_points,'Impact reserve settles after',report.impact?.deadline);
+ return report;
+}
+
+/** Exact index.json entry for one open report (shared by the worker and the impact drain). */
+export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`reports/${id}.json`}){
+ const d=problem.deployment;
+ return {
+  id,contract:d.contract,chainId:d.chainId,repository:d.repository,
+  pr:claim.pr,head:claim.head,wallet:claim.wallet,policy:problem.policyHash,protocolCommit:claim.protocol_commit,
+  evidenceKind:report.attestation?.evidence?.evidence_kind,verification:report.attestation?.evidence?.verification,
+  title:report.attestation?.evidence?.submission?.title||`Submission PR #${claim.pr}`,
+  status:report.status,reason:report.registrationRejection?.reason,points:report.record?.credited_points||'0',
+  ...((report.walletTotalPoints??report.points)!==undefined?{walletTotalPoints:report.walletTotalPoints??report.points}:{}),
+  awardBudget:report.record?.award_budget,initialPaid:report.record?.initial_paid,
+  impactReserve:report.record?.impact_reserve,reserveReturned:report.record?.reserve_returned,reserveSettled:report.record?.reserve_settled,
+  impact:report.impact?Object.fromEntries(['downstream','status','budget','band_points','paid_points','returned_points','allocations','reason'].map(key=>[key,report.impact[key]])):null,
+  dependencies:report.record?.evidence?.dependencies||[],report:reportPath,run:report.run,updatedAt:report.updatedAt,commentId,
+  needsResume:!report.completedAt&&!report.blockedConsensus&&!terminal.has(report.status)&&report.status!=='dependency-audit-pending',
+ };
+}
+
+export async function writeOpenReport({report,problem,claim,id,commentId,getFile,putFile}){
+ const d=problem.deployment,reportPath=`reports/${id}.json`;
+ await putFile(reportPath,report);
+ const index=(await getFile('index.json'))?.data||{entries:[]};
+ if(!Array.isArray(index.entries))throw Error('Malformed evidence index');
+ index.mode='live-github-studio';
+ index.deployment=Object.fromEntries(['protocolVersion','contract','problem','repository','branch','chainId','windowSeconds'].map(key=>[key,d[key]]));
+ index.entries=index.entries.filter(entry=>entry.id!==id||!openIndexScope(entry,d));
+ index.entries.unshift(openIndexEntry({report,problem,claim,id,commentId,reportPath}));
+ await putFile('index.json',index);
+}
+
+const impactElapsed=(impact,now)=>now>Number(impact?.deadline)*1000+1500;
+
+/**
+ * Piggybacked on a worker run that already holds the research-executor lock:
+ * settle up to maxDrain credited contributions whose deferred impact window
+ * has elapsed. Windows still running are skipped (never slept on). Each entry
+ * is isolated; a failure leaves it needsResume for the normal resume path.
+ */
+export async function drainElapsedCreditedImpacts({github,problem,native,executor,getFile,putFile,skipId,maxDrain=4,
+ transact=journaledTransaction,now=Date.now,runUrl,syncComments=true,waitWindow}){
+ const d=problem.deployment,settled=[];
+ const index=(await getFile('index.json'))?.data;
+ if(!Array.isArray(index?.entries))return settled;
+ const due=index.entries.filter(entry=>openIndexScope(entry,d)&&entry.id!==skipId&&entry.status==='credited'&&
+  entry.needsResume===true&&positiveId(entry.commentId)&&typeof entry.id==='string')
+  .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,maxDrain);
+ for(const entry of due){
+  try{
+   const reportPath=`reports/${entry.id}.json`;
+   const otherReport=(await getFile(reportPath))?.data;
+   const claim=otherReport?.claim?.claim;
+   if(!otherReport||otherReport.id!==entry.id||otherReport.commentId!==entry.commentId||otherReport.status!=='credited'||
+    otherReport.completedAt||!claim||otherReport.contract!==d.contract||otherReport.chainId!==d.chainId||
+    otherReport.repository!==d.repository||typeof otherReport.evidenceJSON!=='string'||
+    !otherReport.transactions||typeof otherReport.transactions!=='object')continue;
+   const candidate={id:entry.id,commentId:entry.commentId,createdAt:otherReport.commentCreatedAt,claim,envelope:otherReport.claim};
+   if(!exactOpenReport(candidate,otherReport,d))continue;
+   const liveImpact=await native('get_impact',[entry.id]);
+   const elapsed=liveImpact?.status==='provisional'&&impactElapsed(liveImpact,now());
+   if(!(liveImpact?.status==='settled'||elapsed))continue;
+   const priorUpdatedAt=otherReport.updatedAt,trackingState={trackingCommentId:null,lastBody:null};
+   async function save(){
+    otherReport.updatedAt=new Date(now()).toISOString();
+    if(runUrl)otherReport.run=runUrl;
+    await writeOpenReport({report:otherReport,problem,claim,id:entry.id,commentId:entry.commentId,getFile,putFile});
+    if(syncComments){
+     try{await syncOpenTrackingComment({github,prNumber:claim.pr,commentId:entry.commentId,
+      body:formatOpenTrackingComment({report:otherReport,problem,candidate}),state:trackingState});}
+     catch(error){console.warn('Could not sync PR tracking comment:',safeError(error));}
+    }
+   }
+   const tx=async(stage,method,args,recoverOnly=false)=>(await transact({client:executor,address:d.contract,sender:d.executor,
+    method,args,independent:method==='review_impact',recoverOnly,transactions:otherReport.transactions,stage,save,
+    staleIntentAt:priorUpdatedAt})).hash;
+   async function recordState({settledImpact}={}){
+    const record=requireOpenRecord(await native('get',[entry.id]),otherReport.evidenceJSON,{settledImpact,protocolVersion:d.protocolVersion});
+    otherReport.record=record;otherReport.status=record.status;
+    if(settledImpact)otherReport.impact=settledImpact;
+    await save();
+    return record;
+   }
+   const record=requireOpenRecord(await native('get',[entry.id]),otherReport.evidenceJSON,{protocolVersion:d.protocolVersion});
+   if(record.status!=='credited')continue;
+   await reconcileOpenImpact({id:entry.id,record,report:otherReport,native,tx,recordState,save,deferWindow:false,now,
+    witness:d.protocolVersion===6?otherReport.evidenceJSON:undefined,
+    // Only elapsed windows reach here; never sleep inside the drain.
+    waitWindow:waitWindow||(async impact=>{if(!impactElapsed(impact,now()))throw Error('Impact window still running');})});
+   recordCompletionPoints(otherReport,await native('get_points',[claim.wallet]));
+   otherReport.completedAt=new Date(now()).toISOString();
+   delete otherReport.error;delete otherReport.temporaryFailure;delete otherReport.blockedConsensus;
+   await save();
+   settled.push(entry.id);
+  }catch(error){console.warn(`Could not settle deferred impact for ${entry.id}:`,safeError(error));}
+ }
+ return settled;
 }
 
 async function main(){
@@ -668,6 +830,9 @@ async function main(){
  const reportPath=`reports/${id}.json`;
  const savedReport=(await getFile(reportPath))?.data;
  const priorUpdatedAt=savedReport?.updatedAt;
+ // A credited-but-unfinished report only needs its impact reserve settled (it was
+ // picked at the tail of an empty queue), so wait out any remaining seconds now.
+ const impactResumeOnly=savedReport?.status==='credited'&&!savedReport?.completedAt;
  const report=savedReport||{
   id,mode:'live-github-studio',contract:d.contract,chainId:d.chainId,repository:d.repository,pr:claim.pr,
   head:claim.head,base:claim.base,claim:envelope,commentId,commentCreatedAt:createdAt,transactions:{},
@@ -680,26 +845,7 @@ async function main(){
  async function save(){
   report.updatedAt=new Date().toISOString();
   report.run=`https://github.com/${d.repository}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-  await putFile(reportPath,report);
-  const index=(await getFile('index.json'))?.data||{entries:[]};
-  if(!Array.isArray(index.entries))throw Error('Malformed evidence index');
-  index.mode='live-github-studio';
-  index.deployment=Object.fromEntries(['protocolVersion','contract','problem','repository','branch','chainId','windowSeconds'].map(key=>[key,d[key]]));
-  index.entries=index.entries.filter(entry=>entry.id!==id||!openIndexScope(entry,d));
-  index.entries.unshift({
-   id,contract:d.contract,chainId:d.chainId,repository:d.repository,
-   pr:claim.pr,head:claim.head,wallet:claim.wallet,policy:problem.policyHash,protocolCommit:claim.protocol_commit,
-   evidenceKind:report.attestation?.evidence?.evidence_kind,verification:report.attestation?.evidence?.verification,
-   title:report.attestation?.evidence?.submission?.title||`Submission PR #${claim.pr}`,
-   status:report.status,reason:report.registrationRejection?.reason,points:report.record?.credited_points||'0',
-   ...((report.walletTotalPoints??report.points)!==undefined?{walletTotalPoints:report.walletTotalPoints??report.points}:{}),
-   awardBudget:report.record?.award_budget,initialPaid:report.record?.initial_paid,
-   impactReserve:report.record?.impact_reserve,reserveReturned:report.record?.reserve_returned,reserveSettled:report.record?.reserve_settled,
-   impact:report.impact?Object.fromEntries(['downstream','status','budget','band_points','paid_points','returned_points','allocations','reason'].map(key=>[key,report.impact[key]])):null,
-   dependencies:report.record?.evidence?.dependencies||[],report:reportPath,run:report.run,updatedAt:report.updatedAt,commentId,
-   needsResume:!report.completedAt&&!report.blockedConsensus&&!terminal.has(report.status)&&report.status!=='dependency-audit-pending',
-  });
-  await putFile('index.json',index);
+  await writeOpenReport({report,problem,claim,id,commentId,getFile,putFile});
   if(!candidate.recoveryOnly){
    try{
     const body=formatOpenTrackingComment({report,problem,candidate});
@@ -773,7 +919,7 @@ async function main(){
   while(Date.now()<=deadline)await sleep(Math.min(5000,Math.max(500,deadline-Date.now())));
  }
  let evidenceValidated=false,finalizedCheck;
- const completeContribution=()=>completeOpenContribution({report,claim,native,save,github,problem,readEvidence:async file=>(await getFile(file))?.data});
+ const completeContribution=(deferredImpact=false)=>completeOpenContribution({report,claim,native,save,github,problem,deferredImpact,readEvidence:async file=>(await getFile(file))?.data});
  async function recordState({settledImpact}={}){
   const record=requireOpenRecord(await native('get',[id]),report.evidenceJSON,{settledImpact,protocolVersion:d.protocolVersion});
   report.record=record;
@@ -806,9 +952,10 @@ async function main(){
   if(Object.hasOwn(report.transactions,'register')||report.evidenceJSON!==undefined)throw Error('Saved claim lost its verifier attestation');
   // expireIfStale verifies ancestry and path uniqueness; GitHub's PR base may already show a newer canonical head.
   if(await expireIfStale(pr)||pr.merged!==false)throw Error('PR changed; rebase and sign a new claim');
-  return verifierRun(problem,candidate);
+  return preverifiedOrRun({problem,candidate,authorId:pr.user.id,github,native,
+   evidenceKind:report.evidenceKind,run:()=>verifierRun(problem,candidate)});
  }
- try{
+ async function processPrimary(){
   const attestation=report.attestation||await serviceStep('isolated proof verification',freshClaim);
   report.evidenceKind=attestation.evidence?.evidence_kind||report.evidenceKind;
   let relatedContributions=[];
@@ -887,13 +1034,13 @@ async function main(){
     }});
    };
    const outcome=await runOpenV6Decision({id,report,claim,native,tx:executorTx,recordState,waitWindow,github,expireIfStale,mergeAccepted,
-    reconcileImpact:current=>reconcileOpenImpact({id,record:current,report,native,waitWindow,recordState,save,tx:executorTx,witness:report.evidenceJSON})});
+    reconcileImpact:current=>reconcileOpenImpact({id,record:current,report,native,waitWindow,recordState,save,tx:executorTx,witness:report.evidenceJSON,deferWindow:!impactResumeOnly})});
    record=outcome.record;
    if(outcome.rejected){
     const receipt=report.transactions[`finalize-r${record.round}`]?.hash||report.transactions.merge?.hash||id;
     await check('open-mathematics/finalized','failure','GenLayer rejected contribution',String(record.verdict?.settlement_reason||record.verdict?.reason_excerpt||record.verdict?.reason||'Rejected'),receipt);
    }
-   await completeContribution();
+   await completeContribution(outcome.deferred===true);
    return;
   }
   if(await adjudicateOpenRecord({id,record,tx:(stage,method,args)=>tx(stage,executor,method,args)})){
@@ -933,13 +1080,16 @@ async function main(){
     record:async(_,sha)=>{report.mergeCommit=sha;await save();},
    }});
    record=await recordState();
-   await reconcileOpenImpact({id,record,report,native,waitWindow,recordState,save,
+   const impact=await reconcileOpenImpact({id,record,report,native,waitWindow,recordState,save,deferWindow:!impactResumeOnly,
     tx:(stage,method,args,recoverOnly)=>tx(stage,executor,method,args,recoverOnly)});
+   await completeContribution(impact?.deferred===true);
+   return;
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
-  await completeContribution();
- }catch(error){
+ }
+ try{await processPrimary();}
+ catch(error){
   let failure=safeError(error);
   if(!candidate.recoveryOnly&&evidenceValidated&&report.record&&['submitted','provisional','challenged','approved'].includes(report.record.status)){
    try{await expireIfStale(await github.pr(claim.pr));}
@@ -950,6 +1100,13 @@ async function main(){
   if(temporaryResearchFailure(error))throw error;
   throw Error(failure);
  }
+ // Settle other merged contributions whose impact window already elapsed.
+ // Best effort only: a drain hiccup must never fail the primary claim.
+ try{
+  const drained=await drainElapsedCreditedImpacts({github,problem,native,executor,getFile,putFile,skipId:id,
+   runUrl:`https://github.com/${d.repository}/actions/runs/${process.env.GITHUB_RUN_ID}`});
+  if(drained.length)console.log('Settled deferred impact reserves:',drained.join(', '));
+ }catch(error){console.warn('Could not drain elapsed impact windows:',safeError(error));}
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

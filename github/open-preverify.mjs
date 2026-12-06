@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// Parallel signed pre-verification (for .github/workflows/preverify.yml).
+// --prepare picks one funded, fresh claim that has no attestation or cached
+// result yet; --verify runs the pinned verifier outside the serialized
+// research-executor lock and writes a signed preverify.json for upload as
+// artifact `open-preverify-<id>`. Never registers, merges or spends gas.
+import fs from 'node:fs';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {GitHub} from '../src/github.mjs';
+import {walletIntake} from '../src/wallet-intake.mjs';
+import {verifyOpenCheckout} from '../src/open-research.mjs';
+import {readEvidenceFile} from './evidence-file.mjs';
+import {openBuildPlan} from './open-build-plan.mjs';
+import {MAX_COMMENT_PAGES,MAX_OPEN_PR_PAGES,loadWorkflowOpenProblem,openIndexScope,positiveId,readOpenClaimComment,requestPages,requireClaimAuthor} from './open-select.mjs';
+import {fetchVerifiedPreverifyArtifact,listPreverifyArtifacts,signPreverifyRejection,PREVERIFY_FILE} from './preverify-cache.mjs';
+import {redactStudioSecrets,verifierRun} from './open-worker.mjs';
+
+const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
+const DEFAULT_PLAN='/tmp/open-preverify-plan.json';
+const MAX_SCAN=200;
+const oldest=(a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||a.id-b.id;
+// Any recorded outcome means the worker already owns this claim.
+const blocked=entry=>['invalid','expired','rejected','credited','dependency-audit-pending'].includes(entry.status);
+
+const openOnClaim=(pr,claim,branch)=>pr?.state==='open'&&pr.merged===false&&pr.draft!==true&&pr.mergeable!==false&&
+ pr.base?.ref===branch&&pr.head?.sha===claim.head;
+
+/** The exact PR comment, bound to its PR author and still on its signed head. */
+async function readCandidate({github,problem,comment,commentId}){
+ const d=problem.deployment,prefix=`https://api.github.com/repos/${d.repository}/issues/`;
+ if(comment?.id!==commentId||typeof comment.issue_url!=='string'||!comment.issue_url.startsWith(prefix))return null;
+ const number=Number(comment.issue_url.slice(prefix.length));
+ if(!positiveId(number))return null;
+ let item;
+ try{item=await readOpenClaimComment({comment,problem,commentId});}catch{return null;}
+ const pr=await github.pr(number);
+ try{requireClaimAuthor(item,comment,pr,d);}catch{return null;}
+ return openOnClaim(pr,item.claim,d.branch)?{candidate:item,pr}:null;
+}
+
+/** Fresh work only: a saved attestation, terminal entry or valid cached result needs nothing. */
+async function needsPreverify({github,problem,candidate,authorId,entries,readEvidence,checkCache=true}){
+ if(entries.some(e=>e.id===candidate.id&&blocked(e)))return false;
+ const report=await readEvidence(`reports/${candidate.id}.json`);
+ if(report?.attestation||report?.completedAt||report?.transactions?.register)return false;
+ if(checkCache&&await fetchVerifiedPreverifyArtifact({github,problem,candidate,authorId}))return false;
+ return true;
+}
+
+export async function resolvePreverifyCandidate({github,problem,env=process.env,event={},eventName=env.GITHUB_EVENT_NAME,
+ readEvidence,intake,wait=delay}){
+ const d=problem.deployment;
+ const index=await readEvidence('index.json');
+ const entries=(Array.isArray(index?.entries)?index.entries:[]).filter(e=>e&&openIndexScope(e,d));
+ let commentId,poll=false;
+ if(env.COMMENT_ID){
+  if(!/^[1-9][0-9]*$/.test(env.COMMENT_ID))return null;
+  commentId=Number(env.COMMENT_ID);
+ }else if(eventName==='issue_comment'&&event.action==='created'&&event.issue?.pull_request){
+  const body=String(event.comment?.body||'');
+  const wake=body.match(/^Open-Mathematics-Process: ([1-9][0-9]*)\s*$/);
+  if(wake)commentId=Number(wake[1]);
+  else if(body.startsWith('Open-Mathematics-Claim: '))commentId=event.comment?.id;
+  else return null;
+  poll=true;
+ }
+ if(commentId!==undefined){
+  if(!positiveId(commentId))return null;
+  let comment;
+  try{comment=await github.request(`/issues/comments/${commentId}`);}
+  catch(error){if(error.message!=='GitHub 404')throw error;return null;}
+  const found=await readCandidate({github,problem,comment,commentId});
+  if(!found)return null;
+  const {candidate,pr}=found;
+  if(poll&&event.issue?.number!==candidate.claim.pr)return null;
+  if(!await needsPreverify({github,problem,candidate,authorId:pr.user.id,entries,readEvidence}))return null;
+  let ready=await intake.has(candidate);
+  // The contributor may broadcast just after posting the signed comment.
+  for(let attempt=0;poll&&!ready&&attempt<4;attempt++){await wait(20000);ready=await intake.has(candidate);}
+  return ready?{candidate,authorId:pr.user.id}:null;
+ }
+ if(env.PREVERIFY_OFFSET===undefined||env.PREVERIFY_OFFSET==='')return null;
+ if(!/^(0|[1-9][0-9]?)$/.test(env.PREVERIFY_OFFSET))return null;
+ const offset=Number(env.PREVERIFY_OFFSET),eligible=[];
+ const prs=await requestPages(github,`/pulls?state=open&base=${encodeURIComponent(d.branch)}&sort=created&direction=asc`,MAX_OPEN_PR_PAGES);
+ if(!prs)throw Error('Malformed PR queue');
+ let scanned=0;
+ for(const item of prs.sort(oldest)){
+  if(item.state!=='open'||item.draft===true||item.base?.ref!==d.branch)continue;
+  const comments=await requestPages(github,`/issues/${item.number}/comments`,MAX_COMMENT_PAGES);
+  if(!comments)throw Error('Malformed comment queue');
+  let pr=null;
+  for(const comment of comments.sort(oldest)){
+   if(typeof comment?.body!=='string'||!comment.body.startsWith('Open-Mathematics-Claim: '))continue;
+   let parsed;
+   try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{continue;}
+   if(entries.some(e=>e.id===parsed.id&&blocked(e)))continue;
+   if(++scanned>MAX_SCAN)return eligible[offset]||null;
+   pr??=await github.pr(item.number);
+   if(!openOnClaim(pr,parsed.claim,d.branch))continue;
+   try{requireClaimAuthor(parsed,comment,pr,d);}catch{continue;}
+   // Any live artifact (even one still being uploaded by a sibling job) means skip.
+   if((await listPreverifyArtifacts({github,id:parsed.id})).length)continue;
+   if(!await needsPreverify({github,problem,candidate:parsed,authorId:pr.user.id,entries,readEvidence,checkCache:false}))continue;
+   if(!await intake.has(parsed))continue;
+   eligible.push({candidate:parsed,authorId:pr.user.id});
+   if(eligible.length>offset)return eligible[offset];
+  }
+ }
+ return eligible[offset]||null;
+}
+
+function output(env,text){
+ if(!env.GITHUB_OUTPUT)throw Error('GitHub output file required');
+ fs.appendFileSync(env.GITHUB_OUTPUT,text);
+}
+
+export async function prepare({env=process.env,github,problem,event,readEvidence,intake,buildPlan=openBuildPlan,wait}={}){
+ const selected=await resolvePreverifyCandidate({github,problem,env,event,readEvidence,intake,wait});
+ if(!selected){output(env,'ready=false\n');return null;}
+ const {candidate,authorId}=selected;
+ const plan=await buildPlan({github,problem,candidate});
+ const needsLean=plan.needs_lean!==false,needsRatchet=plan.needs_ratchet===true;
+ fs.writeFileSync(env.PREVERIFY_PLAN_FILE||DEFAULT_PLAN,JSON.stringify({candidate,authorId}),{mode:0o600});
+ output(env,`ready=true\nid=${candidate.id}\ncomment_id=${candidate.commentId}\nneeds_lean=${needsLean}\nneeds_ratchet=${needsRatchet}\n`);
+ return selected;
+}
+
+export const cacheableRejection=error=>error?.code==='DEPENDENCY_AUDIT_LIMIT'||
+ /Proof verifier rejected: Isolated (ratchet )?verifier rejected:/.test(String(error?.message));
+
+export async function verify({env=process.env,github,problem,run=verifierRun}={}){
+ const {candidate,authorId}=JSON.parse(fs.readFileSync(env.PREVERIFY_PLAN_FILE||DEFAULT_PLAN,'utf8'));
+ const pr=await github.pr(candidate.claim.pr);
+ if(!openOnClaim(pr,candidate.claim,problem.deployment.branch)||pr.user?.id!==authorId){
+  console.log('PR changed before pre-verification; nothing cached.');
+  return null;
+ }
+ const outDir=env.PREVERIFY_OUT_DIR;
+ if(!outDir)throw Error('PREVERIFY_OUT_DIR required');
+ fs.mkdirSync(outDir,{recursive:true});
+ const file=path.join(outDir,PREVERIFY_FILE);
+ let envelope;
+ try{
+  const attestation=await run(problem,candidate,PROTOCOL_ROOT);
+  envelope={version:1,id:candidate.id,ok:true,attestation};
+ }catch(error){
+  // Cache only rejections fixed by immutable bytes and already-verified dependencies.
+  // State-dependent failures (uncredited upstream, PR state, ratchet frontier,
+  // transport) leave no artifact so the worker reruns fresh on its turn.
+  if(!cacheableRejection(error)){
+   const message=redactStudioSecrets(error?.message);
+   if(/Dependency must be credited/.test(String(error?.message))){
+    console.log(`Pre-verification deferred for ${candidate.id}: ${message}; nothing cached.`);
+    return null;
+   }
+   throw error;
+  }
+  const signed=await signPreverifyRejection({verifierKey:env.VERIFIER_SIGNING_KEY,problem,candidate,authorId,
+   code:error.code,error:redactStudioSecrets(error.message)});
+  envelope={version:1,id:candidate.id,ok:false,...signed};
+ }
+ fs.writeFileSync(file,JSON.stringify(envelope));
+ console.log(`Pre-verification ${envelope.ok?'passed':'rejected'} for ${candidate.id}; wrote ${file}.`);
+ return envelope;
+}
+
+async function main(){
+ const mode=process.argv[2];
+ if(!['--prepare','--verify'].includes(mode))throw Error('Usage: open-preverify.mjs --prepare|--verify');
+ const problem=loadWorkflowOpenProblem(process.env);
+ verifyOpenCheckout(problem,PROTOCOL_ROOT);
+ const github=new GitHub({repository:problem.deployment.repository,token:process.env.GITHUB_TOKEN});
+ if(mode==='--verify')return verify({github,problem});
+ const event=process.env.GITHUB_EVENT_PATH?JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):{};
+ const readEvidence=async file=>(await readEvidenceFile(github,file))?.data??null;
+ return prepare({github,problem,event,readEvidence,intake:walletIntake(problem)});
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ main().catch(error=>{
+  console.error(redactStudioSecrets(error?.message));
+  process.exitCode=1;
+ });
+}
