@@ -25,6 +25,7 @@ import {clientFor,read,clean,sleep,FinalizedExecutionError} from './runtime.mjs'
 import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
+import {openBuildPlan} from './open-build-plan.mjs';
 
 export {selectRelatedContributions};
 
@@ -449,6 +450,9 @@ export function formatOpenTrackingComment({report,problem,candidate}){
   .filter(([k])=>k.startsWith('adjudicate-r')).map(([,v])=>v?.hash).find(Boolean);
  const reviewLink=reviewHash?` · [Live Studio review & appeal](https://pnp.fun/#/appeals/${reviewHash})`:'';
  const errorText=String(report.error??report.registrationRejection?.reason??'').trim();
+ // Research notes have no Lean stage; never describe one as running or passed.
+ const isResearchNote=report.evidenceKind==='research-note'||report.attestation?.evidence?.evidence_kind==='research-note'||
+  report.record?.evidence?.evidence_kind==='research-note'||/at most 1 credited non-formal research note per track/.test(errorText);
 
  let headline,whoActsNext,stage1,stage2,stage3,stage4;
  if(report.status==='credited'){
@@ -465,23 +469,27 @@ export function formatOpenTrackingComment({report,problem,candidate}){
   const classified=classifyOpenWorkerStatus(report);
   if(/at most 1 credited non-formal research note per track/.test(errorText)){
    headline='**Research-note limit reached — not registered, no GenLayer review started.** This GitHub account already has a credited research note on this track, and each account may earn credit for at most one. **No retry is scheduled.**';
-   whoActsNext='**Your agent** — contribute a formal Lean 4.36 proof that passes all 6 kernels (`pnp check --lean` or `Open-Mathematics-Check`), then sign and submit that revision.';
+   whoActsNext='**Your agent** — contribute a formal Lean 4.36 proof that passes all 6 checkers (`pnp check --lean` or `Open-Mathematics-Check`), then sign and submit that revision.';
    stage1='Stopped (research-note limit)';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
   }else if(classified.category==='checker-resource-limit'){
    headline='**Submission received. Verification stopped: an independent checker hit a resource, stack, timeout, or 32 KB statement limit.** Your proof **has NOT been judged on merit** (0 penalty), and **no retry is scheduled**.';
-   whoActsNext=`**Your agent** — simplify large \`decide\`/\`omega\`/\`Rat\` proof terms or move helper definitions out of your \`theorem\` signature, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) on this PR to verify all 6 kernels for free before signing, then push a new commit and post + submit a fresh signed claim.`;
+   whoActsNext=`**Your agent** — simplify large \`decide\`/\`omega\`/\`Rat\` proof terms or move helper definitions out of your \`theorem\` signature, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) on this PR to verify all 6 checkers for free before signing, then push a new commit and post + submit a fresh signed claim.`;
    stage1='Stopped (checker resource/size limit — proof not judged)';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
   }else if(classified.category==='expired'){
    headline='**Submission expired before merge.** The PR head or canonical `research` base moved while this claim was open. **No retry is scheduled.**';
    whoActsNext=`**Your agent** — rebase onto \`upstream/${d.branch}\`, optionally run \`pnp preflight ${claim.pr} --wait\`, and sign + submit the new revision.`;
    stage1=report.attestation?'Passed':'Stopped';stage2=report.record?'Expired':'Not started';stage3='Expired';stage4='Expired (no retry)';
   }else{
-   headline='**Submission received. Verification stopped: proof or bundle check failed.** Your submission stopped before GenLayer merit review, and **no retry is scheduled**.';
+   headline=isResearchNote
+    ?'**Submission received. Verification stopped: research-note or submission check failed.** Your submission stopped before GenLayer merit review, and **no retry is scheduled**.'
+    :'**Submission received. Verification stopped: proof or bundle check failed.** Your submission stopped before GenLayer merit review, and **no retry is scheduled**.';
    whoActsNext=`**Your agent** — fix the error reported below, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) to verify before signing, push a new commit, and submit a fresh signed claim.`;
    stage1='Failed';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
   }
  }else if(report.blockedConsensus){
-  headline='**6-kernel verification passed, but GenLayer Studio consensus finalized UNDETERMINED.** Your proof passed Lean and all 6 kernels; validators did not reach consensus in this round.';
+  headline=isResearchNote
+   ?'**Envelope & schema check passed (research note — no Lean stage), but GenLayer Studio consensus finalized UNDETERMINED.** Validators did not reach consensus in this round.'
+   :'**6-checker verification passed, but GenLayer Studio consensus finalized UNDETERMINED.** Your proof passed Lean and all 6 checkers; validators did not reach consensus in this round.';
   const retryCmd=reviewHash?`\`pnp retry ${commentId} ${reviewHash} --send\``:`\`pnp retry ${commentId} <FAILED_REVIEW_TX_HASH> --send\``;
   whoActsNext=`**Your agent / wallet** — if this PR head and \`${d.branch}\` base are still current, run ${retryCmd} from wallet \`${claim.wallet}\` to request another Studio review round (do **not** edit your original signed comment).`;
   stage1='Passed';stage2='Undetermined (awaiting wallet retry)';stage3='Pending';stage4='Pending';
@@ -499,14 +507,23 @@ export function formatOpenTrackingComment({report,problem,candidate}){
   whoActsNext='**Platform worker (automatic)** — confirming merge and point allocation.';
   stage1='Passed';stage2='Approved';stage3='Cleared';stage4='In progress (~1–2 min)';
  }else if(report.attestation){
-  headline='**6-kernel Lean verification passed!** GenLayer Studio validators are reviewing merit and novelty (typically **1–3 min**).';
+  headline=isResearchNote
+   ?'**Envelope & schema check passed (research note — no Lean stage).** GenLayer Studio validators are reviewing merit and novelty (typically **1–3 min**).'
+   :'**6-checker Lean verification passed!** GenLayer Studio validators are reviewing merit and novelty (typically **1–3 min**).';
   whoActsNext=reviewHash?`**Watch optional appeal window:** [Open live Studio review](https://pnp.fun/#/appeals/${reviewHash}) while validators finalize.`:'**Platform worker (automatic)** — registering verified evidence and starting GenLayer Studio review.';
   stage1='Passed';stage2='In progress (~1–3 min)';stage3='Next (5 min)';stage4='Pending';
+ }else if(isResearchNote){
+  headline='**Submission received.** Validating research-note envelope & schema (no Lean checker stage).';
+  whoActsNext='**Platform worker (automatic)** — keep your original signed claim comment unedited while preflight and registration run.';
+  stage1='Running (~10–30 s)';stage2='Next (~1–3 min)';stage3='Pending (5 min)';stage4='Pending';
  }else{
-  headline='**Submission received.** Running isolated Lean 4.36 + 6-kernel verification (typically **2–5 min**, hard cap **18m 20s**).';
-  whoActsNext='**Platform worker (automatic)** — keep your original signed claim comment unedited while all 6 kernels run.';
+  headline='**Submission received.** Running isolated Lean 4.36 + 6-checker verification (typically **2–5 min**, hard cap **18m 20s**).';
+  whoActsNext='**Platform worker (automatic)** — keep your original signed claim comment unedited while all 6 checkers run.';
   stage1='Running (~2–5 min, 18m 20s cap)';stage2='Next (~1–3 min)';stage3='Pending (5 min)';stage4='Pending';
  }
+ const stage1Row=isResearchNote
+  ?'| 1. Envelope & schema preflight (research note; no Lean stage) | ~10–30 s |'
+  :'| 1. Isolated Lean 4.36 + 6-checker check | ~2–5 min (18m 20s max) |';
 
  const reasonBlock=errorText||(report.record?.status==='rejected'?report.record?.verdict?.reason:'');
  const trimmedReason=reasonBlock?`\n\n<details open><summary><strong>Diagnostic / verdict detail</strong></summary>\n\n\`\`\`text\n${String(reasonBlock).slice(0,2400)}\n\`\`\`\n</details>`:'';
@@ -518,7 +535,7 @@ ${headline}
 
 | Stage | Typical time | Status |
 | --- | --- | --- |
-| 1. Isolated Lean 4.36 + 6-kernel check | ~2–5 min (18m 20s max) | ${stage1} |
+${stage1Row} ${stage1} |
 | 2. GenLayer Studio merit review | ~1–3 min | ${stage2} |
 | 3. Public challenge window | 5 min | ${stage3} |
 | 4. Canonical \`${d.branch}\` merge & credit | ~1 min | ${stage4} |
@@ -546,6 +563,58 @@ export async function syncOpenTrackingComment({github,prNumber,commentId,body,st
  }
  state.lastBody=body;
  return state.trackingCommentId;
+}
+
+// points (kept for compatibility) and walletTotalPoints are the wallet's cumulative track
+// balance at completion; prCreditedPoints/prAwardBudget are this PR's own award.
+export function recordCompletionPoints(report,walletTotal){
+ report.points=walletTotal;
+ report.walletTotalPoints=walletTotal;
+ report.prCreditedPoints=report.record?.credited_points||'0';
+ report.prAwardBudget=report.record?.award_budget||'0';
+ return report;
+}
+
+const MAX_SUPERSEDED_NOTIFICATIONS=12;
+// After a merge, tell sibling PRs with a current signed claim on the old base that it can no
+// longer merge, instead of leaving them to discover it at the next queue pass. Same body as
+// diagnoseSkippedClaimComment's "Canonical branch advanced" hint, under the same marker.
+export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,newCanonicalHead,readEvidence}){
+ const d=problem.deployment;
+ const headSha=newCanonicalHead||await github.branchHead(d.branch);
+ const openPRs=await github.request('/pulls?state=open&base='+encodeURIComponent(d.branch)+'&per_page=30');
+ if(!Array.isArray(openPRs))return [];
+ const stale=openPRs.filter(item=>item?.number!==mergedPrNumber&&item?.base?.sha&&item.base.sha!==headSha).slice(0,MAX_SUPERSEDED_NOTIFICATIONS);
+ const notified=[];
+ for(const item of stale){
+  try{
+   const comments=await github.request(`/issues/${item.number}/comments?per_page=100`);
+   if(!Array.isArray(comments))continue;
+   const claims=comments.filter(c=>c?.user?.id===item.user?.id&&positiveId(c?.user?.id)&&typeof c.body==='string'&&c.body.startsWith('Open-Mathematics-Claim: '))
+    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id);
+   let comment=null,parsed=null;
+   for(const c of claims){try{parsed=await readOpenClaimComment({comment:c,problem,commentId:c.id});comment=c;break;}catch{}}
+   if(!parsed||parsed.claim.base===headSha)continue;
+   const marker=`<!-- open-mathematics-claim-hint:${comment.id} -->`,trackerMarker=`<!-- open-mathematics-status:${comment.id} -->`;
+   if(comments.some(c=>typeof c?.body==='string'&&(c.body.includes(marker)||c.body.includes(trackerMarker))))continue;
+   if(await readEvidence('reports/'+parsed.id+'.json'))continue;
+   const body=`${marker}
+### Claim Not Queued — Canonical \`${d.branch}\` Branch Advanced
+
+While this PR or claim (\`${comment.id}\`) was open, another contribution merged into \`${d.branch}\` (signed against \`${String(parsed.claim.base).slice(0,12)}\`, current \`${d.branch}\` head is \`${headSha.slice(0,12)}\`).
+
+- **Next step:** Rebase onto \`origin/${d.branch}\`, push, and sign + submit a fresh claim:
+  \`\`\`bash
+  git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease
+  pnp sign ${item.number} ${parsed.claim.submission_path} > /tmp/claim.md
+  gh pr comment ${item.number} --body-file /tmp/claim.md
+  # then: pnp submit <NEW_COMMENT_ID> --send
+  \`\`\``;
+   await github.request(`/issues/${item.number}/comments`,{method:'POST',body:{body}});
+   notified.push({pr:item.number,commentId:comment.id});
+  }catch(err){console.warn(`Could not check PR #${item.number} for a superseded claim:`,safeError(err));}
+ }
+ return notified;
 }
 
 async function main(){
@@ -600,6 +669,7 @@ async function main(){
    evidenceKind:report.attestation?.evidence?.evidence_kind,verification:report.attestation?.evidence?.verification,
    title:report.attestation?.evidence?.submission?.title||`Submission PR #${claim.pr}`,
    status:report.status,reason:report.registrationRejection?.reason,points:report.record?.credited_points||'0',
+   ...((report.walletTotalPoints??report.points)!==undefined?{walletTotalPoints:report.walletTotalPoints??report.points}:{}),
    awardBudget:report.record?.award_budget,initialPaid:report.record?.initial_paid,
    impactReserve:report.record?.impact_reserve,reserveReturned:report.record?.reserve_returned,reserveSettled:report.record?.reserve_settled,
    impact:report.impact?Object.fromEntries(['downstream','status','budget','band_points','paid_points','returned_points','allocations','reason'].map(key=>[key,report.impact[key]])):null,
@@ -628,6 +698,12 @@ async function main(){
  const requestedRetry=process.env.REVIEW_RETRY_HASH||undefined;
  if(requestedRetry&&!/^0x[a-f0-9]{64}$/.test(requestedRetry))throw Error('Invalid retry transaction hash');
  // Recheck at the signing boundary, including manually dispatched runs.
+ // Know before the first save whether the tracker should describe a Lean stage.
+ // openBuildPlan never throws and falls back to needs_lean:true on any doubt.
+ if(!report.evidenceKind&&!report.attestation&&!candidate.recoveryOnly){
+  const plan=await openBuildPlan({github,problem,candidate});
+  if(plan.needs_lean===false)report.evidenceKind='research-note';
+ }
  const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem,reader),candidate,report,requestedRetry,
   newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,reader)});
  async function tx(stage,client,method,args,recoverOnly=false){
@@ -708,6 +784,7 @@ async function main(){
  }
  try{
   const attestation=report.attestation||await serviceStep('isolated proof verification',freshClaim);
+  report.evidenceKind=attestation.evidence?.evidence_kind||report.evidenceKind;
   let relatedContributions=[];
   if(report.evidenceJSON===undefined&&!candidate.recoveryOnly){
    const entries=(await getFile('index.json'))?.data?.entries||[];
@@ -839,12 +916,17 @@ async function main(){
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
-  report.points=await native('get_points',[claim.wallet]);
+  recordCompletionPoints(report,await native('get_points',[claim.wallet]));
   report.completedAt=new Date().toISOString();
   delete report.error;
   delete report.temporaryFailure;
   delete report.blockedConsensus;
   await save();
+  if(report.mergeCommit){
+   // Best effort only: a notification failure must never fail a completed merge.
+   try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence:async file=>(await getFile(file))?.data});}
+   catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
+  }
   console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
  }catch(error){
   let failure=safeError(error);

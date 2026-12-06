@@ -85,7 +85,7 @@
       ],
       "benefits": [
         "Escrows a targeted multi-node Blueprint subgraph (e.g., QROM security suite or EIP-8141/8504/8288/8479 protocol conformance)",
-        "Receives Apache-2.0 / CC0-1.0 upstream-ready Lean 4.36 + EVM deliverables checked across all 6 kernels"
+        "Receives Apache-2.0 / CC0-1.0 upstream-ready Lean 4.36 + EVM deliverables checked across all 6 checkers"
       ]
     },
     {
@@ -100,7 +100,7 @@
       ],
       "benefits": [
         "Sponsors a crisp quantitative world-record rung (e.g., <= 1.5M-gas >= 128-bit EIP-8288 verifier hitting B* <= 64, or <= 38,399-AND 24-round Keccak)",
-        "Zero payout risk: funds release exclusively if the exact 6-kernel + revm threshold is crossed"
+        "Zero payout risk: funds release exclusively if the exact 6-checker + revm threshold is crossed"
       ]
     }
   ],
@@ -296,16 +296,18 @@
         "eip7623GasSource": "nconsigny/EVM-SPHINCs-Parameters@00d42449 costs.sage:110-165",
         "costsSageKeccaksPerSec": 5000000,
         "costsSageKeccaksPerSecSource": "nconsigny/EVM-SPHINCs-Parameters@00d42449 costs.sage:67 (DEFAULT_KECCAKS_PER_SEC)",
-        "trackBenchmarkBox": "Track benchmark box, not a costs.sage constant: signing_hashes <= 10,000,000 (2.0s at 5M Keccaks/s) and verifier_hashes <= 450 (C7's verifier hash count)",
-        "c7Tuple": {"sigBytes": 3704, "verifierHashes": 450, "eip7623Gas": 182773, "signingHashes": 3940352, "qs": ["2^16", "2^20"]},
+        "trackBenchmarkBox": "This track's extended model / benchmark box, not costs.sage constants: verifier_hashes <= 450 (C7's verifier hash count), signing_hashes <= 10,000,000 (2.0s at costs.sage:67's 5M Keccaks/s), full-word chain length w^l >= 2^128 (l = ceil(128 / log2 w), vs costs.sage's floor 128 // log2 w), and general integer radices w >= 2 (vs costs.sage's {16, 32, 256} wots_swn table)",
+        "forsCPredicateAttribution": "nconsigny/EVM-SPHINCs-Parameters@00d42449 (costs.sage L784-786) applies the plain k-tree FORS predicate to W+C_F+C, whereas nconsigny/SPHINCs-@213a5539 (docs/SECURITY-ANALYSIS.md section 3, C13-X-f1) writes the compressed (k - 1)-tree * 2^-z FORS+C predicate. pr-111, pr-119, pr-132 and pr-135 FORS+C numbers hold under SECURITY-ANALYSIS.md's compressed (k - 1)-tree predicate unless noted otherwise. Under the plain costs.sage predicate, pr-132's 3,204 B h = 13 single-tree tuple fails (not riskOK, proved in #132 itself; ~124.8 bits float), and #132's h = 14 companion, which passes the plain predicate, needs 10,381,045 signing hashes, just above the 10,000,000 cap.",
+        "c7Tuple": {"sigBytes": 3704, "verifierHashes": 450, "eip7623Gas": 182773, "signingHashes": 3940352, "costsSageSigningHashes": 4341828, "signingHashesNote": "3,940,352 under the track Lean integer-ceiling signer model; 4,341,828 under costs.sage compute_signing_time", "parameters": "h=24, d=2, a=16, k=8, w=8, l=43, T=151 (called C13 in June ethresear.ch post, C7 in nconsigny/SPHINCs-)", "qs": ["2^16", "2^20"]},
         "pr111Tuple": {"sigBytes": 3288, "verifierHashes": 436, "eip7623Gas": 173399, "signingHashes": 2164736, "qs": ["2^16"]},
         "pr119Tuple": {"sigBytes": 3272, "verifierHashes": 385, "eip7623Gas": 163238, "qs": ["2^16"], "caveat": "T = 660 sits at w^l / nu ~ 1.6e13 WOTS+C grinding attempts under costs.sage compute_nu; not the clean FORS+C bound"},
-        "pr132Tuple": {"sigBytes": 3204, "verifierHashes": 316, "eip7623Gas": 148750, "signingHashes": 6170357, "qs": ["2^16"], "variant": "FORS+C single-tree d = 1"},
+        "pr132Tuple": {"sigBytes": 3204, "verifierHashes": 316, "eip7623Gas": 148750, "signingHashes": 6170357, "qs": ["2^16"], "variant": "FORS+C single-tree d = 1 (h = 13)", "predicate": "SECURITY-ANALYSIS.md compressed (k - 1)-tree * 2^-z FORS+C predicate; fails costs.sage's plain k-tree predicate. #132's h = 14 plain-predicate companion needs 10,381,045 signing hashes, slightly above the 10M cap."},
         "pr132Ref": "MuncleUscles/post-quantum-signatures#132",
         "pr134TupleQs16": {"sigBytes": 2920, "verifierHashes": 369, "eip7623Gas": 154499, "signingHashes": 9352009, "qs": ["2^16"], "variant": "PORS+FP"},
         "pr134TupleQs20": {"sigBytes": 3096, "verifierHashes": 384, "eip7623Gas": 160228, "signingHashes": 9470293, "qs": ["2^20"], "variant": "PORS+FP"},
-        "pr135GasSweepTargets": {"qs16": {"eip7623Gas": 136356, "sigBytes": 3364, "verifierHashes": 239}, "qs20": {"eip7623Gas": 155364, "sigBytes": 3848}, "status": "open to formally certify and lower-bound"},
-        "pr137AllRadixFloors": {"qs16": {"sigBytes": 2792, "verifierHashes": 449, "eip7623Gas": 167987, "signingHashes": 9698479, "radix": 24, "variant": "PORS+FP"}, "qs20": {"sigBytes": 3000, "verifierHashes": 450, "eip7623Gas": 171509, "signingHashes": 9903881, "radix": 22, "variant": "PORS+FP"}, "ref": "MuncleUscles/post-quantum-signatures#137"}
+        "pr135GasSweepTargets": {"qs16": {"eip7623Gas": 136356, "sigBytes": 3364, "verifierHashes": 239}, "qs20": {"eip7623Gas": 155364, "sigBytes": 3848}, "status": "open to formally certify and lower-bound", "evidence": "Unverified Python float parameter-sweep research note (no Lean stage; sweep code unpublished) under SECURITY-ANALYSIS.md's compressed FORS+C predicate. Its 3,092 B point uses 417 verifier hashes, not 436."},
+        "pr137HostedSingleTreePorsFpFloors": {"qs16": {"sigBytes": 2804}, "qs20": {"sigBytes": 3012}, "variant": "PORS+FP single-tree d = 1", "model": "All integer radices w >= 2, exact-rational security, signing_hashes <= 10,000,000, w^l >= 2^128, unbounded verifier hashes", "status": "merged and CI-checked on the track", "ref": "MuncleUscles/post-quantum-signatures#137"},
+        "pr137ExternalForkCandidate": {"qs16": {"sigBytes": 2792, "verifierHashes": 449, "eip7623Gas": 167987, "signingHashes": 9698479, "radix": 24, "variant": "PORS+FP"}, "qs20": {"sigBytes": 3000, "verifierHashes": 450, "eip7623Gas": 171509, "signingHashes": 9903881, "radix": 22, "variant": "PORS+FP"}, "claim": "Global d >= 1 IsLeast (verifier_hashes <= 450, signing_hashes <= 10M, w^l >= 2^128)", "status": "In the contributor's external fork; not yet replayed or hosted by the track's CI checkers", "ref": "https://github.com/hrishikeshio/post-quantum-signatures/tree/e82a5546"}
       },
       "subPools": [
         {
@@ -335,14 +337,14 @@
         {
           "id": "III-C",
           "featured": true,
-          "title": "Featured: Exact Proven SPHINCS- EIP-7623 Gas Floor G* and Power-of-Two / Pure FORS+C Byte Floors at q_s = 2^16 and 2^20 (Following PR #137's 2,792 / 3,000 B All-Radix PORS+FP Floors, ethresear.ch/t/25165)",
+          "title": "Featured: Exact Proven SPHINCS- EIP-7623 Gas Floor G* and Global d >= 1 / Power-of-Two / Pure FORS+C Byte Floors at q_s = 2^16 and 2^20 (Following PR #137's Hosted 2,804 / 3,012 B Single-Tree PORS+FP Floors; 2,792 / 3,000 B d >= 1 Fork Certificate Awaiting Hosted Replay, ethresear.ch/t/25165)",
           "payoutModel": "pareto-frontier-or-impossibility-floor",
           "allocationUsd": 40000,
           "metric": "sig_bytes",
           "coTargetMetrics": ["eip7623_total_gas", "sig_bytes"],
           "queryBudgets": ["2^16", "2^20"],
           "requiredTuple": ["sig_bytes", "verifier_hashes", "eip7623_total_gas", "signing_hashes", "q_s"],
-          "benchmarkBox": {"maxSigningHashes": 10000000, "maxVerifierHashes": 450, "note": "Track benchmark box; costs.sage:67 only fixes 5M Keccaks/s and costs.sage:110-165 the EIP-7623 gas model"},
+          "benchmarkBox": {"maxSigningHashes": 10000000, "maxVerifierHashes": 450, "minChainSpace": "w^l >= 2^128 (l = ceil(128 / log2 w))", "radices": "all integers w >= 2", "note": "This track's extended model / benchmark box, not costs.sage constants; costs.sage:67 only fixes 5M Keccaks/s, costs.sage:110-165 the EIP-7623 gas model, and costs.sage uses l = 128 // log2 w with w in {16, 32, 256}"},
           "baselineSigBytes": 3204,
           "baselineVerifierHashes": 316,
           "baselineEip7623Gas": 148750,

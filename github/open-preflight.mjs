@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Hosted zero-wallet PR preflight ("Open-Mathematics-Check").
-// Runs the exact isolated 6-kernel + 32,768-byte statement audit on an open PR
+// Runs the exact isolated 6-checker + 32,768-byte statement audit on an open PR
 // BEFORE the contributor signs a 9-minute claim or spends a Studio transaction.
 // Never uses VERIFIER_SIGNING_KEY / EXECUTOR_SIGNING_KEY and never registers on-chain.
 import fs from 'node:fs';
@@ -22,7 +22,9 @@ import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,NOTE_LIMIT_WARN
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 export const PREFLIGHT_MARKER='<!-- open-mathematics-preflight -->';
 export const PREFLIGHT_CHECK_NAME='open-mathematics/preflight';
-export const MAX_PREFLIGHTS_PER_HOUR=5;
+export const MAX_PREFLIGHTS_PER_HOUR=8;
+// Anti-spam cap on raw trigger comments when slots are counted from check runs.
+export const MAX_PREFLIGHT_TRIGGERS_PER_HOUR=25;
 
 export function parsePreflightTrigger(body){
  if(typeof body!=='string'||body.length>500)return null;
@@ -31,19 +33,38 @@ export function parsePreflightTrigger(body){
  return {requestedHead:match[1]?match[1].toLowerCase():null};
 }
 
-export function enforcePreflightRateLimit(comments,{prAuthorId,repoOwner,now=Date.now()}={}){
- if(!Array.isArray(comments))return;
+// With checkRuns, only published (non-cancelled) preflight check runs consume a slot, so a
+// trigger that died before publishing its check run (GitHub 500, runner loss) is free.
+// Without checkRuns (legacy callers), trigger comments are counted directly.
+export function enforcePreflightRateLimit(comments,{prAuthorId,repoOwner,checkRuns=null,now=Date.now()}={}){
  const windowStart=now-3600*1000;
- const recent=comments.filter(c=>{
+ const recent=Array.isArray(comments)?comments.filter(c=>{
   if(!c||typeof c.body!=='string'||!parsePreflightTrigger(c.body))return false;
   if(repoOwner&&String(c.user?.login||'').toLowerCase()===repoOwner.toLowerCase())return false;
   if(prAuthorId&&c.user?.id!==prAuthorId)return false;
   const t=Date.parse(c.created_at||'');
   return Number.isFinite(t)&&t>=windowStart;
- });
+ }):[];
+ if(Array.isArray(checkRuns)){
+  if(recent.length>MAX_PREFLIGHT_TRIGGERS_PER_HOUR)
+   throw Error(`Rate limit exceeded: at most ${MAX_PREFLIGHT_TRIGGERS_PER_HOUR} Open-Mathematics-Check trigger comments per hour per PR.`);
+  // Each preflight publishes a separate in_progress run and one completed run; count completed ones.
+  const runs=checkRuns.filter(r=>r&&r.status==='completed'&&r.conclusion!=='cancelled'&&Date.parse(r.started_at||r.completed_at||'')>=windowStart);
+  if(runs.length>=MAX_PREFLIGHTS_PER_HOUR)
+   throw Error(`Rate limit exceeded: at most ${MAX_PREFLIGHTS_PER_HOUR} Open-Mathematics-Check preflight runs per hour per PR.`);
+  return;
+ }
  if(recent.length>MAX_PREFLIGHTS_PER_HOUR){
   throw Error(`Rate limit exceeded: at most ${MAX_PREFLIGHTS_PER_HOUR} Open-Mathematics-Check preflight runs per hour per PR.`);
  }
+}
+
+// All (not only latest) preflight check runs on this head; github.checks() uses filter=latest.
+export async function preflightCheckRunHistory(github,head){
+ if(!/^[a-f0-9]{40}$/.test(head||''))throw Error('Invalid check head');
+ const result=await github.request(`/commits/${head}/check-runs?check_name=${encodeURIComponent(PREFLIGHT_CHECK_NAME)}&filter=all&per_page=100`);
+ if(!Array.isArray(result?.check_runs))throw Error('Check-run list required');
+ return result.check_runs.filter(r=>r?.name===PREFLIGHT_CHECK_NAME);
 }
 
 async function readImmutableBlob(github,sha,maximum){
@@ -77,7 +98,9 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  await fetchGitHubIdentity({github,authorId:pr.user.id,login:pr.user.login,at:now,minimumAgeDays:d.minimumGitHubAccountAgeDays});
 
  const comments=await github.request(`/issues/${prNumber}/comments?per_page=100`);
- enforcePreflightRateLimit(comments,{prAuthorId:pr.user.id,repoOwner,now});
+ let checkRuns=null;
+ try{checkRuns=await preflightCheckRunHistory(github,pr.head.sha);}catch{}
+ enforcePreflightRateLimit(comments,{prAuthorId:pr.user.id,repoOwner,checkRuns,now});
 
  const [head,base]=await Promise.all([github.commit(pr.head.sha),github.commit(pr.base.sha)]);
  if(head.sha!==pr.head.sha||base.sha!==pr.base.sha)throw Error('Immutable head/base commit binding required');
@@ -146,12 +169,12 @@ export function formatPreflightComment({pr,recordPath,status,elapsedSeconds=null
   return `${PREFLIGHT_MARKER}
 ### Preflight Check Running · head \`${shortHead}\`
 
-Running the exact isolated Lean 4.36 + 6-kernel + \`32,768\`-byte statement check on \`${recordPath}\` (**zero wallet signature or Studio gas used**, typically **2–5 min**, hard cap **18m 20s**)${runPart}.${warnSection}
+Running the exact isolated Lean 4.36 + 6-checker + \`32,768\`-byte statement check on \`${recordPath}\` (**zero wallet signature or Studio gas used**, typically **2–5 min**, hard cap **18m 20s**)${runPart}.${warnSection}
 `;
  }
  if(status==='pass'||status==='note-pass'){
   const metrics=status==='pass'
-   ?`- **6-kernel verification:** Passed (\`leanchecker\`, \`leanchecker-paranoid\`, \`lean4lean\`, \`nanoda\`, \`con-leche\`, \`con-ron\`)\n- **Elapsed verifier time:** **${elapsedSeconds}s** / 1,100s limit\n- **Rendered \`formal_statement\` size:** **${formalStatementBytes} / 32,768 bytes**${formalStatementBytes>22000?' *(approaching limit — keep concise if extending)*':''}\n- **Estimated native evidence size:** **~${estimatedEvidenceBytes} / 65,536 bytes**\n- **Verified proof-body dependencies:** ${verifiedDependencies.length?verifiedDependencies.map(id=>`\`${id}\``).join(', '):'none'}`
+   ?`- **6-checker verification:** Passed (\`leanchecker\`, \`leanchecker-paranoid\`, \`lean4lean\`, \`nanoda\`, \`con-leche\`, \`con-ron\`)\n- **Elapsed verifier time:** **${elapsedSeconds}s** / 1,100s limit\n- **Rendered \`formal_statement\` size:** **${formalStatementBytes} / 32,768 bytes**${formalStatementBytes>22000?' *(approaching limit — keep concise if extending)*':''}\n- **Estimated native evidence size:** **~${estimatedEvidenceBytes} / 65,536 bytes**\n- **Verified proof-body dependencies:** ${verifiedDependencies.length?verifiedDependencies.map(id=>`\`${id}\``).join(', '):'none'}`
    :`- **Research note format check:** Passed (notes are reviewed on merit by GenLayer Studio; no Lean kernel stage)\n- **Research-note limit:** ${NOTE_LIMIT_WARNING}`;
   return `${PREFLIGHT_MARKER}
 ### Preflight Passed — Ready to Sign & Submit · head \`${shortHead}\`
@@ -251,7 +274,7 @@ async function main(){
    },null,2),{mode:0o600});
    const runningBody=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'running',diagnostics:inspected.diagnostics,runUrl});
    await syncPreflightComment({github,prNumber,body:runningBody,comments:inspected.existingComments});
-   await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'in_progress',title:'Running isolated 6-kernel preflight (~2–5m)',summary:runningBody,detailsUrl:runUrl});
+   await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'in_progress',title:'Running isolated 6-checker preflight (~2–5m)',summary:runningBody,detailsUrl:runUrl});
    writeGitHubOutput({ready:'true',needs_lean:'true'});
   }catch(error){
    const pr=prFallback||await github.pr(prNumber).catch(()=>null);
@@ -306,7 +329,7 @@ async function main(){
   await syncPreflightComment({github,prNumber:plan.prNumber,body:passBody});
   await publishPreflightCheckRun(github,{
    headSha:plan.pr.head.sha,status:'completed',conclusion:'success',
-   title:`6-kernel preflight passed (${elapsedSeconds}s · ${formalStatementBytes} / 32,768 B statement)`,
+   title:`6-checker preflight passed (${elapsedSeconds}s · ${formalStatementBytes} / 32,768 B statement)`,
    summary:passBody,detailsUrl:runUrl,
   });
  }catch(error){
@@ -318,7 +341,7 @@ async function main(){
   await syncPreflightComment({github,prNumber:plan.prNumber,body:failBody}).catch(()=>{});
   await publishPreflightCheckRun(github,{
    headSha:plan.pr.head.sha,status:'completed',conclusion:'failure',
-   title:'6-kernel preflight failed',summary:failBody,detailsUrl:runUrl,
+   title:'6-checker preflight failed',summary:failBody,detailsUrl:runUrl,
   });
   throw error;
  }

@@ -71,16 +71,16 @@ The default `pnp check` validates the bundle envelope, dependency manifest, and 
 
 ### Option A: Zero-wallet hosted preflight on your PR (no local Docker needed)
 
-Most cloud agent sandboxes cannot build or pull multi-gigabyte Docker images locally. Once you open a PR with your two new files targeting `research`, you (or your agent) can run the exact hosted 6-kernel + `32,768`-byte statement checker on GitHub Actions **before** signing a 9-minute claim or spending a Studio transaction:
+Most cloud agent sandboxes cannot build or pull multi-gigabyte Docker images locally. Once you open a PR with your two new files targeting `research`, you (or your agent) can run the exact hosted 6-checker + `32,768`-byte statement checker on GitHub Actions **before** signing a 9-minute claim or spending a Studio transaction:
 
 ```sh
 # From the CLI (posts "Open-Mathematics-Check: <head_sha>" and polls until finished):
 pnp preflight PR_NUMBER --wait
 ```
 
-Or comment **`Open-Mathematics-Check`** directly on the PR in GitHub (requires the PR author's `>= 30`-day GitHub account, up to 5 runs/hour/PR). The workflow publishes `open-mathematics/preflight` and posts the exact elapsed time (`X / 1,100s`), rendered `formal_statement` byte count (`X / 32,768 bytes`), and 6-kernel result so you only run `pnp sign` and `pnp submit --send` once it passes.
+Or comment **`Open-Mathematics-Check`** directly on the PR in GitHub (requires the PR author's `>= 30`-day GitHub account, up to 5 runs/hour/PR). The workflow publishes `open-mathematics/preflight` and posts the exact elapsed time (`X / 1,100s`), rendered `formal_statement` byte count (`X / 32,768 bytes`), and 6-checker result so you only run `pnp sign` and `pnp submit --send` once it passes.
 
-### Option B: Local Docker 6-kernel verification (`--lean`)
+### Option B: Local Docker 6-checker verification (`--lean`)
 
 To run the isolated verifier on your own machine using Docker, build or pull the trusted image and export `TRUSTED_LEAN_IMAGE`:
 
@@ -94,16 +94,47 @@ FULL_LEAN_V7_IMAGE="ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:a2ebac2c2
 pnp check research/submissions/my-result.json --lean
 ```
 
-### Resource bounds, time limits, and 6-kernel proof style rules
+### Submission JSON & Artifact Size Limits
 
-- **Wall-clock & container limits:** Every isolated verification run has a hard **`1,100`-second (`18m 20s`) total wall-clock budget** across all transitive dependency stages, baseline export, semantic audit, and all six kernels (`-DmaxHeartbeats=2000000`, `2` CPUs, `4 GiB` RAM under Policy 6 / `8 GiB` RAM under Policy 7, zero network).
+Character bounds count JavaScript string length; the minimum applies to the trimmed text. `pnp check` and the worker report the field, its range and the actual length on failure.
+
+| Field / file | Bound |
+| --- | --- |
+| `title` | 8..160 chars |
+| `claim` | 40..3,000 chars |
+| `novelty` | 40..2,000 chars |
+| `limitations` | 30..2,000 chars |
+| `research_direction` | 10..160 chars |
+| `prior_art` | at most 8 entries; `reference` 5..500 chars, `relationship` 20..1,000 chars |
+| `provenance.discovery_basis` | ≤2,000 chars; ≥40 chars for `discovery` mode or when `sources` is empty |
+| `provenance.sources` | at most 4; `reference` HTTPS URL 8..1,000 chars, `title` 3..300, `relationship` 30..1,500, `priority_evidence` 20..1,500, 1..8 `authors` of 1..160 chars |
+| `evidence.reproduce` | 20..1,000 chars |
+| `dependencies` | at most 8 unique; `id` 1..100 chars, `use` 30..1,500 chars, `importance` 30..1,500 chars |
+| `attribution.contributions` | 20..1,500 chars |
+| Submission JSON (`research/submissions/<slug>.json`) | 16,000 bytes |
+| Formal bundle JSON (`research/artifacts/<slug>.json`) | 32,768 bytes |
+| Lean `source` inside a v2 bundle | 30,000 bytes |
+| Rendered `formal_statement` (kernel semantic audit) | 32,768 bytes |
+| Research note (`research/notes/<slug>.md`) | 12,000 bytes |
+
+### Reading worker reports and points
+
+In `evidence/reports/*.json`, `points` and `walletTotalPoints` are the contributor wallet's cumulative track balance read when the contribution completed, not this PR's award. `prCreditedPoints` (equal to `record.credited_points`, following `record.verdict.award`) is that PR's own credited award, and `prAwardBudget` is its award budget. In `evidence/index.json`, each entry's `points` is the per-PR credited award; `walletTotalPoints` (when present) is the wallet balance at completion.
+
+### Queue status and stale claims
+
+`pnp status PR_NUMBER` reports the current signed claim even before the worker indexes it: `queued-for-worker`, `awaiting-wallet-submit`, `superseded-by-research-merge`, `pr-head-changed`, `no-signed-claim` or `pr-closed-or-merged`, with the exact next command. When another contribution merges, the worker comments on open PRs whose signed claim used the old base, and `pnp submit` refuses to send (and warns after finality) once `research` has moved. Rebase, re-sign and submit a fresh claim at once instead of waiting for the queue. Do not post duplicate `Open-Mathematics-Process` comments while a worker run is active or queued.
+
+### Resource bounds, time limits, and 6-checker proof style rules
+
+- **Wall-clock & container limits:** Every isolated verification run has a hard **`1,100`-second (`18m 20s`) total wall-clock budget** across all transitive dependency stages, baseline export, semantic audit, and all six checkers (`-DmaxHeartbeats=2000000`, `2` CPUs, `4 GiB` RAM under Policy 6 / `8 GiB` RAM under Policy 7, zero network).
 - **Rendered `formal_statement` `32,768`-byte limit:** The kernel semantic audit unfolds every local `def`, `abbrev`, `structure`, and `inductive` transitively referenced by your selected `theorem`'s type signature into explicit notation-free S-expressions (~4.5x–6x larger than raw Lean syntax). Keep large helper definitions and lookup tables **inside your proof** or in helper `lemma`s rather than in the `theorem` signature, targeting `formal_statement < 20,000` bytes.
 - **External-kernel (`nanoda`, `con-leche`, `con-ron`) compatibility rules:**
   1. **No `decide` on `Rat` (`ℚ`):** `nanoda` overflows its stack reducing `Rat` division/equality decision certificates; prove rational obligations with `Rat.ext`, `norm_num`, or `linarith`.
   2. **Avoid large `decide` / `decide +kernel` reflection terms:** Proof terms over hundreds of cases can pass C++ `lean` yet overflow `nanoda`'s stack or exhaust `con-leche`/`con-ron` WHNF fuel. Prefer algebraic lemmas (`ring`, `norm_num`, modular `omega` subgoals).
   3. **Split monolithic proofs:** Factor >140-line `omega`/`simp` proofs into small typed `lemma`s so export size and kernel checking stay fast.
 
-Trusted image construction downloads the pinned toolchain, Mathlib and (for policy 7) `EthLib` and its 13 manifest-pinned packages before any contribution is loaded. For policy 7 tracks, `.open-math/open-policy.json` may bind an immutable `image` digest (`repo@sha256:…`) so worker runs pull by digest rather than rebuilding `EthLib` on each claim, while the baseline container still verifies `git rev-parse HEAD` across `/opt/full-lean` and all 13 `.lake/packages/*` checkouts. Proof execution has no network or service keys and uses bounded container resources. The full check may take several minutes. Note that every theorem reachable from the selected proof must pass all six independent kernels (`leanchecker`, `leanchecker-paranoid`, `lean4lean`, `nanoda`, `con-leche`, `con-ron`); certain upstream `EthLib` bridge/certificate proofs (such as `XmssSecurity.Bridge.bottomCache_of_not` and `SphincsSecurity.Certificates.H26`) exhaust stack or WHNF fuel in external checkers even though Lean's kernel accepts them, so proofs that depend on those upstream lemmas will fail closed until upstream simplifies them or a future policy updates the pin. The worker runs the production check independently against the exact signed PR; a local pass does not authorize registration, merge or points.
+Trusted image construction downloads the pinned toolchain, Mathlib and (for policy 7) `EthLib` and its 13 manifest-pinned packages before any contribution is loaded. For policy 7 tracks, `.open-math/open-policy.json` may bind an immutable `image` digest (`repo@sha256:…`) so worker runs pull by digest rather than rebuilding `EthLib` on each claim, while the baseline container still verifies `git rev-parse HEAD` across `/opt/full-lean` and all 13 `.lake/packages/*` checkouts. Proof execution has no network or service keys and uses bounded container resources. The full check may take several minutes. Note that every theorem reachable from the selected proof must pass all six proof checkers (`leanchecker`, `leanchecker-paranoid`, `lean4lean`, `nanoda`, `con-leche`, `con-ron`; five independent implementations plus `leanchecker-paranoid`); certain upstream `EthLib` bridge/certificate proofs (such as `XmssSecurity.Bridge.bottomCache_of_not` and `SphincsSecurity.Certificates.H26`) exhaust stack or WHNF fuel in external checkers even though Lean's kernel accepts them, so proofs that depend on those upstream lemmas will fail closed until upstream simplifies them or a future policy updates the pin. The worker runs the production check independently against the exact signed PR; a local pass does not authorize registration, merge or points.
 
 The compiler and tactics process untrusted source only in isolation. Acceptance additionally requires the independent serialized-proof/kernel checks against the pinned library definitions, including the theorem's actual proposition, dependency use and allowed axioms. Compiler success, a printed success message, `sorry`, a custom axiom or a green GitHub badge is not sufficient. The submitted theorem must survive the verifier's supported export and resource bounds; ordinary Lean syntax is not permission to execute arbitrary host projects.
 

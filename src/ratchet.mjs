@@ -157,7 +157,7 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
   if(field==='report')summary.report={};else delete summary.source_excerpt;
   text=canonicalJSON(summary);
  }
- need(Buffer.byteLength(text)<=MAX_RATCHET_SUMMARY,'ratchet summary exceeds 32,768 bytes');
+ need(Buffer.byteLength(text)<=MAX_RATCHET_SUMMARY,`ratchet summary must contain at most 32,768 bytes (0..32,768, got ${Buffer.byteLength(text)})`);
  return text;
 }
 
@@ -170,7 +170,7 @@ export function validateRatchetSummary(text,evidence){
  const r=evidence.ratchet;
  need(exact(r,RATCHET_CLAIM_FIELDS)&&s.ratchet===r.id&&s.checker===r.checker&&s.metric===r.metric&&s.metric_value===r.metric_value&&s.reference_hash===r.reference_hash,'ratchet summary differs from the attested claim');
  need(s.artifact_sha256===evidence.artifact_hash&&s.artifact_path===evidence.artifact_path&&s.statement===evidence.formal_statement,'ratchet summary differs from the attested artifact');
- need(Number.isSafeInteger(s.artifact_bytes)&&s.artifact_bytes>=1&&s.artifact_bytes<=MAX_RATCHET_ARTIFACT,'bounded raw artifact size required');
+ need(Number.isSafeInteger(s.artifact_bytes)&&s.artifact_bytes>=1&&s.artifact_bytes<=MAX_RATCHET_ARTIFACT,`bounded raw artifact size required (1..${MAX_RATCHET_ARTIFACT}, got ${s.artifact_bytes})`);
  need(sha256(Buffer.from(text))===evidence.bundle_hash,'ratchet summary hash differs from bundle_hash');
  need(text===canonicalJSON(s),'canonical ratchet summary required');
  return s;
