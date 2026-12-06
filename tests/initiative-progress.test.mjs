@@ -4,7 +4,7 @@ import {initiativeIds, isSeason0Calibration, SEASON_1_CUTOFF} from '../public/op
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
 import {submissionsPath,submissionsScope,submissionTracks} from '../public/open/problem-directory.mjs';
 
-const [signatures,keccak,ethereum,blueprints]=initiativeIds;
+const [signatures,keccak,ethereum,blueprints,ratchets]=initiativeIds;
 const checkedAt='2026-12-03T19:00:00Z';
 const feed=rows=>({count:String(rows.length),checkedAt,rows});
 const result=(id,author,hour,kind='formal',status='credited')=>({
@@ -15,11 +15,12 @@ const feeds={
   [keccak]:feed([result('first','1',3),result('waiting','3',3,'formal','submitted')]),
   [ethereum]:feed([result('another','3',2)]),
   [blueprints]:feed([]),
+  [ratchets]:feed([]),
   'yang-mills':feed([result('outside','9',4)]),
 };
 const profiles=[{id:'1',login:'the-ape',checkedAt:1},{id:'3',login:'<bad>',checkedAt:1}];
 
-test('latest credited Season 1 results and standings share the four-track scope and preserve ties',()=>{
+test('latest credited Season 1 results and standings share the five-track scope and preserve ties',()=>{
   const board=initiativeProgress(feeds,profiles);
   assert.deepEqual(board.results.map(r=>r.id),['first','new','another','first']);
   assert.equal(board.results[0].track,keccak);
@@ -48,6 +49,7 @@ test('pre-launch Season 0 calibration runs stay archived outside Season 1 standi
     [keccak]:feed([]),
     [ethereum]:feed([]),
     [blueprints]:feed([]),
+    [ratchets]:feed([]),
   };
   const board=initiativeProgress(withSeason0,profiles);
   assert.equal(board.complete,true);
@@ -81,10 +83,10 @@ test('missing history never establishes a ranking or implies all pending work wa
   assert.match(progressMarkup(empty),/first accepted contribution/);
 });
 
-test('initiative submission links open only the four Ethereum tracks and preserve filters and pagination',()=>{
+test('initiative submission links open only the five Ethereum tracks and preserve filters and pagination',()=>{
   const path=submissionsPath('ethereum-pq')+'&status=credited&page=2';
   assert.equal(submissionsScope(path.slice(1)),'ethereum-pq');
   assert.deepEqual(submissionTracks('ethereum-pq'),initiativeIds);
   assert.deepEqual(submissionTracks(keccak),[keccak]);
-  assert.equal(submissionTracks('all').length,6);
+  assert.equal(submissionTracks('all').length,7);
 });

@@ -4,8 +4,8 @@ import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord, readOpenR
 import {buildResearchView} from '../../src/open-research-view.mjs';
 import {siteFile} from './initiative-origin.mjs';
 
-// A track opens once it has a deployment. Until then it is listed as launch pending and stays out of
-// every ledger read, route and submission filter.
+// A track opens once it has a deployment (an entry in wallet-tracks.json). Until then it is listed as
+// launch pending and stays out of every ledger read, route and submission filter.
 const initiativeTracks = allInitiativeTracks.filter(t => Object.hasOwn(deployments, t.id));
 export const pendingInitiativeTracks = allInitiativeTracks.filter(t => !Object.hasOwn(deployments, t.id));
 
@@ -135,12 +135,15 @@ export function activityLabel({count, earned, upstream}) {
 }
 // A native ledger is shown only for a track with a reviewed deployment.
 const openIntake = 'Submissions are open. Lean checks formal proofs, and this track’s GenLayer Studio contract awards research credit after an approved contribution merges.';
+const ratchetIntake = 'Submissions are open. No Lean is required: the pinned equivalence checker proves each EVM bytecode or Keccak circuit equal to its reference and measures the metric, and this track’s ResearchV6 contract moves the frontier and awards research credit after an approved rung merges.';
 
 const tracks = new Map([
   ...initiativeTracks.map(t => [t.id, {
     title:t.name, illustration:'The monkey researcher studying a glowing atom.', art:'post-quantum-signatures',
-    question:t.question, description:t.why, direction:t.tasks[0][1], sourceLabel:'Pinned leanVM@d3228718 reference',
-    source:'https://github.com/leanEthereum/leanVM/blob/d3228718029c792de015f75f469624ba2ac8f080/' + t.source, intake:openIntake,
+    question:t.question, description:t.why, direction:t.tasks[0][1],
+    ...(t.evidenceKind === 'ratchet'
+      ? {sourceLabel:'Pinned reference implementations', source:'https://github.com/' + t.repository + '/tree/main/baselines', intake:ratchetIntake}
+      : {sourceLabel:'Pinned leanVM@d3228718 reference', source:'https://github.com/leanEthereum/leanVM/blob/d3228718029c792de015f75f469624ba2ac8f080/' + t.source, intake:openIntake}),
   }]),
   ['yang-mills', {
     title: 'Yang–Mills existence and mass gap',

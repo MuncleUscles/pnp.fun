@@ -87,7 +87,7 @@ test('public agent discovery lists separate guides and Studio destinations witho
  await buildOpenSite({directory:f.problem,destination:f.output,protocolCheckout:f.protocol},{rendererRoot:f.renderer});
  const load=name=>JSON.parse(fs.readFileSync(path.join(f.output,name)));
  const index=load('agent.json'), previous=load('agents/p-vs-np.json');
- assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','verified-ethereum','yang-mills']);
+ assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','pq-ratchets','verified-ethereum','yang-mills']);
  assert.equal(index.liveContract,undefined);
  const initiativeHtml=fs.readFileSync(path.join(f.output,'ethpq/index.html'),'utf8');
  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('url=https://ethpq.org/'));
@@ -117,15 +117,16 @@ test('public agent discovery lists separate guides and Studio destinations witho
   assert.ok(initiativeHtml.includes('gh pr list -R MuncleUscles/'+id+' --state open --base research'));
  }
  assert.ok(initiativeHtml.includes('Selection rule for balanced coverage'));
- // A launch-pending track builds with no deployment: listed with its guide, never with a ledger or intake.
- assert.deepEqual(index.initiatives[0].pendingTracks.map(track=>[track.id,track.status,track.ledger,track.intake]),[['pq-ratchets','launch-pending',undefined,undefined]]);
- assert.ok(!index.tracks.some(track=>track.id==='pq-ratchets')&&!index.initiatives[0].tracks.includes('pq-ratchets'));
- assert.ok(llmsRoot.includes('## Opening Tracks (Launch Pending, Not Yet Deployed)')&&llmsRoot.includes('pnp ratchet-init TARGET_ID'));
- assert.ok(initiativeHtml.includes('<article id="track-pq-ratchets" class="track-pending">'));
+ // pq-ratchets is deployed: listed with its ledger and intake, no track is launch pending.
+ assert.deepEqual(index.initiatives[0].pendingTracks,[]);
+ { const ratchets=index.tracks.find(track=>track.id==='pq-ratchets'); assert.ok(index.initiatives[0].tracks.includes('pq-ratchets'));
+   assert.deepEqual([ratchets.ledger,ratchets.intake],['0xb8b9102Db3777C43113046E4470e33e5fa358A53','0xA1c823F8c7746b9297a177dbE616C914bc02D721']); }
+ assert.ok(!llmsRoot.includes('## Opening Tracks (Launch Pending, Not Yet Deployed)')&&llmsRoot.includes('## Ratchet Workflow (pq-ratchets, No Lean)')&&llmsRoot.includes('pnp ratchet-init TARGET_ID'));
+ assert.ok(initiativeHtml.includes('<article id="track-pq-ratchets"><p class="eyebrow">')&&!initiativeHtml.includes('class="track-pending"'));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
- assert.equal(new Set(index.tracks.map(track=>track.intake)).size,6);
- assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,6);
+ assert.equal(new Set(index.tracks.map(track=>track.intake)).size,7);
+ assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,7);
  for(const track of index.tracks){
   assert.ok(track.guide.endsWith('/'+track.id+'/blob/main/AGENTS.md'));
   assert.ok(track.instructions.endsWith('/'+track.id+'/main/AGENTS.md'));

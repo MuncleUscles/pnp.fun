@@ -307,7 +307,7 @@ $('agent-track').addEventListener('change', event => {
  selectAgentTrack(id);
  if (location.hash.startsWith('#/agent')) location.hash = id ? '/agent/' + id : '/agent';
 });
-// ethpq.org's links land here. A route about one of its tracks, or about all four, wears its look:
+// ethpq.org's links land here. A route about one of its tracks, or about all five, wears its look:
 // decided from the route alone, so a reload or a shared link looks the same. Returns the track or scope.
 function initiativeRoute(path){
  const [name,query]=path.split('?'),[,section,id]=name.split('/'),track=new URLSearchParams(query).get('track');
@@ -353,13 +353,13 @@ function applySiteTheme(initiative){
   node.dataset.pnpHref??=node.getAttribute('href');
   node.setAttribute('href',initiative?node.dataset.ethpqHref:node.dataset.pnpHref);
  }
- // Under the ethpq look the track pickers offer the initiative and its four tracks only.
+ // Under the ethpq look the track pickers offer the initiative and its five tracks only.
  for(const id of ['filter-track','ranking-track'])for(const option of $(id).options){
-  if(option.value===initiativeScope)option.text=initiative?'All four tracks':'Ethereum post-quantum initiative';
+  if(option.value===initiativeScope)option.text=initiative?'All five tracks':'Ethereum post-quantum initiative';
   else option.hidden=option.disabled=Boolean(initiative)&&!initiativeIds.includes(option.value);
  }
  for(const option of $('agent-track').options){
-  if(option.value===initiativeScope)option.text=initiative?'Any of the four tracks':'Ethereum post-quantum (any of the four tracks)';
+  if(option.value===initiativeScope)option.text=initiative?'Any of the five tracks':'Ethereum post-quantum (any of the five tracks)';
   else option.hidden=option.disabled=Boolean(initiative)&&!initiativeIds.includes(option.value);
  }
  for(const [option,plain,pq] of [[0,'Season 1 (current)','Current'],[1,'Season 0 archive (pre-launch)','Season 0 archive'],[2,'All seasons','Both']])$('filter-season').options[option].text=initiative?pq:plain;
@@ -413,7 +413,7 @@ function route(){
    el('span', 'Calibration runs from before 3 Dec 2026, 18:00 UTC. They stay on chain and earn no standing. '),
    link('Back to current submissions', '#/contributions?track=' + (pqScoped ? scope : 'ethereum-pq'), 'text-link')
   );
- } else if (scope === initiativeScope) intro.textContent = 'Every result sent to the four tracks, with its decision and credit.';
+ } else if (scope === initiativeScope) intro.textContent = 'Every result sent to the five tracks, with its decision and credit.';
  else if (scopedFeed) intro.replaceChildren(link('Back to the research question', '#/problems/' + scope));
  else intro.textContent = 'Follow submissions, decisions and earned credit across the research tracks.';
  if (lastAgentRoute !== path && (agentRoute || name === '/')) {

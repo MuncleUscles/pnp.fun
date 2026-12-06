@@ -15,20 +15,24 @@ import {openProblems} from '../public/open/research-figures.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
 const ids = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24'];
-const pending = tracks.find(t => t.id === 'pq-ratchets');
+const live = tracks.find(t => t.id === 'pq-ratchets');
+const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0xA1c823F8c7746b9297a177dbE616C914bc02D721';
+const POLICY = '7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880';
 
-test('pq-ratchets is listed as launch pending with its five targets and no deployment', () => {
-  assert.equal(pending.status, 'launch-pending');
-  assert.equal(pending.repository, 'MuncleUscles/pq-ratchets');
-  assert.equal(pending.checker, 'equivalence-ratchet-v1');
-  assert.deepEqual(pending.ratchets.map(r => r.id), ids);
-  for (const r of pending.ratchets) assert.ok(!Object.hasOwn(r, 'hardBound') && !/[0-9a-f]{64}/.test(JSON.stringify(r)), r.id);
-  assert.equal(Object.hasOwn(deployments, 'pq-ratchets'), false);
+test('pq-ratchets is live with its five pinned targets and its ResearchV6 deployment', () => {
+  assert.equal(Object.hasOwn(live, 'status'), false);
+  assert.equal(live.repository, 'MuncleUscles/pq-ratchets');
+  assert.equal(live.checker, 'equivalence-ratchet-v1');
+  assert.deepEqual(live.ratchets.map(r => r.id), ids);
+  for (const r of live.ratchets) assert.ok(!Object.hasOwn(r, 'hardBound') && !/[0-9a-f]{64}/.test(JSON.stringify(r)) && !r.baseline.startsWith('~'), r.id);
+  assert.doesNotMatch(JSON.stringify(live), /[Ll]aunch pending|not yet deployed/);
+  assert.deepEqual(deployments['pq-ratchets'], {ledger: LEDGER, intake: INTAKE, policy: POLICY, origin: 'https://pnp.fun'});
   const listed = goals.tracks.find(t => t.id === 'pq-ratchets');
-  assert.equal(listed.status, 'launch-pending');
+  assert.equal(Object.hasOwn(listed, 'status'), false);
   assert.deepEqual(listed.goals.map(g => g.id), ids);
-  assert.ok(listed.goals.every(g => g.state === 'open' && !Object.hasOwn(g, 'pr')));
-  assert.equal(pending.ratchets.find(r => r.id === 'keccak24').minStep, '64 AND gates');
+  assert.ok(listed.goals.every(g => g.state === 'open' && !Object.hasOwn(g, 'pr') && !/Launch pending/.test(g.plain)));
+  assert.equal(live.ratchets.find(r => r.id === 'keccak24').minStep, '64 AND gates');
+  assert.equal(live.ratchets.find(r => r.id === 'mldsa-ntt64-norm-evm').baseline, '231,892 gas');
 });
 
 test('post-quantum-signatures lists the hardware-wallet signing envelope as an open, unfunded goal', () => {
@@ -42,55 +46,58 @@ test('post-quantum-signatures lists the hardware-wallet signing envelope as an o
   assert.ok(openProblems(bounties).some(c => c.tracks.includes('post-quantum-signatures') && c.problems.some(p => p.id === pool.id)));
 });
 
-test('a pending track stays out of every ledger read, route, filter and agent assignment', () => {
-  assert.ok(!initiativeIds.includes('pq-ratchets'));
-  assert.ok(!Object.hasOwn(trackNames, 'pq-ratchets'));
-  assert.ok(!submissionTracks(initiativeScope).includes('pq-ratchets'));
-  assert.ok(!agentTracks.some(t => t.id === 'pq-ratchets'));
-  assert.deepEqual(pendingInitiativeTracks.map(t => t.id), ['pq-ratchets']);
-  const [agent] = pendingAgentTracks;
-  assert.equal(agent.status, 'launch-pending');
+test('the live track joins every ledger read, route, filter and agent assignment', () => {
+  assert.ok(initiativeIds.includes('pq-ratchets'));
+  assert.equal(trackNames['pq-ratchets'], live.name);
+  assert.ok(submissionTracks(initiativeScope).includes('pq-ratchets'));
+  const agent = agentTracks.find(t => t.id === 'pq-ratchets');
   assert.equal(agent.guide, 'https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md');
-  assert.equal(agent.ledger, undefined);
-  assert.equal(agent.intake, undefined);
-  assert.equal(agent.workflow, ratchetWorkflow);
+  assert.equal(agent.ledger, LEDGER);
+  assert.equal(agent.intake, INTAKE);
+  assert.deepEqual(pendingInitiativeTracks, []);
+  assert.deepEqual(pendingAgentTracks, []);
   for (const step of ['pnp ratchet-init TARGET_ID PUBLIC_WALLET', 'pnp check research/submissions/', '--local-dev', 'pnp preflight PR_NUMBER --wait', 'pnp submit COMMENT_ID --send', 'worst-case'])
     assert.ok(ratchetWorkflow.includes(step), step);
-  // The live-track prompt is unchanged until the track deploys: no pending track, every live brief link kept.
+  // The initiative prompt lists all five live tracks, with the no-Lean ratchet option.
   const prompt = initiativeAgentPrompt();
-  assert.doesNotMatch(prompt, /pq-ratchets|Circuit Ratchets/);
-  assert.equal((prompt.match(/ · Brief: https:\/\/raw\.githubusercontent\.com\//g) || []).length, 4);
+  assert.match(prompt, /5\. Post-Quantum EVM & Circuit Ratchets \(No Lean Required\) — https:\/\/raw\.githubusercontent\.com\/MuncleUscles\/pq-ratchets\/main\/AGENTS\.md/);
+  assert.match(prompt, /Inspect all five tracks/);
+  assert.match(prompt, /pnp ratchet-init TARGET_ID PUBLIC_WALLET/);
+  for (const t of agentTracks.filter(t => initiativeIds.includes(t.id))) assert.ok(prompt.includes('gh pr list -R ' + t.repository + ' --state open --base research'), t.id);
 });
 
-test('the changelog announces the track as opening, not live', () => {
-  const entry = updates.entries.find(e => e.date === '2026-12-06' && e.tracks.includes('pq-ratchets'));
-  assert.ok(entry);
+test('the newest changelog entry announces the launch with the deployed addresses', () => {
+  const entry = updates.entries[0];
   assert.deepEqual(Object.keys(entry), ['date', 'title', 'summary', 'tracks', 'url']);
-  assert.match(entry.summary, /Launch pending, not yet deployed/);
-  assert.match(entry.url, /^https:\/\//);
-  assert.doesNotMatch(entry.title + entry.summary, /\b(is|now) (live|open)\b/i);
+  assert.deepEqual(entry.tracks, ['pq-ratchets']);
+  assert.match(entry.summary, /is open for submissions/);
+  for (const value of [LEDGER, INTAKE, POLICY, 'pnp preflight PR_NUMBER --wait']) assert.ok(entry.summary.includes(value), value);
+  assert.equal(entry.url, 'https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md');
 });
 
-test('bounties.json lists the launch targets as pending and no longer advertises the demoted fixtures', () => {
+test('bounties.json lists the live ratchet targets without a bounty allocation and no longer advertises the demoted fixtures', () => {
   const text = JSON.stringify(bounties);
   for (const fixture of ['koalabear-ext5-mul-evm', 'pq-tweakable-hash-chain-evm']) assert.ok(!text.includes(fixture), fixture);
-  assert.equal(bounties.launchPending.status, 'launch-pending');
-  assert.deepEqual(bounties.launchPending.targets.map(t => t.id), ids);
-  assert.deepEqual(bounties.launchPending.targets.map(t => t.baseline), pending.ratchets.map(r => r.baseline));
-  assert.ok(openProblems(bounties).every(c => !c.tracks.includes('pq-ratchets')), 'nothing pending is on the open board');
+  assert.equal(Object.hasOwn(bounties, 'launchPending'), false);
+  assert.equal(bounties.ratchets.status, 'live');
+  assert.equal(bounties.ratchets.ledger, LEDGER);
+  assert.equal(bounties.ratchets.intake, INTAKE);
+  assert.deepEqual(bounties.ratchets.targets.map(t => t.id), ids);
+  assert.deepEqual(bounties.ratchets.targets.map(t => t.baseline), live.ratchets.map(r => r.baseline));
+  assert.ok(openProblems(bounties).every(c => !c.tracks.includes('pq-ratchets')), 'no USD bounty is attached to the ratchets');
 });
 
-test('ethpq.org shows the pending track as a card without a problem page or agent link', () => {
+test('ethpq.org shows the live track with its problem page, agent link and assignment option', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-pending-'));
   publishInitiativePages(out, 'abc123');
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   fs.rmSync(out, {recursive:true, force:true});
-  assert.ok(html.includes('<article id="track-pq-ratchets" class="track-pending">'));
-  assert.ok(html.includes('<strong>Launch pending.</strong>'));
-  for (const id of ids) assert.ok(html.includes('<code>' + id + '</code>'), id);
-  assert.ok(!html.includes('#/problems/pq-ratchets') && !html.includes('#/agent/pq-ratchets'));
-  assert.ok(html.includes('<option value="pq-evm-blueprints">') && !html.includes('<option value="pq-ratchets">'));
+  assert.ok(html.includes('<article id="track-pq-ratchets"><p class="eyebrow">'));
+  assert.ok(!html.includes('class="track-pending"') && !html.includes('Launch pending'));
+  assert.ok(html.includes('/#/problems/pq-ratchets') && html.includes('/#/agent/pq-ratchets'));
+  assert.ok(html.includes('<option value="pq-evm-blueprints">') && html.includes('<option value="pq-ratchets">'));
+  assert.ok(html.includes(LEDGER) && html.includes(POLICY));
   const index = fs.readFileSync(new URL('../public/open/index.html', import.meta.url), 'utf8');
-  assert.ok(index.includes('<p class="track-activity">Launch pending · 0 records</p>'));
-  assert.ok(!index.includes('data-activity="pq-ratchets"'));
+  assert.ok(index.includes('<p class="track-activity" data-activity="pq-ratchets">Reading ledger…</p>'));
+  assert.ok(index.includes('href="#/problems/pq-ratchets"') && !index.includes('Launch pending'));
 });

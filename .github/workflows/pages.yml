@@ -67,6 +67,13 @@ jobs:
           ref: main
           path: track-configs/pq-evm-blueprints
           persist-credentials: false
+      - name: Read the Post-Quantum EVM & Circuit Ratchets configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pq-ratchets
+          ref: main
+          path: track-configs/pq-ratchets
+          persist-credentials: false
       - name: Resolve the verifier selected by the trusted problem configuration
         id: verifier
         working-directory: problem

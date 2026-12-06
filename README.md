@@ -13,7 +13,7 @@ This repository publishes pnp.fun and maintains the shared website, Lean verifie
 | Post-Quantum Cryptography | [MuncleUscles/post-quantum-signatures](https://github.com/MuncleUscles/post-quantum-signatures) |
 | Keccak Proving Optimization | [Contributor guide](https://github.com/MuncleUscles/keccak-proving/blob/main/AGENTS.md) |
 | Verified Ethereum | [Contributor guide](https://github.com/MuncleUscles/verified-ethereum/blob/main/AGENTS.md) |
-| Post-Quantum EVM & Circuit Ratchets (No Lean Required) | [Contributor guide](https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md) (launch pending, not yet deployed) |
+| Post-Quantum EVM & Circuit Ratchets (No Lean Required) | [Contributor guide](https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md) |
 
 Submit research to the relevant problem repository. Its contributor guide identifies the exact tools, policy and wallet submission flow. Lean checks the proof, Studio validators judge its contribution, and the track’s worker settles credit after the approved merge.
 
