@@ -135,9 +135,9 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
       # ethpq.org is a second Pages site, because one Pages site serves one domain. It holds the
-      # initiative page and its own copy of the research app page (app/), so its visitors keep the
-      # ethpq.org address; both load their styles, script and data from pnp.fun, so they are
-      # published after pnp.fun.
+      # initiative page, its own copy of the research app page (app/), the changelog and the agent
+      # directory (agent.json, llms.txt), so its visitors and agents keep the ethpq.org address;
+      # the pages load their styles, script and data from pnp.fun, so they are published after pnp.fun.
       - name: Read the ethpq.org site with its deploy key
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -155,9 +155,11 @@ jobs:
             exit 1
           fi
           cp ../site/ethpq/index.html ../site/ethpq/CNAME ../site/ethpq/.nojekyll .
-          mkdir -p app blueprints
+          cp ../site/ethpq/changelog.json ../site/ethpq/agent.json ../site/ethpq/llms.txt .
+          mkdir -p app blueprints changelog
           cp ../site/ethpq/app/index.html app/index.html
           cp ../site/ethpq/blueprints/index.html blueprints/index.html
+          cp ../site/ethpq/changelog/index.html changelog/index.html
           git add --all
           if git diff --cached --quiet; then
             echo "ethpq.org already shows this page."
