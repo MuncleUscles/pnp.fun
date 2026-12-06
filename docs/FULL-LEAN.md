@@ -1,6 +1,6 @@
 # Ordinary Lean, Mathlib and EthLib submissions
 
-The full-Lean policy (versions 6 and 7) accepts ordinary Lean source in a version-2 JSON bundle. Its trusted environment is Lean **4.36.0** and Mathlib commit **`fc4f59e577feb1a4956671bc04ac18aaaf8cd842`**. Policy version 7 additionally pins **`ethereum/EthLib`** (`212d502f4cdecf59985e427a7c31e5a623be5416`) as a single Lake workspace along with its exact 13-package `lake-manifest.json` closure, exposing **`EthLib`** (`212d502f4cdecf59985e427a7c31e5a623be5416`), **`Verified-zkEVM/VCVio`** (`de1c84d6a948a3f7f6b379d94dd4358904188b34`), **`lean-crypto-foundations/QuantumFoundations`** (`5ecbeec205ce3e9e4a5b7cb900c181884856ba19`), and **`Verified-zkEVM/PolyFun`** (`7f64d8b21a0e52d5f84b1a9477e9e65e44edf429`).
+The full-Lean policy (versions 6 and 7) accepts ordinary Lean source in a version-2 JSON bundle. Its trusted environment is Lean **4.36.0** and Mathlib commit **`fc4f59e577feb1a4956671bc04ac18aaaf8cd842`**. Policy version 7 additionally pins **`ethereum/EthLib`** (`212d502f4cdecf59985e427a7c31e5a623be5416`) as a single Lake workspace along with its exact 13-package `lake-manifest.json` closure, exposing **`EthLib`** (`212d502f4cdecf59985e427a7c31e5a623be5416`), **`Verified-zkEVM/VCVio`** (`de1c84d6a948a3f7f6b379d94dd4358904188b34`), **`lean-crypto-foundations/QuantumFoundations`** (`5ecbeec205ce3e9e4a5b7cb900c181884856ba19`), and **`Verified-zkEVM/PolyFun`** (`7f64d8b21a0e52d5f84b1a9477e9e65e44edf429`). The v7 image compiles EthLib's full `Proofs` library (all eight `EthLib.*.Proofs` roots: `EthLib.Execution.Proofs`, `EthLib.Consensus.Proofs`, `EthLib.Cryptography.Proofs`, `EthLib.Serialization.Proofs`, `EthLib.Networking.Proofs`, `EthLib.Base.Proofs`, `EthLib.Engine.Proofs` and `EthLib.Proofs`; 2,127 modules), so those modules can be imported directly.
 
 > **Scope note (`leanVM` and `CompPoly` excluded under Policy v7):** `leanEthereum/leanVM` (including its `Statement` and `CompPoly` packages) is **not** part of the Policy v7 workspace because `leanVM@daa95928` pins incompatible `VCVio` and `PolyFun` revisions relative to `ethereum/EthLib@212d502f`. Policy v7 contributions can state and prove theorems directly over `EthLib.*` (including `EthLib`'s `leanXMSS`, `leanSPHINCS`, `SufCma`, and `HashSig` formalizations), `VCVio.*`, `QuantumFoundations.*`, `PolyFun.*`, and `Mathlib.*`, but cannot import `Statement.*` or `CompPoly.*` from `leanVM`.
 
@@ -90,7 +90,7 @@ To run the isolated verifier on your own machine using Docker, build or pull the
 # Policy 6 tracks:
 bash "$OPEN_MATH_VERIFIER_DIR/github/build-full-lean.sh"
 # Policy 7 tracks (pulls the pinned immutable GHCR image in ~2 min when FULL_LEAN_V7_IMAGE is set):
-FULL_LEAN_V7_IMAGE="ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:a2ebac2c2d0f18f17a467494393bc8bcd7dfb9bec73efdc86ffe586a64ecb282" \
+FULL_LEAN_V7_IMAGE="ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:feaf5a3f5b15b1828c6f096632a4b1bc97c04e12048f99a5459d85b3af2b6a10" \
   bash "$OPEN_MATH_VERIFIER_DIR/github/build-full-lean-v7.sh"
 # Export the exact TRUSTED_LEAN_IMAGE=... line printed by the script, then:
 pnp check research/submissions/my-result.json --lean
