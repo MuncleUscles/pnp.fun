@@ -24,6 +24,20 @@ export const positiveId=value=>Number.isSafeInteger(value)&&value>0;
 // a marker into a PR comment, and the worker cannot (and must not) edit a user's comment.
 export const botComment=c=>typeof c?.body==='string'&&c?.user?.type==='Bot';
 const oldest=(a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||a.id-b.id;
+export const MAX_OPEN_PR_PAGES=5,MAX_COMMENT_PAGES=3;
+const PAGE_SIZE=100;
+// Bounded REST pagination: keeps fetching while GitHub returns full pages.
+// Returns null when any page is malformed so callers keep their own fail-closed policy.
+export async function requestPages(github,url,maxPages){
+ const items=[];
+ for(let page=1;page<=maxPages;page++){
+  const batch=await github.request(`${url}${url.includes('?')?'&':'?'}per_page=${PAGE_SIZE}&page=${page}`);
+  if(!Array.isArray(batch))return null;
+  items.push(...batch);
+  if(batch.length<PAGE_SIZE)break;
+ }
+ return items;
+}
 
 export function openIndexScope(entry,deployment){
  return entry?.repository===deployment.repository&&entry.chainId===deployment.chainId&&
@@ -343,15 +357,26 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  // should not consume every sweep while new contributor requests are ready.
  const active=await firstResumable(resumable.filter(entry=>entry.status!=='credited'));
  if(active)return active;
- const prs=await github.request(`/pulls?state=open&base=${encodeURIComponent(d.branch)}&sort=created&direction=asc&per_page=100&page=1`);
- if(!Array.isArray(prs))throw Error('Malformed PR queue');
- for(const item of prs.slice(0,100).sort(oldest)){
-  const pr=await github.pr(item.number);
-  // PRs signed on an ancestor of the live branch are scanned too (FIFO); candidate() checks ancestry and paths.
-  if(pr.state!=='open'||pr.draft===true||pr.mergeable===false||pr.base?.ref!==d.branch)continue;
-  const comments=await github.request(`/issues/${pr.number}/comments?per_page=100&page=1`);
-  if(!Array.isArray(comments))throw Error('Malformed comment queue');
-  for(const comment of comments.slice(0,100).sort(oldest)){
+ const prs=await requestPages(github,`/pulls?state=open&base=${encodeURIComponent(d.branch)}&sort=created&direction=asc`,MAX_OPEN_PR_PAGES);
+ if(!prs)throw Error('Malformed PR queue');
+ for(const item of prs.sort(oldest)){
+  // The list summary carries state/draft/base; only mergeable needs the full PR read,
+  // which is deferred until a comment could actually be selected.
+  if(item.state!=='open'||item.draft===true||item.base?.ref!==d.branch)continue;
+  const comments=await requestPages(github,`/issues/${item.number}/comments`,MAX_COMMENT_PAGES);
+  if(!comments)throw Error('Malformed comment queue');
+  let pr=null;
+  for(const comment of comments.sort(oldest)){
+   // Exact pre-filters of candidate(): unparseable claims and terminal/credited index
+   // entries can never be selected. No head-SHA pre-filter: a saved report stays
+   // eligible on a moved head (eligibleOpenClaim recovery path).
+   if(typeof comment?.body!=='string'||!comment.body.startsWith('Open-Mathematics-Claim: '))continue;
+   let parsed;
+   try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{continue;}
+   if(entries.some(e=>e.id===parsed.id&&(terminalEntry(e)||(e.status==='credited'&&e.needsResume!==true))))continue;
+   pr??=await github.pr(item.number);
+   // PRs signed on an ancestor of the live branch are scanned too (FIFO); candidate() checks ancestry and paths.
+   if(pr.state!=='open'||pr.draft===true||pr.mergeable===false||pr.base?.ref!==d.branch)break;
    const selected=await candidate(comment,pr);
    if(selected)return selected;
   }

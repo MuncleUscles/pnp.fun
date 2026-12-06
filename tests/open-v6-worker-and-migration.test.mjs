@@ -359,7 +359,7 @@ test('ResearchV6 completion reports points clarity (auto-settled reserve: credit
  // The notifier ran: it listed open PRs and read the stale sibling's comments (not the merged PR's).
  const notifier=[];const tracing={...github,request:async(url,opts)=>{notifier.push(url);return github.request(url,opts);}};
  await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{},github:tracing,problem,readEvidence:async()=>null});
- assert.deepEqual(notifier,['/pulls?state=open&base=research&per_page=30','/issues/9/comments?per_page=100']);
+ assert.deepEqual(notifier,['/pulls?state=open&base=research&per_page=100&page=1','/issues/9/comments?per_page=100']);
  // A notifier failure never fails the completed merge.
  const broken={request:async()=>{throw Error('GitHub 502');}};
  await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{},github:broken,problem,readEvidence:async()=>null});
