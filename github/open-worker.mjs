@@ -14,7 +14,7 @@ import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
-import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR} from './open-select.mjs';
+import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR} from './open-select.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
@@ -551,7 +551,7 @@ export async function syncOpenTrackingComment({github,prNumber,commentId,body,st
  if(state.trackingCommentId===null){
   const comments=await github.request(`/issues/${prNumber}/comments?per_page=100`);
   if(Array.isArray(comments)){
-   const existing=comments.find(c=>c?.id!==commentId&&typeof c?.body==='string'&&c.body.includes(marker));
+   const existing=comments.find(c=>c?.id!==commentId&&botComment(c)&&c.body.includes(marker));
    if(existing?.id)state.trackingCommentId=existing.id;
   }
  }
@@ -596,7 +596,7 @@ export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,
    for(const c of claims){try{parsed=await readOpenClaimComment({comment:c,problem,commentId:c.id});comment=c;break;}catch{}}
    if(!parsed||parsed.claim.base===headSha)continue;
    const marker=`<!-- open-mathematics-claim-hint:${comment.id} -->`,trackerMarker=`<!-- open-mathematics-status:${comment.id} -->`;
-   if(comments.some(c=>typeof c?.body==='string'&&(c.body.includes(marker)||c.body.includes(trackerMarker))))continue;
+   if(comments.some(c=>botComment(c)&&(c.body.includes(marker)||c.body.includes(trackerMarker))))continue;
    if(await readEvidence('reports/'+parsed.id+'.json'))continue;
    const body=`${marker}
 ### Claim Not Queued — Canonical \`${d.branch}\` Branch Advanced

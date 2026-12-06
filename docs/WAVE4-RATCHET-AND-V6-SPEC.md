@@ -1,6 +1,6 @@
 # Wave 4 spec: `ResearchV6` and native quantitative ratchets
 
-Status: Phase B. The contract (`contracts/research_v6.py`), direct-VM tests (`tests/direct/test_research_v6.py`), the two checker backends (`ratchet/`, §9), the verifier CLI (`scripts/verify_ratchet.py`) and the pinned checker image (`github/RatchetV1.Dockerfile`) are implemented. Nothing is deployed. `contracts/research_v5.py` and the live v5 ledgers do not change. The worker, agent helper and dashboard have not been updated for the v6 ABI yet.
+Status: Phase D. The contract (`contracts/research_v6.py`), direct-VM tests (`tests/direct/test_research_v6.py`), the two checker backends (`ratchet/`, §9), the verifier CLI (`scripts/verify_ratchet.py`), the pinned checker image (`github/RatchetV1.Dockerfile`), the v6 worker/verifier/agent paths (§8), ratchet preflight and Policy v8 workflow rendering (§12) are implemented, and an independent adversarial red-team audit has been run and addressed (§13). Nothing is deployed. `contracts/research_v5.py` and the live v5 ledgers do not change. The dashboard has not been updated for the v6 ABI yet.
 
 Background: [RESEARCH-V6-STORAGE-DESIGN.md](RESEARCH-V6-STORAGE-DESIGN.md), which this spec implements as Option B.
 
@@ -262,7 +262,9 @@ Because of steps 5 and 7, each page is fully determined by the finalized v5 stat
 | `review_attribution` | `+ evidence_json` |
 | `finalize` | returns `{id, status[, reason]}` |
 | `confirm_merge` | accepts provisional-past-deadline, returns a status dict, supersedes cleanly |
-| new | `release_unadjudicated`, `import_page`, `get_migration`, `get_prior_card`, `get_ratchet`, `list_ratchets`, `get_ratchet_history`, `upgrade_code`, `rotate_upgrader`, `freeze_upgrades`, `get_upgrade_state` |
+| new | `release_unadjudicated`, `import_page`, `get_migration`, `get_prior_card`, `get_ratchet`, `list_ratchets`, `get_ratchet_history`, `upgrade_code`, `rotate_upgrader`, `freeze_upgrades`, `get_upgrade_state`, `list_contribution_summaries` (§12.1), `expire_challenge`, `expire_impact_challenge` (§12.2) |
+| `challenge`, `challenge_impact` | each challenge entry also stores `at` (block time), used only by the challenge-review timeout |
+| `request_author_claim` | v5's global 512-claim cap is replaced by at most 32 open (unsettled, unexpired) claims per external author (§12.3); `get_federation_state().limits.author_claims_live_per_subject` |
 | `get` | compact record + `evidence_digest` + `prior_card` when credited |
 | `get_provenance` | `declared` is `{mode, references}`. The full declaration is in the witness |
 
@@ -340,3 +342,57 @@ Tests (direct VM): a v6.1 build that adds a view and an `extra_state` writer is 
 - `GENVM_VERSION=v0.2.16 genvm-lint check contracts/research_v6.py`: passed with no errors or warnings (57 methods: 31 view, 26 write).
 - `pytest tests/direct -q`: 410 passed, 3 skipped (344 existing + 66 new v6 tests).
 - `npm test`: 640/640 pass with the shared `node_modules`. No JS changes in Phase A.
+
+## 12. Phase D: contributor fixes on v6, single-RPC listing, challenge timeouts
+
+`origin/main` through `#132` (contributor papercuts, `pq-evm-blueprints#108`) is merged. Its five fixes apply to protocol 6 and Policy v8:
+
+- **Stale-claim notices.** The v6 3-transaction path now ends in the same `completeOpenContribution` step as v5, so after `confirm_merge` the worker notifies sibling PRs whose signed claim used the old base. The notifier is best effort and never fails a completed merge.
+- **Points clarity.** v6 reports carry `walletTotalPoints`, `prCreditedPoints` and `prAwardBudget`. When `confirm_merge` auto-settles a zero-dependency reserve, `credited_points = initial_paid + returned = award_budget`, so `prCreditedPoints == prAwardBudget`.
+- **Exact length errors.** Ratchet artifact (3..50,331,648 bytes), summary (3..32,768 bytes) and ratchet id (1..64 chars) errors report `(min..max, got N)`. `docs/FULL-LEAN.md` lists the `ratchet` limits next to the `formal` ones.
+- **Ratchet preflight.** On Policy v8, `openBuildPlan` returns `{needs_lean, needs_ratchet}`. Ratchet PRs pull only the ratchet image, formal PRs only Lean, notes neither; on any doubt both are built. v5–v7 keep the exact `{needs_lean}` shape. `github/build-ratchet-v1.sh` pulls the sha256-pinned `RATCHET_V1_IMAGE` or builds `github/RatchetV1.Dockerfile` and exports `TRUSTED_RATCHET_IMAGE`; `.github/workflows/publish-ratchet-v1.yml` publishes `ghcr.io/muncleuscles/open-math-ratchet-v1`. The image holds tools only: `ratchet/` is mounted read-only from the protocol commit, so checker code changes need no rebuild unless a pin changes. `open-preflight.mjs` reads ratchet artifacts up to 48 MiB, requires the native `get_ratchet` config to equal the reviewed policy entry, runs the pinned checker on the exact prepared bytes (`runIsolatedRatchet`, shared with the worker) and reports the metric against the live best under the same `8/h` completed-check-run quota. `scripts/render-open-workflows.mjs` adds a ratchet image step to `research.yml` and renders `preflight.yml` from the protocol pin **only** for Policy v8; v5/v6/v7 output is byte-for-byte unchanged (tested).
+- **Paced listing.** See §12.1.
+
+### 12.1 `list_contribution_summaries(offset, limit) -> dict`
+
+View; `0 <= offset`, `1 <= limit <= 64`, strict ints. Returns `{total, offset, limit, next_offset, items}`. Each item is `{id, record, inheritance}`, where `record` is exactly `get(id)` (compact header, `evidence_digest`, and `prior_card` when credited) and `inheritance` is exactly `get_inheritance(id)`. A full 45-record page of migrated records is under 4 KB per record in direct tests. On protocol 6, `pnp list` makes exactly one RPC per page instead of `1 + 2N` reads. Titles are not stored on chain (`title: null`); `claim` and `formal_statement` are 600-character prior-card excerpts.
+
+Migrated v5 records keep their original `contract` and `policy`. Clients validate them against the deployment's `pagedPredecessor` (v6 inheritance shape `{inherited, predecessor, page, original_record_hash, original_impact_hash, record_hash}`). `record_hash` is `migration_digest` of the **stored** record, so clients strip the view-only `evidence_digest` and `prior_card` before hashing (`openStoredRecord`). Before Phase D, `pnp list`/`show` and v6 dependency resolution rejected every migrated record as a foreign contract.
+
+### 12.2 Challenge-review timeout
+
+`CHALLENGE_REVIEW_TIMEOUT = 7 days`. Anyone can challenge, and a challenge's text reaches the jury, so an injected or otherwise unreviewable challenge could previously leave an accepted record `challenged` until the executor gave up with `release_unmerged`. That expired the work and left its content fence pending forever. The same applied to impact challenges, which also stranded the 20% reserve.
+
+- `expire_challenge(key, expected_round)`: executor only, not inherited records, status `challenged`, `begin_adjudication(expected_round)` persisted and the round not finished, `now >= challenges[-1].at + timeout`. It closes the round exactly like an unupheld challenge: verdict and bands unchanged, `_remember_merit` resolves the pending content fence, a `{challenge_upheld: false, timed_out: true}` review is appended, status returns to `provisional` with a fresh window.
+- `expire_impact_challenge(downstream, expected_round)`: executor only, after migration, status `challenged`, same timeout. Allocations stay, status returns to `provisional` with a fresh window, so `settle_impact` can release the reserve.
+
+Executor retries remain available until the timeout. A legitimate challenge that never obtains a valid review is dismissed after the timeout; the challenger can appeal through native consensus during each review.
+
+### 12.3 Author-claim capacity
+
+`request_author_claim` keeps an `extra_state["author-claims-live:" + subject]` index (no storage-layout change) and refuses a new claim only while the author already has 32 open (unsettled and unexpired) claims. Junk claims expire within 24 hours, so capacity returns without an upgrade. Residual: an attacker paying for 32 transactions a day can keep one author's queue full; there is no permanent lockout.
+
+## 13. Independent adversarial red-team audit (Phase D)
+
+A fresh-context subagent was told to break, desynchronize or reward-hack `contracts/research_v6.py`, `ratchet/`, and the JS worker/verifier/preflight/migration paths, with PoCs outside the repository. Results and dispositions:
+
+| ID | Severity | Finding | Disposition |
+| --- | --- | --- | --- |
+| F1 | High | v6 could not read or depend on migrated v5 records (`predecessor` is forbidden on v6; inheritance hashed the decorated `get()` view) | Fixed: paged-predecessor inheritance branch plus `openStoredRecord` (§12.1). Tests: `tests/wave4-phase-d.test.mjs`, direct `test_list_contribution_summaries_covers_migrated_records_with_exact_inheritance` |
+| F2 | Medium | Any wallet could fill the global 512 author-claim cap with junk nonces, permanently | Fixed (§12.3). Test: `test_redteam_author_claims_cannot_be_exhausted_by_junk_nonces` |
+| F3 | Medium | A challenged impact review had no exit; the reserve stayed in `total_reserved_points` | Fixed: `expire_impact_challenge` (§12.2). Test: `test_redteam_unreviewable_impact_challenge_times_out_and_reserve_settles` |
+| F4 | Medium | An injected challenge could force an accepted record to expire, with a permanently pending fence | Fixed: `expire_challenge` (§12.2). Test: `test_redteam_injected_challenge_cannot_strand_an_accepted_record` |
+| F5 | Low/Med | A failed round-0 `adjudicate` reverts all state, so on chain it is indistinguishable from "never sent"; `release_unadjudicated` could then free the fence for a re-roll | Trusted-executor invariant; a reverted transaction cannot leave on-chain state. The worker journals each `adjudicate` intent before broadcast and keeps failed receipts, and `openReleaseMethod` sends `release_unmerged` once any `adjudicate-r*`/`begin-adjudicate-r*` stage exists (tested in `tests/open-v6-worker-and-migration.test.mjs`). Not a contract change |
+| F6 | Low | EVM miter treats every failure (REVERT, INVALID, stack/jump faults) as one outcome and ignores revert payloads and failure-path gas | By design for `evm-equivalence-v1`: the theorem is "same success flag and identical success returndata" (`reference_hash` descriptor). Callers that distinguish failure kinds need a new checker version and reference hash |
+| F7 | Low | A real difference needing 4,097..1 MiB of calldata was reported "not judged" | Fixed: the miter re-solves within `MAX_REPLAY_CALLDATA` and replays. Test: `test_redteam_difference_needing_more_than_4096_calldata_bytes_is_a_replayed_counterexample` |
+| F8 | Medium | `pnp list` threw on every v6 record (`JSON.parse(e.context)` on a compact header) | Fixed: single-RPC v6 listing (§12.1) |
+| F9 | Medium | Hosted preflight capped artifacts at 32 KB and always used Lean | Fixed (§12). Test reads a real 3.5 MB ratchet artifact through `inspectPreflightPR` |
+| S1 | Low (suspected) | One wallet can open many attribution cases toward the 512 global cap | Open: same shape as v5; requires paying per case and each case expires. Track for a per-wallet cap in a follow-up upgrade |
+| S2 | Low (suspected) | `register` did not reject IDs already used by trunk entries | Fixed: `register` rejects `key in trunk_entries`. Test: `test_redteam_register_rejects_ids_that_collide_with_trunk_entries` |
+| S3 | Low (suspected) | Migration can stay read-only if the v5 source changes mid-import (no abort) | Accepted: the v5 ledger must be frozen during import (operator runbook); a stuck import is fail-closed and fixable by redeploying with a fresh capture |
+| S4 | Low (suspected) | Tracker, hint and preflight comments were found by marker text from any author | Fixed: `botComment` requires `user.type == "Bot"` in all four lookups. Tests in `tests/wave4-phase-d.test.mjs`, `tests/contributor-papercuts.test.mjs`, `tests/open-preflight-and-risks.test.mjs` |
+| S5 | Low (suspected) | Symbolic-EVM forks queue before the 1,024-path limit is checked | Accepted: memory only, still fails closed |
+| — | Cosmetic | A JSON integer beyond Python's int-string limit raised `ValueError` | Fixed: `strict_json` raises `RatchetError`. Test: `test_redteam_oversized_json_integer_is_a_ratchet_error` |
+
+Checked and sound by the auditor (reproduced with PoCs): witness binding across records, rounds, PRs and tracks; `author_active` and `merit_content` fences on every terminal path, including superseded ratchet rungs; `total_points + total_reserved_points == total_award_budgets` across auto-settle, dependency settle, trunk royalty, escrow, attribution and migrated records; upgrader separation and in-order `import_page`; the keccak miter against every smuggling class listed in its mandate; `symbolic_evm` against revm (Prague) on 1,800 random programs and 87 memory edge cases (MCOPY memmove, MSIZE, zero-size accesses at offset 2^200, SDIV/SMOD, SIGNEXTEND, SAR/SHL/SHR, BYTE, ADDMOD/MULMOD, reads past calldata/code end) with zero mismatches; `bv2int` on about 13.9k random conjunctions plus 22 targeted 256-bit wrap traps with no unsound `unsat`; worst-case gas hiding behind KECCAK branches or large calldata (fails closed); claim signature domains; byte-exact `evidence_json` reuse; `ratchet-summary-v1` binding; and v6 `creditedArtifact` (compact records now explicitly require `sha256(bytes) == artifact_hash == bundle_hash`). A credited ratchet dependency's blob is checked for existence but not re-hashed, because its bytes are never imported.
+

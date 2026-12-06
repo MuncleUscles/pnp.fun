@@ -151,7 +151,7 @@ test('diagnoseSkippedClaimComment posts an idempotent hint for CRLF claim commen
   request:async(url,opts)=>{
    if(url==='/issues/comments/501')return comment;
    if(url==='/issues/131/comments?per_page=100')return posted;
-   if(url==='/issues/131/comments'&&opts?.method==='POST'){posted.push({id:999,body:opts.body.body});return {id:999};}
+   if(url==='/issues/131/comments'&&opts?.method==='POST'){posted.push({id:999,user:{type:'Bot'},body:opts.body.body});return {id:999};}
    throw Error('unexpected '+url);
   },
  };
@@ -162,5 +162,7 @@ test('diagnoseSkippedClaimComment posts an idempotent hint for CRLF claim commen
  assert.equal(posted.length,1);
  const second=await diagnoseSkippedClaimComment({github,problem,eventName:'issue_comment',event,readEvidence:async()=>null,intake:null});
  assert.equal(second,null);
- assert.equal(posted.length,1);
+ assert.equal(posted.length,1); // A user-pasted copy of the hint marker does not count as the bot's hint (red-team S4).
+ posted.splice(0,1,{id:998,user:{type:'User',id:66},body:'<!-- open-mathematics-claim-hint:501 --> spoof'});
+ assert.match(await diagnoseSkippedClaimComment({github,problem,eventName:'issue_comment',event,readEvidence:async()=>null,intake:null}),/CRLF/);
 });

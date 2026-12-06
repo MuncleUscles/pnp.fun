@@ -19,6 +19,9 @@ const PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\n```json\n([\s\S]+)\n```\s
 const RELAXED_PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\r?\n```json\r?\n([\s\S]+)\r?\n```\s*$/;
 const CONTRIBUTION_ID=/^pr-[1-9][0-9]*-[a-f0-9]{12}-[a-f0-9]{12}$/;
 export const positiveId=value=>Number.isSafeInteger(value)&&value>0;
+// Status, hint and preflight markers count only on bot-authored comments: anyone can paste
+// a marker into a PR comment, and the worker cannot (and must not) edit a user's comment.
+export const botComment=c=>typeof c?.body==='string'&&c?.user?.type==='Bot';
 const oldest=(a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||a.id-b.id;
 
 export function openIndexScope(entry,deployment){
@@ -345,7 +348,7 @@ export async function diagnoseSkippedClaimComment({github,problem,eventName,even
  const marker=`<!-- open-mathematics-claim-hint:${commentId} -->`;
  const trackerMarker=`<!-- open-mathematics-status:${commentId} -->`;
  const existing=await github.request(`/issues/${prNumber}/comments?per_page=100`);
- if(Array.isArray(existing)&&existing.some(c=>typeof c?.body==='string'&&(c.body.includes(marker)||c.body.includes(trackerMarker))))return null;
+ if(Array.isArray(existing)&&existing.some(c=>botComment(c)&&(c.body.includes(marker)||c.body.includes(trackerMarker))))return null;
 
  const hasCRLF=rawBody.includes('\r')||(typeof comment.body==='string'&&comment.body.includes('\r'));
  const match=typeof comment.body==='string'&&comment.body.match(RELAXED_PREFIX);

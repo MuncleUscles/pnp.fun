@@ -13,7 +13,7 @@ import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {decodeOpenSubmission,openSubmissionBlobs,validateOpenArtifactBytes} from '../src/open-research.mjs';
 import {estimateBundleRisks} from '../src/full-lean.mjs';
-import {loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
+import {botComment,loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure,nativeRatchetConfig,runIsolatedRatchet} from './open-verify.mjs';
 import {MAX_RATCHET_ARTIFACT,ratchetBeats} from '../src/ratchet.mjs';
 import {createOpenNativeReader,isUnknownContribution} from '../scripts/open-agent.mjs';
@@ -154,7 +154,7 @@ export async function assertPreflightNoteAllowance({github,problem,authorId,read
 
 export async function syncPreflightComment({github,prNumber,body,comments=null}){
  const list=comments||await github.request(`/issues/${prNumber}/comments?per_page=100`);
- const existing=Array.isArray(list)?list.find(c=>typeof c?.body==='string'&&c.body.includes(PREFLIGHT_MARKER)):null;
+ const existing=Array.isArray(list)?list.find(c=>botComment(c)&&c.body.includes(PREFLIGHT_MARKER)):null;
  if(existing?.id){
   await github.request(`/issues/comments/${existing.id}`,{method:'PATCH',body:{body}});
   return existing.id;

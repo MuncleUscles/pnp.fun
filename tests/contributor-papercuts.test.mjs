@@ -52,7 +52,7 @@ function githubDouble({prs,comments,head=NEW_BASE,runs=null}){
    if(url.startsWith('/pulls?state=open&base=research'))return prs.filter(p=>p.state==='open');
    let m=url.match(/^\/issues\/(\d+)\/comments\?per_page=100$/);if(m)return comments[m[1]]??[];
    m=url.match(/^\/issues\/(\d+)\/comments$/);
-   if(m&&opts?.method==='POST'){const c={id:9000+posted.length,body:opts.body.body};(comments[m[1]]??=[]).push(c);posted.push({pr:Number(m[1]),body:opts.body.body});return c;}
+   if(m&&opts?.method==='POST'){const c={id:9000+posted.length,user:{type:'Bot'},body:opts.body.body};(comments[m[1]]??=[]).push(c);posted.push({pr:Number(m[1]),body:opts.body.body});return c;}
    m=url.match(/^\/issues\/comments\/(\d+)$/);
    if(m)return Object.values(comments).flat().find(c=>c.id===Number(m[1]));
    if(url.startsWith('/actions/workflows/research.yml/runs')){if(!runs)throw Error('GitHub 404');return {workflow_runs:runs};}
@@ -66,7 +66,7 @@ test('Fix 1: notifySupersededOpenClaims posts the exact advanced-branch hint onc
  const stale=await signedComment({id:101,pr:11}),current=await signedComment({id:102,pr:12,base:NEW_BASE}),
   reported=await signedComment({id:103,pr:13}),hinted=await signedComment({id:104,pr:14}),foreign=await signedComment({id:105,pr:15,author:99});
  const prs=[openPR(10),openPR(11),openPR(12,{base:NEW_BASE}),openPR(13),openPR(14),openPR(15),openPR(16)];
- const comments={11:[stale],12:[current],13:[reported],14:[hinted,{id:5,body:'<!-- open-mathematics-status:104 -->'}],15:[foreign],16:[{id:6,user:{id:AUTHOR},body:'Open-Mathematics-Claim: broken',created_at:CREATED,updated_at:CREATED}]};
+ const comments={11:[stale],12:[current],13:[reported],14:[hinted,{id:5,user:{type:'Bot'},body:'<!-- open-mathematics-status:104 -->'}],15:[foreign],16:[{id:6,user:{id:AUTHOR},body:'Open-Mathematics-Claim: broken',created_at:CREATED,updated_at:CREATED}]};
  const github=githubDouble({prs,comments});
  const reportId=`pr-13-${HEAD.slice(0,12)}-`;
  const readEvidence=async file=>file.startsWith('reports/'+reportId)?{id:'x'}:null;
@@ -86,6 +86,9 @@ test('Fix 1: notifySupersededOpenClaims posts the exact advanced-branch hint onc
  // Idempotent on a second merge notification.
  assert.deepEqual(await notifySupersededOpenClaims({github,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence}),[]);
  assert.equal(github.posted.length,1);
+ // Red-team S4: a marker pasted by a user cannot suppress the notice.
+ const spoofed=githubDouble({prs:[openPR(10),openPR(11)],comments:{11:[stale,{id:7,user:{id:99,type:'User'},body:'<!-- open-mathematics-claim-hint:101 -->'}]}});
+ assert.deepEqual(await notifySupersededOpenClaims({github:spoofed,problem,mergedPrNumber:10,newCanonicalHead:NEW_BASE,readEvidence:async()=>null}),[{pr:11,commentId:101}]);
 });
 
 test('Fix 1: notifySupersededOpenClaims reads the branch head when none is given, caps work at 12 PRs, and isolates per-PR failures',async()=>{

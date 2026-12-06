@@ -303,3 +303,51 @@ test('pnp show / dependency reads accept migrated v6 records through get_inherit
  const own=liveRecord('pr-2-aaaaaaaaaaaa-bbbbbbbbbbbb');
  assert.deepEqual(await readOpenRecordInheritance(own,own.evidence.id,problem,()=>assert.fail('no read for own records')),{inherited:false});
 });
+
+test('red-team S4: tracker and preflight comment lookups ignore user-pasted markers',async()=>{
+ const {syncOpenTrackingComment}=await import('../github/open-worker.mjs');
+ const {syncPreflightComment,PREFLIGHT_MARKER}=await import('../github/open-preflight.mjs');
+ const calls=[];
+ const comments=[{id:50,user:{id:9,type:'User'},body:'<!-- open-mathematics-status:42 --> spoof'},{id:51,user:{id:9,type:'User'},body:PREFLIGHT_MARKER+' spoof'}];
+ const github={request:async(url,opts)=>{calls.push([url,opts?.method??'GET']);if(url.endsWith('?per_page=100'))return comments;return {id:77};}};
+ const state={trackingCommentId:null,lastBody:null};
+ assert.equal(await syncOpenTrackingComment({github,prNumber:3,commentId:42,body:'status',state}),77);
+ assert.equal(await syncPreflightComment({github,prNumber:3,body:'preflight'}),77);
+ assert.deepEqual(calls.filter(([,m])=>m!=='GET'),[['/issues/3/comments','POST'],['/issues/3/comments','POST']],'never PATCHes a user comment');
+ // The bot's own marker comment is reused.
+ comments.push({id:60,user:{type:'Bot'},body:PREFLIGHT_MARKER});calls.length=0;
+ assert.equal(await syncPreflightComment({github,prNumber:3,body:'again'}),60);
+ assert.deepEqual(calls.at(-1),['/issues/comments/60','PATCH']);
+});
+
+test('red-team F9: hosted preflight inspects a real 3.5 MB ratchet artifact end to end (no 32 KB cap, no Lean)',async()=>{
+ const {inspectPreflightPR}=await import('../github/open-preflight.mjs');
+ const record=ratchetRecord();
+ const recordBytes=Buffer.from(JSON.stringify(record,null,2)+'\n');
+ const artifactBytes=Buffer.from(JSON.stringify({format:'keccak24-circuit-v1',stages:[],pad:'x'.repeat(3_500_000)}));
+ const gitSha=bytes=>createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+ const blobs={[gitSha(recordBytes)]:recordBytes,[gitSha(artifactBytes)]:artifactBytes};
+ const HEAD=commit('a'),BASE=commit('b');
+ const headTree=[{path:'research/submissions/example.json',mode:'100644',type:'blob',sha:gitSha(recordBytes)},
+  {path:'research/artifacts/example.json',mode:'100644',type:'blob',sha:gitSha(artifactBytes)}];
+ const problem={descriptor:{id:'keccak-proving'},policy:{version:8,checker:'hybrid-lean-and-ratchet-v1',ratchets:[KECCAK]},
+  deployment:{repository:'owner/problem',branch:'research',minimumGitHubAccountAgeDays:30}};
+ const github={token:null,
+  fetcher:async()=>new Response(JSON.stringify({id:17,type:'User',created_at:'2024-01-02T12:00:00Z'}),{status:200,headers:{'content-type':'application/json'}}),
+  pr:async()=>({number:5,state:'open',merged:false,user:{id:17,login:'alice'},head:{sha:HEAD},base:{ref:'research',sha:BASE,repo:{full_name:'owner/problem'}}}),
+  branchHead:async()=>BASE,
+  commit:async sha=>({sha,tree:{sha:sha===HEAD?commit('1'):commit('2')},parents:[{sha:BASE}]}),
+  request:async url=>{
+   if(url.endsWith('/comments?per_page=100'))return [];
+   if(url.includes('/check-runs'))return {check_runs:[]};
+   if(url.startsWith('/git/trees/'))return {truncated:false,tree:url.includes(commit('1'))?headTree:[]};
+   const m=url.match(/^\/git\/blobs\/([a-f0-9]{40})$/);
+   if(m){const bytes=blobs[m[1]];return {sha:m[1],encoding:'base64',size:bytes.length,content:bytes.toString('base64')};}
+   throw Error('unexpected '+url);
+  }};
+ const inspected=await inspectPreflightPR({github,problem,prNumber:5,now:Date.parse('2026-12-01T00:00:00Z')});
+ assert.equal(inspected.submission.evidence.kind,'ratchet');
+ assert.equal(inspected.artifactBytes.length,artifactBytes.length);
+ assert.ok(inspected.artifactBytes.length>3_000_000);
+ assert.equal(inspected.bundle,null,'no Lean bundle parsing for ratchets');
+});
