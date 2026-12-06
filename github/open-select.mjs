@@ -11,6 +11,7 @@ import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
 import {loadOpenProblem,validateOpenClaim,verifyOpenCheckout} from '../src/open-research.mjs';
+import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const TERMINAL=new Set(['invalid','expired']);
@@ -106,8 +107,21 @@ export async function staleOpenRecoveryPR({github,candidate,pr,authorId,deployme
   pr.base?.repo?.full_name!==deployment.repository||pr.merged!==false||
   !['open','closed'].includes(pr.state)||typeof pr.head?.sha!=='string'||
   !/^[a-f0-9]{40}$/.test(pr.head.sha)||typeof pr.base?.ref!=='string')return false;
- return pr.state==='closed'||pr.head.sha!==candidate.claim.head||pr.base.ref!==candidate.claim.branch||
-  await github.branchHead(candidate.claim.branch)!==candidate.claim.base;
+ if(pr.state==='closed'||pr.head.sha!==candidate.claim.head||pr.base.ref!==candidate.claim.branch)return true;
+ return !(await openClaimLive({github,claim:candidate.claim,pr}));
+}
+
+// Ancestor-snapshot liveness of an open, unmerged PR on its signed head and branch.
+// Transient GitHub errors propagate. A slug collision is re-read against the PR so
+// the claim's own just-completed merge is never mistaken for a conflict.
+export async function openClaimLive({github,claim,pr}){
+ const result=await openClaimStillMergeable({github,claim,pr});
+ if(result.ok)return true;
+ if(result.reason==='path-collision'){
+  const again=await github.pr(claim.pr);
+  if(again?.merged===true)return true;
+ }
+ return false;
 }
 
 export async function selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries}){
@@ -132,7 +146,7 @@ export async function selectOpenRecoveryClaim({github,problem,commentId,readEvid
  return await staleOpenRecoveryPR({github,candidate,pr,authorId,deployment:d})?candidate:null;
 }
 
-export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,entries=[],explicit=false}){
+export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,entries=[],explicit=false,baseEligible}){
  if(entries.some(e=>e.id===candidate.id&&(terminalEntry(e)||(!explicit&&e.status==='credited'&&e.needsResume!==true))))return false;
  if(report){
   if(!exactOpenReport(candidate,report,deployment)||TERMINAL.has(report.status)||(report.status==='rejected'&&report.completedAt)||
@@ -143,8 +157,11 @@ export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,
  }
  // Draft PRs cannot merge; fence fresh claims only. Saved reports above keep
  // their recovery/expiration path even if the PR was converted to draft.
- return pr.state==='open'&&pr.merged===false&&pr.draft!==true&&pr.base?.ref===deployment.branch&&
-  pr.head?.sha===candidate.claim.head&&pr.base.sha===candidate.claim.base&&canonicalHead===candidate.claim.base;
+ // baseEligible carries the async ancestor-snapshot check from selectOpenClaim;
+ // direct callers keep the exact-base rule.
+ const base=baseEligible===undefined?pr.base?.sha===candidate.claim.base&&canonicalHead===candidate.claim.base:baseEligible===true;
+ return pr.state==='open'&&pr.merged===false&&pr.draft!==true&&pr.mergeable!==false&&pr.base?.ref===deployment.branch&&
+  pr.head?.sha===candidate.claim.head&&base;
 }
 
 // A runner can disconnect while saving its first verifier result. The wallet
@@ -165,7 +182,18 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  const index=await readEvidence('index.json');
  if(index&&(!Array.isArray(index.entries)||index.entries.some(e=>!e||typeof e.id!=='string')))throw Error('Malformed evidence index');
  const entries=(index?.entries||[]).filter(entry=>openIndexScope(entry,d));
- const canonicalHead=await github.branchHead(d.branch);
+ let canonicalHead=await github.branchHead(d.branch);
+ // One selection pass memoizes ancestry per SHA and reads the live tree lazily,
+ // only when a candidate was signed on an older canonical commit.
+ const ancestry=new Map();let canonicalTree,strictBranch;
+ const isAncestor=(a,b)=>{const key=a+'...'+b;if(!ancestry.has(key))ancestry.set(key,isCanonicalAncestor(github,a,b));return ancestry.get(key);};
+ const loadTree=()=>canonicalTree??=readCommitTree(github,canonicalHead);
+ const upToDateRequired=()=>strictBranch??=requiresUpToDateBranch(github,d.branch);
+ async function baseCurrent(claim,pr){
+  if(pr.mergeable===false||pr.base?.ref!==d.branch)return false;
+  if(claim.base===canonicalHead&&pr.base.sha===canonicalHead)return true;
+  return (await openClaimStillMergeable({github,claim,pr,canonicalHead,isAncestor,upToDateRequired,loadTree})).ok;
+ }
 
  async function finalizedRequest(item,hash,poll){
   let ready=await intake.has(item,hash);
@@ -186,8 +214,9 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   }catch{return null;}
   const report=await readEvidence(`reports/${item.id}.json`);
   if(requireSaved&&!report)return null;
-  const current=pr.state==='open'&&pr.merged===false&&pr.head?.sha===item.claim.head&&
-   pr.base?.ref===d.branch&&pr.base.sha===item.claim.base&&canonicalHead===item.claim.base;
+  const open=pr.state==='open'&&pr.merged===false&&pr.head?.sha===item.claim.head&&pr.base?.ref===d.branch;
+  const baseEligible=open&&await baseCurrent(item.claim,pr);
+  const current=open&&baseEligible;
   // The finalized request is the trigger. GitHub events and timers only wake the worker.
   if(intake&&current&&report&&!report.completedAt&&exactOpenReport(item,report,d)&&
      ['submitted','challenged'].includes(report.record?.status)){
@@ -198,8 +227,16 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
     explicit=true;
    }
   }
-  if(!eligibleOpenClaim({candidate:item,pr,deployment:d,canonicalHead,report,entries,explicit}))return null;
-  if(!report&&await github.branchHead(d.branch)!==canonicalHead)return null;
+  if(!eligibleOpenClaim({candidate:item,pr,deployment:d,canonicalHead,report,entries,explicit,baseEligible}))return null;
+  if(!report){
+   // The branch may advance during selection; a fresh claim stays eligible only if
+   // it is still an ancestor snapshot of the new head with no path collision.
+   const latest=await github.branchHead(d.branch);
+   if(latest!==canonicalHead){
+    canonicalHead=latest;canonicalTree=undefined;
+    if(!await baseCurrent(item.claim,pr))return null;
+   }
+  }
   if(intake&&!report?.transactions?.register){
    const poll=current && eventName==='issue_comment' && event.issue?.number===item.claim.pr &&
     (event.comment?.id===item.commentId || (wakePR===item.claim.pr && requested===item.commentId));
@@ -280,7 +317,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   if(!original||original.recoveryOnly||original.claim.pr!==retryRequest.pr)return null;
   const pr=await github.pr(original.claim.pr);
   if(pr.user?.id!==retryRequest.author||pr.state!=='open'||pr.merged!==false||
-     pr.head?.sha!==original.claim.head||pr.base?.sha!==original.claim.base||canonicalHead!==original.claim.base)return null;
+     pr.head?.sha!==original.claim.head||!await baseCurrent(original.claim,pr))return null;
   const report=await readEvidence(`reports/${original.id}.json`);
   const stage=report?.transactions?.[`adjudicate-r${report.record?.round}`];
   if(!stage||stage.hash!==retryRequest.hash||(intake&&original.retryHash!==retryRequest.hash))return null;
@@ -310,7 +347,8 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  if(!Array.isArray(prs))throw Error('Malformed PR queue');
  for(const item of prs.slice(0,100).sort(oldest)){
   const pr=await github.pr(item.number);
-  if(pr.state!=='open'||pr.draft===true||pr.base?.ref!==d.branch||pr.base.sha!==canonicalHead)continue;
+  // PRs signed on an ancestor of the live branch are scanned too (FIFO); candidate() checks ancestry and paths.
+  if(pr.state!=='open'||pr.draft===true||pr.mergeable===false||pr.base?.ref!==d.branch)continue;
   const comments=await github.request(`/issues/${pr.number}/comments?per_page=100&page=1`);
   if(!Array.isArray(comments))throw Error('Malformed comment queue');
   for(const comment of comments.slice(0,100).sort(oldest)){
@@ -335,6 +373,38 @@ export async function recoverySelectionEvent(github,eventName,event){
  if(run?.id!==Number(target)||run.event==='workflow_dispatch'&&run.display_title==='Automatic research recovery')
   throw Error('Invalid originating workflow run');
  return {eventName:'workflow_run',event:{repository,action:'completed',workflow_run:run}};
+}
+
+// Shared with notifySupersededOpenClaims so the worker and selector post one identical hint.
+export function advancedBranchHint({marker,branch,commentId,prNumber,claim,canonicalHead}){
+ return `${marker}
+### Claim Not Queued — Canonical \`${branch}\` Branch Advanced
+
+This claim (\`${commentId}\`) was signed against \`${String(claim.base).slice(0,12)}\`, but the current \`${branch}\` head is \`${canonicalHead.slice(0,12)}\`, and this claim cannot merge from its signed base: either the base is more than 250 commits behind or not on canonical history, or this track's \`${branch}\` ruleset still requires branches to be up to date (ancestor-snapshot merging is off).
+
+- **Next step:** Rebase onto \`origin/${branch}\`, push, and sign + submit a fresh claim:
+  \`\`\`bash
+  git fetch origin ${branch} && git rebase origin/${branch} && git push --force-with-lease
+  pnp sign ${prNumber} ${claim.submission_path} > /tmp/claim.md
+  gh pr comment ${prNumber} --body-file /tmp/claim.md
+  # then: pnp submit <NEW_COMMENT_ID> --send
+  \`\`\``;
+}
+
+export function slugCollisionHint({marker,branch,commentId,prNumber,claim,canonicalHead,conflict=false}){
+ const slug=String(claim.submission_path).replace(/^research\/submissions\//,'').replace(/\.json$/,'');
+ return `${marker}
+### Claim Not Queued — Submission Slug Already Exists on ${branch}
+
+${conflict?`GitHub reports that PR #${prNumber} conflicts with \`${branch}\``:`Another contribution merged into \`${branch}\` (head \`${canonicalHead.slice(0,12)}\`) using the same slug \`${slug}\``}, so claim \`${commentId}\` (\`${claim.submission_path}\` and its matching artifact or note) can no longer merge. PRs whose files do not collide never need to rebase when \`${branch}\` advances; this one does.
+
+- **Next step:** Rename your record and artifact to a new unique slug (or resolve the conflict), rebase onto \`origin/${branch}\`, push, and sign + submit a fresh claim:
+  \`\`\`bash
+  git fetch origin ${branch} && git rebase origin/${branch} && git push --force-with-lease
+  pnp sign ${prNumber} research/submissions/NEW_SLUG.json > /tmp/claim.md
+  gh pr comment ${prNumber} --body-file /tmp/claim.md
+  # then: pnp submit <NEW_COMMENT_ID> --send
+  \`\`\``;
 }
 
 export async function diagnoseSkippedClaimComment({github,problem,eventName,event,readEvidence,intake}){
@@ -374,7 +444,7 @@ export async function diagnoseSkippedClaimComment({github,problem,eventName,even
  let body=null;
  if(hasCRLF){
   const subPath=parsedClaim?.submission_path||'research/submissions/SLUG.json';
-  const staleNote=parsedClaim&&parsedClaim.base!==canonicalHead
+  const staleNote=parsedClaim&&parsedClaim.base!==canonicalHead&&!await isCanonicalAncestor(github,parsedClaim.base,canonicalHead).catch(()=>false)
    ?`\n- Note: \`${d.branch}\` also advanced to \`${canonicalHead.slice(0,12)}\`, so rebase onto \`origin/${d.branch}\` before re-signing.`:'';
   body=`${marker}
 ### Claim Not Queued — CRLF (\`\\r\\n\`) Line Endings Detected
@@ -403,26 +473,21 @@ Comment \`${commentId}\` was signed for commit \`${String(parsedClaim.head).slic
   gh pr comment ${prNumber} --body-file /tmp/claim.md
   # then: pnp submit <NEW_COMMENT_ID> --send
   \`\`\``;
-  }else if(parsedClaim.base!==canonicalHead||pr.base?.sha!==canonicalHead){
-   body=`${marker}
-### Claim Not Queued — Canonical \`${d.branch}\` Branch Advanced
-
-While this PR or claim (\`${commentId}\`) was open, another contribution merged into \`${d.branch}\` (signed against \`${String(parsedClaim.base).slice(0,12)}\`, current \`${d.branch}\` head is \`${canonicalHead.slice(0,12)}\`).
-
-- **Next step:** Rebase onto \`origin/${d.branch}\`, push, and sign + submit a fresh claim:
-  \`\`\`bash
-  git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease
-  pnp sign ${prNumber} ${parsedClaim.submission_path} > /tmp/claim.md
-  gh pr comment ${prNumber} --body-file /tmp/claim.md
-  # then: pnp submit <NEW_COMMENT_ID> --send
-  \`\`\``;
+  }else if((parsedClaim.base!==canonicalHead||pr.base?.sha!==canonicalHead)&&
+    !(await isCanonicalAncestor(github,parsedClaim.base,canonicalHead)&&
+      (pr.base?.sha===parsedClaim.base||pr.base?.sha===canonicalHead||await isCanonicalAncestor(github,pr.base.sha,canonicalHead))&&
+      (parsedClaim.base===canonicalHead||!await requiresUpToDateBranch(github,d.branch)))){
+   body=advancedBranchHint({marker,branch:d.branch,commentId,prNumber,claim:parsedClaim,canonicalHead});
+  }else if(pr.mergeable===false||(parsedClaim.base!==canonicalHead&&
+    !pathsAbsentFromTree(await readCommitTree(github,canonicalHead),submissionSlugCandidatePaths(parsedClaim.submission_path)))){
+   body=slugCollisionHint({marker,branch:d.branch,commentId,prNumber,claim:parsedClaim,canonicalHead,conflict:pr.mergeable===false});
   }else if(pr.draft===true){
    body=`${marker}
 ### Claim Not Queued — PR Is Marked as Draft
 
 Signed claim comment \`${commentId}\` matches PR #${prNumber} (\`${parsedClaim.head.slice(0,12)}\` on \`${d.branch}\` \`${canonicalHead.slice(0,12)}\`), but PR #${prNumber} is currently a **Draft** pull request. GitHub blocks merging draft PRs, so the worker skips draft PRs before running isolated Lean verification or GenLayer consensus.
 
-- **Next step:** Mark the PR ready for review (this preserves your commit SHA, so you do **not** need to re-sign while \`${d.branch}\` stays at \`${canonicalHead.slice(0,12)}\`), ensure your Studio intake transaction is finalized, and wake the worker:
+- **Next step:** Mark the PR ready for review (this preserves your commit SHA, so you do **not** need to re-sign; non-colliding claims survive \`${d.branch}\` advancing), ensure your Studio intake transaction is finalized, and wake the worker:
   \`\`\`bash
   gh pr ready ${prNumber}
   pnp submit ${commentId} --send

@@ -182,3 +182,97 @@ ${bounds.rows.map(row => boundsRow(track, row, scale, row.rounds === bounds.figu
 <figcaption>${escape(bounds.quantity)}. ${escape(note)}
 <details><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th scope="col">${escape(col)}</th><th scope="col">At least</th><th scope="col">At most</th><th scope="col">Gap</th></tr></thead><tbody>${table}</tbody></table></div></details></figcaption></figure>`;
 }
+
+// The ratchet records: one row per target, its best checked result stepping down from the reference.
+const ratchetNames = {'ethfalcon-ntt64-norm-evm':'ETHFALCON kernel', 'mldsa-ntt64-norm-evm':'ML-DSA kernel', 'sphincs-fors-wots-evm':'SPHINCS+-style kernel', 'whir-pcs-fold-evm':'WHIR folding round', keccak24:'Keccak-f[1600], 24 rounds'};
+const ratchetUnits = {exec_gas:'gas', and_gates:'AND gates'};
+// A count as the ledger gives it (number, bigint or digits) or as the site prints it ("365,268 gas").
+const whole = value => {
+  if (typeof value === 'bigint') value = value.toString();
+  if (typeof value === 'number') return Number.isSafeInteger(value) && value >= 0 ? value : NaN;
+  const found = typeof value === 'string' && /^([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?: [A-Za-z ]+)?$/.exec(value);
+  const n = found ? Number(found[1].replaceAll(',', '')) : NaN;
+  return Number.isSafeInteger(n) ? n : NaN;
+};
+
+// One shape from either source: the published targets (no history) or the ledger's list_ratchets
+// with each target's get_ratchet_history items. Returns null when anything does not add up, so a
+// caller never draws a record the ledger did not give it.
+export function ratchetSeries(targets, histories) {
+  if (!Array.isArray(targets) || !targets.length) return null;
+  const series = [];
+  for (const target of targets) {
+    const baseline = whole(target?.baseline_value ?? target?.baseline), minStep = whole(target?.min_step_delta ?? target?.minStep);
+    if (typeof target?.id !== 'string' || !ratchetUnits[target.metric] || !(baseline > 0) || !(minStep > 0)) return null;
+    const records = [];
+    let best = baseline;
+    for (const item of histories?.[target.id] ?? []) {
+      const value = whole(item?.metric_value), at = whole(item?.at);
+      if (!(value <= best - minStep) || whole(item?.previous_best) !== best || !(at > 0) || typeof item?.record !== 'string') return null;
+      if (records.length && at * 1000 < records.at(-1).at) return null;
+      records.push({value, at: at * 1000, record: item.record});
+      best = value;
+    }
+    if (histories) {
+      if (whole(target.best_metric) !== best || whole(target.improvements_count) !== records.length) return null;
+    }
+    series.push({id: target.id, name: ratchetNames[target.id] ?? target.id, unit: ratchetUnits[target.metric], baseline, minStep, best, records});
+  }
+  return series;
+}
+
+const below = (value, baseline) => ((1 - value / baseline) * 100).toFixed(1).replace(/\.0$/, '') + '%';
+const day = ms => new Date(ms).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
+const ratchetNotes = {
+  reading: 'Reading the ledger. Until it answers, each row shows its reference only.',
+  preview: 'Local preview: the ledger is not read here, so each row shows its reference only.',
+  unavailable: 'The ledger could not be read just now, so each row shows its reference only.',
+};
+
+// status 'live' means `series` came from the ledger; any other status draws the references alone
+// and says why. Every chart shares one vertical scale, a share of that row's own reference, so a
+// tall drop is a large cut on any row. Time runs from the day the track opened to now.
+export function ratchetFigureMarkup(series, {status = 'live', now, opened, track = 'pq-ratchets', base = ''} = {}) {
+  if (!Array.isArray(series) || !series.length) return '';
+  const live = status === 'live';
+  const rows = series.map(row => live ? row : {...row, best: row.baseline, records: []});
+  const next = row => row.best - row.minStep;
+  const share = (row, value) => value / row.baseline * 100;
+  const low = Math.min(...rows.map(row => share(row, next(row))));
+  const floor = Math.max(0, Math.floor((low - 1) / 5) * 5);
+  const y = pct => +(10 + (100 - pct) / (100 - floor) * 80).toFixed(2);
+  const timed = Number.isFinite(opened) && Number.isFinite(now) && now > opened;
+  const x = (row, i) => +(timed ? Math.min(1, Math.max(0, (row.records[i].at - opened) / (now - opened))) * 96 : (i + 1) / (row.records.length + 1) * 96).toFixed(2);
+  const any = rows.some(row => row.records.length);
+
+  const body = rows.map(row => {
+    const unit = escape(row.unit), has = row.records.length > 0;
+    const steps = row.records.map((record, i) => ({left: x(row, i), top: y(share(row, record.value)), record}));
+    const line = `M0 ${y(100)}` + steps.map(step => `H${step.left}V${step.top}`).join('') + 'H96';
+    const end = y(share(row, row.best)), goal = y(share(row, next(row)));
+    const dots = steps.map(step => `<span class="ratchet-dot" style="left:${step.left}%;top:${step.top}%" title="${count(step.record.value)} ${unit}, ${escape(day(step.record.at))}"></span>`).join('');
+    const state = !live ? 'The reference' : has ? `${below(row.best, row.baseline)} below the ${count(row.baseline)} reference` : 'The reference, no record yet';
+    const label = `${row.name}: reference ${count(row.baseline)} ${row.unit}` + (!live ? '.' : has
+      ? `, best ${count(row.best)} after ${plural(row.records.length, 'record')}, ${below(row.best, row.baseline)} below the reference.` : ', no record yet.');
+    return `<div class="ratchet-row"><div class="ratchet-label"><p class="ratchet-name">${escape(row.name)} <code>${escape(row.id)}</code></p>`
+      + `<p class="ratchet-best"><strong>${count(row.best)}</strong> ${unit} <span>${escape(state)}</span></p>`
+      + `<p class="ratchet-next">${has ? 'Next record' : 'A first record'} needs ${count(next(row))} or less.</p></div>`
+      + `<div class="ratchet-chart" role="img" aria-label="${escape(label)}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">`
+      + (has ? `<path class="ratchet-ref" d="M0 ${y(100)}H100"/>` : '') + `<path class="ratchet-goal" d="M0 ${goal}H100"/><path class="ratchet-line" d="${line}"/></svg>`
+      + dots + `<span class="ratchet-dot now" style="left:96%;top:${end}%"></span></div></div>`;
+  }).join('');
+  const axis = live && timed
+    ? `<div class="ratchet-row ratchet-axis" aria-hidden="true"><span></span><p><span>Opened ${escape(day(opened))}</span><span>Now</span></p></div>`
+    : '';
+  const note = live ? '' : `<p class="ratchet-note">${escape(ratchetNotes[status] ?? ratchetNotes.unavailable)}</p>`;
+  const table = rows.map(row => {
+    const last = row.records.at(-1);
+    const best = last ? `<a href="${escape(base + '#/contributions/' + track + '/' + encodeURIComponent(last.record))}">${count(row.best)}</a>` : live ? 'No record yet' : 'Not read';
+    return `<tr><th scope="row">${escape(row.name)}</th><td>${count(row.baseline)} ${escape(row.unit)}</td><td>${best}</td><td>${last ? below(row.best, row.baseline) : live ? '0%' : ''}</td><td>${count(next(row))}</td><td>${live ? row.records.length : ''}</td></tr>`;
+  }).join('');
+  return `<figure class="ratchet-figure"><div class="ratchet-plot">
+<ul class="ratchet-key"><li><span class="ratchet-key-line"></span>Best checked result</li><li><span class="ratchet-key-goal"></span>What ${any ? 'the next' : 'a first'} record has to reach</li></ul>
+${body}${axis}${note}</div>
+<figcaption>Each chart is drawn as a share of that target’s own reference, on one scale: the top is the reference and the bottom edge is ${floor}% of it. A result counts only when the checker proves it equal to the reference on every input.
+<details><summary>Show as a table</summary><div class="table-wrap"><table><thead><tr><th scope="col">Target</th><th scope="col">Reference</th><th scope="col">Best</th><th scope="col">Below reference</th><th scope="col">Next record at most</th><th scope="col">Records</th></tr></thead><tbody>${table}</tbody></table></div></details></figcaption></figure>`;
+}

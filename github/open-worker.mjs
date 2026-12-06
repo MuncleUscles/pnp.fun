@@ -14,7 +14,8 @@ import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
-import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR} from './open-select.mjs';
+import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint} from './open-select.mjs';
+import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
@@ -30,6 +31,8 @@ import {openBuildPlan} from './open-build-plan.mjs';
 export {selectRelatedContributions};
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
+// Run this checkout's verifier (current admission rules) against the pinned protocol checkout.
+const OPEN_VERIFY_SCRIPT=fileURLToPath(new URL('./open-verify.mjs',import.meta.url));
 const terminal=new Set(['invalid','expired']);
 const secrets=()=>[process.env.GITHUB_TOKEN,process.env.VERIFIER_SIGNING_KEY,process.env.EXECUTOR_SIGNING_KEY,process.env.STUDIO_API_KEY?.trim()].filter(Boolean);
 // A Studio transport error can echo the keyed RPC address. Strip configured
@@ -268,8 +271,9 @@ export async function bindOpenRegistration({github,report,candidate,problem,expi
  const {claim,envelope,commentId,createdAt}=candidate;
  try{
   const selected=await github.bindAuthor(envelope,{commentId,createdAt});
-  if(selected.state!=='open'||selected.merged!==false||selected.base.ref!==problem.deployment.branch||
-   selected.base.sha!==claim.base||await github.branchHead(problem.deployment.branch)!==claim.base)
+  if(selected.state!=='open'||selected.merged!==false||selected.draft===true||selected.mergeable===false||
+   selected.base.ref!==problem.deployment.branch||selected.head?.sha!==claim.head||
+   !await openClaimLive({github,claim,pr:selected}))
    throw Error('Canonical PR changed before registration');
   return selected;
  }catch(error){
@@ -388,11 +392,11 @@ export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
   // Keep the worker's network connections and timers responsive while Lean runs.
   let output;
   try{
-   output=await execVerifier(process.execPath,['github/open-verify.mjs',file],{
+   output=await execVerifier(process.execPath,[OPEN_VERIFY_SCRIPT,file],{
     cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version>=6?1620000:120000,maxBuffer:250000,
     env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
      GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
-     OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:process.env.TRUSTED_RATCHET_IMAGE,
+     OPEN_MATH_PROBLEM_DIR:problem.root,OPEN_MATH_VERIFIER_DIR:protocolRoot,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:process.env.TRUSTED_RATCHET_IMAGE,
      CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
    });
   }catch(error){
@@ -476,7 +480,7 @@ export function formatOpenTrackingComment({report,problem,candidate}){
    whoActsNext=`**Your agent** — simplify large \`decide\`/\`omega\`/\`Rat\` proof terms or move helper definitions out of your \`theorem\` signature, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) on this PR to verify all 6 checkers for free before signing, then push a new commit and post + submit a fresh signed claim.`;
    stage1='Stopped (checker resource/size limit — proof not judged)';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
   }else if(classified.category==='expired'){
-   headline='**Submission expired before merge.** The PR head or canonical `research` base moved while this claim was open. **No retry is scheduled.**';
+   headline='**Submission expired before merge.** The PR head changed, its submission slug now exists on canonical `research` (or GitHub reports a conflict), or its signed base fell outside the 250-commit ancestor window. **No retry is scheduled.**';
    whoActsNext=`**Your agent** — rebase onto \`upstream/${d.branch}\`, optionally run \`pnp preflight ${claim.pr} --wait\`, and sign + submit the new revision.`;
    stage1=report.attestation?'Passed':'Stopped';stage2=report.record?'Expired':'Not started';stage3='Expired';stage4='Expired (no retry)';
   }else{
@@ -576,17 +580,21 @@ export function recordCompletionPoints(report,walletTotal){
 }
 
 const MAX_SUPERSEDED_NOTIFICATIONS=12;
-// After a merge, tell sibling PRs with a current signed claim on the old base that it can no
-// longer merge, instead of leaving them to discover it at the next queue pass. Same body as
-// diagnoseSkippedClaimComment's "Canonical branch advanced" hint, under the same marker.
-export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,newCanonicalHead,readEvidence}){
+// Ancestor-snapshot semantics: a merge supersedes a sibling claim only when the
+// merged contribution's paths collide with the sibling's slug, GitHub reports a
+// conflict, or the sibling's signed base left the bounded canonical window.
+// Non-colliding siblings stay mergeable and are not told to rebase. Same bodies
+// as diagnoseSkippedClaimComment, under the same marker.
+export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,newCanonicalHead,readEvidence,mergedPaths=[]}){
  const d=problem.deployment;
  const headSha=newCanonicalHead||await github.branchHead(d.branch);
+ const merged=mergedPaths.filter(p=>typeof p==='string'&&p.length>0);
  const openPRs=await github.request('/pulls?state=open&base='+encodeURIComponent(d.branch)+'&per_page=30');
  if(!Array.isArray(openPRs))return [];
- const stale=openPRs.filter(item=>item?.number!==mergedPrNumber&&item?.base?.sha&&item.base.sha!==headSha).slice(0,MAX_SUPERSEDED_NOTIFICATIONS);
- const notified=[];
- for(const item of stale){
+ const siblings=openPRs.filter(item=>item?.number!==mergedPrNumber&&item?.base?.sha&&item.base.sha!==headSha).slice(0,MAX_SUPERSEDED_NOTIFICATIONS);
+ const notified=[];let strict;
+ const strictBranch=()=>strict??=requiresUpToDateBranch(github,d.branch);
+ for(const item of siblings){
   try{
    const comments=await github.request(`/issues/${item.number}/comments?per_page=100`);
    if(!Array.isArray(comments))continue;
@@ -595,23 +603,18 @@ export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,
    let comment=null,parsed=null;
    for(const c of claims){try{parsed=await readOpenClaimComment({comment:c,problem,commentId:c.id});comment=c;break;}catch{}}
    if(!parsed||parsed.claim.base===headSha)continue;
+   const slugPaths=submissionSlugCandidatePaths(parsed.claim.submission_path);
+   const collides=item.mergeable===false||merged.some(p=>slugPaths.some(q=>pathsCollide(p,q)));
+   // Strict (up-to-date) rulesets keep the legacy rule: any advance supersedes the sibling.
+   const outside=!collides&&(!await isCanonicalAncestor(github,parsed.claim.base,headSha)||await strictBranch());
+   if(!collides&&!outside)continue;
    const marker=`<!-- open-mathematics-claim-hint:${comment.id} -->`,trackerMarker=`<!-- open-mathematics-status:${comment.id} -->`;
    if(comments.some(c=>botComment(c)&&(c.body.includes(marker)||c.body.includes(trackerMarker))))continue;
    if(await readEvidence('reports/'+parsed.id+'.json'))continue;
-   const body=`${marker}
-### Claim Not Queued — Canonical \`${d.branch}\` Branch Advanced
-
-While this PR or claim (\`${comment.id}\`) was open, another contribution merged into \`${d.branch}\` (signed against \`${String(parsed.claim.base).slice(0,12)}\`, current \`${d.branch}\` head is \`${headSha.slice(0,12)}\`).
-
-- **Next step:** Rebase onto \`origin/${d.branch}\`, push, and sign + submit a fresh claim:
-  \`\`\`bash
-  git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease
-  pnp sign ${item.number} ${parsed.claim.submission_path} > /tmp/claim.md
-  gh pr comment ${item.number} --body-file /tmp/claim.md
-  # then: pnp submit <NEW_COMMENT_ID> --send
-  \`\`\``;
+   const hint={marker,branch:d.branch,commentId:comment.id,prNumber:item.number,claim:parsed.claim,canonicalHead:headSha};
+   const body=collides?slugCollisionHint({...hint,conflict:item.mergeable===false}):advancedBranchHint(hint);
    await github.request(`/issues/${item.number}/comments`,{method:'POST',body:{body}});
-   notified.push({pr:item.number,commentId:comment.id});
+   notified.push({pr:item.number,commentId:comment.id,reason:collides?'slug-collision':'outside-ancestor-window'});
   }catch(err){console.warn(`Could not check PR #${item.number} for a superseded claim:`,safeError(err));}
  }
  return notified;
@@ -629,7 +632,8 @@ export async function completeOpenContribution({report,claim,native,save,github,
  await save();
  if(report.mergeCommit){
   // Best effort only: a notification failure must never fail a completed merge.
-  try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence});}
+  try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence,
+   mergedPaths:[claim.submission_path,report.attestation?.evidence?.artifact_path]});}
   catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
  }
  console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
@@ -788,6 +792,7 @@ async function main(){
  async function expireIfStale(current){
   const expired=await expireStaleUnmergedClaim({
    pr:current,claim,branchHead:branch=>github.branchHead(branch),
+   isValidOpenClaimOnBranch:({pr})=>openClaimLive({github,claim,pr}),
    registered:Object.hasOwn(report.transactions,'register'),expirationStarted:Object.hasOwn(report.transactions,'expire'),
    confirmRegistration:confirmRecoveredRegistration,
    readRecord:async()=>Object.hasOwn(report.transactions,'register')?recordState():{status:'unregistered'},
@@ -799,7 +804,8 @@ async function main(){
 
  async function freshClaim(){
   if(Object.hasOwn(report.transactions,'register')||report.evidenceJSON!==undefined)throw Error('Saved claim lost its verifier attestation');
-  if(await expireIfStale(pr)||pr.merged!==false||pr.base.sha!==claim.base)throw Error('PR changed; rebase and sign a new claim');
+  // expireIfStale verifies ancestry and path uniqueness; GitHub's PR base may already show a newer canonical head.
+  if(await expireIfStale(pr)||pr.merged!==false)throw Error('PR changed; rebase and sign a new claim');
   return verifierRun(problem,candidate);
  }
  try{

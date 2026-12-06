@@ -767,9 +767,12 @@ test('checkpoint the finalized wallet request before slow checks and resume its 
 
 test('isolated verification leaves the worker event loop available for network I/O',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'pnp-test-verifier-'));
- t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- fs.mkdirSync(path.join(root,'github'));
- const script=path.join(root,'github','open-verify.mjs');
+ const execPath=process.execPath;
+ t.after(()=>{process.execPath=execPath;fs.rmSync(root,{recursive:true,force:true});});
+ // verifierRun always runs this checkout's open-verify.mjs; a wrapper "node" substitutes the stub.
+ const script=path.join(root,'stub-verify.mjs'),node=path.join(root,'node');
+ fs.writeFileSync(node,`#!/bin/sh\nexec ${JSON.stringify(execPath)} ${JSON.stringify(script)}\n`,{mode:0o755});
+ process.execPath=node;
  fs.writeFileSync(script,"process.stdout.write(JSON.stringify({checked:true}));");
  const problem={root,policy:{version:6},deployment:{repository:'Owner/problem'}};
  const candidate={envelope:{},commentId:COMMENT,createdAt:CREATED};
@@ -860,4 +863,56 @@ test('the worker refuses a second credited research note from the same GitHub ac
  // Formal submissions by the same author remain unlimited.
  const formal=await fixture();
  assert.deepEqual(await prepareOpenPriorContext({attestation:formal.attestation,candidate:formal.candidate,authorId:AUTHOR,deployment:d,entries,native}),[A,noteId]);
+});
+
+// Ancestor-snapshot merges (keccak-proving#202): a credited dependency merged as
+// [P, head] with P a canonical descendant of its signed base is importable only with
+// exact tree conservation (P plus the two approved files, nothing else).
+function ancestorCreditedGitHub(item,{mergeExtra=null,replay=false}={}){
+ const e=item.record.evidence,P=commit('7'),record=e.artifact_path.replace('artifacts','submissions');
+ const recordEntry={path:record,mode:'100644',type:'blob',sha:commit('a')};
+ const seed={path:'README.md',mode:'100644',type:'blob',sha:commit('b')};
+ const other={path:'research/artifacts/other.json',mode:'100644',type:'blob',sha:commit('c')};
+ const added=[treeEntry(e.artifact_path,item.bytes),recordEntry];
+ const trees={[commit('d')]:[seed],[commit('e')]:[seed,...added],[commit('f')]:replay?[seed,other,...added]:[seed,other],
+  [item.tree]:[seed,other,...added,...(mergeExtra?[mergeExtra]:[])]};
+ const commits={[e.base]:{tree:commit('d'),parents:[]},[e.head]:{tree:commit('e'),parents:[{sha:e.base}]},
+  [P]:{tree:commit('f'),parents:[{sha:e.base}]},[item.record.merge_commit]:{tree:item.tree,parents:[{sha:P},{sha:e.head}]}};
+ return {
+  canonicalMerge:async(branch,merge)=>{assert.equal(branch,'research');return merge===item.record.merge_commit;},
+  commit:async sha=>({sha,tree:{sha:commits[sha].tree},parents:commits[sha].parents}),
+  request:async endpoint=>{
+   const compare=endpoint.match(/^\/compare\/([a-f0-9]{40})\.\.\.([a-f0-9]{40})$/);
+   if(compare){assert.deepEqual([compare[1],compare[2]],[e.base,P]);return {status:'ahead',ahead_by:1,behind_by:0,merge_base_commit:{sha:e.base}};}
+   const sha=endpoint.split('/').at(-1).split('?')[0];
+   if(endpoint.includes('/git/trees/'))return {sha,truncated:false,tree:trees[sha]};
+   return blob(item.bytes);
+  },
+ };
+}
+
+test('a dependency merged via an ancestor-snapshot merge is importable only with exact tree conservation',async()=>{
+ const {problem}=await fixture();
+ const prior=creditFixture(problem,A,0);
+ const candidate=await fixture({dependencies:[{id:A,bundle_hash:prior.record.evidence.bundle_hash}]});
+ const input={...candidate,readRecord:async()=>prior.record};
+ const resolved=await resolveOpenDependencies({...input,github:ancestorCreditedGitHub(prior)});
+ assert.deepEqual(resolved.artifacts.map(item=>item.id),[A]);
+ assert.deepEqual(resolved.artifacts[0].bytes,prior.bytes);
+ // A merge tree carrying an extra file, or a replay of files already on P, is not a credited merge.
+ await assert.rejects(resolveOpenDependencies({...input,github:ancestorCreditedGitHub(prior,{mergeExtra:{path:'lean/Trusted.lean',mode:'100644',type:'blob',sha:commit('9')}})}),/exact canonical merge/);
+ await assert.rejects(resolveOpenDependencies({...input,github:ancestorCreditedGitHub(prior,{replay:true})}),/exact canonical merge/);
+});
+
+test('protocol.previousCommits: an attestation signed under a prior worker pin verifies after the upgrade',async()=>{
+ const {problem,claim,attestation}=await fixture();
+ const input={problem,claim,authorId:AUTHOR,commentId:COMMENT,createdAt:CREATED};
+ const upgraded={...problem,descriptor:{...problem.descriptor,protocol:{commit:commit('5'),previousCommits:[claim.protocol_commit]}}};
+ assert.equal(attestation.evidence.worker_commit,claim.protocol_commit);
+ assert.equal((await verifyOpenAttestation(attestation,{...input,problem:upgraded})).evidence.worker_commit,claim.protocol_commit);
+ // Unlisted pins and a worker pin that differs from the claim's pin stay rejected.
+ const dropped={...problem,descriptor:{...problem.descriptor,protocol:{commit:commit('5')}}};
+ await assert.rejects(verifyOpenAttestation(attestation,{...input,problem:dropped}),error=>error.code==='WORKER_ATTESTATION_MISMATCH');
+ const crossed=await signedAttestation({...attestation.evidence,worker_commit:commit('5')},claim);
+ await assert.rejects(verifyOpenAttestation(crossed,{...input,problem:upgraded}),error=>error.code==='WORKER_ATTESTATION_MISMATCH');
 });

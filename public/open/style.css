@@ -420,6 +420,42 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 .record-gap h3, .track-bounds h2 { font: 500 clamp(1.45rem,2.6vw,2.1rem)/1.14 var(--serif); letter-spacing: -.02em; margin: 0 0 .9rem; text-wrap: balance; }
 .record-gap p, .track-bounds p { color: var(--muted); font-size: .96rem; max-width: 34rem; }
 .track-bounds { padding-bottom: clamp(1.5rem,4vw,2.5rem); }
+/* The ratchet records: a row per target, its best result stepping down from the reference. */
+.track-ratchets { margin-top: clamp(2.2rem,5vw,3.5rem); padding-bottom: clamp(1.5rem,4vw,2.5rem); }
+.track-ratchets h2 { font: 500 clamp(1.45rem,2.6vw,2.1rem)/1.14 var(--serif); letter-spacing: -.02em; margin: 0 0 .9rem; text-wrap: balance; }
+.track-ratchets > div > p { color: var(--muted); font-size: .96rem; max-width: 44rem; }
+.ratchet-figure { margin: 1.5rem 0 0; --plot: #1f1e1a; --record: var(--paper); }
+.theme-ethpq .ratchet-figure { --record: #c98a34; }
+.ratchet-plot { background: var(--plot); border: 1px solid var(--rule); padding: 1.1rem clamp(.9rem,3vw,1.6rem) .6rem; }
+.ratchet-key { list-style: none; display: flex; flex-wrap: wrap; gap: .45rem 1.4rem; padding: 0; margin: 0 0 .5rem; font-size: .8rem; color: var(--muted); }
+.ratchet-key li { display: flex; align-items: center; gap: .5rem; }
+.ratchet-key span { width: 1.5rem; height: 0; border-top: 2px solid var(--record); }
+.ratchet-key .ratchet-key-goal { border-top: 1px dashed var(--muted); }
+.ratchet-row { display: grid; grid-template-columns: minmax(0,19rem) minmax(0,1fr); gap: clamp(1rem,3vw,2.5rem); padding: 1rem 0; border-top: 1px solid var(--rule); }
+.ratchet-name { margin: 0; font: 500 1.12rem/1.25 var(--serif); color: var(--cream); }
+.ratchet-name code { display: block; margin-top: .15rem; font-size: .72rem; color: var(--muted); overflow-wrap: anywhere; }
+.ratchet-best { margin: .45rem 0 0; font-size: .84rem; line-height: 1.4; color: var(--muted); }
+.ratchet-best strong { font: 500 1.4rem/1 var(--serif); color: var(--paper); font-variant-numeric: tabular-nums; margin-right: .1rem; }
+.ratchet-best span { display: block; margin-top: .2rem; }
+.ratchet-next { margin: .2rem 0 0; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ratchet-chart { position: relative; min-height: 5.75rem; }
+.ratchet-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ratchet-chart path { fill: none; vector-effect: non-scaling-stroke; }
+.ratchet-ref { stroke: rgba(241,215,169,.4); stroke-width: 1; stroke-dasharray: 1 4; }
+.ratchet-goal { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; opacity: .75; }
+.ratchet-line { stroke: var(--record); stroke-width: 2; stroke-linejoin: round; }
+.ratchet-dot { position: absolute; width: .5rem; height: .5rem; border-radius: 50%; background: var(--record); box-shadow: 0 0 0 2px var(--plot); transform: translate(-50%,-50%); }
+.ratchet-dot.now { width: .7rem; height: .7rem; }
+.ratchet-axis { padding: .4rem 0 .2rem; }
+.ratchet-axis p { display: flex; justify-content: space-between; margin: 0; padding-right: 4%; font-size: .72rem; color: var(--muted); }
+.ratchet-note { margin: 0; padding: .7rem 0 .3rem; border-top: 1px solid var(--rule); font-size: .8rem; color: var(--muted); }
+.ratchet-figure figcaption { margin-top: .8rem; font-size: .8rem; line-height: 1.55; color: var(--muted); max-width: 60rem; }
+.ratchet-figure details { margin-top: .5rem; }
+@media (max-width: 700px) {
+  .ratchet-row { grid-template-columns: minmax(0,1fr); gap: .6rem; }
+  .ratchet-chart { min-height: 4.5rem; }
+  .ratchet-axis > span { display: none; }
+}
 .bounds-figure { margin: 0; --plot: #1f1e1a; }
 .bounds-plot { background: var(--plot); border: 1px solid var(--rule); padding: 1.2rem clamp(.9rem,3vw,1.6rem) .9rem; }
 .bounds-legend span { width: 1.3rem; height: .7rem; }
@@ -502,28 +538,38 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 
 /* The four tracks at a glance, straight under the hero: a drawing, a name and one line each.
    Each tile leads to that track's question further down. */
-.track-strip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); margin-top: clamp(1.75rem,4vw,3.25rem); border-block: 1px solid var(--rule); }
-.track-strip > a { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; padding: 1.6rem 1.5rem 1.7rem; text-decoration: none; color: var(--paper); border-left: 1px solid var(--rule); }
+/* Five tracks: one row when there is room, three over two below that, a list on a phone. No width leaves one alone on a row. */
+.track-strip { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); margin-top: clamp(1.75rem,4vw,3.25rem); border-block: 1px solid var(--rule); }
+.track-strip > a { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; padding: 1.6rem 1.25rem 1.7rem; text-decoration: none; color: var(--paper); border-left: 1px solid var(--rule); }
 .track-strip > a:first-of-type { padding-left: 0; border-left: 0; }
 .track-strip > a:last-of-type { padding-right: 0; }
 .track-strip > a > svg { width: 4.75rem; height: 4.75rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
 .track-strip strong { display: block; font: 600 1.3rem/1.2 var(--serif); color: var(--cream); margin-bottom: .4rem; text-wrap: balance; }
 .track-strip span span { display: block; font-size: .9rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+/* A track that has just opened carries a flag beside its drawing. */
+.track-new { display: inline-block; font: 700 .66rem/1 var(--sans); font-style: normal; letter-spacing: .09em; text-transform: uppercase; padding: .28rem .45rem .26rem; border-radius: 2px; background: var(--light, var(--paper)); color: var(--ink); white-space: nowrap; }
+.track-strip > a > svg, .track-strip > a > .track-new { grid-row: 1; grid-column: 1; }
+.track-strip > a > .track-new { justify-self: start; align-self: start; margin-left: 5.6rem; }
+h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .track-strip > a:hover strong, .track-strip > a:focus-visible strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
 .track-hatches { position: absolute; }
 .initiative-tracks article { scroll-margin-top: 1.25rem; }
 @media (max-width: 1100px) {
-  .track-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .track-strip > a { grid-template-columns: 4rem minmax(0,1fr); padding: 1.4rem 1.4rem 1.4rem 0; border-left: 0; }
-  .track-strip > a:nth-of-type(even) { padding-left: 1.4rem; padding-right: 0; border-left: 1px solid var(--rule); }
-  .track-strip > a:nth-of-type(n+3) { border-top: 1px solid var(--rule); }
-  .track-strip > a > svg { width: 4rem; height: 4rem; }
+  .track-strip { grid-template-columns: repeat(6, minmax(0,1fr)); }
+  .track-strip > a { grid-column: span 2; padding-inline: 1.4rem; }
+  .track-strip > a:nth-of-type(3) { padding-right: 0; }
+  .track-strip > a:nth-of-type(n+4) { grid-column: span 3; border-top: 1px solid var(--rule); }
+  .track-strip > a:nth-of-type(4) { padding-left: 0; border-left: 0; }
+  .track-strip > a > svg { width: 4.25rem; height: 4.25rem; }
+  .track-strip > a > .track-new { margin-left: 5.1rem; }
 }
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   .track-strip { grid-template-columns: 1fr; }
-  .track-strip > a, .track-strip > a:nth-of-type(even) { grid-template-columns: 3.25rem minmax(0,1fr); padding: 1.1rem 0; border-left: 0; }
+  .track-strip > a, .track-strip > a:nth-of-type(n+4) { grid-column: auto; grid-template-columns: 3.25rem minmax(0,1fr); padding: 1.1rem 0; border-left: 0; }
   .track-strip > a + a { border-top: 1px solid var(--rule); }
   .track-strip > a > svg { width: 3.25rem; height: 3.25rem; }
+  .track-strip > a > .track-new { grid-row: 2; margin: -.35rem 0 0; justify-self: center; }
+  .track-strip > a > span { grid-row: 1 / span 2; grid-column: 2; }
 }
 
 /* Hero layout, in three arrangements. Wide: title, pitch and numbers beside the illustration,
@@ -736,11 +782,15 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
   .theme-ethpq .hero-lede { font-size: clamp(1.1rem,1.75vw,1.5rem); margin: clamp(1rem,1.9vw,1.7rem) 0 clamp(1.3rem,2.5vw,2.2rem); max-width: 90cqi; }
 }
 
-/* The four questions sit two by two: only the right-hand card of a row carries the rule on its
-   left, and the second row a rule above it. */
+/* The questions sit two by two: only the right-hand card of a row carries the rule on its left,
+   and every row after the first a rule above it. An odd last card takes the whole row, its
+   question on the left and where it stands on the right, lined up with the cards above. */
 @media (min-width: 761px) {
   .initiative-tracks article:nth-child(odd) { border-left: 0; padding-left: 0; }
   .initiative-tracks article:nth-child(n+3) { border-top: 1px solid var(--rule); }
+  .initiative-tracks article:last-child:nth-child(odd) { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); grid-template-rows: auto auto auto 1fr; column-gap: 92px; }
+  .initiative-tracks article:last-child:nth-child(odd) > * { grid-column: 1; }
+  .initiative-tracks article:last-child:nth-child(odd) > .track-now { grid-column: 2; grid-row: 2 / -1; padding-top: .45rem; }
 }
 
 /* The agent card starts level with its heading instead of floating above it. */
@@ -808,14 +858,22 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 }
 
 /* The initiative's tracks sit inside its card, so they read as part of it. */
-.initiative-promo > .initiative-directory { grid-column: 1 / -1; grid-row: 3; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 0 clamp(1rem,2.2vw,2rem); margin-top: clamp(1.2rem,2.5vw,2rem); border: 0; align-self: stretch; }
+.initiative-promo > .initiative-directory { grid-column: 1 / -1; grid-row: 3; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 0 clamp(1rem,2.2vw,2rem); margin-top: clamp(1.2rem,2.5vw,2rem); border: 0; align-self: stretch; }
 .initiative-promo > .initiative-directory article, .initiative-promo > .initiative-directory article + article { border: 0; border-top: 1px solid var(--rule); padding: .95rem 0 .2rem; }
 .initiative-promo > .initiative-directory h3 { font: 500 1.2rem/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 .45rem; }
 .initiative-promo > .initiative-directory h3 a { color: var(--paper); }
 .initiative-promo > .initiative-directory p { font-size: .85rem; margin: 0; }
 .initiative-promo > .initiative-directory .track-activity { padding-top: .7rem; font-size: .8rem; }
-@media (max-width: 1000px) { .initiative-promo > .initiative-directory { grid-template-columns: repeat(2, minmax(0,1fr)); } }
-@media (max-width: 560px) { .initiative-promo > .initiative-directory { grid-template-columns: minmax(0,1fr); } }
+/* Five tracks: one row, then three over two, then a list, so none is left alone on a row. */
+@media (max-width: 1180px) {
+  .initiative-promo > .initiative-directory { grid-template-columns: repeat(6, minmax(0,1fr)); }
+  .initiative-promo > .initiative-directory article { grid-column: span 2; }
+  .initiative-promo > .initiative-directory article:nth-child(n+4) { grid-column: span 3; }
+}
+@media (max-width: 700px) {
+  .initiative-promo > .initiative-directory { grid-template-columns: minmax(0,1fr); }
+  .initiative-promo > .initiative-directory article, .initiative-promo > .initiative-directory article:nth-child(n+4) { grid-column: auto; }
+}
 
 /* Headline results on the home page. */
 .solved > h2 { margin-bottom: .6rem; }
