@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {estimateBundleRisks} from '../src/full-lean.mjs';
 import {localCheckResult,classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {formatOpenTrackingComment,syncOpenTrackingComment} from '../github/open-worker.mjs';
-import {parsePreflightTrigger,enforcePreflightRateLimit,formatPreflightComment,PREFLIGHT_MARKER} from '../github/open-preflight.mjs';
+import {parsePreflightTrigger,enforcePreflightRateLimit,formatPreflightComment,PREFLIGHT_MARKER,MAX_PREFLIGHTS_PER_HOUR} from '../github/open-preflight.mjs';
 import {initiativeAgentPrompt,agentPrompt,agentTracks} from '../public/open/agent-guide.mjs';
 
 test('estimateBundleRisks flags transitive local def bloat in theorem signature while ignoring proof-only lemmas',()=>{
@@ -103,15 +103,17 @@ test('preflight trigger parser, rate limiter, and agent prompts obey security an
  assert.equal(parsePreflightTrigger('Open-Mathematics-Claim: abc'),null);
 
  const now=Date.parse('2026-12-04T20:00:00Z');
- const sixComments=Array.from({length:6},(_,i)=>({
+ const nineComments=Array.from({length:MAX_PREFLIGHTS_PER_HOUR+1},(_,i)=>({
   body:'Open-Mathematics-Check',
   user:{id:77,login:'contributor'},
   created_at:new Date(now-i*60000).toISOString(),
  }));
- assert.throws(()=>enforcePreflightRateLimit(sixComments,{prAuthorId:77,repoOwner:'MuncleUscles',now}),/Rate limit exceeded/);
+ assert.equal(MAX_PREFLIGHTS_PER_HOUR,8);
+ assert.throws(()=>enforcePreflightRateLimit(nineComments,{prAuthorId:77,repoOwner:'MuncleUscles',now}),/Rate limit exceeded/);
+ assert.doesNotThrow(()=>enforcePreflightRateLimit(nineComments.slice(1),{prAuthorId:77,repoOwner:'MuncleUscles',now}));
  // Repo owner runs do not trip contributor rate limit.
  assert.doesNotThrow(()=>enforcePreflightRateLimit(
-  sixComments.map(c=>({...c,user:{id:1,login:'MuncleUscles'}})),
+  nineComments.map(c=>({...c,user:{id:1,login:'MuncleUscles'}})),
   {prAuthorId:77,repoOwner:'MuncleUscles',now},
  ));
 

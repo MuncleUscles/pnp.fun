@@ -13,6 +13,9 @@ export {openMigrationHash,validateOpenPredecessor,validateOpenRecordOrigin,readO
 const need=(ok,msg)=>{if(!ok)throw Error('Open research: '+msg);};
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const str=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
+// Length reported in field errors: trimmed length when too short, raw length otherwise (matches str).
+const got=(v,min)=>typeof v!=='string'?'non-string':v.trim().length<min?v.trim().length:v.length;
+const span=(label,v,min,max)=>`${label} ${min}..${max} chars, got ${got(v,min)}`;
 const repo=v=>typeof v==='string'&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v);
 const supportedProblems=new Set(['p-vs-np','yang-mills','navier-stokes','post-quantum-signatures','keccak-proving','verified-ethereum','pq-evm-blueprints']);
 const wallet=v=>isAddress(v||'')&&!/^0x0{40}$/i.test(v);
@@ -133,18 +136,18 @@ export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np'}={}){
  const id=typeof problem==='string'?problem:problem.descriptor.id;
  need(exact(s,['schema_version','problem','kind','title','claim','novelty','prior_art','research_direction','provenance','evidence','dependencies','attribution','limitations'])&&s.schema_version===3&&s.problem===id,'exact open submission schema required');
  need(['lemma','counterexample','algorithm','construction','failed-approach','infrastructure','research-note'].includes(s.kind),'unknown contribution kind');
- for(const [k,min,max] of [['title',8,160],['claim',40,3000],['novelty',40,2000],['limitations',30,2000],['research_direction',10,160]])need(str(s[k],min,max),'bounded substantive '+k+' required');
+ for(const [k,min,max] of [['title',8,160],['claim',40,3000],['novelty',40,2000],['limitations',30,2000],['research_direction',10,160]])need(str(s[k],min,max),'bounded substantive '+k+' required'+` (${min}..${max} chars, got ${got(s[k],min)})`);
  validateProvenance(s.provenance);
  need(Array.isArray(s.prior_art)&&s.prior_art.length<=8,'at most eight prior art entries');
- for(const p of s.prior_art)need(exact(p,['reference','relationship'])&&str(p.reference,5,500)&&str(p.relationship,20,1000),'describe actual relationship to prior art');
+ for(const p of s.prior_art)need(exact(p,['reference','relationship'])&&str(p.reference,5,500)&&str(p.relationship,20,1000),'describe actual relationship to prior art'+` (${span('reference',p?.reference,5,500)}; ${span('relationship',p?.relationship,20,1000)})`);
  const e=s.evidence;
- need(exact(e,['kind','artifact_path','reproduce'])&&['formal','research-note'].includes(e.kind)&&str(e.reproduce,20,1000),'explicit evidence kind and reproduction required');
+ need(exact(e,['kind','artifact_path','reproduce'])&&['formal','research-note'].includes(e.kind)&&str(e.reproduce,20,1000),'explicit evidence kind and reproduction required'+` (kind formal|research-note; ${span('reproduce',e?.reproduce,20,1000)})`);
  const m=typeof e.artifact_path==='string'&&e.artifact_path.match(artifactPath);
  need(m&&(e.kind==='formal'?m[1]==='artifacts'&&m[3]==='json':m[1]==='notes'&&m[3]==='md'),'contained artifact path for evidence kind required');
  need(s.kind!=='research-note'||e.kind==='research-note','research notes cannot claim formal verification');
  need(Array.isArray(s.dependencies)&&s.dependencies.length<=8,'bounded contribution dependencies required');
- const seen=new Set();for(const dep of s.dependencies){need(exact(dep,['id','use','importance'])&&str(dep.id,1,100)&&str(dep.use,30,1500)&&str(dep.importance,30,1500)&&!seen.has(dep.id),'unique dependency with substantive use required');seen.add(dep.id);}
- need(exact(s.attribution,['wallet','contributions'])&&wallet(s.attribution.wallet)&&s.attribution.wallet.toLowerCase()===signer?.toLowerCase()&&str(s.attribution.contributions,20,1500),'attribution must match signing wallet');
+ const seen=new Set();for(const dep of s.dependencies){need(exact(dep,['id','use','importance'])&&str(dep.id,1,100)&&str(dep.use,30,1500)&&str(dep.importance,30,1500)&&!seen.has(dep.id),'unique dependency with substantive use required'+` (${span('id',dep?.id,1,100)}; ${span('use',dep?.use,30,1500)}; ${span('importance',dep?.importance,30,1500)})`);seen.add(dep.id);}
+ need(exact(s.attribution,['wallet','contributions'])&&wallet(s.attribution.wallet)&&s.attribution.wallet.toLowerCase()===signer?.toLowerCase()&&str(s.attribution.contributions,20,1500),'attribution must match signing wallet'+` (and ${span('contributions',s.attribution?.contributions,20,1500)})`);
  need(![s.title,s.claim,s.novelty,s.limitations,s.research_direction,s.attribution.contributions].some(t=>t.startsWith('REPLACE:')),'replace template guidance with actual evidence');
  return s;
 }

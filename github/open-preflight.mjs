@@ -22,7 +22,9 @@ import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,NOTE_LIMIT_WARN
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 export const PREFLIGHT_MARKER='<!-- open-mathematics-preflight -->';
 export const PREFLIGHT_CHECK_NAME='open-mathematics/preflight';
-export const MAX_PREFLIGHTS_PER_HOUR=5;
+export const MAX_PREFLIGHTS_PER_HOUR=8;
+// Anti-spam cap on raw trigger comments when slots are counted from check runs.
+export const MAX_PREFLIGHT_TRIGGERS_PER_HOUR=25;
 
 export function parsePreflightTrigger(body){
  if(typeof body!=='string'||body.length>500)return null;
@@ -31,19 +33,38 @@ export function parsePreflightTrigger(body){
  return {requestedHead:match[1]?match[1].toLowerCase():null};
 }
 
-export function enforcePreflightRateLimit(comments,{prAuthorId,repoOwner,now=Date.now()}={}){
- if(!Array.isArray(comments))return;
+// With checkRuns, only published (non-cancelled) preflight check runs consume a slot, so a
+// trigger that died before publishing its check run (GitHub 500, runner loss) is free.
+// Without checkRuns (legacy callers), trigger comments are counted directly.
+export function enforcePreflightRateLimit(comments,{prAuthorId,repoOwner,checkRuns=null,now=Date.now()}={}){
  const windowStart=now-3600*1000;
- const recent=comments.filter(c=>{
+ const recent=Array.isArray(comments)?comments.filter(c=>{
   if(!c||typeof c.body!=='string'||!parsePreflightTrigger(c.body))return false;
   if(repoOwner&&String(c.user?.login||'').toLowerCase()===repoOwner.toLowerCase())return false;
   if(prAuthorId&&c.user?.id!==prAuthorId)return false;
   const t=Date.parse(c.created_at||'');
   return Number.isFinite(t)&&t>=windowStart;
- });
+ }):[];
+ if(Array.isArray(checkRuns)){
+  if(recent.length>MAX_PREFLIGHT_TRIGGERS_PER_HOUR)
+   throw Error(`Rate limit exceeded: at most ${MAX_PREFLIGHT_TRIGGERS_PER_HOUR} Open-Mathematics-Check trigger comments per hour per PR.`);
+  // Each preflight publishes a separate in_progress run and one completed run; count completed ones.
+  const runs=checkRuns.filter(r=>r&&r.status==='completed'&&r.conclusion!=='cancelled'&&Date.parse(r.started_at||r.completed_at||'')>=windowStart);
+  if(runs.length>=MAX_PREFLIGHTS_PER_HOUR)
+   throw Error(`Rate limit exceeded: at most ${MAX_PREFLIGHTS_PER_HOUR} Open-Mathematics-Check preflight runs per hour per PR.`);
+  return;
+ }
  if(recent.length>MAX_PREFLIGHTS_PER_HOUR){
   throw Error(`Rate limit exceeded: at most ${MAX_PREFLIGHTS_PER_HOUR} Open-Mathematics-Check preflight runs per hour per PR.`);
  }
+}
+
+// All (not only latest) preflight check runs on this head; github.checks() uses filter=latest.
+export async function preflightCheckRunHistory(github,head){
+ if(!/^[a-f0-9]{40}$/.test(head||''))throw Error('Invalid check head');
+ const result=await github.request(`/commits/${head}/check-runs?check_name=${encodeURIComponent(PREFLIGHT_CHECK_NAME)}&filter=all&per_page=100`);
+ if(!Array.isArray(result?.check_runs))throw Error('Check-run list required');
+ return result.check_runs.filter(r=>r?.name===PREFLIGHT_CHECK_NAME);
 }
 
 async function readImmutableBlob(github,sha,maximum){
@@ -77,7 +98,9 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  await fetchGitHubIdentity({github,authorId:pr.user.id,login:pr.user.login,at:now,minimumAgeDays:d.minimumGitHubAccountAgeDays});
 
  const comments=await github.request(`/issues/${prNumber}/comments?per_page=100`);
- enforcePreflightRateLimit(comments,{prAuthorId:pr.user.id,repoOwner,now});
+ let checkRuns=null;
+ try{checkRuns=await preflightCheckRunHistory(github,pr.head.sha);}catch{}
+ enforcePreflightRateLimit(comments,{prAuthorId:pr.user.id,repoOwner,checkRuns,now});
 
  const [head,base]=await Promise.all([github.commit(pr.head.sha),github.commit(pr.base.sha)]);
  if(head.sha!==pr.head.sha||base.sha!==pr.base.sha)throw Error('Immutable head/base commit binding required');

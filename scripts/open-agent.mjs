@@ -15,6 +15,9 @@ import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure}
 import {estimateBundleRisks} from '../src/full-lean.mjs';
 import {resolveContributorGitHubToken,createLocalWallet,localWalletAddress} from './contributor-local.mjs';
 import {sendResearchRequest} from './research-request.mjs';
+import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
+import {readOpenClaimComment} from '../github/open-select.mjs';
+import {walletIntake} from '../src/wallet-intake.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export function claimFor(problem,{pr,head,base,recordPath,recordBytes,wallet,now=Date.now()}){
  const d=problem.deployment,claim={version:4,domain:d.origin,chainId:d.chainId,problem:d.problem,repository:d.repository,pr,head,base,branch:d.branch,contract:d.contract,policy:problem.policyHash,submission_path:recordPath,submission_hash:sha256(recordBytes),wallet,nonce:randomBytes(16).toString('hex'),expires:now+540000,protocol_commit:problem.descriptor.protocol.commit};
@@ -103,10 +106,16 @@ export function currentOpenStatus(index,number,deployment){
  if(!index||!Array.isArray(index.entries))throw Error('Malformed evidence index');
  return index.entries.find(e=>e?.pr===number&&typeof e.contract==='string'&&e.contract.toLowerCase()===deployment.contract.toLowerCase()&&e.chainId===deployment.chainId&&e.repository===deployment.repository);
 }
+// Full Studio clients share the batch pacing/-32029 cooldown queue. Minimal read-only
+// clients (unit-test doubles) lack the methods the pacing wrapper requires; use them as-is.
+export function paceStudioClient(client,options){
+ const full=['readContract','getTransaction','getChainId','request','writeContract'].every(m=>typeof client?.[m]==='function');
+ return full?withStudioBatchPacing(client,options):client;
+}
 export function createOpenNativeReader(problem,{createClient=clientFor}={}){
  let client,ready;
  const initialize=async()=>{
-  client=createClient();
+  client=paceStudioClient(createClient());
   if(Number(await client.getChainId())!==problem.deployment.chainId)throw Error('Wrong chain');
   await requireOpenConfiguration(problem,(method,args)=>read(client,problem.deployment.contract,method,args));
  };
@@ -163,8 +172,8 @@ export async function readOpenContributionStatus({index,number,problem,native,re
  if(Number(record.evidence.pr)!==number||record.evidence.contract.toLowerCase()!==entry.contract.toLowerCase())throw Error('Indexed outcome differs from native contribution identity');
  return {archived:entry,native:record,contract:d.contract,sourceContract:record.evidence.contract,inheritance,next:'Native state is authoritative. Archived evidence may lag an active worker. needsResume means unfinished work, not a request to restart a running Actions job; check the linked run first. Historical evidence keeps its original contract; failed consensus is preserved, not rerolled.'};
 }
-export async function listOpenContributions({native,problem,offset=0,limit=20}){
- if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('Usage: list [OFFSET >= 0] [LIMIT 1..50]; defaults: 0 20');
+export async function listOpenContributions({native,problem,offset=0,limit=10}){
+ if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('Usage: list [OFFSET >= 0] [LIMIT 1..50]; defaults: 0 10');
  const d=problem.deployment,page=await native('list_contributions',[offset,limit]),integer=x=>Number.isSafeInteger(x)&&x>=0?x:typeof x==='string'&&/^(0|[1-9][0-9]*)$/.test(x)&&Number.isSafeInteger(Number(x))?Number(x):null;
  const total=integer(page?.total),next=page?.next_offset===null?null:integer(page?.next_offset);
  const end=total===null?null:Math.min(total,offset+limit);
@@ -180,6 +189,55 @@ export async function listOpenContributions({native,problem,offset=0,limit=20}){
  }
  return {problem:d.problem,repository:d.repository,chainId:d.chainId,contract:d.contract,protocolCommit:problem.descriptor.protocol.commit,offset,limit,total,next_offset:next,items,next:next===null?null:`pnp list ${next} ${limit}`,reuse:'Use pnp show ID for the full native record. Only credited formal results can be imported.'};
 }
+const TRANSIENT_GITHUB=/GitHub 50[0234]\b|fetch failed/;
+// Retry brief GitHub outages (500/502/503/504, network drops) with 1.5s/3s backoff.
+export async function withGitHubRetry(operation,{attempts=3,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+ for(let attempt=1;;attempt++){
+  try{return await operation();}
+  catch(error){
+   if(attempt>=attempts||!TRANSIENT_GITHUB.test(String(error?.message??'')))throw error;
+   await wait(1500*2**(attempt-1));
+  }
+ }
+}
+// Explains a PR whose current signed claim is not (yet) in the evidence index: not yet picked
+// up, re-signed on a new head, superseded by a research merge, or awaiting the wallet submit.
+// Returns null when the indexed entry already covers the current PR head.
+export async function inspectQueuedOpenClaim({github,problem,number,indexedEntry=null,intake,now=Date.now()}){
+ const d=problem.deployment,pr=await github.pr(number);
+ if(indexedEntry&&indexedEntry.head===pr?.head?.sha)return null;
+ const base={pr:number,prHead:pr?.head?.sha??null,prBase:pr?.base?.sha??null,indexedHead:indexedEntry?.head??null,indexedStatus:indexedEntry?.status??null};
+ if(pr?.state!=='open'||pr.merged)return {...base,queueState:'pr-closed-or-merged',status:'pr-closed-or-merged',
+  next:`PR #${number} is no longer open; no new claim can be processed. Open a new PR on current ${d.branch} for further work.`};
+ const [comments,canonicalHead]=await Promise.all([github.request(`/issues/${number}/comments?per_page=100`),github.branchHead(d.branch)]);
+ let candidate=null;
+ const claims=(Array.isArray(comments)?comments:[]).filter(c=>c?.user?.id===pr.user?.id&&typeof c.body==='string'&&c.body.startsWith('Open-Mathematics-Claim: '))
+  .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id);
+ for(const comment of claims){
+  try{candidate=await readOpenClaimComment({comment,problem,commentId:comment.id});break;}catch{}
+ }
+ let workerQueue=null;
+ try{
+  const runs=(await github.request('/actions/workflows/research.yml/runs?per_page=15'))?.workflow_runs;
+  if(Array.isArray(runs))workerQueue={inProgress:runs.filter(r=>r?.status==='in_progress').length,
+   queued:runs.filter(r=>['queued','waiting','pending'].includes(r?.status)).length};
+ }catch{}
+ const sign=path=>`pnp sign ${number} ${path} > /tmp/claim.md && gh pr comment ${number} --body-file /tmp/claim.md, then pnp submit <NEW_COMMENT_ID> --send`;
+ const result=(queueState,next,extra={})=>({...base,queueState,status:queueState,canonicalHead,
+  ...(candidate?{claim:{commentId:candidate.commentId,id:candidate.id,head:candidate.claim.head,base:candidate.claim.base,wallet:candidate.claim.wallet,
+   createdAt:candidate.createdAt,expiresAt:new Date(candidate.claim.expires).toISOString(),expired:now>=candidate.claim.expires}}:{}),
+  workerQueue,...extra,next});
+ if(!candidate)return result('no-signed-claim',`No valid unedited Open-Mathematics-Claim comment by the PR author is on PR #${number}. Run ${sign('research/submissions/YOUR_SLUG.json')}.`);
+ if(candidate.claim.head!==pr.head.sha)return result('pr-head-changed',
+  `Claim ${candidate.commentId} signed head ${candidate.claim.head.slice(0,12)}, but PR #${number} is now at ${pr.head.sha.slice(0,12)}. Sign the current head: ${sign(candidate.claim.submission_path)}.`);
+ if(candidate.claim.base!==canonicalHead||pr.base.sha!==canonicalHead)return result('superseded-by-research-merge',
+  `Canonical ${d.branch} advanced to ${canonicalHead.slice(0,12)} (claim signed against ${candidate.claim.base.slice(0,12)}); this claim cannot merge. Rebase and re-sign now: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign(candidate.claim.submission_path)}.`);
+ if(!await intake.has(candidate))return result('awaiting-wallet-submit',
+  `Claim ${candidate.commentId} is valid and current, but no finalized Studio submission from ${candidate.claim.wallet} is visible. Run: pnp submit ${candidate.commentId} --send`);
+ const active=workerQueue&&(workerQueue.inProgress>0||workerQueue.queued>0);
+ return result('queued-for-worker',
+  `Claim ${candidate.commentId} is valid, submitted, and current on ${d.branch} ${canonicalHead.slice(0,12)}; it is waiting for the worker.${active?` A worker run is already active or queued (${workerQueue.inProgress} in progress, ${workerQueue.queued} queued): do NOT post duplicate Open-Mathematics-Process comments.`:' Post one Open-Mathematics-Process: '+candidate.commentId+' comment only if no worker run starts within a few minutes.'} Re-run pnp status ${number} to follow progress.`);
+}
 export async function run(argv=process.argv.slice(2)){
  let sent;
  try{
@@ -187,7 +245,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 20, maximum 50 per page.',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -211,7 +269,7 @@ export async function run(argv=process.argv.slice(2)){
   else if(command==='list'){
    if(rest.length>2)throw Error('Usage: list [OFFSET] [LIMIT]');
    const numeric=rest.map(x=>/^(0|[1-9][0-9]*)$/.test(x)?Number(x):NaN);
-   out(await listOpenContributions({native,problem,offset:numeric[0]??0,limit:numeric[1]??20}));
+   out(await listOpenContributions({native,problem,offset:numeric[0]??0,limit:numeric[1]??10}));
   }else if(command==='init'){
    const [slug,wallet,kind='formal']=rest,s=submissionTemplate(slug,wallet,{kind,problem:d.problem}),record=`research/submissions/${slug}.json`;
    for(const f of [record,s.evidence.artifact_path]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
@@ -235,13 +293,13 @@ export async function run(argv=process.argv.slice(2)){
    const number=Number(positional[0]);
    if(!Number.isSafeInteger(number)||number<1)throw Error('Usage: preflight PR_NUMBER [--wait]');
    if(!gh.token)throw Error('Authenticated GitHub CLI (`gh auth login`) or GITHUB_TOKEN required to post Open-Mathematics-Check');
-   const pr=await gh.pr(number);
+   const pr=await withGitHubRetry(()=>gh.pr(number));
    if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository)throw Error(`Open PR targeting ${d.repository}:${d.branch} required`);
-   const canonicalBase=await gh.branchHead(d.branch);
+   const canonicalBase=await withGitHubRetry(()=>gh.branchHead(d.branch));
    if(pr.base.sha!==canonicalBase)throw Error(`PR #${number} base (${pr.base.sha.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}); rebase onto upstream/${d.branch} first`);
    const triggerBody=`Open-Mathematics-Check: ${pr.head.sha}`;
    const createdAt=Date.now();
-   const comment=await gh.request(`/issues/${number}/comments`,{method:'POST',body:{body:triggerBody}});
+   const comment=await withGitHubRetry(()=>gh.request(`/issues/${number}/comments`,{method:'POST',body:{body:triggerBody}}));
    const actionsUrl=`https://github.com/${d.repository}/actions`;
    if(!waitForResult){
     out({pr:number,head:pr.head.sha,commentId:comment?.id??null,commentUrl:comment?.html_url??`https://github.com/${d.repository}/pull/${number}`,actions:actionsUrl,status:'preflight-requested',next:`Hosted 6-checker preflight requested on PR #${number} (no wallet signature or Studio gas used). Re-run with --wait or watch PR #${number} for the open-mathematics/preflight check and result comment (~2-5m).`});
@@ -250,7 +308,7 @@ export async function run(argv=process.argv.slice(2)){
    const deadline=Date.now()+22*60*1000;
    while(Date.now()<deadline){
     await new Promise(resolve=>setTimeout(resolve,10000));
-    const runs=await gh.checks(pr.head.sha,'open-mathematics/preflight');
+    const runs=await withGitHubRetry(()=>gh.checks(pr.head.sha,'open-mathematics/preflight'));
     const latest=runs.filter(r=>Date.parse(r.started_at||r.completed_at||0)>=createdAt-15000).sort((a,b)=>b.id-a.id)[0];
     if(latest&&latest.status==='completed'){
      out({pr:number,head:pr.head.sha,status:'completed',conclusion:latest.conclusion,title:latest.output?.title??null,summary:latest.output?.summary??null,detailsUrl:latest.html_url||actionsUrl,next:latest.conclusion==='success'?`Preflight passed! Sign and submit this exact revision with: pnp sign ${number} research/submissions/YOUR_SLUG.json`:'Preflight failed before signing any claim. Inspect `summary`, push a fix to this PR, and run `pnp preflight` again.'});
@@ -275,9 +333,11 @@ export async function run(argv=process.argv.slice(2)){
    if((await recoverMessageAddress({message:message(claim),signature})).toLowerCase()!==claim.wallet.toLowerCase())throw Error('Wrong signature');process.stdout.write(publicEnvelope(claim,signature));
   }else if(command==='status'){
    const number=Number(rest[0]);if(!Number.isSafeInteger(number)||number<1)throw Error('PR number required');
-   const index=await readEvidenceFile(gh,'index.json'),status=await readOpenContributionStatus({index:index?.data??{entries:[]},number,problem,native,readReport:async file=>(await readEvidenceFile(gh,file))?.data});
-   if(!status){out({pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'});return;}
-   out(status);
+   const index=await readEvidenceFile(gh,'index.json'),indexData=index?.data??{entries:[]},status=await readOpenContributionStatus({index:indexData,number,problem,native,readReport:async file=>(await readEvidenceFile(gh,file))?.data});
+   const indexedEntry=status?.archived??null;
+   const queue=await inspectQueuedOpenClaim({github:gh,problem,number,indexedEntry,intake:{has:candidate=>walletIntake(problem,paceStudioClient(clientFor())).has(candidate)}});
+   if(!status){out(queue??{pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'});return;}
+   out(queue?{...status,currentClaim:queue}:status);
   }else if(command==='challenge'){
    const [id,file]=rest,isImpact=rest.includes('--impact'),evidence=fs.readFileSync(path.isAbsolute(file)?file:workFile(file),'utf8'),state=await native(isImpact?'get_impact':'get',[id]),method=isImpact?'challenge_impact':'challenge';
    if(evidence.trim().length<20||evidence.length>4000||state.status!=='provisional'||Date.now()>=Number(state.deadline)*1000||Number(state.round)>=2)throw Error('Substantive evidence and an open challenge window required');

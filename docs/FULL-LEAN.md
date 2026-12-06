@@ -94,6 +94,37 @@ FULL_LEAN_V7_IMAGE="ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:a2ebac2c2
 pnp check research/submissions/my-result.json --lean
 ```
 
+### Submission JSON & Artifact Size Limits
+
+Character bounds count JavaScript string length; the minimum applies to the trimmed text. `pnp check` and the worker report the field, its range and the actual length on failure.
+
+| Field / file | Bound |
+| --- | --- |
+| `title` | 8..160 chars |
+| `claim` | 40..3,000 chars |
+| `novelty` | 40..2,000 chars |
+| `limitations` | 30..2,000 chars |
+| `research_direction` | 10..160 chars |
+| `prior_art` | at most 8 entries; `reference` 5..500 chars, `relationship` 20..1,000 chars |
+| `provenance.discovery_basis` | ≤2,000 chars; ≥40 chars for `discovery` mode or when `sources` is empty |
+| `provenance.sources` | at most 4; `reference` HTTPS URL 8..1,000 chars, `title` 3..300, `relationship` 30..1,500, `priority_evidence` 20..1,500, 1..8 `authors` of 1..160 chars |
+| `evidence.reproduce` | 20..1,000 chars |
+| `dependencies` | at most 8 unique; `id` 1..100 chars, `use` 30..1,500 chars, `importance` 30..1,500 chars |
+| `attribution.contributions` | 20..1,500 chars |
+| Submission JSON (`research/submissions/<slug>.json`) | 16,000 bytes |
+| Formal bundle JSON (`research/artifacts/<slug>.json`) | 32,768 bytes |
+| Lean `source` inside a v2 bundle | 30,000 bytes |
+| Rendered `formal_statement` (kernel semantic audit) | 32,768 bytes |
+| Research note (`research/notes/<slug>.md`) | 12,000 bytes |
+
+### Reading worker reports and points
+
+In `evidence/reports/*.json`, `points` and `walletTotalPoints` are the contributor wallet's cumulative track balance read when the contribution completed, not this PR's award. `prCreditedPoints` (equal to `record.credited_points`, following `record.verdict.award`) is that PR's own credited award, and `prAwardBudget` is its award budget. In `evidence/index.json`, each entry's `points` is the per-PR credited award; `walletTotalPoints` (when present) is the wallet balance at completion.
+
+### Queue status and stale claims
+
+`pnp status PR_NUMBER` reports the current signed claim even before the worker indexes it: `queued-for-worker`, `awaiting-wallet-submit`, `superseded-by-research-merge`, `pr-head-changed`, `no-signed-claim` or `pr-closed-or-merged`, with the exact next command. When another contribution merges, the worker comments on open PRs whose signed claim used the old base, and `pnp submit` refuses to send (and warns after finality) once `research` has moved. Rebase, re-sign and submit a fresh claim at once instead of waiting for the queue. Do not post duplicate `Open-Mathematics-Process` comments while a worker run is active or queued.
+
 ### Resource bounds, time limits, and 6-checker proof style rules
 
 - **Wall-clock & container limits:** Every isolated verification run has a hard **`1,100`-second (`18m 20s`) total wall-clock budget** across all transitive dependency stages, baseline export, semantic audit, and all six checkers (`-DmaxHeartbeats=2000000`, `2` CPUs, `4 GiB` RAM under Policy 6 / `8 GiB` RAM under Policy 7, zero network).
