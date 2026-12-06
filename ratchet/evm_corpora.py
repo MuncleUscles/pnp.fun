@@ -309,3 +309,16 @@ def corpus_mldsa(target):
 
 GENERATORS = {'ethfalcon-ntt64-v1': corpus_falcon, 'sphincs-fors-wots-v1': corpus_sphincs, 'whir-koalabear5-fold-v1': corpus_whir,
               'mldsa-ntt64-v1': corpus_mldsa}
+
+
+# ----------------------------------------------------------------------------- Wave 4.1 targets
+# Each max_codesize-capped Wave 4.1 target keeps its generator and model in its own module
+# (imported last: they reuse the helpers above). Adding generators never changes a launch
+# target's corpus bytes, hence never its reference_hash.
+
+from . import corpus_keccak_perm, corpus_merkle_multiproof, corpus_poseidon2, corpus_whir_coset16  # noqa: E402
+
+for _module in (corpus_poseidon2, corpus_whir_coset16, corpus_merkle_multiproof, corpus_keccak_perm):
+    for _name, _generator in _module.GENERATORS.items():
+        assert _name not in GENERATORS, _name
+        GENERATORS[_name] = _generator
