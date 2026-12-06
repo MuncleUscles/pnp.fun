@@ -18,6 +18,20 @@ export function cliSubmission(address,request){
  return `genlayer write ${address} submit --args ${claim} ${pr} ${comment}`;
 }
 
+export function staleBaseMessage({claim,branch,canonicalHead,prBase}){
+ return `The signed PR is no longer current: claim ${claim.pr} was signed against base ${claim.base.slice(0,12)}, but current ${branch} head is ${canonicalHead.slice(0,12)}`+
+  (prBase&&prBase!==canonicalHead?` (PR base ${prBase.slice(0,12)})`:'')+
+  `. Another contribution merged first, so this claim can never merge and sending it would waste a Studio transaction. Rebase and sign a fresh claim: `+
+  `git fetch origin ${branch} && git rebase origin/${branch} && git push --force-with-lease; then pnp sign ${claim.pr} ${claim.submission_path} > /tmp/claim.md && gh pr comment ${claim.pr} --body-file /tmp/claim.md; then pnp submit <NEW_COMMENT_ID> --send`;
+}
+
+// A canonical merge during finality makes this finalized claim stale; tell the contributor now.
+export function postFinalityBaseWarning({claim,branch,postHead}){
+ if(!postHead||postHead===claim.base)return {};
+ return {staleBaseAfterFinality:true,currentCanonicalBase:postHead,
+  warning:'Canonical '+branch+' advanced to '+postHead.slice(0,12)+' while your submit transaction was finalizing; rebase onto origin/'+branch+' and sign + submit a fresh claim now (no need to wait for the queue).'};
+}
+
 export async function sendResearchRequest(args,{problem,signerRoots}){
  const usage='pnp submit COMMENT_ID [--send] | pnp retry COMMENT_ID FAILED_REVIEW_HASH [--send]';
  const send=args.at(-1)==='--send',[command,comment,prior]=send?args.slice(0,-1):args;
@@ -29,8 +43,9 @@ export async function sendResearchRequest(args,{problem,signerRoots}){
  const candidate=await readOpenClaimComment({comment:original,commentId,problem});
  const {claim,id}=candidate,pr=await github.pr(claim.pr);
  requireClaimAuthor(candidate,original,pr,d);
- if(pr.state!=='open'||pr.merged!==false||pr.base.ref!==d.branch||pr.head.sha!==claim.head||
-    pr.base.sha!==claim.base||await github.branchHead(d.branch)!==claim.base)throw Error('The signed PR is no longer current');
+ if(pr.state!=='open'||pr.merged!==false||pr.base.ref!==d.branch||pr.head.sha!==claim.head)throw Error('The signed PR is no longer current');
+ const canonicalHead=await github.branchHead(d.branch);
+ if(pr.base.sha!==claim.base||canonicalHead!==claim.base)throw Error(staleBaseMessage({claim,branch:d.branch,canonicalHead,prBase:pr.base.sha}));
  const client=clientFor(),intake=walletIntake(problem,client),previous=prior||'';
  const alreadySent=await intake.has(candidate,previous);
  const request=walletRequest(candidate,previous);
@@ -55,5 +70,7 @@ export async function sendResearchRequest(args,{problem,signerRoots}){
  const receipt=await finalized(client,hash,{address:intake.contract,...request});
  if(receipt.from_address?.toLowerCase()!==claim.wallet.toLowerCase()||!await intake.has(candidate,previous))
   throw Error('Finalized sender or intake state mismatch for '+hash);
- console.log(JSON.stringify({...info,hash,status:'finalized',optionalWakeComment:notify},null,2));
+ let postHead=null;
+ try{postHead=await github.branchHead(d.branch);}catch(error){console.error('Could not re-read canonical '+d.branch+' after finality: '+error.message);}
+ console.log(JSON.stringify({...info,hash,status:'finalized',optionalWakeComment:notify,...postFinalityBaseWarning({claim,branch:d.branch,postHead})},null,2));
 }

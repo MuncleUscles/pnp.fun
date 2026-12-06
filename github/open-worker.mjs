@@ -494,6 +494,58 @@ export async function syncOpenTrackingComment({github,prNumber,commentId,body,st
  return state.trackingCommentId;
 }
 
+// points (kept for compatibility) and walletTotalPoints are the wallet's cumulative track
+// balance at completion; prCreditedPoints/prAwardBudget are this PR's own award.
+export function recordCompletionPoints(report,walletTotal){
+ report.points=walletTotal;
+ report.walletTotalPoints=walletTotal;
+ report.prCreditedPoints=report.record?.credited_points||'0';
+ report.prAwardBudget=report.record?.award_budget||'0';
+ return report;
+}
+
+const MAX_SUPERSEDED_NOTIFICATIONS=12;
+// After a merge, tell sibling PRs with a current signed claim on the old base that it can no
+// longer merge, instead of leaving them to discover it at the next queue pass. Same body as
+// diagnoseSkippedClaimComment's "Canonical branch advanced" hint, under the same marker.
+export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,newCanonicalHead,readEvidence}){
+ const d=problem.deployment;
+ const headSha=newCanonicalHead||await github.branchHead(d.branch);
+ const openPRs=await github.request('/pulls?state=open&base='+encodeURIComponent(d.branch)+'&per_page=30');
+ if(!Array.isArray(openPRs))return [];
+ const stale=openPRs.filter(item=>item?.number!==mergedPrNumber&&item?.base?.sha&&item.base.sha!==headSha).slice(0,MAX_SUPERSEDED_NOTIFICATIONS);
+ const notified=[];
+ for(const item of stale){
+  try{
+   const comments=await github.request(`/issues/${item.number}/comments?per_page=100`);
+   if(!Array.isArray(comments))continue;
+   const claims=comments.filter(c=>c?.user?.id===item.user?.id&&positiveId(c?.user?.id)&&typeof c.body==='string'&&c.body.startsWith('Open-Mathematics-Claim: '))
+    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id);
+   let comment=null,parsed=null;
+   for(const c of claims){try{parsed=await readOpenClaimComment({comment:c,problem,commentId:c.id});comment=c;break;}catch{}}
+   if(!parsed||parsed.claim.base===headSha)continue;
+   const marker=`<!-- open-mathematics-claim-hint:${comment.id} -->`,trackerMarker=`<!-- open-mathematics-status:${comment.id} -->`;
+   if(comments.some(c=>typeof c?.body==='string'&&(c.body.includes(marker)||c.body.includes(trackerMarker))))continue;
+   if(await readEvidence('reports/'+parsed.id+'.json'))continue;
+   const body=`${marker}
+### Claim Not Queued — Canonical \`${d.branch}\` Branch Advanced
+
+While this PR or claim (\`${comment.id}\`) was open, another contribution merged into \`${d.branch}\` (signed against \`${String(parsed.claim.base).slice(0,12)}\`, current \`${d.branch}\` head is \`${headSha.slice(0,12)}\`).
+
+- **Next step:** Rebase onto \`origin/${d.branch}\`, push, and sign + submit a fresh claim:
+  \`\`\`bash
+  git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease
+  pnp sign ${item.number} ${parsed.claim.submission_path} > /tmp/claim.md
+  gh pr comment ${item.number} --body-file /tmp/claim.md
+  # then: pnp submit <NEW_COMMENT_ID> --send
+  \`\`\``;
+   await github.request(`/issues/${item.number}/comments`,{method:'POST',body:{body}});
+   notified.push({pr:item.number,commentId:comment.id});
+  }catch(err){console.warn(`Could not check PR #${item.number} for a superseded claim:`,safeError(err));}
+ }
+ return notified;
+}
+
 async function main(){
  const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
  const rawCommentId=process.env.CLAIM_COMMENT_ID,commentId=Number(rawCommentId);
@@ -546,6 +598,7 @@ async function main(){
    evidenceKind:report.attestation?.evidence?.evidence_kind,verification:report.attestation?.evidence?.verification,
    title:report.attestation?.evidence?.submission?.title||`Submission PR #${claim.pr}`,
    status:report.status,reason:report.registrationRejection?.reason,points:report.record?.credited_points||'0',
+   ...((report.walletTotalPoints??report.points)!==undefined?{walletTotalPoints:report.walletTotalPoints??report.points}:{}),
    awardBudget:report.record?.award_budget,initialPaid:report.record?.initial_paid,
    impactReserve:report.record?.impact_reserve,reserveReturned:report.record?.reserve_returned,reserveSettled:report.record?.reserve_settled,
    impact:report.impact?Object.fromEntries(['downstream','status','budget','band_points','paid_points','returned_points','allocations','reason'].map(key=>[key,report.impact[key]])):null,
@@ -764,12 +817,17 @@ async function main(){
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
-  report.points=await native('get_points',[claim.wallet]);
+  recordCompletionPoints(report,await native('get_points',[claim.wallet]));
   report.completedAt=new Date().toISOString();
   delete report.error;
   delete report.temporaryFailure;
   delete report.blockedConsensus;
   await save();
+  if(report.mergeCommit){
+   // Best effort only: a notification failure must never fail a completed merge.
+   try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence:async file=>(await getFile(file))?.data});}
+   catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
+  }
   console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
  }catch(error){
   let failure=safeError(error);
