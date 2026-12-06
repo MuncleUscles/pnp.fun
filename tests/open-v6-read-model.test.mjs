@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import live from './fixtures/pq-ratchets-v6-ledger.json' with {type:'json'};
+import walletTracks from '../public/open/wallet-tracks.json' with {type:'json'};
 import {validateSnapshotRecord} from '../src/open-snapshot.mjs';
 import {buildResearchView} from '../src/open-research-view.mjs';
 import {readTrackFeed} from '../public/open/problem-directory.mjs';
@@ -64,7 +65,8 @@ test('a ResearchV5 ledger still rejects compact or ratchet records', () => {
 test('readTrackFeed reads a v6 ledger from its config version and renders every rung', async () => {
   const byId = new Map(live.records.map(r => [r.evidence.id, r]));
   const read = async (method, args) => {
-    if (method === 'get_config') return live.config;
+    // The fixture predates the in-place Wave 4.1 enroll_ratchets, which moved the live policy; its records keep the prior policy.
+    if (method === 'get_config') return {...live.config, policy: walletTracks['pq-ratchets'].policy};
     if (method === 'count_contributions') return Number(live.count);
     if (method === 'get_points') return live.points;
     if (method === 'list_contributions') return {items: live.records.map(r => r.evidence.id).slice(args[0], args[0] + args[1]), total: Number(live.count), next_offset: null};
@@ -76,5 +78,5 @@ test('readTrackFeed reads a v6 ledger from its config version and renders every 
   assert.equal(feed.protocolVersion, 6);
   assert.deepEqual(feed.rows.map(r => r.id), live.records.map(r => r.evidence.id));
   assert.ok(feed.rows.every(r => r.evidenceKind === 'ratchet'));
-  await assert.rejects(readTrackFeed('pq-ratchets', async (m, a) => m === 'get_config' ? {...live.config, version: 7} : read(m, a)), /Unknown ledger version/);
+  await assert.rejects(readTrackFeed('pq-ratchets', async (m, a) => m === 'get_config' ? {...await read(m, a), version: 7} : read(m, a)), /Unknown ledger version/);
 });
