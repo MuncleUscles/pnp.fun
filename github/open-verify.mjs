@@ -159,10 +159,11 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
  const maximum=formalRecord?MAX_FORMAL:MAX_NOTE;
  const bytes=await readBlob(github,entry.sha,maximum);
  const proof=validateOpenArtifactBytes(bytes,type,{policyVersion:problem.policy.version});
- // ResearchV6 keeps a compact header (no proof text); sha256(bytes) == bundle_hash is the
- // same binding the contract enforced on the exact registered proof bytes.
- const compact=d.protocolVersion===6&&e.proof===undefined;
- ensure(sha256(bytes)===e.bundle_hash&&(compact||proof===e.proof),'Credited dependency bytes differ from its native commitment');
+ // ResearchV6 get(id) keeps a compact header (no proof or formal_statement text). The
+ // binding is sha256(bytes) == artifact_hash == bundle_hash, which the contract enforced
+ // on the exact registered proof bytes; v5 records also compare the stored proof text.
+ const compact=d.protocolVersion===6&&e.proof===undefined,bytesHash=sha256(bytes);
+ ensure(bytesHash===e.artifact_hash&&bytesHash===e.bundle_hash&&(compact||proof===e.proof),'Credited dependency bytes differ from its native commitment');
  if(formalRecord){
   const bundle=parseBundle(proof,problem.policy.version);
   const modern=problem.policy.version>=6;

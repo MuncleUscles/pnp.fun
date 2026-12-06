@@ -18,7 +18,7 @@ import {
  MAX_RATCHET_SUMMARY,policyEvidenceKinds,ratchetBeats,validatePolicyV8Ratchets,validateRatchetSummary,
 } from '../src/ratchet.mjs';
 import {ratchetResult,validateOpenResult,nativeRatchetConfig} from '../github/open-verify.mjs';
-import {openReleaseMethod,reconcileOpenImpact,requireOpenRecord,runOpenV6Decision,V6_HEADER_FIELDS} from '../github/open-worker.mjs';
+import {completeOpenContribution,openReleaseMethod,reconcileOpenImpact,requireOpenRecord,runOpenV6Decision,V6_HEADER_FIELDS} from '../github/open-worker.mjs';
 import {StudioAuthorityV6} from '../src/studio.mjs';
 import {digest} from '../src/security.mjs';
 import {buildMigrationPages,migrationSeed} from '../src/open-v6-migration.mjs';
@@ -287,7 +287,8 @@ function harness({ratchet,accept=true,best=38400,round=0,status='submitted'}={})
    const superseded=accept&&r.evidence.ratchet&&!ratchetBeats(KECCAK,r.evidence.ratchet.metric_value,state.best);
    r.status=accept&&!superseded?'approved':'rejected';if(superseded)r.superseded=true;}
   else if(method==='confirm_merge'){assert.ok(['provisional','approved'].includes(r.status));
-   Object.assign(r,{status:'credited',credited_points:'320',award_budget:'400',initial_paid:'320',impact_reserve:'80',reserve_returned:'80',reserve_settled:true,merge_commit:args[2]});
+   // Mirrors ResearchV6.confirm_merge + _settle_reserve with no dependency: credited = initial_paid + returned = award_budget.
+   Object.assign(r,{status:'credited',credited_points:'400',award_budget:'400',initial_paid:'320',impact_reserve:'80',reserve_returned:'80',reserve_settled:true,merge_commit:args[2]});
    state.impact={downstream:id,source_digest:r.digest,status:'settled',budget:80,returned_points:'80',eligible:[],round:0};}
   else if(method==='review_impact')throw Error('review_impact must not be sent on the auto-settled path');
   else throw Error('unexpected '+method);
@@ -328,6 +329,47 @@ test('ResearchV6 worker happy path is register -> adjudicate(witness) -> confirm
  assert.deepEqual(h.merges,['provisional']);
  assert.equal(h.report.impact.status,'settled');
  assert.equal(h.report.record.reserve_settled,true);
+});
+
+test('ResearchV6 completion reports points clarity (auto-settled reserve: credited == budget) and notifies stale sibling claims',async()=>{
+ const h=harness();
+ await h.run();
+ const calls=[],posted=[];
+ const native=async(method,args)=>{calls.push([method,args]);if(method==='get_points')return '915';throw Error('unexpected '+method);};
+ // One sibling PR is still based on the pre-merge head; the GitHub double records the notifier's reads.
+ const github={
+  branchHead:async()=>commit('f'),
+  request:async(url,opts)=>{
+   if(url.startsWith('/pulls?state=open&base=research'))return [{number:7,base:{sha:commit('b')},user:{id:11}},{number:9,base:{sha:commit('b')},user:{id:12}}];
+   if(url==='/issues/9/comments?per_page=100')return [];
+   if(opts?.method==='POST'){posted.push(url);return {};}
+   throw Error('unexpected '+url);
+  }};
+ let saves=0;
+ const problem={deployment:{branch:'research',protocolVersion:6}};
+ await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{saves++;},github,problem,readEvidence:async()=>null});
+ assert.deepEqual(calls,[['get_points',[address('a')]]]);
+ assert.equal(h.report.walletTotalPoints,'915');
+ assert.equal(h.report.points,'915');
+ assert.equal(h.report.prAwardBudget,'400');
+ assert.equal(h.report.prCreditedPoints,h.report.prAwardBudget);
+ assert.equal(h.report.mergeCommit,commit('f'));
+ assert.ok(saves>=1);
+ assert.deepEqual(posted,[],'sibling without a signed claim is read but not commented on');
+ // The notifier ran: it listed open PRs and read the stale sibling's comments (not the merged PR's).
+ const notifier=[];const tracing={...github,request:async(url,opts)=>{notifier.push(url);return github.request(url,opts);}};
+ await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{},github:tracing,problem,readEvidence:async()=>null});
+ assert.deepEqual(notifier,['/pulls?state=open&base=research&per_page=30','/issues/9/comments?per_page=100']);
+ // A notifier failure never fails the completed merge.
+ const broken={request:async()=>{throw Error('GitHub 502');}};
+ await completeOpenContribution({report:h.report,claim:{pr:7,wallet:address('a')},native,save:async()=>{},github:broken,problem,readEvidence:async()=>null});
+});
+
+test('ResearchV6 main() routes both protocol paths through the shared completion step',()=>{
+ const src=fs.readFileSync(path.join(ROOT,'github/open-worker.mjs'),'utf8');
+ const main=src.slice(src.indexOf('async function main(){'));
+ assert.equal((main.match(/await completeContribution\(\);/g)||[]).length,2);
+ assert.doesNotMatch(main,/report\.points=await native\('get_points'/);
 });
 
 test('superseded ratchet rung is finalized on chain and never merged into the canonical branch',async()=>{

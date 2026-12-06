@@ -617,6 +617,25 @@ While this PR or claim (\`${comment.id}\`) was open, another contribution merged
  return notified;
 }
 
+// Shared v5/v6 completion: points clarity fields, then the best-effort post-merge
+// sibling stale-claim notifier. ResearchV6 merges through the same journal, so
+// report.mergeCommit and report.record are set identically on both protocols.
+export async function completeOpenContribution({report,claim,native,save,github,problem,readEvidence}){
+ recordCompletionPoints(report,await native('get_points',[claim.wallet]));
+ report.completedAt=new Date().toISOString();
+ delete report.error;
+ delete report.temporaryFailure;
+ delete report.blockedConsensus;
+ await save();
+ if(report.mergeCommit){
+  // Best effort only: a notification failure must never fail a completed merge.
+  try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence});}
+  catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
+ }
+ console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
+ return report;
+}
+
 async function main(){
  const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
  const rawCommentId=process.env.CLAIM_COMMENT_ID,commentId=Number(rawCommentId);
@@ -750,6 +769,7 @@ async function main(){
   while(Date.now()<=deadline)await sleep(Math.min(5000,Math.max(500,deadline-Date.now())));
  }
  let evidenceValidated=false,finalizedCheck;
+ const completeContribution=()=>completeOpenContribution({report,claim,native,save,github,problem,readEvidence:async file=>(await getFile(file))?.data});
  async function recordState({settledImpact}={}){
   const record=requireOpenRecord(await native('get',[id]),report.evidenceJSON,{settledImpact,protocolVersion:d.protocolVersion});
   report.record=record;
@@ -867,11 +887,7 @@ async function main(){
     const receipt=report.transactions[`finalize-r${record.round}`]?.hash||report.transactions.merge?.hash||id;
     await check('open-mathematics/finalized','failure','GenLayer rejected contribution',String(record.verdict?.settlement_reason||record.verdict?.reason_excerpt||record.verdict?.reason||'Rejected'),receipt);
    }
-   report.points=await native('get_points',[claim.wallet]);
-   report.completedAt=new Date().toISOString();
-   delete report.error;delete report.temporaryFailure;delete report.blockedConsensus;
-   await save();
-   console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
+   await completeContribution();
    return;
   }
   if(await adjudicateOpenRecord({id,record,tx:(stage,method,args)=>tx(stage,executor,method,args)})){
@@ -916,18 +932,7 @@ async function main(){
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
-  recordCompletionPoints(report,await native('get_points',[claim.wallet]));
-  report.completedAt=new Date().toISOString();
-  delete report.error;
-  delete report.temporaryFailure;
-  delete report.blockedConsensus;
-  await save();
-  if(report.mergeCommit){
-   // Best effort only: a notification failure must never fail a completed merge.
-   try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence:async file=>(await getFile(file))?.data});}
-   catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
-  }
-  console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
+  await completeContribution();
  }catch(error){
   let failure=safeError(error);
   if(!candidate.recoveryOnly&&evidenceValidated&&report.record&&['submitted','provisional','challenged','approved'].includes(report.record.status)){
