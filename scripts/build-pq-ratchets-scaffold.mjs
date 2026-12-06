@@ -24,9 +24,17 @@ export const PQ_RATCHET_TARGETS=Object.freeze([
   brief:'One WHIR-style folding round over KoalaBear^5 = F_p[X]/(X^5 + X^2 − 1), p = 2^31 − 2^24 + 1 (the LeanPcs8288 extension): canonical evaluations (any limb `>= p` reverts), Fiat–Shamir challenges squeezed with `keccak256`, an 8 → 4 → 2 → 1 multilinear fold (7 extension multiplications) and a transcript absorb.'},
  {id:'keccak24',name:'Full 24-round Keccak-f[1600] {XOR, AND, NOT} circuit',
   brief:'Keccak-f[1600] (FIPS 202, 24 rounds) as an {XOR, AND, NOT} circuit in 24 one-round stages, with optional invertible GF(2) stage-boundary bases. The metric is the total AND-gate count; the canonical baseline is 24 × 1,600 χ ANDs.'},
+ // Wave 4.1: appended after the five live launch targets (enrolled in place with ResearchV6.enroll_ratchets).
+ // Each pins `max_codesize` in target.json: the looped, scratch-memory baselines already carry no
+ // abi.encodePacked or heap fat, and the cap stops straight-line unrolling from paying.
+ {id:'whir-johnson128-coset8-evm',name:'Johnson-bound WHIR coset fold + sumcheck over packed KoalaBear^5 (k = 3)',wave:'4.1',
+  brief:'The per-query folding kernel of unconditional (Johnson-bound, no proximity-gap conjecture) WHIR profiles for post-BN254 hash-based SNARK verifiers: packed KoalaBear^5 words (five canonical 32-bit limbs per `uint256`, top 96 bits zero; any non-canonical word reverts), a sumcheck consistency flag `ok = Σ coset == sumcheckClaim` (returned, never reverted), three keccak256 Fiat–Shamir squeezes and an 8 → 4 → 2 → 1 fold (7 extension multiplications modulo X^5 + X^2 − 1). The looped baseline uses one schoolbook 25-`MULMOD` routine; winning needs lazy reduction, Karatsuba-style multiplication or limb packing tricks, not unrolling.'},
 ]);
+// The five launch ratchets are live on the pq-ratchets ResearchV6 ledger: never reorder, edit or re-pin them.
+export const LAUNCH_RATCHET_IDS=Object.freeze(['ethfalcon-ntt64-norm-evm','mldsa-ntt64-norm-evm','sphincs-fors-wots-evm','whir-pcs-fold-evm','keccak24']);
 export const POLICY_OBJECTIVE='Lower the exact, checker-measured cost of post-quantum Ethereum kernels without Lean: EVM bytecode for ETHFALCON (n = 64) and ML-DSA (n = 64) verification, a SPHINCS+-style FORS/WOTS/Merkle kernel and a WHIR KoalaBear^5 folding round (exact symbolic worst-case execution gas), and the 24-round Keccak-f[1600] circuit (AND gates). Every rung must be proven equivalent to the pinned reference by the pinned equivalence-ratchet checker and beat the live frontier by the enrolled minimum step; GenLayer judges the incremental value of the method.';
-export const POLICY_NOTES='Policy v8 equivalence-ratchet-v1: contributions are ratchet artifacts checked in the pinned isolated ratchet image (evm-equivalence-v1, keccak24-circuit-v1); no Lean proof is required or accepted. The ResearchV6 contract alone enforces the hard bound, the minimum step and the frontier. At most one credited research note per GitHub account; splitting one improvement into sequential rungs earns nothing after the first installment.';
+// POLICY_OBJECTIVE is stored in the live ResearchV6 config and enroll_ratchets never rewrites it: keep it byte-identical.
+export const POLICY_NOTES='Policy v8 equivalence-ratchet-v1: contributions are ratchet artifacts checked in the pinned isolated ratchet image (evm-equivalence-v1, keccak24-circuit-v1); no Lean proof is required or accepted. Wave 4.1 EVM targets also pin max_codesize, a runtime-bytecode cap that blocks straight-line unrolling. The ResearchV6 contract alone enforces the hard bound, the minimum step and the frontier. At most one credited research note per GitHub account; splitting one improvement into sequential rungs earns nothing after the first installment.';
 
 /** Load each enrolled checker config (exact contract entry) from the protocol checkout via Python. */
 export function checkerConfigs(ids,{protocolRoot=root,python=process.env.RATCHET_PYTHON||'/tmp/pnp-wave4-venv/bin/python',spawn=spawnSync}={}){
@@ -48,6 +56,10 @@ export function pqRatchetsPolicy(ratchets){
  return policy;
 }
 
+function referenceBytes(target,files){
+ return fs.readFileSync(path.join(files.folder,path.basename(target.reference.file)),'utf8').trim().replace(/^0x/,'').length/2;
+}
+
 function targetFiles(protocolRoot,id){
  const folder=path.join(protocolRoot,'ratchet/targets',id);
  if(id==='keccak24'){const pin=JSON.parse(fs.readFileSync(path.join(folder,'keccak24.json'),'utf8'));return {folder,files:['keccak24.json'],pin};}
@@ -56,13 +68,13 @@ function targetFiles(protocolRoot,id){
 }
 
 function targetRows(targets){
- return targets.map(({meta,config,target})=>`| \`${config.id}\` | ${target?`\`${target.abi}\` · selector \`0x${target.selector}\``:'circuit artifact (no ABI)'} | \`${config.checker}\` | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | [${target?'Reference.sol':'keccak24.json'}](baselines/${config.id}/${target?'Reference.sol':'keccak24.json'}) |`).join('\n');
+ return targets.map(({meta,config,target})=>`| \`${config.id}\` | ${target?`\`${target.abi}\` · selector \`0x${target.selector}\``:'circuit artifact (no ABI)'} | \`${config.checker}\` | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | ${target?.max_codesize?`${n(target.max_codesize)} B`:target?'24,576 B (EIP-170)':'—'} | [${target?'Reference.sol':'keccak24.json'}](baselines/${config.id}/${target?'Reference.sol':'keccak24.json'}) |`).join('\n');
 }
-const TABLE_HEAD='| Ratchet | Interface | Checker | Metric (minimize) | Baseline | Min step | Hard bound | Reference |\n| --- | --- | --- | --- | ---: | ---: | ---: | --- |';
+const TABLE_HEAD='| Ratchet | Interface | Checker | Metric (minimize) | Baseline | Min step | Hard bound | Max code | Reference |\n| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |';
 
 function targetSections(targets){
- return targets.map(({meta,config,target})=>`### \`${config.id}\` — ${meta.name}\n\n${meta.brief}\n\n- Live frontier starts at the baseline **${n(config.baseline_value)} ${config.metric}**; a rung must reach \`<= best − ${n(config.min_step_delta)}\` and stay \`>= ${n(config.hard_bound)}\`.\n- \`reference_hash\`: \`${config.reference_hash}\`\n`+
-  (target?`- Artifact: \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "…"}\` — runtime code answering \`${target.abi}\` (selector \`0x${target.selector}\`), \`${target.hardfork}\` semantics. Reference: [\`baselines/${config.id}/Reference.sol\`](baselines/${config.id}/Reference.sol) compiled with \`${target.reference.compiler}\`.\n`
+ return targets.map(({meta,config,target,files})=>`### \`${config.id}\` — ${meta.name}\n\n${meta.brief}\n\n- Live frontier starts at the baseline **${n(config.baseline_value)} ${config.metric}**; a rung must reach \`<= best − ${n(config.min_step_delta)}\` and stay \`>= ${n(config.hard_bound)}\`.\n- \`reference_hash\`: \`${config.reference_hash}\`\n`+
+  (target?`- Artifact: \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "…"}\` — runtime code answering \`${target.abi}\` (selector \`0x${target.selector}\`), \`${target.hardfork}\` semantics. Reference: [\`baselines/${config.id}/Reference.sol\`](baselines/${config.id}/Reference.sol) compiled with \`${target.reference.compiler}\`.\n${target.max_codesize?`- **\`max_codesize\`: ${n(target.max_codesize)} bytes** of runtime code (reference: ${n(referenceBytes(target,files))} bytes). Larger candidates are rejected before any proof, so unrolling the reference does not pay.\n`:''}`
    :`- Artifact: \`{"format": "keccak24-circuit-v1", "stages": [24 × {"rounds": 1, "gates": [...], "outputs": [1600 wire ids]}], "boundaries"?: [...]}\`. Ops are only \`["XOR",a,b]\`, \`["AND",a,b]\`, \`["NOT",a]\` with operands below the gate's own wire id; at most 250,000 gates. Pin: [\`baselines/keccak24/keccak24.json\`](baselines/keccak24/keccak24.json).\n`)).join('\n');
 }
 
@@ -222,12 +234,15 @@ Submit original contributions under the Apache License 2.0. Identify third-party
 /** Write the scaffold. `configs` overrides the checker read (tests stub it). */
 export function buildPqRatchetsScaffold({out='/tmp/pq-ratchets-scaffold',protocolRoot=root,configs,python,spawn}={}){
  const ids=PQ_RATCHET_TARGETS.map(t=>t.id);
+ need(JSON.stringify(ids.slice(0,LAUNCH_RATCHET_IDS.length))===JSON.stringify(LAUNCH_RATCHET_IDS),'the five live launch ratchets must stay first, in launch order');
  const ratchets=validateRatchets(configs??checkerConfigs(ids,{protocolRoot,python,spawn}));
  need(JSON.stringify(ratchets.map(r=>r.id))===JSON.stringify(ids),'configs must cover exactly '+ids.join(', ')+' in order');
  const targets=PQ_RATCHET_TARGETS.map((meta,i)=>{
   const config=ratchets[i],files=targetFiles(protocolRoot,meta.id),pinned=files.target??files.pin;
   for(const key of ['id','checker','baseline_value','min_step_delta','hard_bound'])need(pinned[key]===config[key],`${meta.id} ${key} differs between the checker config and its target pin`);
   if(files.pin)need(files.pin.reference_hash===config.reference_hash,'keccak24 reference_hash differs from its pin file');
+  if(meta.wave==='4.1')need(Number.isSafeInteger(files.target?.max_codesize)&&referenceBytes(files.target,files)<=files.target.max_codesize,`${meta.id} must pin a max_codesize that fits its reference`);
+  else need(files.target?.max_codesize===undefined,`${meta.id} is a live launch target: its target.json must not change`);
   return {meta,config,target:files.target,files};
  });
  const policy=pqRatchetsPolicy(ratchets),policyBytes=json(policy),policyHash=createHash('sha256').update(policyBytes).digest('hex');
