@@ -55,7 +55,8 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
     throw Error('Ledger changed or returned an invalid contribution page');
   }
   const problem = options.problem ?? {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
-    contract: deployments[id].ledger}, policyHash: deployments[id].policy};
+    contract: deployments[id].ledger, ...(deployments[id].priorPolicyHashes ? {protocolVersion: 6, priorPolicyHashes: deployments[id].priorPolicyHashes} : {})},
+    policyHash: deployments[id].policy};
   const reused = new Map(), records = [], impacts = [];
   const settled = row => row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'));
   for (const key of items) {

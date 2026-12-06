@@ -15,6 +15,9 @@ export function isSeason0Calibration(track, submittedAt) {
 const validKey = key => typeof key === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$/.test(key);
 const validRow = row => row && validKey(row.id) && typeof row.author === 'string' && /^[1-9][0-9]*$/.test(row.author) &&
   typeof row.creditedProof === 'boolean' && typeof row.final === 'boolean' && typeof row.season0 === 'boolean';
+// A ledger that moved to a new policy in place (ResearchV6 enroll_ratchets) lists its earlier
+// policies; records credited under them stay part of the same track.
+const trackPolicies = id => [deployments[id].policy, ...(deployments[id].priorPolicyHashes ?? [])];
 const bound = (track, id) => track?.ledger === deployments[id].ledger && track.policy === deployments[id].policy;
 
 function countRows(snapshot, archived = false) {
@@ -46,7 +49,7 @@ export function initiativeSeason0Totals(snapshot) {
 function summary(id, author, kind, status, track, submittedAt) {
   const row = {id, author:String(author), creditedProof:kind === 'formal' && status === 'credited',
     final:status === 'credited' || status === 'rejected', season0:isSeason0Calibration(track, submittedAt)};
-  if (!validRow(row) || !['formal','research-note'].includes(kind) || !['submitted','provisional','challenged','approved','credited','rejected','expired'].includes(status))
+  if (!validRow(row) || !['formal','research-note','ratchet'].includes(kind) || !['submitted','provisional','challenged','approved','credited','rejected','expired'].includes(status))
     throw Error('Invalid initiative contribution');
   return row;
 }
@@ -77,7 +80,7 @@ async function collectTrack(id, read, prior, feed) {
     if (known.has(key)) { rows.push(known.get(key)); continue; }
     const record = await read('get',[key]), e = record.evidence;
     if (e?.id !== key || e.branch !== 'research' || (e.evidence_kind === 'formal' && e.verification !== 'verified') || e.problem !== id || e.repository !== 'MuncleUscles/'+id ||
-        e.contract?.toLowerCase() !== ledger.toLowerCase() || e.policy !== policy)
+        e.contract?.toLowerCase() !== ledger.toLowerCase() || !trackPolicies(id).includes(e.policy))
       throw Error('Initiative contribution belongs to another ledger');
     rows.push(summary(key,e.github_author_id,e.evidence_kind,record.status,id,e.claim_comment_created_at));
   }

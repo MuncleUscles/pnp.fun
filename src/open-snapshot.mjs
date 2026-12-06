@@ -56,11 +56,19 @@ function validatePagedOrigin(record, problem, inheritance) {
   return inheritance;
 }
 
+// A ResearchV6 ledger can move to a new policy in place (enroll_ratchets). Records it credited
+// earlier keep their original policy hash; deployment.priorPolicyHashes names those reviewed
+// policies. Only history may carry them: claims and registrations use problem.policyHash alone.
+export function openLedgerPolicies(problem) {
+  const prior = problem?.deployment?.protocolVersion === 6 && Array.isArray(problem.deployment.priorPolicyHashes) ? problem.deployment.priorPolicyHashes : [];
+  return [problem.policyHash, ...prior.filter(hash)];
+}
+
 export function validateOpenRecordOrigin(record, contributionId, problem, inheritance) {
   const e = record?.evidence, d = problem.deployment;
   need(object(record) && object(e) && e.id === contributionId && e.problem === d.problem && e.repository === d.repository && e.branch === d.branch, 'record scope mismatch');
   if (sameAddress(e.contract, d.contract)) {
-    need(e.policy===problem.policyHash,'record policy mismatch');
+    need(openLedgerPolicies(problem).includes(e.policy), 'record policy mismatch');
     need(inheritance === undefined || exact(inheritance, ['inherited']) && inheritance.inherited === false, 'unexpected record inheritance');
     return {inherited: false};
   }

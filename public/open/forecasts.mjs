@@ -62,7 +62,7 @@ function card(q){const section=node('article',undefined,'forecast-card');section
 }
 async function renderRanks(){const root=$('forecast-ranking');root.replaceChildren();try{const data=archive??await request('/api/leaderboard');if(!data.ranks.length){root.append(node('p',archive?'No forecaster met the published participation requirement.':'The scoreboard is waiting for the evidence. Rankings begin after the first resolved question.','empty'));return;}const table=node('table'),caption=node('caption','Forecasters · time-weighted Brier loss, lower is better');table.append(caption);const head=node('thead'),tr=node('tr');for(const x of ['Rank','Forecaster','Resolved calls','Brier loss'])tr.append(node('th',x));head.append(tr);table.append(head);const body=node('tbody');data.ranks.forEach((r,i)=>{const row=node('tr'),who=node('td'),a=node('a',ape(r.participant));a.href=archive?archiveUrl:api+'/api/audit?participant='+r.participant;who.append(a);row.append(node('td',String(i+1)),who,node('td',String(r.resolved)),node('td',r.brier.toFixed(3)));body.append(row);});table.append(body);root.append(table,node('p','Early results are a small sample, not proof of forecasting skill.','fine'));}catch{root.append(node('p','Forecaster rankings are temporarily unavailable.','empty'));}}
 function questionTrack(q){
- return Object.keys(deployments).find(id=>deployments[id].ledger.toLowerCase()===q.source.contract.toLowerCase()&&deployments[id].policy===q.source.policyHash);
+ return Object.keys(deployments).find(id=>deployments[id].ledger.toLowerCase()===q.source.contract.toLowerCase()&&[deployments[id].policy,...(deployments[id].priorPolicyHashes??[])].includes(q.source.policyHash));
 }
 function renderQuestions(){
  const track=$('forecast-track').value;
