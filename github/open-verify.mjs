@@ -472,21 +472,33 @@ export function ratchetVerifierFailure({stdout,stderr}){
  return stderr?.slice(-2800)||'ratchet check did not finish';
 }
 
-function runRatchet({problem,claim,artifactBytes,submission,config}){
- const image=process.env.TRUSTED_RATCHET_IMAGE;
+/**
+ * Run scripts/verify_ratchet.py in the pinned TRUSTED_RATCHET_IMAGE and return its validated
+ * production result. Shared by the worker (which then builds the attested evidence) and the
+ * zero-gas preflight (which only reports the metric). Never trusts contributor prose.
+ */
+export function runIsolatedRatchet({artifactBytes,config,spawn=spawnSync,env=process.env}){
+ const image=env.TRUSTED_RATCHET_IMAGE;
  ensure(typeof image==='string'&&IMAGE_V7.test(image),'Pinned TRUSTED_RATCHET_IMAGE required');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-ratchet-'));
  try{
   const artifact=path.join(dir,'artifact.json'),cfg=path.join(dir,'ratchet.json');
   fs.writeFileSync(artifact,artifactBytes,{mode:0o600});
   fs.writeFileSync(cfg,JSON.stringify(config),{mode:0o600});
-  const run=spawnSync('python3',['scripts/verify_ratchet.py','--checker',config.checker,'--artifact',artifact,'--ratchet-config',cfg],
-   {cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:1560000,maxBuffer:MAX_RATCHET_OUTPUT,env:{PATH:process.env.PATH,TRUSTED_RATCHET_IMAGE:image}});
+  const run=spawn('python3',['scripts/verify_ratchet.py','--checker',config.checker,'--artifact',artifact,'--ratchet-config',cfg],
+   {cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:1560000,maxBuffer:MAX_RATCHET_OUTPUT,env:{PATH:env.PATH,TRUSTED_RATCHET_IMAGE:image}});
   if(run.status!==0)throw Error('Isolated ratchet verifier rejected: '+ratchetVerifierFailure(run));
-  return ratchetResult({problem,claim,config,verifierResult:JSON.parse(run.stdout),artifactBytes,submission,image});
+  let verifierResult;try{verifierResult=JSON.parse(run.stdout);}catch{throw Error('Isolated ratchet verifier produced no JSON result');}
+  validateRatchetResult(verifierResult,{config,artifactBytes,image});
+  return {verifierResult,image};
  }finally{
   fs.rmSync(dir,{recursive:true,force:true});
  }
+}
+
+function runRatchet({problem,claim,artifactBytes,submission,config}){
+ const {verifierResult,image}=runIsolatedRatchet({artifactBytes,config});
+ return ratchetResult({problem,claim,config,verifierResult,artifactBytes,submission,image});
 }
 
 /** The native ratchet config must equal the reviewed policy entry, and the metric must beat the live best. */

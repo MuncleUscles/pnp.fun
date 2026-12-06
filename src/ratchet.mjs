@@ -163,7 +163,7 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
 
 /** Exact mirror of the contract's ratchet summary checks (plus the JS-only canonical form). */
 export function validateRatchetSummary(text,evidence){
- need(typeof text==='string'&&Buffer.byteLength(text)>=3&&Buffer.byteLength(text)<=MAX_RATCHET_SUMMARY,'bounded ratchet summary required');
+ need(typeof text==='string'&&Buffer.byteLength(text)>=3&&Buffer.byteLength(text)<=MAX_RATCHET_SUMMARY,'bounded ratchet summary required'+` (3..32,768 bytes, got ${typeof text==='string'?Buffer.byteLength(text):'non-string'})`);
  let s;try{s=JSON.parse(text);}catch{need(false,'ratchet summary must be JSON');}
  const keys=object(s)?Object.keys(s):[];
  need(SUMMARY_REQUIRED.every(k=>keys.includes(k))&&keys.every(k=>SUMMARY_REQUIRED.includes(k)||SUMMARY_OPTIONAL.includes(k))&&s.format===RATCHET_SUMMARY_FORMAT,'exact ratchet summary fields required');

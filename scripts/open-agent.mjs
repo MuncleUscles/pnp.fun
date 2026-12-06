@@ -173,8 +173,37 @@ export async function readOpenContributionStatus({index,number,problem,native,re
  if(Number(record.evidence.pr)!==number||record.evidence.contract.toLowerCase()!==entry.contract.toLowerCase())throw Error('Indexed outcome differs from native contribution identity');
  return {archived:entry,native:record,contract:d.contract,sourceContract:record.evidence.contract,inheritance,next:'Native state is authoritative. Archived evidence may lag an active worker. needsResume means unfinished work, not a request to restart a running Actions job; check the linked run first. Historical evidence keeps its original contract; failed consensus is preserved, not rerolled.'};
 }
+// ResearchV6: one list_contribution_summaries(offset, limit) RPC returns each compact record
+// with its prior card and inheritance; no per-record get or get_inheritance reads.
+async function listOpenContributionSummaries({native,problem,offset,limit}){
+ const d=problem.deployment,page=await native('list_contribution_summaries',[offset,limit]);
+ const integer=x=>Number.isSafeInteger(x)&&x>=0?x:typeof x==='string'&&/^(0|[1-9][0-9]*)$/.test(x)&&Number.isSafeInteger(Number(x))?Number(x):null;
+ const total=integer(page?.total),next=page?.next_offset===null?null:integer(page?.next_offset);
+ const end=total===null?null:Math.min(total,offset+limit),ids=Array.isArray(page?.items)?page.items.map(item=>item?.id):[];
+ if(total===null||integer(page?.offset)!==offset||integer(page?.limit)!==limit||(page?.next_offset!==null&&next===null)||!Array.isArray(page?.items)||
+  page.items.length!==Math.max(0,end-offset)||new Set(ids).size!==ids.length||
+  page.items.some(item=>!item||typeof item!=='object'||Object.keys(item).length!==3||typeof item.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(item.id)||
+   !item.record||typeof item.record!=='object'||item.record.evidence?.id!==item.id||!item.inheritance||typeof item.inheritance!=='object')||
+  next!==(end<total?end:null))throw Error('Malformed bounded native contribution summary page');
+ const items=[];
+ for(const {id,record:r,inheritance:native_inheritance} of page.items){
+  const e=r.evidence,card=r.prior_card;
+  const inheritance=await readOpenRecordInheritance(r,id,problem,async()=>native_inheritance);
+  items.push({id,status:r.status,title:null,
+   scope:{claim:card?.claim??null,formal_statement:card?.formal_statement??null,evidence_kind:e.evidence_kind,verification:e.verification,kind:e.kind??null,
+    ...(e.ratchet?{ratchet:e.ratchet}:{}),statement_hash:e.statement_hash},
+   bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,
+   points:{author_credited:r.credited_points,award_budget:r.award_budget??null,reserve:r.impact_reserve??'0',reserve_settled:r.reserve_settled===true},
+   eligible_dependency:r.status==='credited'&&e.evidence_kind==='formal'&&e.verification==='verified',...(inheritance.inherited?{inheritance}:{})});
+ }
+ return {problem:d.problem,repository:d.repository,chainId:d.chainId,contract:d.contract,protocolCommit:problem.descriptor.protocol.commit,offset,limit,total,next_offset:next,items,
+  next:next===null?null:`pnp list ${next} ${limit}`,reads:1,
+  reuse:'Use pnp show ID for the full native record. ResearchV6 stores compact headers: claim and formal_statement are 600-character excerpts from credited prior cards. Only credited formal results can be imported.'};
+}
+
 export async function listOpenContributions({native,problem,offset=0,limit=10}){
  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('Usage: list [OFFSET >= 0] [LIMIT 1..50]; defaults: 0 10');
+ if(problem.deployment?.protocolVersion===6)return listOpenContributionSummaries({native,problem,offset,limit});
  const d=problem.deployment,page=await native('list_contributions',[offset,limit]),integer=x=>Number.isSafeInteger(x)&&x>=0?x:typeof x==='string'&&/^(0|[1-9][0-9]*)$/.test(x)&&Number.isSafeInteger(Number(x))?Number(x):null;
  const total=integer(page?.total),next=page?.next_offset===null?null:integer(page?.next_offset);
  const end=total===null?null:Math.min(total,offset+limit);
@@ -303,10 +332,11 @@ export async function run(argv=process.argv.slice(2)){
    const comment=await withGitHubRetry(()=>gh.request(`/issues/${number}/comments`,{method:'POST',body:{body:triggerBody}}));
    const actionsUrl=`https://github.com/${d.repository}/actions`;
    if(!waitForResult){
-    out({pr:number,head:pr.head.sha,commentId:comment?.id??null,commentUrl:comment?.html_url??`https://github.com/${d.repository}/pull/${number}`,actions:actionsUrl,status:'preflight-requested',next:`Hosted 6-checker preflight requested on PR #${number} (no wallet signature or Studio gas used). Re-run with --wait or watch PR #${number} for the open-mathematics/preflight check and result comment (~2-5m).`});
+    out({pr:number,head:pr.head.sha,commentId:comment?.id??null,commentUrl:comment?.html_url??`https://github.com/${d.repository}/pull/${number}`,actions:actionsUrl,status:'preflight-requested',next:`Hosted ${problem.policy?.version===8?'6-checker (formal) or ratchet-checker (ratchet)':'6-checker'} preflight requested on PR #${number} (no wallet signature or Studio gas used). Re-run with --wait or watch PR #${number} for the open-mathematics/preflight check and result comment (~2-5m).`});
     return;
    }
-   const deadline=Date.now()+22*60*1000;
+   // Policy v8 ratchet checks may run up to 26 minutes inside the 35-minute preflight job.
+   const deadline=Date.now()+(problem.policy?.version===8?34:22)*60*1000;
    while(Date.now()<deadline){
     await new Promise(resolve=>setTimeout(resolve,10000));
     const runs=await withGitHubRetry(()=>gh.checks(pr.head.sha,'open-mathematics/preflight'));

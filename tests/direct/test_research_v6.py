@@ -1245,3 +1245,52 @@ def test_ratchet_proof_must_be_a_json_summary_not_raw_bytes(v6, direct_vm, direc
     direct_vm.sender = direct_alice
     with direct_vm.expect_revert("invalid JSON"):
         v6.register(raw(data))
+
+
+# ---------------------------------------------------------------- single-RPC summaries
+
+
+def without_view_fields(record):
+    """get() decorates the stored record with evidence_digest and prior_card; record_hash covers the stored record."""
+    return {k: v for k, v in record.items() if k not in ("evidence_digest", "prior_card")}
+
+
+def test_list_contribution_summaries_is_get_plus_inheritance_in_one_bounded_call(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "sum-a")
+    submit6(v6, direct_vm, direct_alice, direct_charlie, "sum-b")
+    page = v6.list_contribution_summaries(0, 64)
+    assert page["total"] == 2 and page["offset"] == 0 and page["limit"] == 64 and page["next_offset"] is None
+    assert [item["id"] for item in page["items"]] == v6.list_contributions(0, 100)["items"] == ["sum-a", "sum-b"]
+    for item in page["items"]:
+        assert set(item) == {"id", "record", "inheritance"}
+        assert item["record"] == v6.get(item["id"])
+        assert item["inheritance"] == v6.get_inheritance(item["id"]) == {"inherited": False}
+    assert "prior_card" in page["items"][0]["record"] and "prior_card" not in page["items"][1]["record"]
+    first = v6.list_contribution_summaries(0, 1)
+    assert [i["id"] for i in first["items"]] == ["sum-a"] and first["next_offset"] == 1
+    second = v6.list_contribution_summaries(1, 1)
+    assert [i["id"] for i in second["items"]] == ["sum-b"] and second["next_offset"] is None
+    past = v6.list_contribution_summaries(5, 10)
+    assert past["items"] == [] and past["total"] == 2 and past["next_offset"] is None
+    for offset, limit in [(-1, 1), (0, 0), (0, 65), (True, 1), (0, True), ("0", 1)]:
+        with direct_vm.expect_revert("bounded contribution summary page required"):
+            v6.list_contribution_summaries(offset, limit)
+
+
+def test_list_contribution_summaries_covers_migrated_records_with_exact_inheritance(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob):
+    snapshot = v5_ledger
+    c, pages, _ = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, snapshot)
+    direct_vm.sender = direct_alice
+    for index, page in enumerate(pages):
+        c.import_page(index, page)
+    summary = c.list_contribution_summaries(0, 64)
+    assert summary["total"] == 45 and [i["id"] for i in summary["items"]] == snapshot["ids"]
+    for item in summary["items"]:
+        key = item["id"]
+        assert item["record"] == c.get(key)
+        assert item["inheritance"] == c.get_inheritance(key)
+        assert item["inheritance"]["inherited"] is True
+        # The inheritance hash binds the stored record, i.e. get() without its view-only decorations.
+        assert item["inheritance"]["record_hash"] == migration_hash(without_view_fields(item["record"]))
+    # Compact headers: a full page stays far below the Studio response budget (~2.2 KB per record here).
+    assert len(json.dumps(summary)) < 45 * 4096

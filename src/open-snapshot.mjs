@@ -39,6 +39,23 @@ export function validateOpenPredecessor(predecessor, {contract, legacyLedgers = 
 }
 
 // Only the pinned successor's finalized view can certify historical provenance.
+// ResearchV6 get(key) decorates the stored record with evidence_digest and prior_card;
+// get_inheritance(key).record_hash is migration_digest of the stored record itself.
+export const openStoredRecord = (record, problem) => problem?.deployment?.protocolVersion === 6 && object(record)
+  ? Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'evidence_digest' && key !== 'prior_card')) : record;
+
+// ResearchV6 imports v5 records through import_page; the contract verified every page
+// against the constructor's paged_predecessor root, so the client checks native consistency.
+function validatePagedOrigin(record, problem, inheritance) {
+  const p = problem.deployment.pagedPredecessor;
+  need(object(p) && address(p.address), 'record scope mismatch: foreign contract');
+  need(exact(inheritance, ['inherited', 'predecessor', 'page', 'original_record_hash', 'original_impact_hash', 'record_hash']) && inheritance.inherited === true &&
+    sameAddress(inheritance.predecessor, p.address) && integer(inheritance.page) && Number(inheritance.page) < Number(p.pages) &&
+    ['original_record_hash', 'original_impact_hash', 'record_hash'].every(k => hash(inheritance[k])) &&
+    inheritance.record_hash === openMigrationHash(openStoredRecord(record, problem)), 'record paged inheritance commitment mismatch');
+  return inheritance;
+}
+
 export function validateOpenRecordOrigin(record, contributionId, problem, inheritance) {
   const e = record?.evidence, d = problem.deployment;
   need(object(record) && object(e) && e.id === contributionId && e.problem === d.problem && e.repository === d.repository && e.branch === d.branch, 'record scope mismatch');
@@ -47,6 +64,7 @@ export function validateOpenRecordOrigin(record, contributionId, problem, inheri
     need(inheritance === undefined || exact(inheritance, ['inherited']) && inheritance.inherited === false, 'unexpected record inheritance');
     return {inherited: false};
   }
+  if (d.protocolVersion === 6) return validatePagedOrigin(record, problem, inheritance);
   need(d.predecessor,'record scope mismatch: foreign contract');
   const p=validateOpenPredecessor(d.predecessor,d);
   if(p.version===2){
@@ -68,6 +86,11 @@ export function validateOpenRecordOrigin(record, contributionId, problem, inheri
 export async function readOpenRecordInheritance(record, contributionId, problem, readInheritance) {
   const e = record?.evidence, d = problem.deployment;
   if (sameAddress(e?.contract, d.contract)) return validateOpenRecordOrigin(record, contributionId, problem);
+  if (d.protocolVersion === 6) {
+    need(d.pagedPredecessor, 'record scope mismatch: foreign contract');
+    need(typeof readInheritance === 'function', 'authenticated predecessor record required');
+    return validateOpenRecordOrigin(record, contributionId, problem, normalizeOpenRead(await readInheritance(contributionId)));
+  }
   need(d.predecessor,'record scope mismatch: foreign contract');
   const p=validateOpenPredecessor(d.predecessor,d);
   need(p.version===2?p.records.some(r=>r.id===contributionId&&sameAddress(r.origin_contract,e?.contract)&&r.origin_policy===e?.policy):sameAddress(e?.contract,p.address),'record scope mismatch: foreign contract');

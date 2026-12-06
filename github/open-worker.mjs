@@ -721,7 +721,7 @@ async function main(){
  // openBuildPlan never throws and falls back to needs_lean:true on any doubt.
  if(!report.evidenceKind&&!report.attestation&&!candidate.recoveryOnly){
   const plan=await openBuildPlan({github,problem,candidate});
-  if(plan.needs_lean===false)report.evidenceKind='research-note';
+  if(plan.needs_lean===false)report.evidenceKind=plan.needs_ratchet===true?'ratchet':'research-note';
  }
  const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem,reader),candidate,report,requestedRetry,
   newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,reader)});

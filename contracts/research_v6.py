@@ -1868,6 +1868,27 @@ class ResearchV6(gl.Contract):
         return {"items": [self.order[index] for index in range(offset, end)], "total": total, "next_offset": end if end < total else None}
 
     @gl.public.view
+    def list_contribution_summaries(self, offset: int, limit: int) -> dict:
+        """One-RPC page for agents: each item is exactly get(key) plus its get_inheritance(key).
+        Compact headers keep a full 64-record page near 100 KB; full evidence stays a calldata witness."""
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 64:
+            fail("bounded contribution summary page required")
+        total = len(self.order)
+        end = min(total, offset + limit)
+        items = []
+        for index in range(offset, end):
+            key = self.order[index]
+            record = self._load(key)
+            inheritance = {"inherited": False}
+            if key in self.inherited_records:
+                inheritance = {"inherited": True, **json.loads(self.inherited_records[key]), "record_hash": migration_digest(record)}
+            record["evidence_digest"] = record["digest"]
+            if key in self.prior_cards:
+                record["prior_card"] = self._card(key, record)
+            items.append({"id": key, "record": record, "inheritance": inheritance})
+        return {"total": total, "offset": offset, "limit": limit, "next_offset": end if end < total else None, "items": items}
+
+    @gl.public.view
     def get_problem(self) -> dict:
         return {"id": self.problem, "objective": self.get_config()["objective"], "status": "open", "admission": "open", "admission_limits": {"active_per_github_account": 1, "registrations_per_rolling_24h": None, "minimum_account_age_days": int(self.minimum_account_age_days), "note_initial_point_cap": NOTE_POINT_CAP, "max_credited_notes_per_github_account": NOTE_ACCOUNT_LIMIT}, "formal_scope": "Only the contributor-defined statement and definitions are kernel checked; no canonical full-problem target is enrolled.", "post_settlement_corrections": True, "contract_version": 6, "evidence_kinds": ["formal", "ratchet", "research-note"], "ratchets": len(self.ratchet_order), "storage": "compact header plus sha256(evidence_json); full evidence is a calldata witness", "migration_complete": bool(self.migration_complete)}
 

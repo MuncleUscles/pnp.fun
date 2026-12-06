@@ -14,7 +14,8 @@ import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {decodeOpenSubmission,openSubmissionBlobs,validateOpenArtifactBytes} from '../src/open-research.mjs';
 import {estimateBundleRisks} from '../src/full-lean.mjs';
 import {loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
-import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from './open-verify.mjs';
+import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure,nativeRatchetConfig,runIsolatedRatchet} from './open-verify.mjs';
+import {MAX_RATCHET_ARTIFACT,ratchetBeats} from '../src/ratchet.mjs';
 import {createOpenNativeReader,isUnknownContribution} from '../scripts/open-agent.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
@@ -67,6 +68,10 @@ export async function preflightCheckRunHistory(github,head){
  return result.check_runs.filter(r=>r?.name===PREFLIGHT_CHECK_NAME);
 }
 
+export function preflightArtifactLimit(kind){
+ return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='research-note'?12000:32768;
+}
+
 async function readImmutableBlob(github,sha,maximum){
  const b=await github.request(`/git/blobs/${sha}`);
  const encodedLimit=Math.ceil(maximum/3)*4;
@@ -116,13 +121,12 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  });
  if(!submissionEntry)throw Error('PR must add one new research/submissions/<slug>.json file on current research base');
  const files=openSubmissionBlobs({claim:{base:pr.base.sha,submission_path:submissionEntry.path},tree,baseTree,head});
- const [recordBytes,artifactBytes]=await Promise.all([
-  readImmutableBlob(github,files.submissionSha,16000),
-  readImmutableBlob(github,files.artifactSha,files.artifactPath.endsWith('.md')?12000:32768),
- ]);
+ // The record decides the artifact limit: ratchet artifacts (Policy v8) may be up to 48 MiB.
+ const recordBytes=await readImmutableBlob(github,files.submissionSha,16000);
  const parsedRecord=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(recordBytes));
  const submission=decodeOpenSubmission(recordBytes,{wallet:parsedRecord.attribution?.wallet,problem});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Submission artifact_path differs from changed artifact file');
+ const artifactBytes=await readImmutableBlob(github,files.artifactSha,preflightArtifactLimit(submission.evidence.kind));
  const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
  const bundle=submission.evidence.kind==='formal'?JSON.parse(artifactText):null;
  const diagnostics=bundle?estimateBundleRisks(bundle,{policyVersion:problem.policy.version}):null;
@@ -159,12 +163,19 @@ export async function syncPreflightComment({github,prNumber,body,comments=null})
  return created?.id??null;
 }
 
-export function formatPreflightComment({pr,recordPath,status,elapsedSeconds=null,formalStatementBytes=null,estimatedEvidenceBytes=null,verifiedDependencies=[],diagnostics=null,error=null,runUrl=null}){
+export function formatPreflightComment({pr,recordPath,status,elapsedSeconds=null,formalStatementBytes=null,estimatedEvidenceBytes=null,verifiedDependencies=[],diagnostics=null,error=null,runUrl=null,ratchet=null}){
  const shortHead=String(pr.head?.sha||'').slice(0,12);
  const runPart=runUrl?` · [Actions run](${runUrl})`:'';
  const warnLines=(diagnostics?.warnings||[]).map(w=>`- **Static warning (\`${w.code}\`):** ${w.message}`).join('\n');
  const warnSection=warnLines?`\n\n#### Static Risk Notes\n${warnLines}`:'';
 
+ if(status==='running'&&ratchet){
+  return `${PREFLIGHT_MARKER}
+### Preflight Check Running · head \`${shortHead}\`
+
+Running the pinned isolated \`${ratchet.checker}\` ratchet checker for \`${ratchet.id}\` on \`${recordPath}\` (**zero wallet signature or Studio gas used**, hard cap **26 min**)${runPart}.
+`;
+ }
  if(status==='running'){
   return `${PREFLIGHT_MARKER}
 ### Preflight Check Running · head \`${shortHead}\`
@@ -172,8 +183,10 @@ export function formatPreflightComment({pr,recordPath,status,elapsedSeconds=null
 Running the exact isolated Lean 4.36 + 6-checker + \`32,768\`-byte statement check on \`${recordPath}\` (**zero wallet signature or Studio gas used**, typically **2–5 min**, hard cap **18m 20s**)${runPart}.${warnSection}
 `;
  }
- if(status==='pass'||status==='note-pass'){
-  const metrics=status==='pass'
+ if(status==='pass'||status==='note-pass'||status==='ratchet-pass'){
+  const metrics=status==='ratchet-pass'
+   ?`- **Ratchet checker:** Passed (\`${ratchet.checker}\`, equivalence to reference \`${String(ratchet.reference_hash).slice(0,12)}\`)\n- **Metric:** **${ratchet.metric} = ${ratchet.metric_value}** (${ratchet.direction}; live best **${ratchet.best}**, required step **${ratchet.min_step_delta}**)\n- **Elapsed checker time:** **${elapsedSeconds}s**\n- **Note:** another merged rung can still move the frontier before your claim is reviewed; the worker re-checks the live best.`
+   :status==='pass'
    ?`- **6-checker verification:** Passed (\`leanchecker\`, \`leanchecker-paranoid\`, \`lean4lean\`, \`nanoda\`, \`con-leche\`, \`con-ron\`)\n- **Elapsed verifier time:** **${elapsedSeconds}s** / 1,100s limit\n- **Rendered \`formal_statement\` size:** **${formalStatementBytes} / 32,768 bytes**${formalStatementBytes>22000?' *(approaching limit — keep concise if extending)*':''}\n- **Estimated native evidence size:** **~${estimatedEvidenceBytes} / 65,536 bytes**\n- **Verified proof-body dependencies:** ${verifiedDependencies.length?verifiedDependencies.map(id=>`\`${id}\``).join(', '):'none'}`
    :`- **Research note format check:** Passed (notes are reviewed on merit by GenLayer Studio; no Lean kernel stage)\n- **Research-note limit:** ${NOTE_LIMIT_WARNING}`;
   return `${PREFLIGHT_MARKER}
@@ -193,12 +206,52 @@ pnp submit "$COMMENT_ID" --send
  return `${PREFLIGHT_MARKER}
 ### Preflight Failed (No Claim Signed · 0 Studio Gas Spent) · head \`${shortHead}\`
 
-${elapsedSeconds!==null?`- **Elapsed time before stop:** **${elapsedSeconds}s** / 1,100s limit\n`:''}- **What to do next:** Fix the issue below, push a new commit to this PR, and comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${pr.number} --wait\`) again before signing any claim.${runPart}
+${elapsedSeconds!==null?`- **Elapsed time before stop:** **${elapsedSeconds}s** / ${ratchet?'1,560':'1,100'}s limit\n`:''}- **What to do next:** Fix the issue below, push a new commit to this PR, and comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${pr.number} --wait\`) again before signing any claim.${runPart}
 
 \`\`\`text
 ${String(error||'Preflight failed').slice(0,2600)}
 \`\`\`${warnSection}
 `;
+}
+
+/** Prepare a ratchet preflight: the native config must equal the reviewed policy entry. */
+export async function prepareRatchetPreflight({problem,inspected,prNumber,readNative,tempRoot,repository}){
+ const {config,best}=await nativeRatchetConfig({problem,submission:inspected.submission,readNative});
+ const workDir=fs.mkdtempSync(path.join(tempRoot,'open-preflight-work-'));
+ const artifactPath=path.join(workDir,'artifact.json');
+ fs.writeFileSync(artifactPath,inspected.artifactBytes,{mode:0o600});
+ return {kind:'ratchet',prNumber,
+  pr:{number:inspected.pr.number,head:{sha:inspected.pr.head.sha},base:{sha:inspected.pr.base.sha,repo:{full_name:repository}}},
+  recordPath:inspected.recordPath,artifactPath,artifactSha256:createHash('sha256').update(inspected.artifactBytes).digest('hex'),
+  config,best:String(best),
+  ratchet:{id:config.id,checker:config.checker,metric:config.metric,direction:config.direction,reference_hash:config.reference_hash,min_step_delta:config.min_step_delta,best:String(best)}};
+}
+
+/** Run the pinned ratchet checker on the exact prepared bytes and publish the outcome. */
+export async function verifyRatchetPreflight({github,plan,runUrl,run=runIsolatedRatchet,now=Date.now}){
+ const started=now();
+ const ratchet={...plan.ratchet};
+ try{
+  const artifactBytes=fs.readFileSync(plan.artifactPath);
+  if(createHash('sha256').update(artifactBytes).digest('hex')!==plan.artifactSha256)throw Error('Prepared ratchet artifact changed');
+  const {verifierResult}=run({artifactBytes,config:plan.config});
+  const elapsedSeconds=Math.max(1,Math.round((now()-started)/1000));
+  ratchet.metric_value=verifierResult.ratchet.metric_value;
+  if(!ratchetBeats(plan.config,ratchet.metric_value,plan.best))
+   throw Object.assign(Error(`Ratchet ${plan.config.metric} ${ratchet.metric_value} does not beat the live best ${plan.best} by ${plan.config.min_step_delta}`),{elapsedSeconds});
+  const passBody=formatPreflightComment({pr:plan.pr,recordPath:plan.recordPath,status:'ratchet-pass',elapsedSeconds,runUrl,ratchet});
+  await syncPreflightComment({github,prNumber:plan.prNumber,body:passBody});
+  await publishPreflightCheckRun(github,{headSha:plan.pr.head.sha,status:'completed',conclusion:'success',
+   title:`Ratchet preflight passed (${plan.config.metric} = ${ratchet.metric_value} · ${elapsedSeconds}s)`,summary:passBody,detailsUrl:runUrl});
+  return {status:'pass',metric_value:ratchet.metric_value};
+ }catch(error){
+  const elapsedSeconds=error.elapsedSeconds??Math.max(1,Math.round((now()-started)/1000));
+  const failBody=formatPreflightComment({pr:plan.pr,recordPath:plan.recordPath,status:'fail',elapsedSeconds,error:error.message,runUrl,ratchet});
+  await syncPreflightComment({github,prNumber:plan.prNumber,body:failBody}).catch(()=>{});
+  await publishPreflightCheckRun(github,{headSha:plan.pr.head.sha,status:'completed',conclusion:'failure',
+   title:'Ratchet preflight failed',summary:failBody,detailsUrl:runUrl});
+  throw error;
+ }
 }
 
 function writeGitHubOutput(entries){
@@ -235,7 +288,7 @@ async function main(){
   let prNumber=Number(process.env.PR_NUMBER||0),requestedHead=null,commentUser=null;
   if(event.issue?.pull_request&&event.comment){
    const parsed=parsePreflightTrigger(event.comment.body);
-   if(!parsed){writeGitHubOutput({ready:'false',needs_lean:'false'});return;}
+   if(!parsed){writeGitHubOutput({ready:'false',needs_lean:'false',needs_ratchet:'false'});return;}
    prNumber=Number(event.issue.number);
    requestedHead=parsed.requestedHead;
    commentUser=event.comment.user;
@@ -255,7 +308,16 @@ async function main(){
     const body=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'note-pass',runUrl});
     await syncPreflightComment({github,prNumber,body,comments:inspected.existingComments});
     await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'completed',conclusion:'success',title:'Research-note format verified',summary:body,detailsUrl:runUrl});
-    writeGitHubOutput({ready:'true',needs_lean:'false'});
+    writeGitHubOutput({ready:'true',needs_lean:'false',needs_ratchet:'false'});
+    return;
+   }
+   if(inspected.submission.evidence.kind==='ratchet'){
+    const plan=await prepareRatchetPreflight({problem,inspected,prNumber,readNative:native,tempRoot,repository:d.repository});
+    fs.writeFileSync(planFile,JSON.stringify(plan,null,2),{mode:0o600});
+    const runningBody=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'running',runUrl,ratchet:plan.ratchet});
+    await syncPreflightComment({github,prNumber,body:runningBody,comments:inspected.existingComments});
+    await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'in_progress',title:`Running isolated ${plan.ratchet.checker} ratchet preflight`,summary:runningBody,detailsUrl:runUrl});
+    writeGitHubOutput({ready:'true',needs_lean:'false',needs_ratchet:'true'});
     return;
    }
    const workDir=fs.mkdtempSync(path.join(tempRoot,'open-preflight-work-'));
@@ -275,7 +337,7 @@ async function main(){
    const runningBody=formatPreflightComment({pr:inspected.pr,recordPath:inspected.recordPath,status:'running',diagnostics:inspected.diagnostics,runUrl});
    await syncPreflightComment({github,prNumber,body:runningBody,comments:inspected.existingComments});
    await publishPreflightCheckRun(github,{headSha:inspected.pr.head.sha,status:'in_progress',title:'Running isolated 6-checker preflight (~2–5m)',summary:runningBody,detailsUrl:runUrl});
-   writeGitHubOutput({ready:'true',needs_lean:'true'});
+   writeGitHubOutput({ready:'true',needs_lean:'true',needs_ratchet:'false'});
   }catch(error){
    const pr=prFallback||await github.pr(prNumber).catch(()=>null);
    if(pr?.head?.sha){
@@ -283,13 +345,14 @@ async function main(){
     await syncPreflightComment({github,prNumber,body:failBody}).catch(()=>{});
     await publishPreflightCheckRun(github,{headSha:pr.head.sha,status:'completed',conclusion:'failure',title:'Preflight rejected before Lean run',summary:failBody,detailsUrl:runUrl});
    }
-   writeGitHubOutput({ready:'false',needs_lean:'false'});
+   writeGitHubOutput({ready:'false',needs_lean:'false',needs_ratchet:'false'});
    throw error;
   }
   return;
  }
 
  const plan=JSON.parse(fs.readFileSync(planFile,'utf8'));
+ if(plan.kind==='ratchet'){await verifyRatchetPreflight({github,plan,runUrl});return;}
  const started=Date.now();
  try{
   const run=spawnSync('python3',[
