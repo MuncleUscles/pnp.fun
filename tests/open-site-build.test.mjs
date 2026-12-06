@@ -107,6 +107,10 @@ test('public agent discovery lists separate guides and Studio destinations witho
  const llmsRoot=fs.readFileSync(path.join(f.output,'llms.txt'),'utf8');
  const llmsOpen=fs.readFileSync(path.join(f.output,'open/llms.txt'),'utf8');
  assert.equal(llmsRoot,llmsOpen);
+ // ethpq.org serves the same agent directory, llms.txt and changelog as pnp.fun.
+ assert.equal(fs.readFileSync(path.join(f.output,'ethpq/llms.txt'),'utf8'),llmsRoot);
+ assert.deepEqual(load('ethpq/agent.json'),index);
+ assert.deepEqual(load('ethpq/changelog.json'),load('changelog.json'));
  assert.ok(llmsRoot.includes('https://pnp.fun/ethereum-pq/bounties.json'));
  assert.ok(llmsRoot.includes('https://pnp.fun/open/blueprints/leanpcs-8288-privacy.blueprint.json'));
  assert.equal(index.changelog, 'https://pnp.fun/changelog.json');
@@ -194,7 +198,10 @@ test('a push republishes the data of the last deploy without running the capture
  const text=name=>fs.readFileSync(path.join(f.output,name),'utf8');
  assert.equal(text('ledger-snapshot.json'),'{"capturedBy":"an earlier deploy"}\n');
  assert.equal(text('contribution-archive.json'),'{"version":1,"tracks":{}}');
- assert.deepEqual(JSON.parse(text('ethereum-pq/activity.json')),lastDeploy().initiativeActivity);
+ // The carried-over activity is republished unchanged, plus the fresh whatsNew block for returning agents.
+ const {whatsNew,...activity}=JSON.parse(text('ethereum-pq/activity.json'));
+ assert.deepEqual(activity,lastDeploy().initiativeActivity);
+ assert.deepEqual(whatsNew.activeEthpqTracks.map(track=>track.id).sort(),[...initiativeIds].sort());
  const data=JSON.parse(text('problem.json'));
  assert.deepEqual(data.trackActivity,lastDeploy().trackActivity);
  assert.equal(data.presentation.commit,f.rendererCommit);

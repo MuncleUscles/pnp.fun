@@ -17,9 +17,24 @@ import {resolveContributorGitHubToken,createLocalWallet,localWalletAddress} from
 import {sendResearchRequest} from './research-request.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import {readOpenClaimComment} from '../github/open-select.mjs';
+import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch} from '../src/canonical-ancestor.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
+import {CHANGELOG_URL,isChangelog,platformWhatsNew} from '../src/whats-new.mjs';
 import {MAX_RATCHET_ARTIFACT,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetWithinBound,validateRatchetArtifact} from '../src/ratchet.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+// Recurring agents stay in one session and only poll pnp output, so help/inspect/list/status carry
+// the live tracks and newest changelog entries. The bundled changelog is the offline baseline; a short
+// live read replaces it. Test runs skip the network so fetch mocks never see an extra request.
+export async function loadPlatformWhatsNew({fetchImpl=globalThis.fetch,timeoutMs=1500,live=!process.env.NODE_TEST_CONTEXT,root=toolRoot}={}){
+ let changelog=null;
+ try{changelog=JSON.parse(fs.readFileSync(path.join(root,'public/open/changelog.json'),'utf8'));}catch{/* Tool checkouts may ship without public/. */}
+ if(live&&typeof fetchImpl==='function')try{
+  const response=await fetchImpl(CHANGELOG_URL,{signal:AbortSignal.timeout(timeoutMs)});
+  const fetched=response?.ok?await response.json():null;
+  if(isChangelog(fetched))changelog=fetched;
+ }catch{/* Offline or slow: keep the bundled copy. */}
+ return platformWhatsNew(changelog);
+}
 export function claimFor(problem,{pr,head,base,recordPath,recordBytes,wallet,now=Date.now()}){
  const d=problem.deployment,claim={version:4,domain:d.origin,chainId:d.chainId,problem:d.problem,repository:d.repository,pr,head,base,branch:d.branch,contract:d.contract,policy:problem.policyHash,submission_path:recordPath,submission_hash:sha256(recordBytes),wallet,nonce:randomBytes(16).toString('hex'),expires:now+540000,protocol_commit:problem.descriptor.protocol.commit};
  validateOpenClaim(claim,problem,{now});return claim;
@@ -154,12 +169,23 @@ export function classifyOpenWorkerStatus(report){
 export async function prepareOpenContribution({problem,github,number,recordPath,wallet}){
  const d=problem.deployment,pr=await github.pr(number);
  if(pr.draft===true)throw Error(`PR #${number} is marked as Draft; mark it ready for review (gh pr ready ${number}) before signing a claim`);
- if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository||await github.branchHead(d.branch)!==pr.base.sha)throw Error('Open PR on current canonical research base required');
- const [head,base]=await Promise.all([github.commit(pr.head.sha),github.commit(pr.base.sha)]);
- if(head.sha!==pr.head.sha||base.sha!==pr.base.sha||![head.tree?.sha,base.tree?.sha].every(h=>/^[a-f0-9]{40}$/.test(h||'')))throw Error('Immutable head/base commit binding required');
+ if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository||pr.mergeable===false)throw Error('Open, mergeable PR on canonical research required');
+ // Ancestor-snapshot: the signed base is the contribution commit's parent, any of the
+ // last 250 canonical commits, provided the slug is still free on the live branch.
+ const canonicalHead=await github.branchHead(d.branch);
+ const head=await github.commit(pr.head.sha);
+ if(head.sha!==pr.head.sha||head.parents?.length!==1||!/^[a-f0-9]{40}$/.test(head.parents[0]?.sha||''))throw Error('One contribution commit directly on a canonical research commit required');
+ const signedBase=head.parents[0].sha;
+ if(signedBase!==canonicalHead&&await requiresUpToDateBranch(github,d.branch))throw Error('Open PR on current canonical research base required (this track requires up-to-date branches); rebase onto upstream/'+d.branch+' first');
+ if(!await isCanonicalAncestor(github,signedBase,canonicalHead)||(pr.base.sha!==signedBase&&pr.base.sha!==canonicalHead&&!await isCanonicalAncestor(github,pr.base.sha,canonicalHead)))
+  throw Error(`PR commit parent ${signedBase.slice(0,12)} is not within the last 250 commits of canonical ${d.branch} ${canonicalHead.slice(0,12)}; rebase onto upstream/${d.branch} first`);
+ const base=await github.commit(signedBase);
+ if(base.sha!==signedBase||![head.tree?.sha,base.tree?.sha].every(h=>/^[a-f0-9]{40}$/.test(h||'')))throw Error('Immutable head/base commit binding required');
  const [tree,baseTree]=await Promise.all([github.request(`/git/trees/${head.tree.sha}?recursive=1`),github.request(`/git/trees/${base.tree.sha}?recursive=1`)]);
  if(tree.sha!==head.tree.sha||baseTree.sha!==base.tree.sha||tree.truncated!==false||baseTree.truncated!==false)throw Error('Complete immutable tree binding required');
- const files=openSubmissionBlobs({claim:{base:pr.base.sha,submission_path:recordPath},tree,baseTree,head});
+ const files=openSubmissionBlobs({claim:{base:signedBase,submission_path:recordPath},tree,baseTree,head});
+ if(canonicalHead!==signedBase&&!pathsAbsentFromTree(await readCommitTree(github,canonicalHead),[recordPath,files.artifactPath]))
+  throw Error(`Submission slug already exists on canonical ${d.branch}: rename ${recordPath} and its artifact to a new unique slug`);
  const blob=async(sha,max)=>{
   const b=await github.request(`/git/blobs/${sha}`),encodedLimit=Math.ceil(max/3)*4;
   if(b.sha!==sha||b.encoding!=='base64'||typeof b.content!=='string'||b.content.length>encodedLimit+Math.ceil(encodedLimit/30)+4||!Number.isSafeInteger(b.size)||b.size<1||b.size>max)throw Error(`Bounded immutable Git blob required (maximum ${max} bytes)`);
@@ -171,7 +197,7 @@ export async function prepareOpenContribution({problem,github,number,recordPath,
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Record differs from exact changed artifact');
  const artifactBytes=await blob(files.artifactSha,artifactLimit(submission.evidence.kind));
  validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
- return {pr,recordBytes,artifactBytes,submission};
+ return {pr,signedBase,recordBytes,artifactBytes,submission};
 }
 export function currentOpenStatus(index,number,deployment){
  if(!index||!Array.isArray(index.entries))throw Error('Malformed evidence index');
@@ -332,15 +358,19 @@ export async function inspectQueuedOpenClaim({github,problem,number,indexedEntry
  if(!candidate)return result('no-signed-claim',`No valid unedited Open-Mathematics-Claim comment by the PR author is on PR #${number}. Run ${sign('research/submissions/YOUR_SLUG.json')}.`);
  if(candidate.claim.head!==pr.head.sha)return result('pr-head-changed',
   `Claim ${candidate.commentId} signed head ${candidate.claim.head.slice(0,12)}, but PR #${number} is now at ${pr.head.sha.slice(0,12)}. Sign the current head: ${sign(candidate.claim.submission_path)}.`);
- if(candidate.claim.base!==canonicalHead||pr.base.sha!==canonicalHead)return result('superseded-by-research-merge',
-  `Canonical ${d.branch} advanced to ${canonicalHead.slice(0,12)} (claim signed against ${candidate.claim.base.slice(0,12)}); this claim cannot merge. Rebase and re-sign now: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign(candidate.claim.submission_path)}.`);
+ const live=candidate.claim.base===canonicalHead&&pr.base.sha===canonicalHead&&pr.mergeable!==false?{ok:true}:
+  await openClaimStillMergeable({github,claim:candidate.claim,pr,canonicalHead});
+ if(!live.ok)return result('superseded-by-research-merge',live.reason==='path-collision'||live.reason==='conflict'
+  ?`The submission slug of claim ${candidate.commentId} (${candidate.claim.submission_path}) already exists on canonical ${d.branch} ${canonicalHead.slice(0,12)}${live.reason==='conflict'?' or GitHub reports a merge conflict':''}; this claim cannot merge. Rename the record and artifact to a new unique slug, rebase and re-sign: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign('research/submissions/NEW_SLUG.json')}.`
+  :`Canonical ${d.branch} advanced to ${canonicalHead.slice(0,12)} and claim ${candidate.commentId} (signed against ${candidate.claim.base.slice(0,12)}) ${live.reason==='strict-branch'?'cannot use ancestor-snapshot merge because this track requires up-to-date branches':'is outside the 250-commit ancestor window'}; this claim cannot merge. Rebase and re-sign now: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign(candidate.claim.submission_path)}.`);
+ const snapshotNote=candidate.claim.base===canonicalHead?'':` ${d.branch} advanced to ${canonicalHead.slice(0,12)} since signing, but ancestor-snapshot merge is active and the slug is still free, so no rebase is needed.`;
  if(pr.draft===true)return result('pr-is-draft',
   `PR #${number} is marked as Draft, so the worker will skip claim ${candidate.commentId}. Run: gh pr ready ${number}, ensure pnp submit ${candidate.commentId} --send is finalized, then wake the worker with gh pr comment ${number} --body "Open-Mathematics-Process: ${candidate.commentId}".`);
  if(!await intake.has(candidate))return result('awaiting-wallet-submit',
   `Claim ${candidate.commentId} is valid and current, but no finalized Studio submission from ${candidate.claim.wallet} is visible. Run: pnp submit ${candidate.commentId} --send`);
  const active=workerQueue&&(workerQueue.inProgress>0||workerQueue.queued>0);
  return result('queued-for-worker',
-  `Claim ${candidate.commentId} is valid, submitted, and current on ${d.branch} ${canonicalHead.slice(0,12)}; it is waiting for the worker.${active?` A worker run is already active or queued (${workerQueue.inProgress} in progress, ${workerQueue.queued} queued): do NOT post duplicate Open-Mathematics-Process comments.`:' Post one Open-Mathematics-Process: '+candidate.commentId+' comment only if no worker run starts within a few minutes.'} Re-run pnp status ${number} to follow progress.`);
+  `Claim ${candidate.commentId} is valid, submitted, and current on ${d.branch} ${candidate.claim.base===canonicalHead?canonicalHead.slice(0,12):candidate.claim.base.slice(0,12)}; it is waiting for the worker.${snapshotNote}${active?` A worker run is already active or queued (${workerQueue.inProgress} in progress, ${workerQueue.queued} queued): do NOT post duplicate Open-Mathematics-Process comments.`:' Post one Open-Mathematics-Process: '+candidate.commentId+' comment only if no worker run starts within a few minutes.'} Re-run pnp status ${number} to follow progress.`);
 }
 export async function run(argv=process.argv.slice(2)){
  let sent;
@@ -349,7 +379,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -369,11 +399,11 @@ export async function run(argv=process.argv.slice(2)){
   if(command==='submit'||command==='retry')return await sendResearchRequest(args,{problem,signerRoots});
   const gh=new GitHub({repository:d.repository,token:resolveContributorGitHubToken()}),native=createOpenNativeReader(problem);
   function decode(bytes,wallet){const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));return decodeOpenSubmission(bytes,{wallet:wallet||parsed.attribution?.wallet,problem});}
-  if(command==='inspect')out({admission:'open',objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
+  if(command==='inspect')out({admission:'open',whatsNew:await loadPlatformWhatsNew(),objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
   else if(command==='list'){
    if(rest.length>2)throw Error('Usage: list [OFFSET] [LIMIT]');
    const numeric=rest.map(x=>/^(0|[1-9][0-9]*)$/.test(x)?Number(x):NaN);
-   out(await listOpenContributions({native,problem,offset:numeric[0]??0,limit:numeric[1]??10}));
+   out({...await listOpenContributions({native,problem,offset:numeric[0]??0,limit:numeric[1]??10}),whatsNew:await loadPlatformWhatsNew()});
   }else if(command==='init'){
    const [slug,wallet,kind='formal']=rest,s=submissionTemplate(slug,wallet,{kind,problem:d.problem}),record=`research/submissions/${slug}.json`;
    for(const f of [record,s.evidence.artifact_path]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
@@ -416,7 +446,8 @@ export async function run(argv=process.argv.slice(2)){
    if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository)throw Error(`Open PR targeting ${d.repository}:${d.branch} required`);
    if(pr.draft===true)throw Error(`PR #${number} is marked as Draft; mark it ready for review (gh pr ready ${number}) before running preflight`);
    const canonicalBase=await withGitHubRetry(()=>gh.branchHead(d.branch));
-   if(pr.base.sha!==canonicalBase)throw Error(`PR #${number} base (${pr.base.sha.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}); rebase onto upstream/${d.branch} first`);
+   if(pr.mergeable===false)throw Error(`PR #${number} conflicts with ${d.branch}; rebase onto upstream/${d.branch} (and rename a duplicate slug) first`);
+   if(pr.base.sha!==canonicalBase&&(await withGitHubRetry(()=>requiresUpToDateBranch(gh,d.branch))||!await withGitHubRetry(()=>isCanonicalAncestor(gh,pr.base.sha,canonicalBase))))throw Error(`PR #${number} base (${pr.base.sha.slice(0,12)}) is not within the last 250 commits of canonical ${d.branch} (${canonicalBase.slice(0,12)}); rebase onto upstream/${d.branch} first`);
    const triggerBody=`Open-Mathematics-Check: ${pr.head.sha}`;
    const createdAt=Date.now();
    const comment=await withGitHubRetry(()=>gh.request(`/issues/${number}/comments`,{method:'POST',body:{body:triggerBody}}));
@@ -444,9 +475,9 @@ export async function run(argv=process.argv.slice(2)){
    await native('get_config',[]);
    const number=Number(rest[0]),recordPath=rest[1],account=command==='sign'?loadLocalSigner(process.env.CONTRIBUTOR_KEY_FILE,signerRoots):null,wallet=account?.address||rest[2];
    if(!Number.isSafeInteger(number)||number<1||!isAddress(wallet||''))throw Error('PR number, record path and public wallet required');
-   const {pr,recordBytes}=await prepareOpenContribution({problem,github:gh,number,recordPath,wallet});
+   const {pr,signedBase,recordBytes}=await prepareOpenContribution({problem,github:gh,number,recordPath,wallet});
    await fetchGitHubIdentity({github:gh,authorId:pr.user.id,login:pr.user.login,at:Date.now(),minimumAgeDays:d.minimumGitHubAccountAgeDays});
-   const claim=claimFor(problem,{pr:number,head:pr.head.sha,base:pr.base.sha,recordPath,recordBytes,wallet});
+   const claim=claimFor(problem,{pr:number,head:pr.head.sha,base:signedBase,recordPath,recordBytes,wallet});
    if(account)process.stdout.write(publicEnvelope(claim,await account.signMessage({message:message(claim)})));
    else out({claim,message:message(claim),expiresAt:new Date(claim.expires).toISOString(),next:'Sign this decoded message with EIP-191 personal_sign; format via envelope and post as the original PR author before expiry.'});
   }else if(command==='envelope'){
@@ -457,8 +488,9 @@ export async function run(argv=process.argv.slice(2)){
    const index=await readEvidenceFile(gh,'index.json'),indexData=index?.data??{entries:[]},status=await readOpenContributionStatus({index:indexData,number,problem,native,readReport:async file=>(await readEvidenceFile(gh,file))?.data});
    const indexedEntry=status?.archived??null;
    const queue=await inspectQueuedOpenClaim({github:gh,problem,number,indexedEntry,intake:{has:candidate=>walletIntake(problem,paceStudioClient(clientFor())).has(candidate)}});
-   if(!status){out(queue??{pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'});return;}
-   out(queue?{...status,currentClaim:queue}:status);
+   const whatsNew=await loadPlatformWhatsNew();
+   if(!status){out({...queue??{pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'},whatsNew});return;}
+   out({...status,...queue?{currentClaim:queue}:{},whatsNew});
   }else if(command==='challenge'){
    const [id,file]=rest,isImpact=rest.includes('--impact'),evidence=fs.readFileSync(path.isAbsolute(file)?file:workFile(file),'utf8'),state=await native(isImpact?'get_impact':'get',[id]),method=isImpact?'challenge_impact':'challenge';
    if(evidence.trim().length<20||evidence.length>4000||state.status!=='provisional'||Date.now()>=Number(state.deadline)*1000||Number(state.round)>=2)throw Error('Substantive evidence and an open challenge window required');
