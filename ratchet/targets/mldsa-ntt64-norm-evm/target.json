@@ -1,0 +1,24 @@
+{
+  "id": "mldsa-ntt64-norm-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "verify(uint256[64],uint256[64],uint256[64],uint256[64])",
+  "selector": "71a98004",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "8f1ee86691c3277b94841da892770192e1279162b5b569f3628ae97827f63f72",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "mldsa-ntt64-v1",
+    "valid": 5,
+    "behavior": 9
+  },
+  "baseline_value": 231892,
+  "min_step_delta": 2300,
+  "hard_bound": 10000,
+  "description": "ML-DSA (FIPS-204) q = 8380417 = 2^23 - 2^13 + 1 verification kernel at n = 64: canonical z (coefficient form) and cNtt, t1Ntt, wApproxNtt (NTT domain), any entry >= q reverts; returns ||z||_inf < gamma1 - beta = 2^17 - 78 = 130994 over centered representatives (branch-free flag) and ntt(z)[i] == wApproxNtt[i] + cNtt[i] * (t1Ntt[i] * 2^13 mod q) mod q for all i (one negacyclic forward NTT with PSI = 1753^4 mod q, A = identity). Integer-only lattice verification for hardware-wallet signers; n = 256 exceeds the checker budget, hence the honest n = 64 name."
+}

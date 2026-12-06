@@ -24,7 +24,7 @@ const hash=ch=>ch.repeat(64);
 const commit=ch=>ch.repeat(40);
 const address=ch=>'0x'+ch.repeat(40);
 const hex=bytes=>createHash('sha256').update(bytes).digest('hex');
-const KECCAK={id:'keccak24',metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:160,hard_bound:20000,
+const KECCAK={id:'keccak24',metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,
  checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'};
 const IMAGE='open-ratchet@sha256:'+hash('e');
 
@@ -182,13 +182,13 @@ test('ratchet preflight runs the pinned checker on the exact bytes and reports t
  assert.deepEqual(seen.bytes,artifactBytes);assert.deepEqual(seen.config,KECCAK);
  assert.equal(github.checks.at(-1).conclusion,'success');
  assert.match(github.checks.at(-1).output.title,/Ratchet preflight passed \(and_gates = 38000/);
- assert.match(github.comments.at(-1),/Metric:\*\* \*\*and_gates = 38000\*\* \(minimize; live best \*\*38400\*\*, required step \*\*160\*\*\)/);
+ assert.match(github.comments.at(-1),/Metric:\*\* \*\*and_gates = 38000\*\* \(minimize; live best \*\*38400\*\*, required step \*\*64\*\*\)/);
  assert.match(github.comments.at(-1),/pnp sign 5 research\/submissions\/x\.json/);
 });
 
 test('ratchet preflight fails closed: insufficient step, changed prepared bytes, checker rejection, config drift',async t=>{
  {const {plan}=await ratchetPlan(t);const github=preflightGitHub();
-  await assert.rejects(verifyRatchetPreflight({github,plan,run:({artifactBytes})=>verifierOutput(artifactBytes,38300)}),/does not beat the live best 38400 by 160/);
+  await assert.rejects(verifyRatchetPreflight({github,plan,run:({artifactBytes})=>verifierOutput(artifactBytes,38350)}),/does not beat the live best 38400 by 64/);
   assert.equal(github.checks.at(-1).conclusion,'failure');assert.match(github.comments.at(-1),/1,560s limit/);}
  {const {plan}=await ratchetPlan(t);fs.appendFileSync(plan.artifactPath,' ');
   await assert.rejects(verifyRatchetPreflight({github:preflightGitHub(),plan,run:()=>assert.fail('must not run')}),/Prepared ratchet artifact changed/);}
@@ -215,7 +215,7 @@ test('runIsolatedRatchet requires a pinned image and validates the checker outpu
 
 test('ratchet running/pass comments describe the ratchet checker, not Lean kernels',()=>{
  const pr={number:5,head:{sha:commit('a')},base:{repo:{full_name:'o/r'}}};
- const ratchet={id:'keccak24',checker:KECCAK.checker,metric:'and_gates',direction:'minimize',reference_hash:KECCAK.reference_hash,min_step_delta:160,best:'38400'};
+ const ratchet={id:'keccak24',checker:KECCAK.checker,metric:'and_gates',direction:'minimize',reference_hash:KECCAK.reference_hash,min_step_delta:64,best:'38400'};
  const running=formatPreflightComment({pr,recordPath:'r.json',status:'running',ratchet});
  assert.match(running,/pinned isolated `keccak24-circuit-v1` ratchet checker/);assert.doesNotMatch(running,/Lean/);
  const pass=formatPreflightComment({pr,recordPath:'r.json',status:'ratchet-pass',elapsedSeconds:7,ratchet:{...ratchet,metric_value:38000}});

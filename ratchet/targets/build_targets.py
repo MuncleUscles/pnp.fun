@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 SOLC_VERSION = '0.8.37+commit.f401782d'
 SOLC_FLAGS = ['--evm-version', 'prague', '--optimize', '--optimize-runs', '200',
               '--metadata-hash', 'none', '--no-cbor-metadata']
-TARGETS = ['ethfalcon-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm']
+TARGETS = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm']
 
 
 def solc(args):

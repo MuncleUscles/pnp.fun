@@ -12,11 +12,12 @@ import {PQ_RATCHET_TARGETS,buildPqRatchetsScaffold,checkerConfigs} from '../scri
 const json=value=>JSON.stringify(value,null,2)+'\n';
 const SPECS={
  'ethfalcon-ntt64-norm-evm':{abi:'verify(uint256[64],uint256[64],uint256[64],uint256[64])',selector:'71a98004',baseline_value:365268,min_step_delta:3650,hard_bound:12000},
+ 'mldsa-ntt64-norm-evm':{abi:'verify(uint256[64],uint256[64],uint256[64],uint256[64])',selector:'71a98004',baseline_value:231892,min_step_delta:2300,hard_bound:10000},
  'sphincs-fors-wots-evm':{abi:'verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8])',selector:'920c83b2',baseline_value:138223,min_step_delta:1380,hard_bound:8000},
  'whir-pcs-fold-evm':{abi:'fold(bytes32,bytes32,uint256[5][8])',selector:'c9bd4263',baseline_value:127842,min_step_delta:1280,hard_bound:3000},
 };
 const config=(id,i)=>id==='keccak24'
- ?{id,metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:160,hard_bound:20000,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
+ ?{id,metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
  :{id,metric:'exec_gas',direction:'minimize',baseline_value:SPECS[id].baseline_value,min_step_delta:SPECS[id].min_step_delta,hard_bound:SPECS[id].hard_bound,checker:'evm-equivalence-v1',reference_hash:String(i+1).repeat(64)};
 const CONFIGS=PQ_RATCHET_TARGETS.map((t,i)=>config(t.id,i));
 

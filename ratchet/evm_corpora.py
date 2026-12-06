@@ -244,4 +244,68 @@ def corpus_whir(target):
     return valid, behavior
 
 
-GENERATORS = {'ethfalcon-ntt64-v1': corpus_falcon, 'sphincs-fors-wots-v1': corpus_sphincs, 'whir-koalabear5-fold-v1': corpus_whir}
+# ----------------------------------------------------------------------------- ML-DSA (FIPS-204) n = 64
+
+MLDSA_Q = 8380417                                                 # 2^23 - 2^13 + 1
+MLDSA_N = 64
+MLDSA_PSI = pow(1753, 4, MLDSA_Q)                                 # FIPS-204 zeta = 1753 is a primitive 512th root
+MLDSA_NORM_BOUND = (1 << 17) - 78                                 # ML-DSA-44 gamma1 - beta = 130994
+MLDSA_D_SCALE = 1 << 13
+
+
+def mldsa_zetas(n=MLDSA_N, q=MLDSA_Q, psi=MLDSA_PSI):
+    logn = n.bit_length() - 1
+    return [pow(psi, int(format(k, '0%db' % logn)[::-1], 2), q) for k in range(n)]
+
+
+def mldsa_ntt(a):
+    return falcon_ntt(a, mldsa_zetas(len(a)), MLDSA_Q)
+
+
+def mldsa_rhs(c_ntt, t1_ntt, w_ntt):
+    q = MLDSA_Q
+    return [(w + c * (t * MLDSA_D_SCALE % q)) % q for c, t, w in zip(c_ntt, t1_ntt, w_ntt)]
+
+
+def mldsa_verify(z, c_ntt, t1_ntt, w_ntt):
+    """None (revert) on a non-canonical input, else the bool result."""
+    q, b = MLDSA_Q, MLDSA_NORM_BOUND
+    if any(v >= q for v in z + c_ntt + t1_ntt + w_ntt):
+        return None
+    norm_ok = all(v < b or v > q - b for v in z)
+    return norm_ok and mldsa_ntt(z) == mldsa_rhs(c_ntt, t1_ntt, w_ntt)
+
+
+def mldsa_instance(label, k, spread, edits=()):
+    """An accepted (z, c, t1, w'_approx) with z coefficients in [-spread, spread]; edits patch z first."""
+    q, n = MLDSA_Q, MLDSA_N
+    raw = ints(label, k, 3 * n, 1 << 62)
+    z = [(raw[i] % (2 * spread + 1) - spread) % q for i in range(n)]
+    for i, v in edits:
+        z[i] = v
+    c, t1 = [x % q for x in raw[n:2 * n]], [x % q for x in raw[2 * n:]]
+    w = [(x - y) % q for x, y in zip(mldsa_ntt(z), mldsa_rhs(c, t1, [0] * n))]
+    return z, c, t1, w
+
+
+def corpus_mldsa(target):
+    sel, n, q, b = target['selector'], MLDSA_N, MLDSA_Q, MLDSA_NORM_BOUND
+    label = target['id'] + '/corpus'
+    valid = [encode(sel, sum(mldsa_instance(label, 0, b - 1), [])),          # accepted, full-width z
+             encode(sel, sum(mldsa_instance(label, 1, 4000, [(3, b - 1), (40, q - b + 1)]), []))]  # accepted at both norm edges
+    z, c, t1, w = mldsa_instance(label, 2, 50000)
+    valid.append(encode(sel, z + c + t1 + [(w[0] + 1) % q] + w[1:]))          # ring equation fails
+    valid.append(encode(sel, sum(mldsa_instance(label, 3, 4000, [(9, b)]), [])))       # ||z||_inf == bound fails
+    valid.append(encode(sel, sum(mldsa_instance(label, 4, 4000, [(63, q - b)]), [])))  # centered -bound fails
+    behavior = []
+    base = mldsa_instance(label, 5, 1000)
+    for array in range(4):                                        # one non-canonical entry per array
+        parts = [list(x) for x in base]
+        parts[array][(17 * array + 5) % n] = q + array
+        behavior.append(encode(sel, sum(parts, [])))
+    behavior += malformed(valid[0], 4 + 4 * n * 32)
+    return valid, behavior
+
+
+GENERATORS = {'ethfalcon-ntt64-v1': corpus_falcon, 'sphincs-fors-wots-v1': corpus_sphincs, 'whir-koalabear5-fold-v1': corpus_whir,
+              'mldsa-ntt64-v1': corpus_mldsa}

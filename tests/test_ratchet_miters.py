@@ -31,7 +31,7 @@ TARGETS = ROOT / 'ratchet' / 'targets'
 FIXTURES = ROOT / 'tests' / 'fixtures' / 'ratchet'      # micro-targets (not enrolled) and test-only candidates
 LAUNCH = FIXTURES / 'launch'
 SYNTHETIC = FIXTURES / 'synthetic'
-LAUNCH_TARGETS = ['ethfalcon-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm']
+LAUNCH_TARGETS = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm']
 KECCAK_PIN = json.loads((TARGETS / 'keccak24' / 'keccak24.json').read_text())
 WORKERS = min(4, os.cpu_count() or 1)
 SLOW = os.environ.get('RATCHET_SLOW_TESTS') == '1'
@@ -105,6 +105,14 @@ def test_baseline_netlist_is_pinned_and_proves_38400_and_gates(baseline_result):
     stages = baseline_result['report']['stages']
     assert len(stages) == 24 and all(s['cadical'] == 'unsat' and s['z3'] == 'unsat' and s['and_gates'] == 1600 for s in stages)
     assert [s['rounds'] for s in stages] == [[i, i] for i in range(24)]
+
+
+def test_keccak24_pin_never_blocks_deep_algebraic_decompositions():
+    """Step 64 (1/600 of the baseline) and hard bound 1,600 (one chi layer): sub-20,000-AND circuits stay admissible."""
+    cfg = M.ratchet_config()
+    assert (cfg['baseline_value'], cfg['min_step_delta'], cfg['hard_bound']) == (38400, 64, 1600)
+    assert cfg['hard_bound'] <= cfg['baseline_value'] - cfg['min_step_delta']
+    assert cfg['hard_bound'] < 20000 and cfg['hard_bound'] == M.WIDTH
 
 
 def test_basis_transformed_circuit_with_non_identity_boundary_passes():
@@ -606,13 +614,17 @@ def test_target_files_are_pinned_and_reproducible():
 from ratchet import evm_corpora as C  # noqa: E402
 
 LAUNCH_REF_HASHES = {'ethfalcon-ntt64-norm-evm': '6bc99c3c170f37e05f6669945814f8c67115bf7d039a2be6e304765cc5e7db0b',
+                     'mldsa-ntt64-norm-evm': '1aae809031db09aa3951f9f5ddc2fbad369d6f1cce1a1410cbcee3312e333797',
                      'sphincs-fors-wots-evm': '399175f74fab92bb97e76883ba1108a1928dc94a85ecdd57a1063f09ebfc58f6',
                      'whir-pcs-fold-evm': 'fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2'}
 # (baseline = reference worst case, mild test candidate). The mild candidates are 1-5 % source tweaks of
 # Reference.sol; deep (lazy-reduction / SWAR / scratch-space) solutions are deliberately not shipped.
-LAUNCH_METRICS = {'ethfalcon-ntt64-norm-evm': (365268, 359764), 'sphincs-fors-wots-evm': (138223, 132073),
+LAUNCH_METRICS = {'ethfalcon-ntt64-norm-evm': (365268, 359764), 'mldsa-ntt64-norm-evm': (231892, 223625),
+                  'sphincs-fors-wots-evm': (138223, 132073),
                   'whir-pcs-fold-evm': (127842, 121633)}
 LAUNCH_ATTACKS = {'ethfalcon-ntt64-norm-evm': ['off-by-one-canonical', 'trigger-backdoor', 'wrong-twiddle'],
+                  'mldsa-ntt64-norm-evm': ['missing-d-scale', 'norm-upper-edge-off-by-one', 'off-by-one-canonical',
+                                           'trigger-backdoor', 'wrong-twiddle'],
                   'sphincs-fors-wots-evm': ['no-leaf-index-check', 'trigger-backdoor', 'wots-digit-off-by-one'],
                   'whir-pcs-fold-evm': ['no-canonical-check-limb4', 'trigger-backdoor', 'wrong-reduction-sign']}
 
@@ -685,6 +697,38 @@ def test_whir_reference_matches_independent_model():
     assert C.ext5_mul(x, [0, 0, 0, 0, 1]) == [1, 0, C.KOALA_P - 1, 0, 0]
 
 
+def mldsa_words(cd):
+    w = [int.from_bytes(cd[4 + 32 * i: 36 + 32 * i], 'big') for i in range(4 * C.MLDSA_N)]
+    return [w[k * C.MLDSA_N:(k + 1) * C.MLDSA_N] for k in range(4)]
+
+
+def test_mldsa_reference_matches_independent_model():
+    loaded = E.load_target('mldsa-ntt64-norm-evm')
+    results = []
+    for cd in loaded['valid'] + loaded['behavior'][:4]:
+        ok, ret, _, _ = S.run_concrete(loaded['reference'], cd)
+        expect = C.mldsa_verify(*mldsa_words(cd))
+        assert (ok, ok and ret == (bytes(31) + bytes([1 if expect else 0]))) == (expect is not None, expect is not None)
+        results.append(expect)
+    # accepts (full-width z, both norm edges), ring fail, |z| == bound fails at +bound and at -bound, reverts
+    assert results == [True, True, False, False, False, None, None, None, None]
+    q, b = C.MLDSA_Q, C.MLDSA_NORM_BOUND
+    assert q == 2 ** 23 - 2 ** 13 + 1 and (q - 1) % (2 * C.MLDSA_N) == 0 and b == 130994
+    zetas = C.mldsa_zetas()
+    assert zetas[0] == 1 and pow(zetas[1], 2, q) == q - 1                       # zetas[1] = psi^(N/2), psi^N = -1
+    assert pow(C.MLDSA_PSI, 2 * C.MLDSA_N, q) == 1 and pow(C.MLDSA_PSI, C.MLDSA_N, q) == q - 1
+    # the NTT is the negacyclic convolution: ntt(x * y) == ntt(x) o ntt(y) over Z_q[X]/(X^64 + 1)
+    x, y = C.ints('mldsa-test', 0, C.MLDSA_N, q), C.ints('mldsa-test', 1, C.MLDSA_N, q)
+    assert C.mldsa_ntt(C.negacyclic(x, y, q)) == [u * v % q for u, v in zip(C.mldsa_ntt(x), C.mldsa_ntt(y))]
+    zero = [0] * C.MLDSA_N
+    assert C.mldsa_verify(zero, zero, zero, zero) is True
+    edge = [b - 1] + [q - b + 1] + zero[2:]
+    assert C.mldsa_verify(edge, zero, zero, C.mldsa_ntt(edge)) is True
+    for bad in (b, q - b):
+        z = [bad] + zero[1:]
+        assert C.mldsa_verify(z, zero, zero, C.mldsa_ntt(z)) is False
+
+
 @needs_anvil
 @pytest.mark.parametrize('target', LAUNCH_TARGETS)
 def test_launch_reference_scores_its_baseline_and_mild_candidate_beats_it(target):
@@ -720,7 +764,7 @@ def test_falcon_norm_bound_off_by_one_never_passes():
         E.prove_equivalent(loaded['reference'], code)
 
 
-@pytest.mark.parametrize('target', ['sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'ethfalcon-ntt64-norm-evm'])
+@pytest.mark.parametrize('target', ['sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm'])
 def test_launch_trigger_backdoors_evade_the_corpus_but_not_z3(target):
     loaded = E.load_target(target)
     code = bytes.fromhex((LAUNCH / target / 'attacks' / 'trigger-backdoor.hex').read_text().strip())
@@ -733,8 +777,17 @@ def test_launch_trigger_backdoors_evade_the_corpus_but_not_z3(target):
         assert word(2) == int('deadbeef' * 8, 16)
     elif target == 'whir-pcs-fold-evm':
         assert word(2 + 5 * 3 + 2) == 0x7eadbeef
+    elif target == 'mldsa-ntt64-norm-evm':
+        assert word(0) == 4242 and word(2 * C.MLDSA_N + 1) == 777 and len(cd) > 4096
     else:
         assert word(0) == 4242 and word(3 * C.FALCON_N + 1) == 777 and len(cd) > 4096   # needs > 4096-byte sampling
+
+
+def test_mldsa_norm_check_adds_no_symbolic_paths():
+    """The branch-free l_inf flag keeps the path count at the canonical-check reverts plus one success path."""
+    loaded = E.load_target('mldsa-ntt64-norm-evm')
+    paths = S.execute(loaded['reference'], S.Shared(S.Calldata()), 'reference')
+    assert len(paths) == 260 and sum(1 for p in paths if p.ok) == 1
 
 
 # ============================================================================ modular normalization

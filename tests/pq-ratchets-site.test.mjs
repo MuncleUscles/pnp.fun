@@ -14,10 +14,10 @@ import {agentTracks, initiativeAgentPrompt, pendingAgentTracks, ratchetWorkflow}
 import {openProblems} from '../public/open/research-figures.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
-const ids = ['ethfalcon-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24'];
+const ids = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24'];
 const pending = tracks.find(t => t.id === 'pq-ratchets');
 
-test('pq-ratchets is listed as launch pending with its four targets and no deployment', () => {
+test('pq-ratchets is listed as launch pending with its five targets and no deployment', () => {
   assert.equal(pending.status, 'launch-pending');
   assert.equal(pending.repository, 'MuncleUscles/pq-ratchets');
   assert.equal(pending.checker, 'equivalence-ratchet-v1');
@@ -28,6 +28,18 @@ test('pq-ratchets is listed as launch pending with its four targets and no deplo
   assert.equal(listed.status, 'launch-pending');
   assert.deepEqual(listed.goals.map(g => g.id), ids);
   assert.ok(listed.goals.every(g => g.state === 'open' && !Object.hasOwn(g, 'pr')));
+  assert.equal(pending.ratchets.find(r => r.id === 'keccak24').minStep, '64 AND gates');
+});
+
+test('post-quantum-signatures lists the hardware-wallet signing envelope as an open, unfunded goal', () => {
+  const sigs = goals.tracks.find(t => t.id === 'post-quantum-signatures');
+  const goal = sigs.goals.find(g => g.id === 'GoalW4_HardwareWalletEnvelope');
+  assert.ok(goal && goal.state === 'open' && !Object.hasOwn(goal, 'pr'));
+  for (const text of ['50,000', '500,000', 'ERC-4337', 'SLH-DSA-128s', 'FALCON-512', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm']) assert.ok(goal.plain.includes(text), text);
+  const pool = bounties.challenges.flatMap(c => c.subPools).find(p => p.goalId === goal.id);
+  assert.ok(pool && pool.maxSigningHashes === 50000 && pool.maxErc4337VerificationGas === 500000);
+  assert.equal(Object.hasOwn(pool, 'allocationUsd'), false, 'no dollar amount is attached');
+  assert.ok(openProblems(bounties).some(c => c.tracks.includes('post-quantum-signatures') && c.problems.some(p => p.id === pool.id)));
 });
 
 test('a pending track stays out of every ledger read, route, filter and agent assignment', () => {

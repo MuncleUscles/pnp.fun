@@ -115,9 +115,10 @@
     "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
     "targets": [
       { "id": "ethfalcon-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~365k gas", "minStep": "~3.65k gas" },
+      { "id": "mldsa-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~232k gas", "minStep": "~2.3k gas" },
       { "id": "sphincs-fors-wots-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~138k gas", "minStep": "~1.38k gas" },
       { "id": "whir-pcs-fold-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~128k gas", "minStep": "~1.28k gas" },
-      { "id": "keccak24", "checker": "keccak24-circuit-v1", "metric": "and_gates", "baseline": "38,400 AND gates", "minStep": "160 AND gates" }
+      { "id": "keccak24", "checker": "keccak24-circuit-v1", "metric": "and_gates", "baseline": "38,400 AND gates", "minStep": "64 AND gates" }
     ]
   },
   "challenges": [
@@ -373,6 +374,24 @@
             { "maxSigBytes": 2999, "maxVerifierHashes": 380, "payoutUsd": 15000 },
             { "maxSigBytes": 2800, "maxVerifierHashes": 350, "payoutUsd": 15000 }
           ]
+        },
+        {
+          "id": "III-D",
+          "title": "Hardware-Wallet Signing Envelope (≤ 50,000 Signer Tweakable Hashes & < 500,000 EIP-7623 ERC-4337 Verification Gas)",
+          "payoutModel": "open-goal-unfunded",
+          "funding": "Open research goal; no allocation is attached.",
+          "goalId": "GoalW4_HardwareWalletEnvelope",
+          "track": "post-quantum-signatures",
+          "metric": "signing_hashes",
+          "coTargetMetrics": ["signing_hashes", "eip7623_erc4337_verification_gas"],
+          "maxSigningHashes": 50000,
+          "maxErc4337VerificationGas": 500000,
+          "bottlenecks": {
+            "slhDsa128s": "~2.1M signer hashes, ~11 min on Secure Elements",
+            "falcon512": "Signing requires 64-bit floating point, which hardware wallets and Secure Elements lack"
+          },
+          "deliverable": "Parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles achieving <= 50,000 signer tweakable hashes while staying under the 500,000-gas EIP-7623 ERC-4337 verification ceiling.",
+          "complements": ["pq-ratchets:mldsa-ntt64-norm-evm", "pq-ratchets:sphincs-fors-wots-evm"]
         }
       ]
     },

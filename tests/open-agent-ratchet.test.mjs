@@ -15,7 +15,7 @@ const json=value=>JSON.stringify(value,null,2)+'\n';
 const address=ch=>'0x'+ch.repeat(40);
 const wallet=address('1');
 const EVM={id:'whir-pcs-fold-evm',metric:'exec_gas',direction:'minimize',baseline_value:130000,min_step_delta:1300,hard_bound:8000,checker:'evm-equivalence-v1',reference_hash:'a'.repeat(64)};
-const KECCAK={id:'keccak24',metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:160,hard_bound:20000,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'};
+const KECCAK={id:'keccak24',metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'};
 const policy={version:8,problem:'pq-ratchets',repository:'MuncleUscles/pq-ratchets',branch:'research',
  objective:'Lower the exact worst-case cost of post-quantum EVM kernels and circuits with checker-proven equivalence.',
  toolchain:FULL_LEAN.toolchain,allowed_axioms:FULL_LEAN.axioms,admission:'open',notes:'Local fixture only; no deployed ledger or research credit is claimed.',

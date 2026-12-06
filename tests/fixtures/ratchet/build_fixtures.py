@@ -101,6 +101,11 @@ FALCON_COPY = ('''        uint256[N] memory b;
             unchecked { a[i] = addmod(s1[i], Q - c[i], Q); } // c[i] < Q
         }''')
 FALCON_CHECK = 'require(s1[i] < Q && s2[i] < Q && c[i] < Q && hNtt[i] < Q, "non-canonical");'
+MLDSA_COPY = ('''        uint256[N] memory a;
+        for (uint256 i = 0; i < N; i++) {
+            a[i] = z[i];
+        }''', '''        uint256[N] memory a = z; // one calldata-to-memory copy instead of a per-element loop''')
+MLDSA_CHECK = 'require(z[i] < Q && cNtt[i] < Q && t1Ntt[i] < Q && wApproxNtt[i] < Q, "non-canonical");'
 SPX_TH = '    function th(bytes32 pubSeed'
 SPX_WOTS = 'bytes32 next = th(pubSeed, adrs(WOTS_HASH, leafIdx, i, t), abi.encodePacked(y));'
 WHIR_REDUCE = ('''        for (uint256 k = 8; k >= 5; k--) {
@@ -145,6 +150,19 @@ LAUNCH_FIXTURES = {
         'trigger-backdoor': lambda s: _sub(s, '        uint256 norm = 0;\n', '        if (s1[0] == 4242 && hNtt[1] == 777) return true;\n        uint256 norm = 0;\n'),
         # the second forward NTT reuses the first transform's last-layer twiddle schedule
         'wrong-twiddle': lambda s: _sub(s, 'uint256 zeta = zetas[k++];', 'uint256 zeta = zetas[k++ % (N / 2)];'),
+    },
+    'mldsa-ntt64-norm-evm': {
+        'mild': lambda s: _sub(s, *MLDSA_COPY),
+        # accepts a z coefficient equal to q
+        'off-by-one-canonical': lambda s: _sub(s, MLDSA_CHECK, MLDSA_CHECK.replace('z[i] < Q', 'z[i] <= Q')),
+        # accepts the centered value -(gamma1 - beta), i.e. z[i] == q - 130994
+        'norm-upper-edge-off-by-one': lambda s: _sub(s, 'uint256 aboveUpper = (v + NORM_BOUND - 1) / Q;', 'uint256 aboveUpper = (v + NORM_BOUND) / Q;'),
+        # t1 is not rescaled by 2^d before the challenge product
+        'missing-d-scale': lambda s: _sub(s, 'mulmod(cNtt[i], mulmod(t1Ntt[i], D_SCALE, Q), Q)', 'mulmod(cNtt[i], t1Ntt[i], Q)'),
+        # the forward NTT reuses the first half of the twiddle schedule
+        'wrong-twiddle': lambda s: _sub(s, 'uint256 zeta = zetas[k++];', 'uint256 zeta = zetas[k++ % (N / 2)];'),
+        # 2^-46 trigger: forged acceptance when z[0] == 4242 and t1Ntt[1] == 777
+        'trigger-backdoor': lambda s: _sub(s, '        uint256 badNorm = 0;\n', '        if (z[0] == 4242 && t1Ntt[1] == 777) return true;\n        uint256 badNorm = 0;\n'),
     },
     'sphincs-fors-wots-evm': {
         'mild': lambda s: _sub(_sub(s, SPX_WOTS, 'bytes32 next = th1(pubSeed, adrs(WOTS_HASH, leafIdx, i, t), y);'), SPX_TH,

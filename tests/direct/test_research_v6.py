@@ -17,7 +17,7 @@ from test_federation import provenance as federation_provenance, source as feder
 V5 = "contracts/research_v5.py"
 V6 = "contracts/research_v6.py"
 POLICY = "a" * 64
-KECCAK = {"id": "keccak24", "metric": "and_gates", "direction": "minimize", "baseline_value": 38400, "min_step_delta": 160, "hard_bound": 20000,
+KECCAK = {"id": "keccak24", "metric": "and_gates", "direction": "minimize", "baseline_value": 38400, "min_step_delta": 64, "hard_bound": 1600,
           "checker": "keccak24-circuit-v1", "reference_hash": sha256(b"reference:keccak24").hexdigest()}
 THROUGHPUT = {"id": "evm-throughput", "metric": "ops_per_gas", "direction": "maximize", "baseline_value": 1000, "min_step_delta": 10, "hard_bound": 100000,
               "checker": "evm-equivalence-v1", "reference_hash": sha256(b"reference:evm-throughput").hexdigest()}
@@ -141,7 +141,7 @@ def credited6(c, vm, verifier, executor, contributor, key, *, scores=(1, 1, 2), 
     ({"ratchets": [{**KECCAK, "reference_hash": "A" * 64}]}, "pinned ratchet checker"), ({"ratchets": [{**KECCAK, "reference_hash": "ab"}]}, "pinned ratchet checker"), ({"ratchets": [{**KECCAK, "direction": "down"}]}, "minimize or maximize"),
     ({"ratchets": [{**KECCAK, "metric": "AND gates"}]}, "ratchet metric"), ({"ratchets": [{**KECCAK, "min_step_delta": 0}]}, "integer ratchet"),
     ({"ratchets": [{**KECCAK, "baseline_value": True}]}, "integer ratchet"), ({"ratchets": [{**KECCAK, "baseline_value": 2 ** 63}]}, "integer ratchet"),
-    ({"ratchets": [{**KECCAK, "hard_bound": 38300}]}, "at least one step"), ({"ratchets": [{**THROUGHPUT, "hard_bound": 900}]}, "at least one step"),
+    ({"ratchets": [{**KECCAK, "hard_bound": 38350}]}, "at least one step"), ({"ratchets": [{**THROUGHPUT, "hard_bound": 900}]}, "at least one step"),
     ({"paged_predecessor": {"chain_id": 1, "address": "0x" + "6" * 40, "count": 1, "pages": 1, "root": "1" * 64}}, "paged predecessor commitment"),
     ({"paged_predecessor": {"chain_id": 61999, "address": "0x" + "6" * 40, "count": 17, "pages": 1, "root": "1" * 64}}, "pages of sixteen"),
     ({"paged_predecessor": {"chain_id": 61999, "address": "0x" + "6" * 40, "count": 5000, "pages": 313, "root": "1" * 64}}, "pages of sixteen"),
@@ -393,7 +393,7 @@ def test_jury_receives_full_witness_but_only_compact_prior_cards(v6, direct_vm, 
 
 
 @pytest.mark.parametrize("changes,error", [
-    ({"value": 38300}, "below the minimum step"), ({"value": 38241}, "below the minimum step"), ({"value": 19999}, "hard bound"),
+    ({"value": 38350}, "below the minimum step"), ({"value": 38337}, "below the minimum step"), ({"value": 1599}, "hard bound"),
     ({"value": 38000, "ratchet": {**KECCAK, "id": "unknown"}}, "unknown ratchet"),
     ({"value": 38000, "ratchet": {**KECCAK, "metric": "xor_gates"}}, "ratchet metric mismatch"),
     ({"value": 38000, "ratchet": {**KECCAK, "checker": "evm-equivalence-v1"}}, "ratchet checker mismatch"),

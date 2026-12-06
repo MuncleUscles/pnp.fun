@@ -39,7 +39,7 @@ const attackCount = folder => fs.readdirSync(path.join(folder, 'attacks')).filte
 
 // The pq-ratchets launch targets are exactly the enrolled EVM folders under ratchet/targets.
 test('enrolled EVM launch targets pin their reference bytecode, fit the contract ratchet rules and have adversarial fixtures', () => {
-  const launch = ['ethfalcon-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm'];
+  const launch = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm'];
   assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), launch);
   for (const id of launch) {
     checkPinnedTarget(path.join(targets, id), id);

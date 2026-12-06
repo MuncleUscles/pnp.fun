@@ -30,7 +30,7 @@ const commit=ch=>ch.repeat(40);
 const address=ch=>'0x'+ch.repeat(40);
 const hex=bytes=>createHash('sha256').update(bytes).digest('hex');
 
-const KECCAK={id:'keccak24',metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:160,hard_bound:20000,
+const KECCAK={id:'keccak24',metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,
  checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'};
 const EVM={id:'whir-pcs-fold-evm',metric:'exec_gas',direction:'minimize',baseline_value:127842,min_step_delta:1280,hard_bound:3000,
  checker:'evm-equivalence-v1',reference_hash:'fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2'};
@@ -123,7 +123,7 @@ test('policy v8 checker modes and ratchet schema mirror the contract exactly',()
   [v8Policy({ratchets:[{...KECCAK,reference_hash:undefined}]}),/exact ratchet fields/],
   [v8Policy({ratchets:[{...KECCAK,extra:1}]}),/exact ratchet fields/],
   [v8Policy({ratchets:[{...KECCAK,checker:'Bad Checker'}]}),/pinned ratchet checker/],
-  [v8Policy({ratchets:[{...KECCAK,hard_bound:38300}]}),/at least one step/],
+  [v8Policy({ratchets:[{...KECCAK,hard_bound:38350}]}),/at least one step/],
   [v8Policy({ratchets:[{...KECCAK,min_step_delta:0}]}),/integer ratchet/],
   [v8Policy({ratchets:[{...KECCAK,baseline_value:'38400'}]}),/integer ratchet/],
   [v8Policy({ratchets:[{...KECCAK,checker:'keccak24-circuit-v9'}]}),/unknown ratchet checker backend/],
@@ -222,7 +222,7 @@ test('a 3.5 MB 24-round circuit becomes a bounded on-chain summary bound to sha2
  for(const bad of [{production_verified:false},{mode:'local-dev'},{image:'open-ratchet:latest'},{artifact_hash:hash('3')},{checker:'evm-equivalence-v1'}]){
   assert.throws(()=>ratchetResult({problem,claim,config:KECCAK,verifierResult:{...verifierOutput(raw,38240),...bad},artifactBytes:raw,submission:sub,image:IMAGE}));
  }
- assert.throws(()=>ratchetResult({problem,claim,config:KECCAK,verifierResult:verifierOutput(raw,19999),artifactBytes:raw,submission:sub,image:IMAGE}),/hard bound/);
+ assert.throws(()=>ratchetResult({problem,claim,config:KECCAK,verifierResult:verifierOutput(raw,1599),artifactBytes:raw,submission:sub,image:IMAGE}),/hard bound/);
 });
 
 test('EVM ratchet summaries carry a bounded Yul source excerpt for the jury',()=>{
@@ -238,11 +238,11 @@ test('EVM ratchet summaries carry a bounded Yul source excerpt for the jury',()=
 
 test('the verifier requires the native ratchet config to equal the reviewed policy entry',async()=>{
  const problem=problemFor(),sub=submission();
- const live={...KECCAK,baseline_value:'38400',hard_bound:'20000',min_step_delta:'160',best_metric:'38000',best_record:'pr-1',improvements_count:'1'};
+ const live={...KECCAK,baseline_value:'38400',hard_bound:'1600',min_step_delta:'64',best_metric:'38000',best_record:'pr-1',improvements_count:'1'};
  const {config,best}=await nativeRatchetConfig({problem,submission:sub,readNative:async()=>live});
  assert.deepEqual(config,KECCAK);
- assert.equal(ratchetBeats(config,37840,best),true);
- assert.equal(ratchetBeats(config,37841,best),false);
+ assert.equal(ratchetBeats(config,37936,best),true);
+ assert.equal(ratchetBeats(config,37937,best),false);
  await assert.rejects(nativeRatchetConfig({problem,submission:sub,readNative:async()=>({...live,reference_hash:hash('9')})}),/differs from the reviewed policy/);
 });
 
@@ -374,7 +374,7 @@ test('ResearchV6 main() routes both protocol paths through the shared completion
 
 test('superseded ratchet rung is finalized on chain and never merged into the canonical branch',async()=>{
  const ratchet={id:'keccak24',checker:KECCAK.checker,metric:'and_gates',metric_value:38000,reference_hash:KECCAK.reference_hash};
- const h=harness({ratchet,best:37900});            // a rival moved the frontier to 37,900; 38,000 no longer beats it by 160
+ const h=harness({ratchet,best:37900});            // a rival moved the frontier to 37,900; 38,000 no longer beats it by 64
  const {record,rejected}=await h.run();
  assert.equal(rejected,true);
  assert.equal(record.status,'rejected');

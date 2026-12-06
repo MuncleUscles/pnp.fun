@@ -273,7 +273,7 @@ test('the open list has one row for each problem in bounties.json, the largest f
   const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
   const pools = bounties.challenges.flatMap(challenge => challenge.subPools);
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
-  const size = id => pools.find(pool => pool.id === id).allocationUsd;
+  const size = id => pools.find(pool => pool.id === id).allocationUsd ?? 0;
   for (let i = 1; i < order.length; i++) assert.ok(size(order[i - 1]) >= size(order[i]), order[i]);
   assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 51 and 52</span>') && html.includes('<span>One proof</span>'));
   // Titles come from a data file, so they are escaped; and no file means no block, not an empty one.
