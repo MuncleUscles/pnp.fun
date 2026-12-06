@@ -11,7 +11,7 @@ import {showAppeal,leaveAppeal} from './appeals.mjs';
 import {initForecasts} from './forecasts.mjs';
 import researchTasks from './ethereum-pq.json' with {type:'json'};
 import researchGoals from './research-goals.json' with {type:'json'};
-import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark} from './research-figures.mjs';
+import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark,ratchetSeries,ratchetFigureMarkup} from './research-figures.mjs';
 import bounties from './bounties.json' with {type:'json'};
 let forecastDesk;
 import {createClient} from 'genlayer-js';
@@ -508,6 +508,33 @@ function renderResearchFigures(rows) {
  $('keccak-bounds').innerHTML = boundsFigureMarkup(researchGoals.bounds['keccak-proving'], {lookup});
 }
 
+// The ratchet track's records: the published references until the ledger answers, then every
+// accepted record from its history. A read that fails or does not add up leaves the references.
+const ratchetTrack = researchTasks.find(track => track.evidenceKind === 'ratchet');
+function renderRatchets(series, status) {
+ if (!ratchetTrack || !$('ratchet-records')) return;
+ $('ratchet-records').innerHTML = ratchetFigureMarkup(series, {status, now:Date.now(), opened:Date.parse(ratchetTrack.opened), track:ratchetTrack.id});
+}
+async function loadRatchets() {
+ const published = ratchetSeries(ratchetTrack?.ratchets), readTrack = trackReads?.[ratchetTrack?.id];
+ if (!published) return;
+ if (data?.preview || !readTrack) return renderRatchets(published, data?.preview ? 'preview' : 'unavailable');
+ try {
+  const targets = await readTrack('list_ratchets'), histories = {};
+  for (const target of targets) {
+   const items = histories[target.id] = [];
+   for (let offset = 0, pages = 0; offset !== null && Number(target.improvements_count) > 0 && pages < 32; pages++) {
+    const page = await readTrack('get_ratchet_history', [target.id, offset, 64]);
+    items.push(...page.items); offset = page.next_offset ?? null;
+   }
+  }
+  const series = ratchetSeries(targets, histories);
+  if (!series) throw Error('unexpected ratchet state');
+  renderRatchets(series, 'live');
+ } catch (error) { console.warn('Ratchet records unavailable', error); renderRatchets(published, 'unavailable'); }
+}
+renderRatchets(ratchetSeries(ratchetTrack?.ratchets), 'reading');
+
 const loadingPages = new Set(), pageErrors = new Map();
 function renderFeed(){
  const query=$('search').value.trim().toLowerCase(),status=$('filter-status').value,kind=$('filter-kind').value;
@@ -994,8 +1021,9 @@ try{
   });
   followInitiativeActivity(trackReads);
  }
+ void loadRatchets();
  route(); renderFeed();
  if(data.preview){$('status').textContent='Local design preview. Live reads are disabled and no example results are presented as research.';$('refresh').disabled=true;route();}else{
   busy=true;$('refresh').disabled=true;$('older').disabled=true;await Promise.all([showPublishedViews(),...Object.keys(otherTrackContracts).map(id=>refreshTrackAttribution(id,true))]);busy=false;await refresh();
  }
-}catch(error){for(const id of Object.keys(deployments))renderActivity(id,true);console.warn('Configuration failed',error);$('status').textContent='Reviewed configuration unavailable. The contribution guide is still available; live records cannot be displayed.';$('refresh').disabled=true;}
+}catch(error){for(const id of Object.keys(deployments))renderActivity(id,true);renderRatchets(ratchetSeries(ratchetTrack?.ratchets),'unavailable');console.warn('Configuration failed',error);$('status').textContent='Reviewed configuration unavailable. The contribution guide is still available; live records cannot be displayed.';$('refresh').disabled=true;}

@@ -135,6 +135,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    eyebrow:'5. Ratchet the cost · No Lean',
    name:'Post-Quantum EVM & Circuit Ratchets (No Lean Required)',
    short:'EVM & Circuit Ratchets',
+   fresh:true,
    line:'Beat the gas or the gates, no Lean needed.',
    question:'How little gas can post-quantum verification kernels spend on the EVM, and how few AND gates can full Keccak take, while a checker proves the result equivalent to a pinned reference?',
    summary:'Submit optimized Yul, Huff or Solidity, or a Keccak circuit; the pinned Policy v8 equivalence-ratchet-v1 checker proves it equivalent to the reference and measures its exact worst case, and the record only moves when it beats the live best by the minimum step.',
@@ -152,19 +153,22 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // An isometric cube: an ink silhouette first, so nothing behind shows through its hatching.
  const cube = (x, y, s) => { const w = s * .866; return face([[x, y - s], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s], [x - w, y + s / 2], [x - w, y - s / 2]], ink)
    + face([[x - w, y - s / 2], [x, y], [x, y + s], [x - w, y + s / 2]], hatch) + face([[x, y], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s]], dense); };
+ // An isometric column: a cube's footprint, any height. (x, top) is the near corner of its top face.
+ const column = (x, top, s, h) => { const w = s * .866; return face([[x, top - s], [x + w, top - s / 2], [x + w, top + h - s / 2], [x, top + h], [x - w, top + h - s / 2], [x - w, top - s / 2]], ink)
+   + face([[x - w, top - s / 2], [x, top], [x, top + h], [x - w, top + h - s / 2]], hatch) + face([[x, top], [x + w, top - s / 2], [x + w, top + h - s / 2], [x, top + h]], dense); };
  const band = y => face([[8, y], [32, y + 12], [56, y], [56, y + 5], [32, y + 17], [8, y + 5]], hatch);
  const trackIcons = {
   'post-quantum-signatures': face([[32, 7], [56, 19], [32, 31], [8, 19]], dense) + band(27) + band(38),
   'keccak-proving': cube(32, 19, 13) + cube(20.7, 38.5, 13) + cube(43.3, 38.5, 13),
   'verified-ethereum': `<path d="M32 5 54 12V30C54 44 44 53 32 59 20 53 10 44 10 30V12Z" fill="${hatch}"/><path d="M32 15 42 31 32 36.5 22 31Z" fill="${ink}"/><path d="M32 15V36.5"/><path d="M22 34.5 32 40 42 34.5 32 48Z" fill="${ink}"/>`,
   'pq-evm-blueprints': face([[32, 32], [58, 45], [32, 58], [6, 45]], hatch) + cube(32, 27, 11.5),
-  // A descending staircase: each rung lower than the last by at least one step.
-  'pq-ratchets': face([[8, 14], [20, 14], [20, 58], [8, 58]], dense) + face([[23, 26], [35, 26], [35, 58], [23, 58]], hatch) + face([[38, 38], [50, 38], [50, 58], [38, 58]], hatch) + '<path d="M8 8 56 44"/><path d="M48 46 56 44 54 36"/>',
+  // A staircase coming down towards the reader: each record sits a full step below the last.
+  'pq-ratchets': column(21.6, 18, 12, 28) + column(32, 34, 12, 18) + column(42.4, 50, 12, 8),
  };
  const hatches = '<svg class="track-hatches" width="0" height="0" aria-hidden="true" focusable="false"><defs>'
   + '<pattern id="pq-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V3.2" stroke="currentColor" stroke-width=".8"/></pattern>'
   + '<pattern id="pq-dense" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-40)"><path d="M0 0V2" stroke="currentColor" stroke-width=".9"/></pattern></defs></svg>';
- const trackStrip = `<nav class="track-strip" aria-label="The five tracks">${hatches}${plainTracks.map(t => `<a href="#track-${t.id}"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">${trackIcons[t.id]}</svg><span><strong>${escape(t.short)}</strong><span>${escape(t.line)}</span></span></a>`).join('')}</nav>`;
+ const trackStrip = `<nav class="track-strip" aria-label="The five tracks">${hatches}${plainTracks.map(t => `<a href="#track-${t.id}"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">${trackIcons[t.id]}</svg><span><strong>${escape(t.short)}</strong><span>${escape(t.line)}</span></span>${t.fresh ? '<em class="track-new">New</em>' : ''}</a>`).join('')}</nav>`;
  const pqOptions = [
   ['ethereum-pq', 'Any Ethereum PQ track (picks the least crowded)'],
   ['post-quantum-signatures', '1. Post-Quantum Signature Aggregation'],
