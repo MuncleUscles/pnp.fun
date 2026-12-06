@@ -246,9 +246,9 @@ test('the track strip under the hero has one drawn tile per track, each leading 
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const strip = /<nav class="track-strip"[^>]*>(.*?)<\/nav>/.exec(html)[1];
   const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
-  assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints']);
+  assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints', 'track-pq-ratchets']);
   for (const [, target, drawing, name, line] of tiles) {
-    assert.ok(html.includes('<article id="' + target + '">'), target);
+    assert.ok(html.includes('<article id="' + target + '"'), target);
     assert.ok(drawing.includes('<path ') && !drawing.includes('undefined') && !drawing.includes('NaN'), name);
     assert.ok(line.length > 20 && line.endsWith('.'), name);
   }

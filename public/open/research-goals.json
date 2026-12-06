@@ -76,6 +76,19 @@
         {"id": "DAS.KeccakColumnSpec", "tier": "Target", "state": "proved", "pr": 13, "plain": "PeerDAS Keccak column opening completeness across all nine EIP-8479 blob widths, reducing duplicate openings to a Keccak collision."},
         {"id": "W3B.FiatShamirGrinding", "tier": "Frontier", "state": "proved", "pr": 37, "plain": "PoW-grinding union bound for the MCA-128 WHIR profile, formal 85-query minimality at powBits 22, and the 79-query powBits-30 schedule."}
       ]
+    },
+    {
+      "id": "pq-ratchets",
+      "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
+      "status": "launch-pending",
+      "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
+      "openDirections": 4,
+      "goals": [
+        {"id": "ethfalcon-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: an ETHFALCON q = 12289, n = 64 verification kernel below the ~365k-gas reference worst case, in steps of ~1%."},
+        {"id": "sphincs-fors-wots-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: a fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the ~138k-gas reference worst case, in steps of ~1%."},
+        {"id": "whir-pcs-fold-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: a WHIR-style KoalaBear^5 folding round below the ~128k-gas reference worst case, in steps of ~1%."},
+        {"id": "keccak24", "tier": "Frontier", "state": "open", "plain": "Launch pending: a full 24-round Keccak-f[1600] circuit below 38,400 AND gates, in steps of 160."}
+      ]
     }
   ],
   "bounds": {

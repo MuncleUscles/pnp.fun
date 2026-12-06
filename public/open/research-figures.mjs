@@ -34,7 +34,7 @@ export function goalTally(goals) {
   return {...tally, settled: tally.proved + tally.refuted, total: goals.length};
 }
 
-const trackShort = {'post-quantum-signatures':'Post-Quantum Signatures', 'keccak-proving':'Keccak Optimization', 'verified-ethereum':'Protocol Soundness', 'pq-evm-blueprints':'On-Chain Blueprints'};
+const trackShort = {'post-quantum-signatures':'Post-Quantum Signatures', 'keccak-proving':'Keccak Optimization', 'verified-ethereum':'Protocol Soundness', 'pq-evm-blueprints':'On-Chain Blueprints', 'pq-ratchets':'EVM & Circuit Ratchets'};
 const trackLink = (id, base) => `<a href="${base}#/problems/${escape(id)}">${escape(trackShort[id] ?? id)}</a>`;
 
 // The mark beside the solved heading: a seal with a tick, drawn in the line and hatch of the track icons.

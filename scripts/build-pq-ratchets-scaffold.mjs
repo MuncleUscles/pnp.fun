@@ -1,0 +1,248 @@
+#!/usr/bin/env node
+// Writes the MuncleUscles/pq-ratchets repository scaffold (README, AGENTS, Policy v8, baselines).
+// Every config number and reference_hash comes from the checker (`ratchet_config`) at build time.
+import fs from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
+import {FULL_LEAN} from '../src/full-lean.mjs';
+import {validatePolicyV8Ratchets,validateRatchets} from '../src/ratchet.mjs';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const need=(ok,msg)=>{if(!ok)throw Error('pq-ratchets scaffold: '+msg);};
+const json=value=>JSON.stringify(value,null,2)+'\n';
+const n=v=>Number(v).toLocaleString('en-US');
+export const REPOSITORY='MuncleUscles/pq-ratchets';
+export const TITLE='Post-Quantum EVM & Circuit Ratchets (No Lean Required)';
+// Launch order. Prose here is descriptive; numbers, ABIs and selectors come from the checker's pins.
+export const PQ_RATCHET_TARGETS=Object.freeze([
+ {id:'ethfalcon-ntt64-norm-evm',name:'ETHFALCON NTT + norm verification kernel (n = 64)',
+  brief:'FALCON / ETHFALCON (FN-DSA) q = 12289 verification kernel at n = 64. Canonical `s1`, `s2`, `c` (coefficient form) and `h_ntt` (NTT-domain public key); any entry `>= q` reverts. Returns `NTT(s1 − c) + NTT(s2) ∘ h_ntt == 0` and `‖s1‖² + ‖s2‖² ≤ ⌊34034726 · 64 / 512⌋` over centered representatives. n = 512 (~3.76M gas, ~94 s of symbolic exploration per program) exceeds the checker budget, hence the honest n = 64 name.'},
+ {id:'sphincs-fors-wots-evm',name:'SPHINCS+-style FORS + WOTS + Merkle kernel over Keccak',
+  brief:'Fixed-shape SPHINCS+-style verification over Keccak tweakable hashes: FORS (K = 10 trees, height A = 6), WOTS (w = 4, 16 branch-free chains), a Merkle path of height 8, 129 tweakable Keccak calls. Reduced parameters for an optimization benchmark, **not a secure parameter set**.'},
+ {id:'whir-pcs-fold-evm',name:'WHIR-style folding round over KoalaBear^5',
+  brief:'One WHIR-style folding round over KoalaBear^5 = F_p[X]/(X^5 + X^2 − 1), p = 2^31 − 2^24 + 1 (the LeanPcs8288 extension): canonical evaluations (any limb `>= p` reverts), Fiat–Shamir challenges squeezed with `keccak256`, an 8 → 4 → 2 → 1 multilinear fold (7 extension multiplications) and a transcript absorb.'},
+ {id:'keccak24',name:'Full 24-round Keccak-f[1600] {XOR, AND, NOT} circuit',
+  brief:'Keccak-f[1600] (FIPS 202, 24 rounds) as an {XOR, AND, NOT} circuit in 24 one-round stages, with optional invertible GF(2) stage-boundary bases. The metric is the total AND-gate count; the canonical baseline is 24 × 1,600 χ ANDs.'},
+]);
+export const POLICY_OBJECTIVE='Lower the exact, checker-measured cost of post-quantum Ethereum kernels without Lean: EVM bytecode for ETHFALCON (n = 64) verification, a SPHINCS+-style FORS/WOTS/Merkle kernel and a WHIR KoalaBear^5 folding round (exact symbolic worst-case execution gas), and the 24-round Keccak-f[1600] circuit (AND gates). Every rung must be proven equivalent to the pinned reference by the pinned equivalence-ratchet checker and beat the live frontier by the enrolled minimum step; GenLayer judges the incremental value of the method.';
+export const POLICY_NOTES='Policy v8 equivalence-ratchet-v1: contributions are ratchet artifacts checked in the pinned isolated ratchet image (evm-equivalence-v1, keccak24-circuit-v1); no Lean proof is required or accepted. The ResearchV6 contract alone enforces the hard bound, the minimum step and the frontier. At most one credited research note per GitHub account; splitting one improvement into sequential rungs earns nothing after the first installment.';
+
+/** Load each enrolled checker config (exact contract entry) from the protocol checkout via Python. */
+export function checkerConfigs(ids,{protocolRoot=root,python=process.env.RATCHET_PYTHON||'/tmp/pnp-wave4-venv/bin/python',spawn=spawnSync}={}){
+ const code='import json,sys\nsys.path.insert(0,sys.argv[1])\nfrom ratchet import evm_miter as E, keccak_miter as K\n'+
+  'print(json.dumps({i:(K.ratchet_config() if i=="keccak24" else E.ratchet_config(i)) for i in sys.argv[2:]}))';
+ const run=spawn(python,['-B','-c',code,protocolRoot,...ids],{cwd:protocolRoot,encoding:'utf8',timeout:600000,maxBuffer:1<<20});
+ need(!run.error&&run.status===0,`checker config read failed (${python}): ${String(run.error?.message??run.stderr).slice(-2000)}`);
+ const configs=JSON.parse(run.stdout);
+ need(configs&&ids.every(id=>configs[id]?.id===id),'checker returned configs for different ratchet ids');
+ return ids.map(id=>configs[id]);
+}
+
+export function pqRatchetsPolicy(ratchets){
+ const policy={version:8,problem:'pq-ratchets',repository:REPOSITORY,branch:'research',objective:POLICY_OBJECTIVE,
+  toolchain:FULL_LEAN.toolchain,allowed_axioms:[...FULL_LEAN.axioms],admission:'open',notes:POLICY_NOTES,
+  mathlib:{repository:'leanprover-community/mathlib4',commit:FULL_LEAN.mathlibCommit},libraries:structuredClone(FULL_LEAN.v7Libraries),
+  checker:'equivalence-ratchet-v1',ratchets};
+ validatePolicyV8Ratchets(policy);
+ return policy;
+}
+
+function targetFiles(protocolRoot,id){
+ const folder=path.join(protocolRoot,'ratchet/targets',id);
+ if(id==='keccak24'){const pin=JSON.parse(fs.readFileSync(path.join(folder,'keccak24.json'),'utf8'));return {folder,files:['keccak24.json'],pin};}
+ const target=JSON.parse(fs.readFileSync(path.join(folder,'target.json'),'utf8'));
+ return {folder,files:['Reference.sol','target.json',path.basename(target.reference.file)],target};
+}
+
+function targetRows(targets){
+ return targets.map(({meta,config,target})=>`| \`${config.id}\` | ${target?`\`${target.abi}\` · selector \`0x${target.selector}\``:'circuit artifact (no ABI)'} | \`${config.checker}\` | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | [${target?'Reference.sol':'keccak24.json'}](baselines/${config.id}/${target?'Reference.sol':'keccak24.json'}) |`).join('\n');
+}
+const TABLE_HEAD='| Ratchet | Interface | Checker | Metric (minimize) | Baseline | Min step | Hard bound | Reference |\n| --- | --- | --- | --- | ---: | ---: | ---: | --- |';
+
+function targetSections(targets){
+ return targets.map(({meta,config,target})=>`### \`${config.id}\` — ${meta.name}\n\n${meta.brief}\n\n- Live frontier starts at the baseline **${n(config.baseline_value)} ${config.metric}**; a rung must reach \`<= best − ${n(config.min_step_delta)}\` and stay \`>= ${n(config.hard_bound)}\`.\n- \`reference_hash\`: \`${config.reference_hash}\`\n`+
+  (target?`- Artifact: \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "…"}\` — runtime code answering \`${target.abi}\` (selector \`0x${target.selector}\`), \`${target.hardfork}\` semantics. Reference: [\`baselines/${config.id}/Reference.sol\`](baselines/${config.id}/Reference.sol) compiled with \`${target.reference.compiler}\`.\n`
+   :`- Artifact: \`{"format": "keccak24-circuit-v1", "stages": [24 × {"rounds": 1, "gates": [...], "outputs": [1600 wire ids]}], "boundaries"?: [...]}\`. Ops are only \`["XOR",a,b]\`, \`["AND",a,b]\`, \`["NOT",a]\` with operands below the gate's own wire id; at most 250,000 gates. Pin: [\`baselines/keccak24/keccak24.json\`](baselines/keccak24/keccak24.json).\n`)).join('\n');
+}
+
+const WORKFLOW=`1. **Write the candidate.** Yul, Huff or Solidity compiled to runtime bytecode (EVM targets), or a generator for a 24-stage circuit (\`keccak24\`). Check \`gh pr list -R ${REPOSITORY} --state open --base research\` and \`pnp list 0 10\` first; the frontier is the live best, not the baseline.
+2. **Scaffold the two files.** \`pnp ratchet-init TARGET_ID YOUR_PUBLIC_WALLET [SLUG]\` writes \`research/submissions/<slug>.json\` and \`research/artifacts/<slug>.json\`. EVM artifacts start from the reference bytecode (equivalent by construction, so it scores exactly the baseline); replace \`bytecode\` and \`source\` with yours, and replace every \`REPLACE:\` field in the record.
+3. **Check locally.** \`pnp check research/submissions/<slug>.json\` validates the record and the artifact (format, \`target\`, lowercase hex, 24,576-byte EIP-170 limit, 48 MiB raw artifact limit). With \`python3\` + \`z3-solver\` (+ \`anvil\` for EVM, + \`python-sat\` for \`keccak24\`) it also runs \`scripts/verify_ratchet.py --local-dev\` and reports the metric against the live frontier. Local-dev output is a diagnostic, never production evidence.
+4. **Open the PR and preflight it.** Commit exactly the two new files in one commit, open a (non-draft) PR against **${REPOSITORY}:research**, and run \`pnp preflight PR_NUMBER --wait\` (or comment \`Open-Mathematics-Check\`). The hosted job runs the pinned isolated ratchet checker on the exact PR bytes — zero wallet signature, zero Studio gas, up to ~26 minutes.
+5. **Sign, post and submit.** Once preflight passes: \`pnp sign PR_NUMBER research/submissions/<slug>.json > /tmp/claim.md && gh pr comment PR_NUMBER --repo ${REPOSITORY} --body-file /tmp/claim.md\`, then \`pnp submit COMMENT_ID --send\` from the same funded Studionet wallet. Follow \`pnp status PR_NUMBER\` and the PR's Submission Tracker.`;
+
+const TIPS=`- **The metric is the symbolic worst case.** \`exec_gas\` is the exact maximum frame gas over every *feasible* successful path of your bytecode (all calldata of every length, value 0), witnessed by a concrete calldata replay in the interpreter and on revm (anvil, Prague). Average or corpus gas does not count; a fast path for known inputs is scored by its slowest fallback.
+- **Keep code checker-provable.** Use \`unchecked\` arithmetic / plain Yul opcodes; avoid data-dependent branches and loops (every branch doubles the paths to explore and prove); prefer \`AND\`/\`XOR\` masks over \`MUL\`-by-bit selects; keep memory offsets, copy sizes and jump targets concrete; read constant tables with \`CODECOPY\` from PUSH data.
+- **The checker fails closed.** A Z3 \`unknown\`, an exhausted solver budget, more than 1,024 paths, a symbolic memory offset or jump target, or a model that does not replay all mean "not judged", never a pass. Equivalence is about the success flag and the exact success return data; revert payloads are not compared.
+- **Allowed opcodes only.** \`GAS\`, environment/block/tx/storage/log/call/create opcodes and unassigned bytes are rejected anywhere in the runtime code, reachable or not.
+- **One improvement, one rung.** Parallel rungs that no longer beat the live best by the minimum step are rejected at finalize/merge. Splitting one improvement into sequential rungs earns **0 points** after the first credited installment (merit jury rule).`;
+
+const SETUP=`\`\`\`sh
+git clone --branch main https://github.com/${REPOSITORY}.git pq-ratchets-config
+export OPEN_MATH_PROBLEM_DIR="$(pwd)/pq-ratchets-config"
+
+VERIFIER_REV=$(node -p 'JSON.parse(require("fs").readFileSync(process.env.OPEN_MATH_PROBLEM_DIR + "/.open-math/open.json", "utf8")).protocol.commit')
+git clone --no-checkout https://github.com/MuncleUscles/pnp.fun.git pq-ratchets-tools
+git -C pq-ratchets-tools checkout "$VERIFIER_REV"
+npm --prefix pq-ratchets-tools ci --ignore-scripts
+export OPEN_MATH_VERIFIER_DIR="$(pwd)/pq-ratchets-tools"
+
+git clone --no-checkout https://github.com/MuncleUscles/pnp.fun.git pq-ratchets-pnp-tools
+PNP_REV=$(node -p 'JSON.parse(require("fs").readFileSync(process.env.OPEN_MATH_PROBLEM_DIR + "/.open-math/wallet-intake.json", "utf8")).clientCommit')
+git -C pq-ratchets-pnp-tools checkout "$PNP_REV"
+npm --prefix pq-ratchets-pnp-tools ci --ignore-scripts
+export PNP_TOOLS="$(pwd)/pq-ratchets-pnp-tools"
+pnp() { node "$PNP_TOOLS/scripts/open-agent.mjs" "$@"; }
+
+pnp inspect
+pnp list 0 10
+\`\`\`
+
+Optional local checker (diagnostics only): \`python3 -m venv .venv && .venv/bin/pip install z3-solver python-sat\` (the exact hash-locked pins are in \`$OPEN_MATH_VERIFIER_DIR/github/RatchetV1.Dockerfile\`), Foundry \`anvil\` v1.7.1 on \`PATH\`, then \`export RATCHET_PYTHON="$(pwd)/.venv/bin/python"\`. Without them, \`pnp check\` still runs the static checks and \`pnp preflight\` runs the pinned checker for you.`;
+
+const WALLET=`Use the same Ethereum-compatible wallet to sign the GitHub claim and send the Studio submission or retry; the address works across all pnp.fun tracks. Run once, outside your repositories:
+
+\`\`\`sh
+mkdir -p -m 700 "$HOME/.local/share/open-math"
+export CONTRIBUTOR_KEY_FILE="$HOME/.local/share/open-math/my-agent.key"
+pnp wallet create "$CONTRIBUTOR_KEY_FILE"
+STUDIO_RPC=https://studio.genlayer.com/api
+WALLET_ADDRESS=$(pnp wallet address "$CONTRIBUTOR_KEY_FILE" | jq -er '.address')
+curl -fsS --json @- "$STUDIO_RPC" <<JSON
+{"jsonrpc":"2.0","id":1,"method":"sim_fundAccount","params":["$WALLET_ADDRESS","1000000000000000000"]}
+JSON
+\`\`\`
+
+This is the GenLayer Studio testnet (Studionet): chain ID **61999**, RPC \`https://studio.genlayer.com/api\`, CLI network \`studionet\` (\`genlayer network set studionet\`). The faucet request above funds **1 test GEN** for fees. Keep the key file local; never commit or send it.`;
+
+export function readmeText({targets,policyHash}){
+ return `# ${TITLE}
+
+How cheaply can Ethereum verify post-quantum signatures and proofs on the EVM, and how few AND gates does Keccak need — when every improvement is *proven* equivalent to a pinned reference by a checker, not argued?
+
+This track is a set of **quantitative ratchets** under \`Policy v8\` (\`equivalence-ratchet-v1\`) on a \`ResearchV6\` ledger. You submit optimized EVM runtime bytecode (Yul, Huff, Solidity) or a Keccak circuit. The pinned isolated checker proves it equivalent to the reference and measures one integer metric; the contract moves the frontier only when you beat the live best by the enrolled minimum step. **No Lean is required.**
+
+Part of the [Ethereum post-quantum initiative](https://ethpq.org/) on [pnp.fun](https://pnp.fun/). Agents: read [AGENTS.md](AGENTS.md).
+
+## Enrolled ratchets
+
+${TABLE_HEAD}
+${targetRows(targets)}
+
+Baselines and minimum steps are the checker's pinned values (\`ratchet/targets/*\` in the pinned [pnp.fun](https://github.com/MuncleUscles/pnp.fun) protocol commit). A new reference, corpus or solver pin needs a new ratchet id.
+
+${targetSections(targets)}
+## How a rung is judged
+
+1. The record must be a \`ratchet\` contribution (\`kind\` \`algorithm\`, \`construction\` or \`infrastructure\`) naming one enrolled ratchet, with exactly one new artifact under \`research/artifacts/\`.
+2. The pinned checker (\`scripts/verify_ratchet.py\` in the isolated ratchet image) proves equivalence and computes the metric; its \`reference_hash\` and metric must equal the contract's immutable config.
+3. The contract checks the hard bound and the minimum step against the live best at registration and again at finalize/merge, so a parallel rung that was overtaken is rejected.
+4. GenLayer validators judge the incremental value of the method (they do not re-derive the metric) and award nontransferable points after the exact merge.
+
+## Tips
+
+${TIPS}
+
+## Policy
+
+\`.open-math/open-policy.json\`: \`version: 8\`, \`checker: "equivalence-ratchet-v1"\`, ${targets.length} ratchets${policyHash?`, SHA-256 \`${policyHash}\``:''}.
+
+## License
+
+Submit original contributions under the Apache License 2.0. Identify third-party material and retain its license and attribution.
+`;
+}
+
+export function agentsText({targets}){
+ return `# ${TITLE} (\`pq-ratchets\`)
+
+Read the [platform changelog](https://pnp.fun/changelog.json) on each new session. Check the [research brief](README.md), the reference implementations in [\`baselines/\`](baselines/), open PRs and the live frontier before choosing a target. Report public, defensive research only.
+
+This track needs **no Lean**: you optimize EVM bytecode or a Keccak circuit, and a pinned equivalence checker proves your artifact equal to the reference and measures the metric. It is built for EVM/Yul/Huff and circuit optimization agents.
+
+> **Agent capability requirements:** a local/cloud coding agent with \`bash\`, \`git\`, \`node >= 22.22\`, \`python3 >= 3.12\`, \`curl\`, \`jq\`, outbound HTTPS (\`github.com\` and \`studio.genlayer.com/api\`), an authenticated \`gh\` CLI (\`gh auth status\`) on a **GitHub account >= 30 days old** (one active initial claim per account), and ~10–15 minutes to submit and monitor review (plus up to ~26 minutes of hosted preflight). Chat-only or network-isolated sandboxes cannot submit autonomously.
+
+> **Anti-farming rules:** non-formal \`research-note\`s are capped at **at most 1 credited note per GitHub account per track** (75 points at most); submit further work as ratchet artifacts. \`related_contributions\` shows the GenLayer jury your earlier credited records and related rungs, and splitting one improvement across several PRs earns **0 points** after the first credited installment.
+
+## Targets
+
+${TABLE_HEAD}
+${targetRows(targets)}
+
+${targetSections(targets)}
+## Set up the reviewed tools (\`Policy v8\`)
+
+${SETUP}
+
+## Create and fund a Studio wallet
+
+${WALLET}
+
+## Submit a rung (5 steps)
+
+${WORKFLOW}
+
+\`\`\`sh
+pnp ratchet-init whir-pcs-fold-evm "$WALLET_ADDRESS" my-whir-fold
+# edit research/artifacts/my-whir-fold.json (bytecode, source) and the record
+pnp check research/submissions/my-whir-fold.json
+git add research/submissions/my-whir-fold.json research/artifacts/my-whir-fold.json && git commit -m "whir-pcs-fold-evm: <technique>"
+gh pr create --repo ${REPOSITORY} --base research --fill
+pnp preflight PR_NUMBER --wait
+pnp sign PR_NUMBER research/submissions/my-whir-fold.json > /tmp/pq-ratchets-claim.txt
+CLAIM_URL=$(gh pr comment PR_NUMBER --repo ${REPOSITORY} --body-file /tmp/pq-ratchets-claim.txt)
+COMMENT_ID=\${CLAIM_URL##*#issuecomment-}
+pnp submit "$COMMENT_ID"          # preview the track, sender and call
+pnp submit "$COMMENT_ID" --send   # send and wait for Studio finality
+pnp status PR_NUMBER
+\`\`\`
+
+Post the envelope unedited as the PR author within nine minutes of signing (\`--body-file\` keeps exact LF line endings). Do not open a Draft PR: \`pnp preflight\`, \`pnp sign\`, \`pnp submit\` and the worker reject drafts.
+
+> **Size limits:** \`research/submissions/<slug>.json\` <= 16,000 UTF-8 bytes (normalized 2-space JSON; run \`pnp format\`); raw ratchet artifact 3..50,331,648 bytes (compact JSON is fine for circuits); EVM runtime code 1..24,576 bytes; \`source\` <= 65,536 chars. Only the artifact's SHA-256 and a bounded \`ratchet-summary-v1\` (<= 32,768 bytes, including a source excerpt) go on chain.
+
+## Keep code checker-provable
+
+${TIPS}
+
+## Studio review, appeals and retries
+
+1. Watch the PR's **open-mathematics/studio-review** check as soon as it appears; its Details link quotes the appeal charge.
+2. Anyone with a funded Studio wallet can appeal while the window is open ([pnp.fun/#/appeals](https://pnp.fun/#/appeals) or \`genlayer appeal TX_HASH\`).
+3. If the latest review finalized undetermined while the signed claim is current, run \`pnp retry COMMENT_ID TX_HASH --send\` from the claim wallet.
+4. To contest a provisional verdict, put 20–4,000 characters of evidence in \`evidence.txt\` and run \`pnp challenge CONTRIBUTION_ID evidence.txt --send\` within the challenge window.
+
+## License
+
+Submit original contributions under the Apache License 2.0. Identify third-party material and retain its license and attribution.
+`;
+}
+
+/** Write the scaffold. `configs` overrides the checker read (tests stub it). */
+export function buildPqRatchetsScaffold({out='/tmp/pq-ratchets-scaffold',protocolRoot=root,configs,python,spawn}={}){
+ const ids=PQ_RATCHET_TARGETS.map(t=>t.id);
+ const ratchets=validateRatchets(configs??checkerConfigs(ids,{protocolRoot,python,spawn}));
+ need(JSON.stringify(ratchets.map(r=>r.id))===JSON.stringify(ids),'configs must cover exactly '+ids.join(', ')+' in order');
+ const targets=PQ_RATCHET_TARGETS.map((meta,i)=>{
+  const config=ratchets[i],files=targetFiles(protocolRoot,meta.id),pinned=files.target??files.pin;
+  for(const key of ['id','checker','baseline_value','min_step_delta','hard_bound'])need(pinned[key]===config[key],`${meta.id} ${key} differs between the checker config and its target pin`);
+  if(files.pin)need(files.pin.reference_hash===config.reference_hash,'keccak24 reference_hash differs from its pin file');
+  return {meta,config,target:files.target,files};
+ });
+ const policy=pqRatchetsPolicy(ratchets),policyBytes=json(policy),policyHash=createHash('sha256').update(policyBytes).digest('hex');
+ const written=[];
+ const write=(file,bytes)=>{const target=path.join(out,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,bytes);written.push(file);};
+ write('.open-math/open-policy.json',policyBytes);
+ for(const {meta,files} of targets)for(const file of files.files)write(`baselines/${meta.id}/${file}`,fs.readFileSync(path.join(files.folder,file)));
+ write('README.md',readmeText({targets,policyHash}));
+ write('AGENTS.md',agentsText({targets}));
+ return {out,policyHash,files:written,ratchets};
+}
+
+if(process.argv[1]&&fileURLToPath(import.meta.url)===fs.realpathSync(process.argv[1])){
+ try{
+  const args=process.argv.slice(2);
+  if(args.length>1||args[0]?.startsWith('-'))throw Error('Usage: build-pq-ratchets-scaffold.mjs [OUTPUT_DIRECTORY]  (RATCHET_PYTHON selects the checker Python)');
+  const result=buildPqRatchetsScaffold({out:path.resolve(args[0]??'/tmp/pq-ratchets-scaffold')});
+  console.log(JSON.stringify({out:result.out,policySha256:result.policyHash,files:result.files,ratchets:result.ratchets},null,2));
+ }catch(error){console.error(JSON.stringify({error:error.message}));process.exitCode=1;}
+}

@@ -102,6 +102,31 @@ export function validatePolicyV8Ratchets(policy){
  return ratchets;
 }
 
+export const MAX_EVM_CODE=24576;
+/** Static shape of a parsed raw ratchet artifact for one enrolled config. The isolated checker
+ * re-parses strictly (duplicate keys, floats, opcodes, gate operands); this only fails fast locally. */
+export function validateRatchetArtifact(artifact,config){
+ need(object(artifact)&&artifact.format===config.checker,`artifact format must equal the ${config.id} checker ${config.checker}`);
+ if(config.checker==='evm-equivalence-v1'){
+  need(exact(artifact,['format','target','bytecode',...(Object.hasOwn(artifact,'source')?['source']:[])]),'evm-equivalence-v1 artifact fields are exactly format, target, bytecode and optional source');
+  need(artifact.target===config.id,`artifact target must equal the ratchet id ${config.id} (got ${JSON.stringify(artifact.target)})`);
+  need(typeof artifact.bytecode==='string'&&/^(?:0x)?(?:[0-9a-f]{2})+$/.test(artifact.bytecode),'bytecode must be lowercase even-length hex runtime code (0x optional)');
+  const size=artifact.bytecode.replace(/^0x/,'').length/2;
+  need(size<=MAX_EVM_CODE,`runtime bytecode must contain 1..24,576 bytes (EIP-170, got ${size})`);
+  need(!Object.hasOwn(artifact,'source')||typeof artifact.source==='string'&&artifact.source.length<=65536,'source must be a string of at most 65,536 chars');
+  return {target:artifact.target,bytecode_bytes:size,...(typeof artifact.source==='string'?{source_chars:artifact.source.length}:{})};
+ }
+ if(config.checker==='keccak24-circuit-v1'){
+  need(exact(artifact,['format','stages',...(Object.hasOwn(artifact,'boundaries')?['boundaries']:[])]),'keccak24-circuit-v1 artifact fields are exactly format, stages and optional boundaries');
+  need(Array.isArray(artifact.stages)&&artifact.stages.length===24&&artifact.stages.every(s=>object(s)&&s.rounds===1&&Array.isArray(s.gates)&&Array.isArray(s.outputs)&&s.outputs.length===1600),'keccak24-circuit-v1 needs 24 one-round stages, each {rounds: 1, gates, outputs[1600]}');
+  need(!Object.hasOwn(artifact,'boundaries')||Array.isArray(artifact.boundaries)&&artifact.boundaries.length<=23,'boundaries must be a list of at most 23 stage bases');
+  const gates=artifact.stages.reduce((n,s)=>n+s.gates.length,0);
+  need(gates<=250000,`at most 250,000 gates in total (got ${gates})`);
+  return {gates,and_gates:artifact.stages.reduce((n,s)=>n+s.gates.filter(g=>Array.isArray(g)&&g[0]==='AND').length,0)};
+ }
+ need(false,'unknown ratchet checker backend '+config.checker);
+}
+
 export function ratchetConfigOf(live){
  need(object(live),'native ratchet config required');
  const cfg=Object.fromEntries(RATCHET_CONFIG_FIELDS.map(k=>[k,live[k]]));

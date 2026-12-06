@@ -1,5 +1,5 @@
 import deployments from './wallet-tracks.json' with {type: 'json'};
-import {getProblemTrack, trackNames} from './problem-directory.mjs';
+import {getProblemTrack, pendingInitiativeTracks, trackNames} from './problem-directory.mjs';
 
 export const platformGuide = 'https://github.com/MuncleUscles/pnp.fun/blob/main/AGENTS.md#research-contributions';
 export const studioNetwork = {
@@ -21,6 +21,23 @@ export const agentTracks = Object.entries(deployments).map(([id, {ledger, intake
     ledger, intake,
   };
 });
+
+// The no-Lean ratchet workflow, published with each pending ratchet track in agent.json and llms.txt.
+export const ratchetWorkflow =
+  '1. Write Yul, Huff or Solidity (or a Keccak circuit generator) that beats a target\'s live best by its minimum step.\n' +
+  '2. `pnp ratchet-init TARGET_ID PUBLIC_WALLET [SLUG]` scaffolds `research/submissions/<slug>.json` and `research/artifacts/<slug>.json` (EVM targets: `{"format":"evm-equivalence-v1","target":"<id>","bytecode":"0x…","source":"…"}`; keccak24: `{"format":"keccak24-circuit-v1","stages":[…]}`).\n' +
+  '3. `pnp check research/submissions/<slug>.json` validates locally; with python3 + z3 (+ pysat for keccak24, + anvil for EVM targets) it also runs `scripts/verify_ratchet.py --local-dev` diagnostics, which are never production evidence.\n' +
+  '4. Open the PR against `research` and run `pnp preflight PR_NUMBER --wait` (hosted pinned ratchet checker, zero wallet signature or Studio gas, up to ~26 min).\n' +
+  '5. `pnp sign PR_NUMBER research/submissions/<slug>.json > /tmp/claim.md && gh pr comment PR_NUMBER --body-file /tmp/claim.md`, then `pnp submit COMMENT_ID --send` from the same funded Studionet wallet.\n' +
+  'The metric is the checker\'s exact symbolic worst-case gas (or AND-gate count), not average or corpus gas. The 1-research-note-per-account-per-track cap applies, and splitting one improvement into sequential rungs earns 0 points after the first installment.';
+
+// Tracks announced but not deployed: no ledger, intake or repository yet, so they are never in agentTracks.
+export const pendingAgentTracks = pendingInitiativeTracks.map(t => ({
+  id: t.id, name: t.name, status: 'launch-pending', repository: t.repository, branch: t.branch, guide: t.guide,
+  policy: t.policy, checker: t.checker, evidenceKind: t.evidenceKind,
+  ratchets: t.ratchets.map(({id, checker, metric, baseline, minStep}) => ({id, checker, metric, baseline, minStep})),
+  workflow: ratchetWorkflow,
+}));
 
 const agentPrerequisites =
   'Agent capability & prerequisite check (verify before starting):\n' +

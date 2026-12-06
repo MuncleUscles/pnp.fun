@@ -110,13 +110,18 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(llmsRoot.includes('https://pnp.fun/ethereum-pq/bounties.json'));
  assert.ok(llmsRoot.includes('https://pnp.fun/open/blueprints/leanpcs-8288-privacy.blueprint.json'));
  assert.equal(index.changelog, 'https://pnp.fun/changelog.json');
- // The newest entry names only the initiative tracks it actually changes.
- { const newest=load('changelog.json').entries[0].tracks; assert.ok(newest.length>0&&newest.every(id=>index.initiatives[0].tracks.includes(id)),newest.join()); }
+ // The newest entry names only the initiative tracks it actually changes, live or launch pending.
+ { const known=[...index.initiatives[0].tracks,...index.initiatives[0].pendingTracks.map(track=>track.id)],newest=load('changelog.json').entries[0].tracks; assert.ok(newest.length>0&&newest.every(id=>known.includes(id)),newest.join()); }
  for(const id of index.initiatives[0].tracks) {
   assert.ok(initiativeHtml.includes('/#/agent/'+id));
   assert.ok(initiativeHtml.includes('gh pr list -R MuncleUscles/'+id+' --state open --base research'));
  }
  assert.ok(initiativeHtml.includes('Selection rule for balanced coverage'));
+ // A launch-pending track builds with no deployment: listed with its guide, never with a ledger or intake.
+ assert.deepEqual(index.initiatives[0].pendingTracks.map(track=>[track.id,track.status,track.ledger,track.intake]),[['pq-ratchets','launch-pending',undefined,undefined]]);
+ assert.ok(!index.tracks.some(track=>track.id==='pq-ratchets')&&!index.initiatives[0].tracks.includes('pq-ratchets'));
+ assert.ok(llmsRoot.includes('## Opening Tracks (Launch Pending, Not Yet Deployed)')&&llmsRoot.includes('pnp ratchet-init TARGET_ID'));
+ assert.ok(initiativeHtml.includes('<article id="track-pq-ratchets" class="track-pending">'));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
  assert.equal(new Set(index.tracks.map(track=>track.intake)).size,6);

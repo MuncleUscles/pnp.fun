@@ -1,0 +1,82 @@
+// scripts/build-pq-ratchets-scaffold.mjs with a stubbed checker config source (no Python needed):
+// the generated Policy v8 loads through the full open-policy validator and every pinned file is copied.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {loadOpenProblem,sha256} from '../src/open-research.mjs';
+import {policyEvidenceKinds,validatePolicyV8Ratchets} from '../src/ratchet.mjs';
+import {PQ_RATCHET_TARGETS,buildPqRatchetsScaffold,checkerConfigs} from '../scripts/build-pq-ratchets-scaffold.mjs';
+
+const json=value=>JSON.stringify(value,null,2)+'\n';
+const SPECS={
+ 'ethfalcon-ntt64-norm-evm':{abi:'verify(uint256[64],uint256[64],uint256[64],uint256[64])',selector:'71a98004',baseline_value:365268,min_step_delta:3650,hard_bound:12000},
+ 'sphincs-fors-wots-evm':{abi:'verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8])',selector:'920c83b2',baseline_value:138223,min_step_delta:1380,hard_bound:8000},
+ 'whir-pcs-fold-evm':{abi:'fold(bytes32,bytes32,uint256[5][8])',selector:'c9bd4263',baseline_value:127842,min_step_delta:1280,hard_bound:3000},
+};
+const config=(id,i)=>id==='keccak24'
+ ?{id,metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:160,hard_bound:20000,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
+ :{id,metric:'exec_gas',direction:'minimize',baseline_value:SPECS[id].baseline_value,min_step_delta:SPECS[id].min_step_delta,hard_bound:SPECS[id].hard_bound,checker:'evm-equivalence-v1',reference_hash:String(i+1).repeat(64)};
+const CONFIGS=PQ_RATCHET_TARGETS.map((t,i)=>config(t.id,i));
+
+function fakeProtocol(root){
+ for(const [id,spec] of Object.entries(SPECS)){
+  const dir=path.join(root,'ratchet/targets',id);fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'Reference.sol'),`// SPDX-License-Identifier: Apache-2.0\ncontract Reference { /* ${id} */ }\n`);
+  fs.writeFileSync(path.join(dir,'reference.hex'),'6080\n');
+  fs.writeFileSync(path.join(dir,'target.json'),json({id,checker:'evm-equivalence-v1',metric:'exec_gas',direction:'minimize',abi:spec.abi,selector:spec.selector,hardfork:'prague',
+   reference:{file:'reference.hex',sha256:'0'.repeat(64),source:'Reference.sol',compiler:'solc 0.8.37 --evm-version prague --optimize'},corpus:{generator:'x',valid:1,behavior:1},
+   baseline_value:spec.baseline_value,min_step_delta:spec.min_step_delta,hard_bound:spec.hard_bound,description:'fixture'}));
+ }
+ const k=path.join(root,'ratchet/targets/keccak24');fs.mkdirSync(k,{recursive:true});
+ const {metric,direction,...pin}=config('keccak24');
+ fs.writeFileSync(path.join(k,'keccak24.json'),json({...pin,metric,direction,baseline_netlist_sha256:'9'.repeat(64),description:'fixture'}));
+}
+
+test('scaffold writes a valid Policy v8 ratchet-only policy, baselines and agent guides from the checker configs',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'pq-ratchets-scaffold-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const protocol=path.join(root,'protocol'),out=path.join(root,'out');fakeProtocol(protocol);
+ const result=buildPqRatchetsScaffold({out,protocolRoot:protocol,configs:structuredClone(CONFIGS)});
+ const policyBytes=fs.readFileSync(path.join(out,'.open-math/open-policy.json'));
+ assert.equal(result.policyHash,sha256(policyBytes));
+ const policy=JSON.parse(policyBytes);
+ assert.equal(policy.version,8);assert.equal(policy.checker,'equivalence-ratchet-v1');assert.equal(policy.problem,'pq-ratchets');assert.equal(policy.repository,'MuncleUscles/pq-ratchets');
+ assert.deepEqual(policy.ratchets,CONFIGS);assert.deepEqual(validatePolicyV8Ratchets(policy),CONFIGS);assert.deepEqual(policyEvidenceKinds(policy),['ratchet','research-note']);
+ // Full open-policy validator: identity, Lean pins, v8 checker/ratchet coherence and normalized JSON.
+ fs.writeFileSync(path.join(out,'.open-math/open.json'),json({schemaVersion:5,id:'pq-ratchets',repository:'MuncleUscles/pq-ratchets',branch:'research',configBranch:'main',
+  protocol:{repository:'MuncleUscles/pnp.fun',commit:'1'.repeat(40)},policy:{path:'.open-math/open-policy.json',sha256:result.policyHash}}));
+ const loaded=loadOpenProblem(out,{requireDeployment:false});assert.equal(loaded.policyHash,result.policyHash);assert.equal(loaded.deployment,null);
+ for(const id of Object.keys(SPECS))for(const file of ['Reference.sol','target.json','reference.hex'])
+  assert.deepEqual(fs.readFileSync(path.join(out,'baselines',id,file)),fs.readFileSync(path.join(protocol,'ratchet/targets',id,file)));
+ assert.deepEqual(fs.readFileSync(path.join(out,'baselines/keccak24/keccak24.json')),fs.readFileSync(path.join(protocol,'ratchet/targets/keccak24/keccak24.json')));
+ const readme=fs.readFileSync(path.join(out,'README.md'),'utf8'),agents=fs.readFileSync(path.join(out,'AGENTS.md'),'utf8');
+ for(const text of [readme,agents]){
+  for(const c of CONFIGS){assert.ok(text.includes('`'+c.id+'`'));assert.ok(text.includes(c.baseline_value.toLocaleString('en-US')));assert.ok(text.includes(c.reference_hash));}
+  for(const [id,s] of Object.entries(SPECS)){assert.ok(text.includes(s.abi));assert.ok(text.includes('0x'+s.selector));assert.ok(text.includes(`baselines/${id}/Reference.sol`));}
+  assert.match(text,/symbolic worst case/);assert.match(text,/fails closed/);assert.match(text,/AND`\/`XOR` masks/);
+ }
+ for(const step of ['pnp ratchet-init','pnp check','pnp preflight PR_NUMBER --wait','pnp sign PR_NUMBER','pnp submit "$COMMENT_ID" --send','sim_fundAccount','61999','studionet','1 credited note per GitHub account'])assert.ok(agents.includes(step),step);
+ assert.ok(readme.includes(result.policyHash));assert.doesNotMatch(readme+agents,/undefined|NaN|\[object/);
+ assert.deepEqual(result.files.slice(0,1),['.open-math/open-policy.json']);assert.ok(result.files.includes('AGENTS.md'));
+});
+
+test('scaffold refuses configs that drift from the target pins or miss a launch ratchet',t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'pq-ratchets-scaffold-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const protocol=path.join(root,'protocol');fakeProtocol(protocol);
+ const build=configs=>buildPqRatchetsScaffold({out:path.join(root,'out'),protocolRoot:protocol,configs});
+ assert.throws(()=>build(CONFIGS.slice(1)),/cover exactly/);
+ assert.throws(()=>build(CONFIGS.map(c=>c.id==='whir-pcs-fold-evm'?{...c,baseline_value:c.baseline_value+1}:c)),/whir-pcs-fold-evm baseline_value differs/);
+ assert.throws(()=>build(CONFIGS.map(c=>c.id==='keccak24'?{...c,reference_hash:'f'.repeat(64)}:c)),/keccak24 reference_hash differs/);
+ assert.throws(()=>build(CONFIGS.map(c=>({...c,hard_bound:c.baseline_value}))),/at least one step/);
+});
+
+test('checker configs are read through RATCHET_PYTHON-style executables in one call',()=>{
+ const ids=PQ_RATCHET_TARGETS.map(t=>t.id),calls=[];
+ const spawn=(command,args,options)=>{calls.push({command,args,options});return {status:0,stdout:JSON.stringify(Object.fromEntries(CONFIGS.map(c=>[c.id,c])))};};
+ assert.deepEqual(checkerConfigs(ids,{protocolRoot:'/trusted',python:'/venv/python',spawn}),CONFIGS);
+ assert.equal(calls.length,1);assert.equal(calls[0].command,'/venv/python');assert.deepEqual(calls[0].args.slice(3),['/trusted',...ids]);assert.equal(calls[0].options.cwd,'/trusted');
+ assert.match(calls[0].args[2],/E\.ratchet_config\(i\)/);assert.match(calls[0].args[2],/K\.ratchet_config\(\)/);
+ assert.throws(()=>checkerConfigs(ids,{python:'/venv/python',spawn:()=>({status:1,stderr:'keccak24 pin file is stale'})}),/stale/);
+ assert.throws(()=>checkerConfigs(ids,{python:'/venv/python',spawn:()=>({status:0,stdout:'{}'})}),/different ratchet ids/);
+});

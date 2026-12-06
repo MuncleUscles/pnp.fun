@@ -104,6 +104,22 @@
       ]
     }
   ],
+  "launchPending": {
+    "status": "launch-pending",
+    "note": "Not yet deployed and not open for submissions or bounty allocation: no repository or Studio contract exists yet. Baselines and steps are approximate until the pinned checker publishes its reference hashes.",
+    "track": "pq-ratchets",
+    "repository": "MuncleUscles/pq-ratchets",
+    "policy": "v8",
+    "checker": "equivalence-ratchet-v1",
+    "evidenceKind": "ratchet",
+    "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
+    "targets": [
+      { "id": "ethfalcon-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~365k gas", "minStep": "~3.65k gas" },
+      { "id": "sphincs-fors-wots-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~138k gas", "minStep": "~1.38k gas" },
+      { "id": "whir-pcs-fold-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~128k gas", "minStep": "~1.28k gas" },
+      { "id": "keccak24", "checker": "keccak24-circuit-v1", "metric": "and_gates", "baseline": "38,400 AND gates", "minStep": "160 AND gates" }
+    ]
+  },
   "challenges": [
     {
       "id": "CHALLENGE-I-KECCAK",

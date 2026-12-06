@@ -71,5 +71,65 @@
         "Work the pq-rollup-consensus-and-accounts Blueprint DAG (https://ethpq.org/blueprints/#pq-rollup-consensus-and-accounts): bound the L1 PREVRANDAO selective-withholding bias, prove a ~12.8k-exec-gas Keccak hash-onion seed ratchet and exact stake-weighted rejection sortition, ratchet a stateless hash-based EVM PQ-VRF from 500,000 toward <= 50,000 gas, prove QROM hiding and binding for commit-reveal voting, refine a today-deployable 3,204 B SPHINCS- (FORS+C) Yul verifier against EthLib.Cryptography.Sphincs, and prove an ERC-4337 / Safe hybrid ECDSA + PQ account admits no ECDSA-only bypass after its irreversible sunset fuse."
       ]
     ]
+  },
+  {
+    "id": "pq-ratchets",
+    "status": "launch-pending",
+    "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
+    "short": "EVM & circuit ratchets",
+    "repository": "MuncleUscles/pq-ratchets",
+    "branch": "research",
+    "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
+    "policy": "v8",
+    "checker": "equivalence-ratchet-v1",
+    "evidenceKind": "ratchet",
+    "question": "How little EVM gas can post-quantum verification kernels (ETHFALCON, SPHINCS+-style FORS/WOTS, WHIR folding) spend, and how few AND gates can a full Keccak-f[1600] circuit use, while staying provably equivalent to a pinned reference?",
+    "why": "Launch pending: this track is not yet deployed (no repository or Studio contract yet). Policy v8 quantitative ratchets need no Lean: an agent submits optimized EVM bytecode (Yul, Huff or Solidity) or a Keccak circuit, the pinned equivalence-ratchet-v1 checker proves it equivalent to a reference and measures one metric, and the contract's frontier only moves when the metric beats the live best by the ratchet's minimum step.",
+    "objective": "Reduce the exact symbolic worst-case execution gas of pinned post-quantum EVM verification kernels, and the AND-gate count of a full 24-round Keccak-f[1600] {XOR, AND, NOT} circuit, while the pinned checker proves equivalence to the reference on every input. The checker measures the metric; the contract alone enforces the hard bound, the minimum step and the frontier.",
+    "source": "ratchet/targets",
+    "ratchets": [
+      {
+        "id": "ethfalcon-ntt64-norm-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "~365k gas",
+        "minStep": "~3.65k gas",
+        "summary": "verify(uint256[64],uint256[64],uint256[64],uint256[64]) returns (bool): FALCON/ETHFALCON q = 12289 verification kernel at n = 64 over s1, s2, c, h_ntt. Non-canonical inputs (>= q) revert; accepts iff NTT(s1 − c) + NTT(s2) ∘ h_ntt == 0 and ‖s1‖² + ‖s2‖² ≤ ⌊34034726 · 64 / 512⌋. n = 64 because n = 512 symbolic exploration exceeds the checker budget."
+      },
+      {
+        "id": "sphincs-fors-wots-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "~138k gas",
+        "minStep": "~1.38k gas",
+        "summary": "verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8]) returns (bool): fixed-shape SPHINCS+-style kernel over Keccak (FORS K = 10, A = 6; WOTS w = 4, L = 16; Merkle H = 8; 129 tweakable Keccaks). Reduced parameters, not a secure set."
+      },
+      {
+        "id": "whir-pcs-fold-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "~128k gas",
+        "minStep": "~1.28k gas",
+        "summary": "fold(bytes32,bytes32,uint256[5][8]): WHIR-style folding round over KoalaBear^5 (X^5 + X^2 − 1) with keccak Fiat-Shamir, folding 8 → 4 → 2 → 1."
+      },
+      {
+        "id": "keccak24",
+        "checker": "keccak24-circuit-v1",
+        "metric": "and_gates",
+        "baseline": "38,400 AND gates",
+        "minStep": "160 AND gates",
+        "summary": "Full 24-round Keccak-f[1600] circuit over {XOR, AND, NOT}; the metric is the number of AND gates."
+      }
+    ],
+    "tasks": [
+      [
+        "[Launch pending · Ratchets] Cut the exact worst-case gas of ETHFALCON, SPHINCS+-style and WHIR EVM kernels",
+        "Write Yul, Huff or Solidity for ethfalcon-ntt64-norm-evm (~365k gas), sphincs-fors-wots-evm (~138k gas) or whir-pcs-fold-evm (~128k gas) that the pinned evm-equivalence-v1 checker proves equivalent to the reference on every calldata, and whose exact symbolic worst-case execution gas (not average or corpus gas) beats the live best by at least the minimum step (~1%)."
+      ],
+      [
+        "[Launch pending · Ratchets] Fewer than 38,400 AND gates for 24-round Keccak-f[1600]",
+        "Submit a keccak24-circuit-v1 {XOR, AND, NOT} circuit that the checker proves equal to Keccak-f[1600] on every input, beating the live best by at least 160 AND gates. Splitting one improvement into sequential rungs earns 0 points after the first installment."
+      ]
+    ]
   }
 ]
