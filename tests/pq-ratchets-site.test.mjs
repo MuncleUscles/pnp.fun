@@ -14,12 +14,12 @@ import {agentTracks, initiativeAgentPrompt, pendingAgentTracks, ratchetWorkflow}
 import {openProblems} from '../public/open/research-figures.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
-const ids = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24'];
+const ids = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];
 const live = tracks.find(t => t.id === 'pq-ratchets');
 const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0xA1c823F8c7746b9297a177dbE616C914bc02D721';
 const POLICY = '7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880';
 
-test('pq-ratchets is live with its five pinned targets and its ResearchV6 deployment', () => {
+test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize targets and its ResearchV6 deployment', () => {
   assert.equal(Object.hasOwn(live, 'status'), false);
   assert.equal(live.repository, 'MuncleUscles/pq-ratchets');
   assert.equal(live.checker, 'equivalence-ratchet-v1');
@@ -33,6 +33,22 @@ test('pq-ratchets is live with its five pinned targets and its ResearchV6 deploy
   assert.ok(listed.goals.every(g => g.state === 'open' && !Object.hasOwn(g, 'pr') && !/Launch pending/.test(g.plain)));
   assert.equal(live.ratchets.find(r => r.id === 'keccak24').minStep, '64 AND gates');
   assert.equal(live.ratchets.find(r => r.id === 'mldsa-ntt64-norm-evm').baseline, '231,892 gas');
+  for (const [id, baseline] of [['whir-johnson128-coset8-evm', '62,699 gas'], ['shake256-keccak-perm-evm', '71,420 gas']]) {
+    const r = live.ratchets.find(x => x.id === id);
+    assert.equal(r.baseline, baseline); assert.equal(r.maxCodesize, 2048); assert.equal(r.wave, '4.1');
+  }
+  for (const r of live.ratchets.slice(0, 5)) assert.ok(!Object.hasOwn(r, 'maxCodesize') && !Object.hasOwn(r, 'wave'), r.id);
+});
+
+test('pq-evm-blueprints lists the post-BN254 single-withdrawal privacy pool as an open, unfunded goal', () => {
+  const goal = goals.tracks.find(t => t.id === 'pq-evm-blueprints').goals.find(g => g.id === 'GoalW41_PostBn254PrivacyPool');
+  assert.ok(goal && goal.state === 'open' && !Object.hasOwn(goal, 'pr'));
+  for (const text of ['600,000', 'B = 1', 'Johnson-128', 'Prague/Osaka', 'zero precompiles', 'BN254', 'RAILGUN', 'Privacy Pools', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm']) assert.ok(goal.plain.includes(text), text);
+  const pool = bounties.challenges.flatMap(c => c.subPools).find(p => p.goalId === goal.id);
+  assert.ok(pool && pool.track === 'pq-evm-blueprints' && pool.batchSize === 1 && pool.maxTotalBlockGas === 600000);
+  assert.deepEqual(pool.precompilesAllowed, []);
+  assert.equal(Object.hasOwn(pool, 'allocationUsd'), false, 'no dollar amount is attached');
+  assert.ok(openProblems(bounties).some(c => c.tracks.includes('pq-evm-blueprints') && c.problems.some(p => p.id === pool.id)));
 });
 
 test('post-quantum-signatures lists the hardware-wallet signing envelope as an open, unfunded goal', () => {

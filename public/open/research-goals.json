@@ -68,27 +68,30 @@
       "id": "pq-evm-blueprints",
       "name": "Post-Quantum EVM & QROM Blueprints",
       "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
-      "openDirections": 3,
+      "openDirections": 4,
       "goals": [
         {"id": "W3B.KoalaBearQuinticIrred", "tier": "Target", "state": "proved", "pr": 2, "plain": "KoalaBear is prime with 2-adicity 24, and X^5 + X^2 - 1 is irreducible over it."},
         {"id": "W3A.PreimageInjective", "tier": "Target", "state": "proved", "pr": 4, "plain": "The signing preimage and 96-byte dependency tuple encodings are injective."},
         {"id": "W3B.PackedU256ExtArith", "tier": "Frontier", "state": "proved", "pr": 7, "plain": "Packed 5-limb uint256 multiplication matches arithmetic in KoalaBear’s degree-5 extension."},
         {"id": "W3B.WhirFoldSoundness", "tier": "Frontier", "state": "proved", "pr": 14, "plain": "The on-chain KoalaBear inverse, constants, butterfly and four-stage WHIR coset fold match their field specifications."},
         {"id": "DAS.KeccakColumnSpec", "tier": "Target", "state": "proved", "pr": 13, "plain": "PeerDAS Keccak column opening completeness across all nine EIP-8479 blob widths, reducing duplicate openings to a Keccak collision."},
-        {"id": "W3B.FiatShamirGrinding", "tier": "Frontier", "state": "proved", "pr": 37, "plain": "PoW-grinding union bound for the MCA-128 WHIR profile, formal 85-query minimality at powBits 22, and the 79-query powBits-30 schedule."}
+        {"id": "W3B.FiatShamirGrinding", "tier": "Frontier", "state": "proved", "pr": 37, "plain": "PoW-grinding union bound for the MCA-128 WHIR profile, formal 85-query minimality at powBits 22, and the 79-query powBits-30 schedule."},
+        {"id": "GoalW41_PostBn254PrivacyPool", "tier": "Frontier", "state": "open", "plain": "Post-BN254 / PQAI single-withdrawal hash-SNARK privacy pool: verify one withdrawal proof (B = 1) for <= 600,000 L1 gas (EVM execution + calldata) under unconditional Johnson-128 security (>= 128-bit, proven list-decoding, no proximity-gap conjecture) on today's Prague/Osaka EVM with zero precompiles (no 0x06-0x08 BN254, no 0x0a KZG). Today's Johnson-128 LeanPcs8288Verifier baseline is 10,759,524 gas at any batch size, so a lone withdrawal costs ~18x the target. Upgradeable L1 pools (RAILGUN via its governance upgrade path, Privacy Pools) and BN254-wrapped rollups verify Groth16 over BN254, which Shor breaks; they can only migrate before an L1 leanPCS hardfork if a single hash-based proof fits a normal withdrawal budget. Complements pq-ratchets whir-johnson128-coset8-evm and shake256-keccak-perm-evm."}
       ]
     },
     {
       "id": "pq-ratchets",
       "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
       "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
-      "openDirections": 5,
+      "openDirections": 7,
       "goals": [
         {"id": "ethfalcon-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "An ETHFALCON q = 12289, n = 64 verification kernel below the 365,268-gas reference worst case, in steps of at least 3,650 gas."},
         {"id": "mldsa-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "An ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the 231,892-gas reference worst case, in steps of at least 2,300 gas."},
         {"id": "sphincs-fors-wots-evm", "tier": "Frontier", "state": "open", "plain": "A fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the 138,223-gas reference worst case, in steps of at least 1,380 gas."},
         {"id": "whir-pcs-fold-evm", "tier": "Frontier", "state": "open", "plain": "A WHIR-style KoalaBear^5 folding round below the 127,842-gas reference worst case, in steps of at least 1,280 gas."},
-        {"id": "keccak24", "tier": "Frontier", "state": "open", "plain": "A full 24-round Keccak-f[1600] circuit below 38,400 AND gates, in steps of at least 64."}
+        {"id": "keccak24", "tier": "Frontier", "state": "open", "plain": "A full 24-round Keccak-f[1600] circuit below 38,400 AND gates, in steps of at least 64."},
+        {"id": "whir-johnson128-coset8-evm", "tier": "Frontier", "state": "open", "plain": "Wave 4.1: an unconditional Johnson-128 WHIR coset fold (k = 3) + sumcheck check over packed KoalaBear^5 words below the 62,699-gas reference worst case, in steps of at least 630 gas, within max_codesize <= 2,048 B of runtime code."},
+        {"id": "shake256-keccak-perm-evm", "tier": "Frontier", "state": "open", "plain": "Wave 4.1: a raw 3-round Keccak-f[1600] slice (the SHAKE256 core of ML-DSA and SLH-DSA-SHAKE that NIST-profile hardware wallets sign with) over packed lanes below the 71,420-gas reference worst case, in steps of at least 720 gas, within max_codesize <= 2,048 B of runtime code."}
       ]
     }
   ],

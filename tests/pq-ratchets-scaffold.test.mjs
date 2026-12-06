@@ -18,6 +18,7 @@ const SPECS={
  'sphincs-fors-wots-evm':{abi:'verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8])',selector:'920c83b2',baseline_value:138223,min_step_delta:1380,hard_bound:8000},
  'whir-pcs-fold-evm':{abi:'fold(bytes32,bytes32,uint256[5][8])',selector:'c9bd4263',baseline_value:127842,min_step_delta:1280,hard_bound:3000},
  'whir-johnson128-coset8-evm':{abi:'foldCoset8(bytes32,bytes32,uint256[8],uint256)',selector:'debe7441',baseline_value:62699,min_step_delta:630,hard_bound:1500,max_codesize:2048},
+ 'shake256-keccak-perm-evm':{abi:'permute(uint256[7],uint256)',selector:'99319c97',baseline_value:71420,min_step_delta:720,hard_bound:2000,max_codesize:2048},
 };
 const config=(id,i)=>id==='keccak24'
  ?{id,metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}

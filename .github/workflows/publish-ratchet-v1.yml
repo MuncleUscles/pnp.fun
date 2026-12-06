@@ -5,6 +5,8 @@ on:
     paths:
       - github/RatchetV1.Dockerfile
       - .github/workflows/publish-ratchet-v1.yml
+      - ratchet/**
+      - scripts/verify_ratchet.py
   workflow_dispatch:
 permissions:
   contents: read

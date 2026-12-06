@@ -1094,6 +1094,27 @@ def test_five_live_launch_target_reference_hashes_are_frozen():
     assert KM.ratchet_config()['reference_hash'] == KECCAK_PIN['reference_hash'] == FROZEN_LAUNCH_REF_HASHES['keccak24']
 
 
+def test_max_codesize_wave41_keeps_launch_configs_byte_identical_to_the_live_ledger_policy():
+    """The first five ratchets must equal the live pq-ratchets ResearchV6 config entries byte-for-byte.
+
+    tests/fixtures/pq-ratchets-v6-ledger.json is a finalized read of get_config() on the live ledger
+    0xb8b9102Db3777C43113046E4470e33e5fa358A53 (policy 7c995436...): enroll_ratchets may only append."""
+    from ratchet import keccak_miter as KM
+    live = json.loads((ROOT / 'tests/fixtures/pq-ratchets-v6-ledger.json').read_text())
+    assert live['contract'] == '0xb8b9102Db3777C43113046E4470e33e5fa358A53'
+    live_ratchets = live['config']['ratchets']
+    assert [r['id'] for r in live_ratchets] == list(FROZEN_LAUNCH_REF_HASHES)
+    canon = lambda value: json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
+    for entry in live_ratchets:
+        ours = KM.ratchet_config() if entry['id'] == 'keccak24' else E.ratchet_config(entry['id'])
+        assert canon(ours) == canon(entry), entry['id']
+        assert bytes.fromhex(ours['reference_hash']) == bytes.fromhex(entry['reference_hash'])
+    for wave41 in ('whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'):
+        cfg = E.ratchet_config(wave41)
+        assert cfg['reference_hash'] not in FROZEN_LAUNCH_REF_HASHES.values()
+        assert E.load_target(wave41)['target']['max_codesize'] == 2048
+
+
 def capped_target(tmp_path, monkeypatch, cap):
     """Copy of the koalabear micro-target with a max_codesize field (fixture only, never enrolled)."""
     import shutil

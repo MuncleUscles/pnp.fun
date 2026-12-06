@@ -20,6 +20,8 @@ test('the published ratchet targets parse into one series each, at their referen
     ['sphincs-fors-wots-evm', 138223, 1380, 'gas', 138223, 0],
     ['whir-pcs-fold-evm', 127842, 1280, 'gas', 127842, 0],
     ['keccak24', 38400, 64, 'AND gates', 38400, 0],
+    ['whir-johnson128-coset8-evm', 62699, 630, 'gas', 62699, 0],
+    ['shake256-keccak-perm-evm', 71420, 720, 'gas', 71420, 0],
   ]);
   assert.ok(Number.isFinite(opened));
   assert.equal(ratchetSeries([]), null);
@@ -32,7 +34,8 @@ test('before the ledger answers the figure shows references only and says why', 
     const html = ratchetFigureMarkup(series, {status, now:opened + dayMs, opened});
     assert.ok(html.includes(words), status);
     assert.ok(!html.includes('no record yet') && !html.includes('No record yet') && !html.includes('ratchet-axis'), status);
-    assert.equal(html.split('class="ratchet-row"').length - 1, 5);
+    assert.equal(html.split('class="ratchet-row"').length - 1, track.ratchets.length);
+    assert.equal(track.ratchets.length, 7);
     assert.ok(html.includes('A first record needs 361,618 or less.') && html.includes('A first record needs 38,336 or less.'));
   }
   // Records handed over with a non-live status are not drawn.
