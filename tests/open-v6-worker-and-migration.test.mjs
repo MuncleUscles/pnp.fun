@@ -32,8 +32,8 @@ const hex=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 const KECCAK={id:'keccak24',metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:160,hard_bound:20000,
  checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'};
-const EVM={id:'pq-tweakable-hash-chain-evm',metric:'exec_gas',direction:'minimize',baseline_value:2452,min_step_delta:10,hard_bound:400,
- checker:'evm-equivalence-v1',reference_hash:'4357990a85bfe077c2712dc2f57b53c7b68be9911019fab9a30ed6a6c6fc036a'};
+const EVM={id:'whir-pcs-fold-evm',metric:'exec_gas',direction:'minimize',baseline_value:127842,min_step_delta:1280,hard_bound:3000,
+ checker:'evm-equivalence-v1',reference_hash:'fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2'};
 
 function v8Policy(overrides={}){
  return {version:8,problem:'keccak-proving',repository:'MuncleUscles/keccak-proving',branch:'research',
@@ -109,7 +109,7 @@ test('ResearchV6 deployments require a cold upgrader distinct from both hot CI k
 
 test('policy v8 checker modes and ratchet schema mirror the contract exactly',()=>{
  assert.deepEqual(validatePolicyV8Ratchets(v8Policy()),[KECCAK,EVM]);
- assert.deepEqual(validatePolicyV8Ratchets(v8Policy({checker:'equivalence-ratchet-v1'})).map(r=>r.id),['keccak24','pq-tweakable-hash-chain-evm']);
+ assert.deepEqual(validatePolicyV8Ratchets(v8Policy({checker:'equivalence-ratchet-v1'})).map(r=>r.id),['keccak24','whir-pcs-fold-evm']);
  assert.deepEqual(policyEvidenceKinds(v8Policy({checker:'equivalence-ratchet-v1'})),['ratchet','research-note']);
  const leanOnly=v8Policy({checker:'serialized-kernels-v1'});delete leanOnly.ratchets;
  assert.deepEqual(validatePolicyV8Ratchets(leanOnly),[]);
@@ -229,7 +229,7 @@ test('EVM ratchet summaries carry a bounded Yul source excerpt for the jury',()=
  const source='object "Candidate" { code { /* optimized */ } }\n'+'// '.repeat(20000);
  const raw=Buffer.from(JSON.stringify({format:'evm-equivalence-v1',target:EVM.id,bytecode:'0x6000',source}));
  const sub=submission({evidence:{...submission().evidence,ratchet:EVM.id,artifact_path:'research/artifacts/chain-yul.json'}});
- const result=ratchetResult({problem:problemFor(),claim:claimFor(),config:EVM,verifierResult:verifierOutput(raw,804,EVM),artifactBytes:raw,submission:sub,image:IMAGE});
+ const result=ratchetResult({problem:problemFor(),claim:claimFor(),config:EVM,verifierResult:verifierOutput(raw,121633,EVM),artifactBytes:raw,submission:sub,image:IMAGE});
  const summary=JSON.parse(result.proof);
  assert.equal(summary.target,EVM.id);
  assert.equal(summary.source_sha256,hex(Buffer.from(source)));

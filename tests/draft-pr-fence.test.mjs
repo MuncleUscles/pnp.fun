@@ -153,3 +153,22 @@ test('sendResearchRequest rejects draft PRs before Studio RPC or wallet signing'
  }
  assert.ok(urls.every(url=>url.startsWith('https://api.github.com/')));
 });
+
+test('the draft fence covers Policy v8 ratchet tracks on ResearchV6 (preflight and worker selection)',async()=>{
+ const ratchet={id:'whir-pcs-fold-evm',metric:'exec_gas',direction:'minimize',baseline_value:127842,min_step_delta:1280,hard_bound:3000,
+  checker:'evm-equivalence-v1',reference_hash:'fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2'};
+ const v8={...problem,policy:{...policy,version:8,problem:'pq-ratchets',checker:'equivalence-ratchet-v1',ratchets:[ratchet]},
+  deployment:{...deployment,protocolVersion:6,problem:'pq-ratchets'}};
+ // Preflight: the draft check runs before any record, policy-kind or ratchet dispatch.
+ const github={pr:async()=>openPR(39,{draft:true}),branchHead:async()=>assert.fail('draft must stop before base reads'),
+  request:async()=>assert.fail('draft must stop before GitHub reads')};
+ await assert.rejects(inspectPreflightPR({github,problem:v8,prNumber:39}),/PR #39 is marked as Draft/);
+ // Signing a ratchet claim.
+ await assert.rejects(prepareOpenContribution({problem:v8,github,number:39,recordPath:'research/submissions/x.json',wallet:contributor.address}),
+  /PR #39 is marked as Draft/);
+ // Worker selection on a v6 deployment.
+ const comment=await signedComment({id:351,pr:39});
+ const candidate=await readOpenClaimComment({comment,problem,commentId:351});
+ assert.equal(eligibleOpenClaim({candidate,pr:openPR(39,{draft:true}),deployment:v8.deployment,canonicalHead:BASE}),false);
+ assert.equal(eligibleOpenClaim({candidate,pr:openPR(39),deployment:v8.deployment,canonicalHead:BASE}),true);
+});
