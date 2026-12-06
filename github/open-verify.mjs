@@ -22,7 +22,9 @@ import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
 import {FULL_LEAN,fullLeanLimits,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
 import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
 
-const PROTOCOL_ROOT=fileURLToPath(new URL('../',import.meta.url));
+// The pinned protocol checkout (contract source, verify_open.py) may differ from
+// the review checkout running this script; workflows pass it explicitly.
+const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const ATTESTATION_DOMAIN='Open Mathematics open research attestation v5\n';
 const SIGNATURE=/^0x[0-9a-fA-F]{130}$/;
 const COMMIT=/^[a-f0-9]{40}$/;

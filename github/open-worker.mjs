@@ -31,6 +31,8 @@ import {openBuildPlan} from './open-build-plan.mjs';
 export {selectRelatedContributions};
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
+// Run this checkout's verifier (current admission rules) against the pinned protocol checkout.
+const OPEN_VERIFY_SCRIPT=fileURLToPath(new URL('./open-verify.mjs',import.meta.url));
 const terminal=new Set(['invalid','expired']);
 const secrets=()=>[process.env.GITHUB_TOKEN,process.env.VERIFIER_SIGNING_KEY,process.env.EXECUTOR_SIGNING_KEY,process.env.STUDIO_API_KEY?.trim()].filter(Boolean);
 // A Studio transport error can echo the keyed RPC address. Strip configured
@@ -390,11 +392,11 @@ export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
   // Keep the worker's network connections and timers responsive while Lean runs.
   let output;
   try{
-   output=await execVerifier(process.execPath,['github/open-verify.mjs',file],{
+   output=await execVerifier(process.execPath,[OPEN_VERIFY_SCRIPT,file],{
     cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version>=6?1620000:120000,maxBuffer:250000,
     env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
      GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
-     OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:process.env.TRUSTED_RATCHET_IMAGE,
+     OPEN_MATH_PROBLEM_DIR:problem.root,OPEN_MATH_VERIFIER_DIR:protocolRoot,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:process.env.TRUSTED_RATCHET_IMAGE,
      CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
    });
   }catch(error){
