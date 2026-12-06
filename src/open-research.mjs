@@ -29,7 +29,12 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  const root=fs.realpathSync(directory),descriptor=parseProblemJSON(readProblemFile(root,'.open-math/open.json'));
  need(exact(descriptor,['schemaVersion','id','repository','branch','configBranch','protocol','policy'])&&descriptor.schemaVersion===5,'exact open descriptor required');
  need(supportedProblems.has(descriptor.id)&&repo(descriptor.repository)&&descriptor.branch==='research'&&descriptor.configBranch==='main','problem and canonical branches required');
- need(exact(descriptor.protocol,['repository','commit'])&&repo(descriptor.protocol.repository)&&isCommit(descriptor.protocol.commit),'pinned protocol required');
+ need((exact(descriptor.protocol,['repository','commit'])||exact(descriptor.protocol,['repository','commit','previousCommits']))&&repo(descriptor.protocol.repository)&&isCommit(descriptor.protocol.commit),'pinned protocol required');
+ // A protocol upgrade keeps 1..8 prior worker pins so already-signed claims stay valid;
+ // the worker checkout itself must still equal descriptor.protocol.commit.
+ const previous=descriptor.protocol.previousCommits;
+ need(previous===undefined||(Array.isArray(previous)&&previous.length>=1&&previous.length<=8&&previous.every(isCommit)&&
+  new Set(previous).size===previous.length&&!previous.includes(descriptor.protocol.commit)),'previousCommits must be 1..8 unique prior protocol commits');
  need(exact(descriptor.policy,['path','sha256'])&&descriptor.policy.path==='.open-math/open-policy.json'&&isHash(descriptor.policy.sha256),'immutable evaluation policy required');
  const policyBytes=readProblemFile(root,descriptor.policy.path),policyHash=sha256(policyBytes),policy=parseProblemJSON(policyBytes);
  need(policyHash===descriptor.policy.sha256,'evaluation policy bytes changed');
@@ -97,11 +102,16 @@ export function validatePagedPredecessor(p,d={}){
  return p;
 }
 
+/** Worker pins a signed claim may carry: the current pin first, then reviewed prior pins. */
+export function acceptedOpenProtocolCommits(problem){
+ return [problem.descriptor.protocol.commit,...(problem.descriptor.protocol.previousCommits||[])];
+}
+
 export function validateOpenClaim(claim,problem,{now=Date.now()}={}){
  const fields=['version','domain','chainId','problem','repository','pr','head','base','branch','contract','policy','submission_path','submission_hash','wallet','nonce','expires'];
  need(exact(claim,[...fields,'protocol_commit'])&&claim.version===4,'exact v4 open signed claim required');
  const d=problem.deployment;
- need(claim.repository===d.repository&&claim.policy===problem.policyHash&&claim.protocol_commit===problem.descriptor.protocol.commit,'wrong repository, rules or worker pin');
+ need(claim.repository===d.repository&&claim.policy===problem.policyHash&&acceptedOpenProtocolCommits(problem).includes(claim.protocol_commit),'wrong repository, rules or worker pin');
  const legacy=Object.fromEntries(fields.map(k=>[k,claim[k]]));legacy.version=2;
  validateClaim(legacy,{domain:d.origin,chainId:d.chainId,contract:d.contract,policy:problem.policyHash,branch:d.branch,problem:d.problem,now});
  need(recordPath.test(claim.submission_path)&&isCommit(claim.head)&&isCommit(claim.base),'exact immutable contribution binding required');

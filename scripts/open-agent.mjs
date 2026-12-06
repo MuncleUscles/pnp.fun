@@ -17,6 +17,7 @@ import {resolveContributorGitHubToken,createLocalWallet,localWalletAddress} from
 import {sendResearchRequest} from './research-request.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import {readOpenClaimComment} from '../github/open-select.mjs';
+import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch} from '../src/canonical-ancestor.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {CHANGELOG_URL,isChangelog,platformWhatsNew} from '../src/whats-new.mjs';
 import {MAX_RATCHET_ARTIFACT,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetWithinBound,validateRatchetArtifact} from '../src/ratchet.mjs';
@@ -168,12 +169,23 @@ export function classifyOpenWorkerStatus(report){
 export async function prepareOpenContribution({problem,github,number,recordPath,wallet}){
  const d=problem.deployment,pr=await github.pr(number);
  if(pr.draft===true)throw Error(`PR #${number} is marked as Draft; mark it ready for review (gh pr ready ${number}) before signing a claim`);
- if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository||await github.branchHead(d.branch)!==pr.base.sha)throw Error('Open PR on current canonical research base required');
- const [head,base]=await Promise.all([github.commit(pr.head.sha),github.commit(pr.base.sha)]);
- if(head.sha!==pr.head.sha||base.sha!==pr.base.sha||![head.tree?.sha,base.tree?.sha].every(h=>/^[a-f0-9]{40}$/.test(h||'')))throw Error('Immutable head/base commit binding required');
+ if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository||pr.mergeable===false)throw Error('Open, mergeable PR on canonical research required');
+ // Ancestor-snapshot: the signed base is the contribution commit's parent, any of the
+ // last 250 canonical commits, provided the slug is still free on the live branch.
+ const canonicalHead=await github.branchHead(d.branch);
+ const head=await github.commit(pr.head.sha);
+ if(head.sha!==pr.head.sha||head.parents?.length!==1||!/^[a-f0-9]{40}$/.test(head.parents[0]?.sha||''))throw Error('One contribution commit directly on a canonical research commit required');
+ const signedBase=head.parents[0].sha;
+ if(signedBase!==canonicalHead&&await requiresUpToDateBranch(github,d.branch))throw Error('Open PR on current canonical research base required (this track requires up-to-date branches); rebase onto upstream/'+d.branch+' first');
+ if(!await isCanonicalAncestor(github,signedBase,canonicalHead)||(pr.base.sha!==signedBase&&pr.base.sha!==canonicalHead&&!await isCanonicalAncestor(github,pr.base.sha,canonicalHead)))
+  throw Error(`PR commit parent ${signedBase.slice(0,12)} is not within the last 250 commits of canonical ${d.branch} ${canonicalHead.slice(0,12)}; rebase onto upstream/${d.branch} first`);
+ const base=await github.commit(signedBase);
+ if(base.sha!==signedBase||![head.tree?.sha,base.tree?.sha].every(h=>/^[a-f0-9]{40}$/.test(h||'')))throw Error('Immutable head/base commit binding required');
  const [tree,baseTree]=await Promise.all([github.request(`/git/trees/${head.tree.sha}?recursive=1`),github.request(`/git/trees/${base.tree.sha}?recursive=1`)]);
  if(tree.sha!==head.tree.sha||baseTree.sha!==base.tree.sha||tree.truncated!==false||baseTree.truncated!==false)throw Error('Complete immutable tree binding required');
- const files=openSubmissionBlobs({claim:{base:pr.base.sha,submission_path:recordPath},tree,baseTree,head});
+ const files=openSubmissionBlobs({claim:{base:signedBase,submission_path:recordPath},tree,baseTree,head});
+ if(canonicalHead!==signedBase&&!pathsAbsentFromTree(await readCommitTree(github,canonicalHead),[recordPath,files.artifactPath]))
+  throw Error(`Submission slug already exists on canonical ${d.branch}: rename ${recordPath} and its artifact to a new unique slug`);
  const blob=async(sha,max)=>{
   const b=await github.request(`/git/blobs/${sha}`),encodedLimit=Math.ceil(max/3)*4;
   if(b.sha!==sha||b.encoding!=='base64'||typeof b.content!=='string'||b.content.length>encodedLimit+Math.ceil(encodedLimit/30)+4||!Number.isSafeInteger(b.size)||b.size<1||b.size>max)throw Error(`Bounded immutable Git blob required (maximum ${max} bytes)`);
@@ -185,7 +197,7 @@ export async function prepareOpenContribution({problem,github,number,recordPath,
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Record differs from exact changed artifact');
  const artifactBytes=await blob(files.artifactSha,artifactLimit(submission.evidence.kind));
  validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
- return {pr,recordBytes,artifactBytes,submission};
+ return {pr,signedBase,recordBytes,artifactBytes,submission};
 }
 export function currentOpenStatus(index,number,deployment){
  if(!index||!Array.isArray(index.entries))throw Error('Malformed evidence index');
@@ -346,15 +358,19 @@ export async function inspectQueuedOpenClaim({github,problem,number,indexedEntry
  if(!candidate)return result('no-signed-claim',`No valid unedited Open-Mathematics-Claim comment by the PR author is on PR #${number}. Run ${sign('research/submissions/YOUR_SLUG.json')}.`);
  if(candidate.claim.head!==pr.head.sha)return result('pr-head-changed',
   `Claim ${candidate.commentId} signed head ${candidate.claim.head.slice(0,12)}, but PR #${number} is now at ${pr.head.sha.slice(0,12)}. Sign the current head: ${sign(candidate.claim.submission_path)}.`);
- if(candidate.claim.base!==canonicalHead||pr.base.sha!==canonicalHead)return result('superseded-by-research-merge',
-  `Canonical ${d.branch} advanced to ${canonicalHead.slice(0,12)} (claim signed against ${candidate.claim.base.slice(0,12)}); this claim cannot merge. Rebase and re-sign now: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign(candidate.claim.submission_path)}.`);
+ const live=candidate.claim.base===canonicalHead&&pr.base.sha===canonicalHead&&pr.mergeable!==false?{ok:true}:
+  await openClaimStillMergeable({github,claim:candidate.claim,pr,canonicalHead});
+ if(!live.ok)return result('superseded-by-research-merge',live.reason==='path-collision'||live.reason==='conflict'
+  ?`The submission slug of claim ${candidate.commentId} (${candidate.claim.submission_path}) already exists on canonical ${d.branch} ${canonicalHead.slice(0,12)}${live.reason==='conflict'?' or GitHub reports a merge conflict':''}; this claim cannot merge. Rename the record and artifact to a new unique slug, rebase and re-sign: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign('research/submissions/NEW_SLUG.json')}.`
+  :`Canonical ${d.branch} advanced to ${canonicalHead.slice(0,12)} and claim ${candidate.commentId} (signed against ${candidate.claim.base.slice(0,12)}) ${live.reason==='strict-branch'?'cannot use ancestor-snapshot merge because this track requires up-to-date branches':'is outside the 250-commit ancestor window'}; this claim cannot merge. Rebase and re-sign now: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign(candidate.claim.submission_path)}.`);
+ const snapshotNote=candidate.claim.base===canonicalHead?'':` ${d.branch} advanced to ${canonicalHead.slice(0,12)} since signing, but ancestor-snapshot merge is active and the slug is still free, so no rebase is needed.`;
  if(pr.draft===true)return result('pr-is-draft',
   `PR #${number} is marked as Draft, so the worker will skip claim ${candidate.commentId}. Run: gh pr ready ${number}, ensure pnp submit ${candidate.commentId} --send is finalized, then wake the worker with gh pr comment ${number} --body "Open-Mathematics-Process: ${candidate.commentId}".`);
  if(!await intake.has(candidate))return result('awaiting-wallet-submit',
   `Claim ${candidate.commentId} is valid and current, but no finalized Studio submission from ${candidate.claim.wallet} is visible. Run: pnp submit ${candidate.commentId} --send`);
  const active=workerQueue&&(workerQueue.inProgress>0||workerQueue.queued>0);
  return result('queued-for-worker',
-  `Claim ${candidate.commentId} is valid, submitted, and current on ${d.branch} ${canonicalHead.slice(0,12)}; it is waiting for the worker.${active?` A worker run is already active or queued (${workerQueue.inProgress} in progress, ${workerQueue.queued} queued): do NOT post duplicate Open-Mathematics-Process comments.`:' Post one Open-Mathematics-Process: '+candidate.commentId+' comment only if no worker run starts within a few minutes.'} Re-run pnp status ${number} to follow progress.`);
+  `Claim ${candidate.commentId} is valid, submitted, and current on ${d.branch} ${candidate.claim.base===canonicalHead?canonicalHead.slice(0,12):candidate.claim.base.slice(0,12)}; it is waiting for the worker.${snapshotNote}${active?` A worker run is already active or queued (${workerQueue.inProgress} in progress, ${workerQueue.queued} queued): do NOT post duplicate Open-Mathematics-Process comments.`:' Post one Open-Mathematics-Process: '+candidate.commentId+' comment only if no worker run starts within a few minutes.'} Re-run pnp status ${number} to follow progress.`);
 }
 export async function run(argv=process.argv.slice(2)){
  let sent;
@@ -430,7 +446,8 @@ export async function run(argv=process.argv.slice(2)){
    if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository)throw Error(`Open PR targeting ${d.repository}:${d.branch} required`);
    if(pr.draft===true)throw Error(`PR #${number} is marked as Draft; mark it ready for review (gh pr ready ${number}) before running preflight`);
    const canonicalBase=await withGitHubRetry(()=>gh.branchHead(d.branch));
-   if(pr.base.sha!==canonicalBase)throw Error(`PR #${number} base (${pr.base.sha.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}); rebase onto upstream/${d.branch} first`);
+   if(pr.mergeable===false)throw Error(`PR #${number} conflicts with ${d.branch}; rebase onto upstream/${d.branch} (and rename a duplicate slug) first`);
+   if(pr.base.sha!==canonicalBase&&(await withGitHubRetry(()=>requiresUpToDateBranch(gh,d.branch))||!await withGitHubRetry(()=>isCanonicalAncestor(gh,pr.base.sha,canonicalBase))))throw Error(`PR #${number} base (${pr.base.sha.slice(0,12)}) is not within the last 250 commits of canonical ${d.branch} (${canonicalBase.slice(0,12)}); rebase onto upstream/${d.branch} first`);
    const triggerBody=`Open-Mathematics-Check: ${pr.head.sha}`;
    const createdAt=Date.now();
    const comment=await withGitHubRetry(()=>gh.request(`/issues/${number}/comments`,{method:'POST',body:{body:triggerBody}}));
@@ -458,9 +475,9 @@ export async function run(argv=process.argv.slice(2)){
    await native('get_config',[]);
    const number=Number(rest[0]),recordPath=rest[1],account=command==='sign'?loadLocalSigner(process.env.CONTRIBUTOR_KEY_FILE,signerRoots):null,wallet=account?.address||rest[2];
    if(!Number.isSafeInteger(number)||number<1||!isAddress(wallet||''))throw Error('PR number, record path and public wallet required');
-   const {pr,recordBytes}=await prepareOpenContribution({problem,github:gh,number,recordPath,wallet});
+   const {pr,signedBase,recordBytes}=await prepareOpenContribution({problem,github:gh,number,recordPath,wallet});
    await fetchGitHubIdentity({github:gh,authorId:pr.user.id,login:pr.user.login,at:Date.now(),minimumAgeDays:d.minimumGitHubAccountAgeDays});
-   const claim=claimFor(problem,{pr:number,head:pr.head.sha,base:pr.base.sha,recordPath,recordBytes,wallet});
+   const claim=claimFor(problem,{pr:number,head:pr.head.sha,base:signedBase,recordPath,recordBytes,wallet});
    if(account)process.stdout.write(publicEnvelope(claim,await account.signMessage({message:message(claim)})));
    else out({claim,message:message(claim),expiresAt:new Date(claim.expires).toISOString(),next:'Sign this decoded message with EIP-191 personal_sign; format via envelope and post as the original PR author before expiry.'});
   }else if(command==='envelope'){
