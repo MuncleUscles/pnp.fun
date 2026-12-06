@@ -203,6 +203,8 @@
           "title": "Soundness-Backed 24-Round Keccak-f[1600] & pad10*1 keccak256 -> KoalaBear^5 GKR/Sumcheck Reduction",
           "priorityRank": 1,
           "priorityTag": "Recommended #1",
+          "plainTitle": "Check the math inside Ethereum’s post-quantum proofs.",
+          "plainLine": "Every proof that merges validator signatures runs through one new reduction in leanVM. Its soundness bound still needs an independent check.",
           "whyItMatters": "Every consensus proof that aggregates thousands of post-quantum validator signatures runs through leanVM Annex C’s Keccak-to-KoalaBear^5 packing and GKR/sumcheck reduction. That derivation is original, and its concrete soundness bound is flagged by the leanVM team for independent verification: confirming or correcting the Annex C constant goes straight into the spec.",
           "beneficiaries": ["EF leanVM","KoalaBear STARK provers","EIP-8288 aggregation"],
           "acceptanceCriteria": ["Cover all 24 rounds, pad10*1 padding and the packing step, and prove or refute a concrete soundness error bound (not abstract soundness on a simplified model).","Transcribe and bind the real verifier constants from pinned leanEthereum/leanVM@d3228718 with exact file/line citations.","Mirror the Annex C definitions closely enough for leanVM maintainer sign-off."],

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import bounties from '../public/open/bounties.json' with {type:'json'};
-import {openBoardMarkup, problemContext, reviewUrl, reviewForm} from '../public/open/research-figures.mjs';
+import {openBoardMarkup, openProblems, problemContext, reviewUrl, reviewForm} from '../public/open/research-figures.mjs';
 import {researchBriefMarkup, ratchetResults, researchMail, bountyMail} from '../public/open/research-brief.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
@@ -73,14 +73,21 @@ test('review links prefill the form with the exact ID, by intent', () => {
   assert.equal(reviewUrl(''), reviewForm);
 });
 
-test('ethpq.org home links researchers to the brief without touching the hero or the record', () => {
+test('ethpq.org home names one problem in plain words; researchers leave for the brief from the hero', () => {
   const {home} = rendered();
-  const callout = /<aside class="researcher-callout"[^>]*>([\s\S]*?)<\/aside>/.exec(home)?.[1];
-  assert.ok(callout, 'callout present');
-  assert.ok(callout.includes('<a href="research/">Read the technical brief') && callout.includes('template=researcher-review.yml'));
-  assert.ok(home.indexOf('class="track-strip"') < home.indexOf('class="researcher-callout"') && home.indexOf('class="researcher-callout"') < home.indexOf('id="record"'));
+  const next = /<section id="next"[^>]*>([\s\S]*?)<\/section>/.exec(home)?.[1];
+  assert.ok(next, 'next section present');
+  // The top-ranked problem, in the plain words bounties.json gives it, and the way to the full list.
+  const top = openProblems(bounties).flatMap(challenge => challenge.problems).find(problem => problem.priorityRank === 1);
+  assert.ok(top.plainTitle.length < 70 && top.plainLine.length < 170 && !/[\^\[\]]|->/.test(top.plainTitle + top.plainLine));
+  assert.ok(next.includes('<h2>' + top.plainTitle + '</h2>') && next.includes(top.plainLine) && !next.includes(top.title.slice(0, 30)));
+  assert.ok(next.includes('<a class="text-link" href="research/#directory">All 18 open problems, ranked</a>'));
+  assert.ok(!next.includes('href="research/"'), 'the brief has two ways in, the header and the hero');
+  assert.ok(home.indexOf('class="track-strip"') < home.indexOf('id="record"') && home.indexOf('id="record"') < home.indexOf('id="next"') && home.indexOf('id="next"') < home.indexOf('id="agent"'));
+  // The home page carries no problem specifications: those are the brief's.
+  for (const text of ['class="open-board"', 'class="problem-criteria"', 'class="goal-board"', 'class="bounds-figure"', 'id="checks"']) assert.ok(!home.includes(text), text);
   const pitch = home.slice(home.indexOf('class="hero-pitch"'), home.indexOf('class="initiative-numbers"'));
-  assert.ok(!pitch.includes('research/'));
+  assert.ok(pitch.includes('<a class="button secondary" href="research/">Inspect the results</a>') && pitch.split('research/').length === 2);
   assert.ok(home.includes('<a href="research/">For researchers</a>'), 'header link');
   assert.equal(/royalt|payout|management fee/i.test(home.replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
 });
@@ -94,7 +101,7 @@ test('ethpq.org/research/ is an ethpq page: its header, links on ethpq.org, no c
     assert.ok(research.includes('href="' + href + '"'), href);
   assert.ok(!/href="(https:\/\/pnp\.fun)?\/#\//.test(research), 'no link into the app on pnp.fun');
   assert.equal(/(href|src)="\/(?!\/)/.test(research), false, 'no root path left for the wrong site');
-  assert.ok(research.includes('href="../#record"') && research.includes('href="../blueprints/"') && research.includes('href="../app/#/problems/pq-ratchets"'));
+  assert.ok(research.includes('href="#record"') && research.includes('href="../blueprints/"') && research.includes('href="../app/#/problems/pq-ratchets"'));
   assert.doesNotMatch(research, /Wave|Season/);
   assert.doesNotMatch(research, /royalt|payout|co-sponsor/i);
 });

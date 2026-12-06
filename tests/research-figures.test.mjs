@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import goals from '../public/open/research-goals.json' with {type:'json'};
 import bounties from '../public/open/bounties.json' with {type:'json'};
-import {creditedRecords, goalTally, goalBoardMarkup, openProblems, openBoardMarkup, boundsFigureMarkup} from '../public/open/research-figures.mjs';
+import {creditedRecords, goalTally, goalBoardMarkup, openProblems, openBoardMarkup, boundsFigureMarkup, solvedWallMarkup, recordCutsMarkup} from '../public/open/research-figures.mjs';
 import {publishInitiativePages, initiativeHeadline} from '../scripts/initiative-pages.mjs';
 import {siteLinks, siteUrl} from '../public/open/initiative-origin.mjs';
 
@@ -102,15 +102,18 @@ test('the SPHINCS- bounds figure draws only hosted, CI-checked bounds and flags 
   assert.ok(html.includes('class="bounds-row focus"><p class="bounds-label"><strong>65,536 sigs, FORS+C, compressed predicate (148.8k gas, 6.17M sign)</strong>'));
 });
 
-test('the Ethereum page goes from the record and its figures down to the agent card', () => {
+test('the Ethereum page goes from why, through what is proved, down to the agent card; the brief keeps the record', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-figures-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, creditedRecords([{track:'verified-ethereum', id:'pr-9-x-y', status:'credited'}]));
-  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
-  const at = text => { const i = html.indexOf(text); assert.ok(i > 0, text); return i; };
-  const order = ['record', 'checks', 'tracks', 'agent', 'progress'].map(id => at('id="' + id + '"'));
-  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  const home = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8'), html = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
+  const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
+  for (const marks of [order(home, ['tracks', 'record', 'progress', 'next', 'agent']), order(html, ['directory', 'record', 'checks', 'questions']), order(html, ['record', 'track-pq-ratchets'])])
+    assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
+  // Someone with an agent gets a short page: under 700 words outside the prompt they copy.
+  const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+  assert.ok(words < 700, words + ' words on the home page');
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
-  assert.ok(html.includes('href="app/#/contributions/verified-ethereum/pr-9-x-y"'));
+  assert.ok(html.includes('href="../app/#/contributions/verified-ethereum/pr-9-x-y"'));
   assert.ok(html.includes('<details class="pin-details" id="pins">'));
   assert.ok(html.includes('<h3>Judge</h3>') && html.includes('What it still trusts'));
   assert.ok(!html.includes('14 cubic cases left'));
@@ -151,7 +154,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(stub.includes('<meta property="og:url" content="https://ethpq.org/">') && stub.includes('<meta property="og:title" content="Apes together migrate'));
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
-  assert.ok(fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8').includes('goal-board'));
+  assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('goal-board'));
   fs.rmSync(out, {recursive:true, force:true});
 });
 
@@ -240,15 +243,17 @@ test('the motto closes the page as one plain line, and the home card keeps its p
   fs.rmSync(out, {recursive:true, force:true});
 });
 
-test('the track strip under the hero has one drawn tile per track, each leading to its question', () => {
+test('the track strip has one drawn tile per track, each leading to its problem page', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-strip-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const strip = /<nav class="track-strip"[^>]*>(.*?)<\/nav>/.exec(html)[1];
-  const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
+  const tiles = [...strip.matchAll(/<a id="(track-[a-z-]+)" href="app\/#\/problems\/[a-z-]+"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
   assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints', 'track-pq-ratchets']);
+  const research = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   for (const [, target, drawing, name, line] of tiles) {
-    assert.ok(html.includes('<article id="' + target + '"'), target);
+    assert.ok(strip.includes('<a id="' + target + '" href="app/#/problems/' + target.slice('track-'.length) + '">'), target);
+    assert.ok(research.includes('<article id="' + target + '"'), target);
     assert.ok(drawing.includes('<path ') && !drawing.includes('undefined') && !drawing.includes('NaN'), name);
     assert.ok(line.length > 20 && line.endsWith('.'), name);
   }
@@ -315,15 +320,21 @@ test('a problem split into steps shows the whole result with the steps of other 
   assert.ok(openBoardMarkup(pool({metric:'evm_gas', baselineTotalBlockGas:5, rungs:[{maxTotalBlockGas:'<svg>'}]})).includes('<span>One proof</span>'));
 });
 
-test('the hero offers one action, and the page says what is open before what is settled', () => {
+test('the hero offers one main action and a quiet one for researchers, and the brief says what is open before what is settled', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-hero-'));
   publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
-  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
-  const actions = /<div class="actions">(.*?)<\/div>/.exec(html.slice(html.indexOf('class="hero-pitch"')))[1];
-  assert.equal(actions.split('<a ').length - 1, 1);
-  assert.ok(actions.includes('class="button" href="#agent"'));
-  const at = text => { const i = html.indexOf(text); assert.ok(i > 0, text); return i; };
-  assert.ok(at('class="hero-title"') < at('<img src="https://pnp.fun/assets/ethpq-hero.webp"') && at('<img src=') < at('class="hero-pitch"'));
+  const home = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8'), html = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
+  const actions = /<div class="actions">(.*?)<\/div>/.exec(home.slice(home.indexOf('class="hero-pitch"')))[1];
+  assert.equal(actions.split('<a ').length - 1, 2);
+  assert.ok(actions.startsWith('<a class="button" href="#agent">') && actions.includes('<a class="button secondary" href="research/">'));
+  const mark = (page, text) => { const i = page.indexOf(text); assert.ok(i > 0, text); return i; };
+  assert.ok(mark(home, 'class="hero-title"') < mark(home, '<img src="https://pnp.fun/assets/ethpq-hero.webp"') && mark(home, '<img src=') < mark(home, 'class="hero-pitch"'));
+  // The home page shows the solved problems as ticks, a row a track, and the records that beat their reference.
+  const wall = /<ul class="solved-wall">(.*?)<\/ul>/.exec(home)[1];
+  assert.equal(wall.split('<svg class="wall-tick').length - 1, 42);
+  assert.equal(wall.split('<li>').length - 1, 4);
+  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 42 problems<\/h3>/.test(home) && home.includes('<ol class="record-cuts">'));
+  const at = text => mark(html, text);
   assert.ok(at('class="open-board"') < at('class="goal-board"') && at('class="goal-board"') < at('class="bounds-figure"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
   assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 42 problems<\/h3>/.test(html) && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
@@ -333,10 +344,10 @@ test('the hero offers one action, and the page says what is open before what is 
   // The rollup-randomness and hybrid-account problems draw their steps from the W3-D blueprint.
   const row = id => { const i = openList.indexOf(`<code class="problem-id">${id}</code>`); assert.ok(i > 0, id); return openList.slice(openList.lastIndexOf('<li class="problem open">', i), i); };
   for (const [id, caption] of [['IV-E', '5 steps, 3 open'], ['IV-F', '2 steps, 1 open']]) {
-    assert.ok(row(id).includes('href="blueprints/#pq-rollup-consensus-and-accounts"') && row(id).includes(`<span>${caption}</span>`), id);
+    assert.ok(row(id).includes('href="../blueprints/#pq-rollup-consensus-and-accounts"') && row(id).includes(`<span>${caption}</span>`), id);
   }
   // Points are credit, not money: the page does not call the split a royalty or a payout.
-  assert.equal(/royalt|payout|management fee/i.test(html.replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
+  assert.equal(/royalt|payout|management fee/i.test((home + html).replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
   // The settled list holds settled problems only; open ones are in the open list.
   const settled = html.slice(html.indexOf('class="settled-board"'), html.indexOf('class="record-gap"'));
   assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 42);
@@ -353,4 +364,26 @@ test('a settled goal can name where it went upstream, and only an https link is 
   assert.ok(board('https://github.com/leanEthereum/leanVM/pull/1').includes('<a href="https://github.com/leanEthereum/leanVM/pull/1">Upstream</a>'));
   assert.ok(!board(undefined).includes('Upstream') && !board('javascript:alert(1)').includes('Upstream') && !board('https://x.y/"onload="z').includes('Upstream'));
   assert.ok(!board(undefined).includes('class="problem open"') && !board(undefined).includes('>Open<'));
+});
+
+test('the solved wall has a tick for each settled goal, and record cuts leave out targets still at their reference', () => {
+  const data = {tracks:[
+    {id:'keccak-proving', goals:[{state:'proved', plain:'A <b>'}, {state:'refuted', plain:'B'}, {state:'open', plain:'C'}]},
+    {id:'pq-ratchets', goals:[{state:'open', plain:'D'}]},
+  ]};
+  const wall = solvedWallMarkup(data, {base:'/'});
+  assert.equal(wall.split('<li>').length - 1, 1, 'a track with nothing settled has no row');
+  assert.ok(wall.includes('<a href="/#/problems/keccak-proving">Keccak Optimization</a>') && wall.includes('<strong>2<span class="visually-hidden"> solved</span></strong>'));
+  assert.ok(wall.includes('<title>A &lt;b&gt;</title>') && wall.includes('<svg class="wall-tick refuted" viewBox="0 0 12 12"><title>Refuted: B</title>') && !wall.includes('>C<'));
+  assert.equal(solvedWallMarkup({tracks:[{id:'x', goals:[{state:'open', plain:'x'}]}]}), '');
+  const cuts = recordCutsMarkup([
+    {id:'a', reference:1000, best:100, unit:'gas'}, {id:'b', reference:300, best:10, unit:'gas'},
+    {id:'still', reference:500, best:500, unit:'gas'}, {id:'bad', reference:'<svg>', best:1, unit:'gas'}, {id:'zero', reference:5, best:0, unit:'gas'},
+  ], {names:{a:'Kernel <A>'}});
+  // Largest cut first; the name is escaped; both numbers are stated beside the bars.
+  assert.deepEqual([...cuts.matchAll(/<strong>([^<]+)<\/strong> less gas/g)].map(m => m[1]), ['30.0×', '10.0×']);
+  assert.ok(cuts.includes('<p class="cut-name">Kernel &lt;A&gt;</p>') && cuts.includes('<p class="cut-values">1,000 → 100 gas</p>') && cuts.includes('style="width:10.0%"'));
+  assert.ok(!cuts.includes('still') && !cuts.includes('svg') && !cuts.includes('zero'));
+  assert.equal(recordCutsMarkup([{id:'still', reference:5, best:5, unit:'gas'}]), '');
+  assert.equal(recordCutsMarkup(undefined), '');
 });

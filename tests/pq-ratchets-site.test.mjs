@@ -109,8 +109,10 @@ test('bounties.json lists the live ratchet targets without a bounty allocation a
 test('ethpq.org shows the live track with its problem page, agent link and assignment option', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-pending-'));
   publishInitiativePages(out, 'abc123');
-  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
+  // The strip and the agent card are on the home page; the track's card, in full, is in the brief.
+  const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8') + fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   fs.rmSync(out, {recursive:true, force:true});
+  assert.ok(html.includes('<a id="track-pq-ratchets" href="app/#/problems/pq-ratchets">'));
   assert.ok(html.includes('<article id="track-pq-ratchets"><p class="eyebrow">'));
   assert.ok(!html.includes('class="track-pending"') && !html.includes('Launch pending'));
   assert.ok(html.includes('/#/problems/pq-ratchets') && html.includes('/#/agent/pq-ratchets'));
