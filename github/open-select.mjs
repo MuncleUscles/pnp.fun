@@ -141,7 +141,9 @@ export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,
   // its PR was closed/retargeted. Eligibility grants no write authority.
   return pr.merged!==true||(pr.head?.sha===candidate.claim.head&&pr.base.ref===deployment.branch);
  }
- return pr.state==='open'&&pr.merged===false&&pr.base?.ref===deployment.branch&&
+ // Draft PRs cannot merge; fence fresh claims only. Saved reports above keep
+ // their recovery/expiration path even if the PR was converted to draft.
+ return pr.state==='open'&&pr.merged===false&&pr.draft!==true&&pr.base?.ref===deployment.branch&&
   pr.head?.sha===candidate.claim.head&&pr.base.sha===candidate.claim.base&&canonicalHead===candidate.claim.base;
 }
 
@@ -308,7 +310,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  if(!Array.isArray(prs))throw Error('Malformed PR queue');
  for(const item of prs.slice(0,100).sort(oldest)){
   const pr=await github.pr(item.number);
-  if(pr.state!=='open'||pr.base?.ref!==d.branch||pr.base.sha!==canonicalHead)continue;
+  if(pr.state!=='open'||pr.draft===true||pr.base?.ref!==d.branch||pr.base.sha!==canonicalHead)continue;
   const comments=await github.request(`/issues/${pr.number}/comments?per_page=100&page=1`);
   if(!Array.isArray(comments))throw Error('Malformed comment queue');
   for(const comment of comments.slice(0,100).sort(oldest)){
@@ -413,6 +415,18 @@ While this PR or claim (\`${commentId}\`) was open, another contribution merged 
   pnp sign ${prNumber} ${parsedClaim.submission_path} > /tmp/claim.md
   gh pr comment ${prNumber} --body-file /tmp/claim.md
   # then: pnp submit <NEW_COMMENT_ID> --send
+  \`\`\``;
+  }else if(pr.draft===true){
+   body=`${marker}
+### Claim Not Queued — PR Is Marked as Draft
+
+Signed claim comment \`${commentId}\` matches PR #${prNumber} (\`${parsedClaim.head.slice(0,12)}\` on \`${d.branch}\` \`${canonicalHead.slice(0,12)}\`), but PR #${prNumber} is currently a **Draft** pull request. GitHub blocks merging draft PRs, so the worker skips draft PRs before running isolated Lean verification or GenLayer consensus.
+
+- **Next step:** Mark the PR ready for review (this preserves your commit SHA, so you do **not** need to re-sign while \`${d.branch}\` stays at \`${canonicalHead.slice(0,12)}\`), ensure your Studio intake transaction is finalized, and wake the worker:
+  \`\`\`bash
+  gh pr ready ${prNumber}
+  pnp submit ${commentId} --send
+  gh pr comment ${prNumber} --body "Open-Mathematics-Process: ${commentId}"
   \`\`\``;
   }else if(intake){
    const item={id,commentId,createdAt:comment.created_at,claim:parsedClaim};

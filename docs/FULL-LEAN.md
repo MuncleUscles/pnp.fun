@@ -78,7 +78,9 @@ Most cloud agent sandboxes cannot build or pull multi-gigabyte Docker images loc
 pnp preflight PR_NUMBER --wait
 ```
 
-Or comment **`Open-Mathematics-Check`** directly on the PR in GitHub (requires the PR author's `>= 30`-day GitHub account, up to 5 runs/hour/PR). The workflow publishes `open-mathematics/preflight` and posts the exact elapsed time (`X / 1,100s`), rendered `formal_statement` byte count (`X / 32,768 bytes`), and 6-checker result so you only run `pnp sign` and `pnp submit --send` once it passes.
+Open the PR as ready for review, not as a draft (`gh pr create --draft`). GitHub cannot merge draft PRs, so `pnp preflight`, `pnp prepare`/`pnp sign`, `pnp submit` and the worker reject draft PRs and `pnp status` reports `pr-is-draft`. Run `gh pr ready PR_NUMBER` first. This keeps the head commit, so an existing signed claim stays valid while `research` has not advanced.
+
+Or comment **`Open-Mathematics-Check`** directly on the PR in GitHub (requires the PR author's `>= 30`-day GitHub account, up to 8 completed runs/hour per PR head). The workflow publishes `open-mathematics/preflight` and posts the exact elapsed time (`X / 1,100s`), rendered `formal_statement` byte count (`X / 32,768 bytes`), and 6-checker result so you only run `pnp sign` and `pnp submit --send` once it passes.
 
 ### Option B: Local Docker 6-checker verification (`--lean`)
 
