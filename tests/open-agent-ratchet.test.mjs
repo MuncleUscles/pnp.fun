@@ -143,3 +143,24 @@ test('pnp ratchet-init and check work offline on a v8 ratchet track with the ref
  r=invoke('ratchet-init','keccak24',wallet);assert.equal(r.status,0,r.stderr);
  assert.match(JSON.parse(r.stdout).record,/^research\/submissions\/keccak24-[0-9a-f]{6}\.json$/);assert.match(JSON.parse(r.stdout).next,/baseline_circuit/);
 });
+
+test('pnp check enforces a Wave 4.1 target max_codesize before any local checker run',async()=>{
+ const {targetMaxCodesize,checkMaxCodesize}=await import('../scripts/open-agent.mjs');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-cap-'));
+ try{
+  fs.mkdirSync(path.join(root,'ratchet/targets',EVM.id),{recursive:true});
+  fs.writeFileSync(path.join(root,'ratchet/targets',EVM.id,'target.json'),JSON.stringify({id:EVM.id,max_codesize:64}));
+  assert.equal(targetMaxCodesize(root,EVM.id),64);
+  assert.equal(targetMaxCodesize(root,'missing-target'),null);
+  assert.equal(targetMaxCodesize(toolRoot,'whir-pcs-fold-evm'),null);              // launch targets carry no cap
+  assert.equal(checkMaxCodesize(KECCAK,{gates:1},root),null);
+  const submission=fill(ratchetTemplate('whir-lazy',wallet,EVM,{problem:'pq-ratchets'}).submission);
+  const tools=()=>({python:'/opt/py',available:false,missing:['anvil (Foundry v1.7.1)']});
+  const atCap=localRatchetCheck({policy,submission,artifactBytes:evmArtifact({bytecode:'0x'+'5b'.repeat(64)}),verifierRoot:root,detect:tools,spawn:()=>assert.fail('no tools')});
+  assert.deepEqual(atCap.shape,{target:EVM.id,bytecode_bytes:64,source_chars:14,max_codesize:64});
+  assert.throws(()=>localRatchetCheck({policy,submission,artifactBytes:evmArtifact({bytecode:'0x'+'5b'.repeat(65)}),verifierRoot:root,detect:()=>assert.fail('rejected before tool detection'),spawn:()=>assert.fail('no checker')}),
+   /Candidate runtime bytecode is 65 bytes, exceeding target max_codesize 64 bytes \(whir-pcs-fold-evm\)/);
+  fs.writeFileSync(path.join(root,'ratchet/targets',EVM.id,'target.json'),JSON.stringify({id:EVM.id,max_codesize:'64'}));
+  assert.equal(targetMaxCodesize(root,EVM.id),null);                                // the pinned checker rejects such a target anyway
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
