@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 pytest.importorskip('z3')
 
 from ratchet import evm_gas as G, evm_miter as E, symbolic_evm as S  # noqa: E402  (evm_miter first: it registers the corpus modules)
-from ratchet import corpus_whir_coset16 as W  # noqa: E402
+from ratchet import corpus_whir_coset8 as W  # noqa: E402
 from ratchet.common import Counterexample, RatchetError, sha256_hex  # noqa: E402
 from ratchet.keccak_ref import keccak256  # noqa: E402
 

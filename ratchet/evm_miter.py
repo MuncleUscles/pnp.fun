@@ -110,9 +110,9 @@ def _wave41_generators():
     # Each max_codesize-capped Wave 4.1 target keeps its generator and model in its own module
     # (they import helpers from evm_corpora, never the reverse, so any import order works).
     # Adding generators never changes a launch target's corpus bytes, hence never its reference_hash.
-    from . import corpus_keccak_perm, corpus_merkle_multiproof, corpus_poseidon2, corpus_whir_coset16
+    from . import corpus_keccak_perm, corpus_merkle_multiproof, corpus_poseidon2, corpus_whir_coset8
     merged = {}
-    for module in (corpus_poseidon2, corpus_whir_coset16, corpus_merkle_multiproof, corpus_keccak_perm):
+    for module in (corpus_poseidon2, corpus_whir_coset8, corpus_merkle_multiproof, corpus_keccak_perm):
         for name, generator in module.GENERATORS.items():
             require(name not in merged and name not in C.GENERATORS, 'Duplicate corpus generator ' + name)
             merged[name] = generator
