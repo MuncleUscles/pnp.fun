@@ -412,6 +412,75 @@ test('selectOpenClaim queues an ancestor-based non-colliding PR in FIFO order an
  assert.match(body,/same slug `one`/);
 });
 
+// Paged GitHub fake: serves `items` in per_page slices and records each page read.
+function pagedList(items,url){
+ const page=Number(new URL(url,'https://api.test').searchParams.get('page')||1);
+ const size=Number(new URL(url,'https://api.test').searchParams.get('per_page')||30);
+ return structuredClone(items.slice((page-1)*size,page*size));
+}
+function pagedSelectionWorld({prCount,commentsFor,drafts=[]}){
+ const {gh,B0,H2}=scenario();
+ const at=i=>new Date(Date.parse(CREATED)+i*1000).toISOString();
+ const prs=Array.from({length:prCount},(_,i)=>({id:i+1,number:i+1,state:'open',merged:false,draft:false,mergeable:true,user:{id:AUTHOR},
+  created_at:at(i),head:{sha:H2},base:{ref:'research',sha:B0,repo:{full_name:'Owner/problem'}}}));
+ for(const n of drafts)prs[n-1].draft=true;
+ const request=gh.request,reads=[],prReads=[];
+ gh.pr=async n=>{prReads.push(n);return structuredClone(prs.find(p=>p.number===n));};
+ gh.request=async(url,opts)=>{
+  if(url.startsWith('/pulls?state=open&base=research')){reads.push(url);return pagedList(prs,url);}
+  const m=url.match(/^\/issues\/(\d+)\/comments\?/);
+  if(m){reads.push(url);return pagedList(commentsFor(Number(m[1])),url);}
+  return request(url,opts);
+ };
+ return {gh,B0,H2,reads,prReads};
+}
+
+test('selectOpenClaim paginates open PRs: a claim on PR #105 (page 2) is reachable past 100 open PRs',async()=>{
+ const problem=problemFixture();
+ const {gh,B0,H2,reads}=pagedSelectionWorld({prCount:105,commentsFor:n=>n===105?[fresh.comment]:[]});
+ const fresh=await signed(problem,{id:9105,pr:105,head:H2,base:B0,slug:'two'});
+ const selected=await selectOpenClaim({github:gh,problem,eventName:'schedule',readEvidence:async()=>null});
+ assert.equal(selected?.commentId,9105);
+ assert.equal(selected.claim.pr,105);
+ assert.deepEqual(reads.filter(u=>u.startsWith('/pulls')),[
+  '/pulls?state=open&base=research&sort=created&direction=asc&per_page=100&page=1',
+  '/pulls?state=open&base=research&sort=created&direction=asc&per_page=100&page=2']);
+});
+
+test('selectOpenClaim stops open-PR pagination at MAX_OPEN_PR_PAGES (5 x 100)',async()=>{
+ const problem=problemFixture();
+ const {gh,reads}=pagedSelectionWorld({prCount:600,commentsFor:()=>[]});
+ assert.equal(await selectOpenClaim({github:gh,problem,eventName:'schedule',readEvidence:async()=>null}),null);
+ assert.equal(reads.filter(u=>u.startsWith('/pulls')).length,5);
+ assert.equal(reads.filter(u=>u.startsWith('/issues/')).length,500,'PRs beyond page 5 are not scanned');
+});
+
+test('selectOpenClaim paginates PR comments: a signed claim after 100 discussion comments (page 2) is found',async()=>{
+ const problem=problemFixture();
+ const chatter=Array.from({length:100},(_,i)=>({id:1000+i,user:{id:999},created_at:CREATED,updated_at:CREATED,
+  issue_url:'https://api.github.com/repos/Owner/problem/issues/1',body:'Open-Mathematics-Check'}));
+ const {gh,B0,H2,reads}=pagedSelectionWorld({prCount:1,commentsFor:()=>[...chatter,fresh.comment]});
+ const fresh=await signed(problem,{id:5000,pr:1,head:H2,base:B0,slug:'two'});
+ fresh.comment.created_at=fresh.comment.updated_at=new Date(Date.parse(CREATED)+60000).toISOString();
+ const selected=await selectOpenClaim({github:gh,problem,eventName:'schedule',readEvidence:async()=>null});
+ assert.equal(selected?.commentId,5000);
+ assert.deepEqual(reads.filter(u=>u.startsWith('/issues/')),['/issues/1/comments?per_page=100&page=1','/issues/1/comments?per_page=100&page=2']);
+});
+
+test('selectOpenClaim sweep reads the full PR only for a selectable signed claim (unsigned, draft, rejected skip github.pr)',async()=>{
+ const problem=problemFixture(),d=problem.deployment;
+ const chatter={id:900,user:{id:999},created_at:CREATED,updated_at:CREATED,
+  issue_url:'https://api.github.com/repos/Owner/problem/issues/1',body:'Open-Mathematics-Check'};
+ const claims={};
+ const {gh,B0,H2,prReads}=pagedSelectionWorld({prCount:4,drafts:[2],commentsFor:n=>n===1?[chatter]:[claims[n].comment]});
+ for(const n of [2,3,4])claims[n]=await signed(problem,{id:9000+n,pr:n,head:H2,base:B0,slug:'two'});
+ const rejectedId=`pr-3-${H2.slice(0,12)}-${digest(claims[3].claim).slice(0,12)}`;
+ const index={entries:[{id:rejectedId,repository:d.repository,chainId:d.chainId,contract:d.contract,status:'rejected',commentId:9003}]};
+ const selected=await selectOpenClaim({github:gh,problem,eventName:'schedule',readEvidence:async p=>p==='index.json'?index:null});
+ assert.equal(selected?.commentId,9004);
+ assert.deepEqual(prReads,[4],'only the PR with a selectable claim is read in full');
+});
+
 test('protocol.previousCommits: loadOpenProblem bounds, accepted pins and claim validation',t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ancestor-snapshot-problem-'));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
