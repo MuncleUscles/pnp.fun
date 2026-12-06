@@ -34,8 +34,9 @@
   },
   "pq-ratchets": {
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0xA1c823F8c7746b9297a177dbE616C914bc02D721",
-    "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+    "intake": "0xd86C7C05D8194fdDBa332fcC5F7890C4AE1ba2c8",
+    "policy": "50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70",
+    "priorPolicyHashes": ["7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880"],
     "origin": "https://pnp.fun"
   }
 }
