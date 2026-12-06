@@ -115,7 +115,7 @@
     "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
     "chainId": 61999,
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0xA1c823F8c7746b9297a177dbE616C914bc02D721",
+    "intake": "0xd86C7C05D8194fdDBa332fcC5F7890C4AE1ba2c8",
     "targets": [
       { "id": "ethfalcon-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "365,268 gas", "minStep": "3,650 gas" },
       { "id": "mldsa-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "231,892 gas", "minStep": "2,300 gas" },
