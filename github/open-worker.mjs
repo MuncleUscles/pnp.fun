@@ -705,6 +705,13 @@ export async function deferImpactCompletion({report,claim,native,save,github,pro
  return report;
 }
 
+// A ResearchV5 on-chain rejection is terminal: publish the failure check, then
+// complete so completedAt is set and the index entry stops needing resume.
+export async function finishOpenV5Rejection({record,report,check,complete}){
+ await check('open-mathematics/finalized','failure','GenLayer rejected contribution',record.verdict.reason,report.transactions[`finalize-r${record.round}`].hash);
+ return complete(false);
+}
+
 /** Exact index.json entry for one open report (shared by the worker and the impact drain). */
 export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`reports/${id}.json`}){
  const d=problem.deployment;
@@ -1065,7 +1072,8 @@ async function main(){
   }
   const finalized=report.transactions[`finalize-r${record.round}`];
   if(record.status==='rejected'){
-   await check('open-mathematics/finalized','failure','GenLayer rejected contribution',record.verdict.reason,finalized.hash);
+   await finishOpenV5Rejection({record,report,check,complete:completeContribution});
+   return;
   }else if(['approved','credited'].includes(record.status)){
    const adjudicated=report.transactions[`adjudicate-r${record.round}`];
    const registry=new Map([[id,{

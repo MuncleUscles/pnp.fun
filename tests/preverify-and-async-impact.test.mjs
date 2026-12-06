@@ -14,7 +14,7 @@ import {
 } from '../github/preverify-cache.mjs';
 import {
  reconcileOpenImpact,deferImpactCompletion,completeOpenContribution,drainElapsedCreditedImpacts,openIndexEntry,
- formatOpenTrackingComment,preverifiedOrRun,
+ formatOpenTrackingComment,preverifiedOrRun,finishOpenV5Rejection,
 } from '../github/open-worker.mjs';
 import {verify as preverifyVerify} from '../github/open-preverify.mjs';
 
@@ -346,6 +346,28 @@ test('deferWindow returns immediately while >15s of the impact window remains; d
  assert.equal(entries.at(-1).needsResume,false);
  assert.ok(report.completedAt);
  assert.doesNotMatch(formatOpenTrackingComment({report,problem,candidate:{claim,commentId:99}}),/reserve settles after/);
+});
+
+test('a ResearchV5 on-chain rejection completes the report so the index never re-selects it',async()=>{
+ const problem={policyHash:'h'.repeat(64),deployment:{protocolVersion:5,contract:address('9'),chainId:61999,repository:'Owner/problem',branch:'research'}};
+ const claim={pr:3,head:commit('3'),wallet:address('a'),submission_path:'research/submissions/c.json',protocol_commit:commit('1')};
+ const record={status:'rejected',round:1,credited_points:'0',verdict:{reason:'Not novel.'}};
+ const finalizeHash='0x'+'f'.repeat(64);
+ const report={id:ID,status:'rejected',record,transactions:{'finalize-r1':{hash:finalizeHash}},error:'stale',temporaryFailure:true,blockedConsensus:{}};
+ const entries=[],checks=[],pulls=[];
+ const save=async()=>{entries.push(openIndexEntry({report,problem,claim,id:ID,commentId:99}));};
+ const github={request:async url=>{pulls.push(url);return [];}};
+ const native=async method=>{assert.equal(method,'get_points');return '0';};
+ await finishOpenV5Rejection({record,report,check:async(...args)=>{checks.push(args);},
+  complete:deferredImpact=>completeOpenContribution({report,claim,native,save,github,problem,deferredImpact,readEvidence:async()=>null})});
+ assert.deepEqual(checks,[['open-mathematics/finalized','failure','GenLayer rejected contribution','Not novel.',finalizeHash]]);
+ assert.ok(report.completedAt);
+ assert.equal(report.error,undefined);
+ assert.equal(report.temporaryFailure,undefined);
+ assert.equal(report.blockedConsensus,undefined);
+ assert.equal(entries.at(-1).status,'rejected');
+ assert.equal(entries.at(-1).needsResume,false);
+ assert.equal(pulls.length,0,'no merge, so no sibling notification');
 });
 
 test('drainElapsedCreditedImpacts settles elapsed windows without sleeping and skips running ones',async()=>{
