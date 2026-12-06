@@ -61,6 +61,32 @@ export function goalBoardMarkup(data, {lookup, base = ''} = {}) {
 <p class="fine goal-note">Refuted means the opposite was proved. As listed in each track’s README on ${as}.</p></div>`;
 }
 
+// The settled problems at a glance: one row a track, one tick a problem. Hovering a tick says what
+// was shown; the sentences themselves are in goalBoardMarkup, on the research page.
+const tick = goal => `<svg class="wall-tick${goal.state === 'refuted' ? ' refuted' : ''}" viewBox="0 0 12 12"><title>${escape((goal.state === 'refuted' ? 'Refuted: ' : '') + goal.plain)}</title><path d="M2.2 6.6 4.9 9.3 9.8 3"/></svg>`;
+export function solvedWallMarkup(data, {base = ''} = {}) {
+  const rows = (Array.isArray(data?.tracks) ? data.tracks : []).map(track => ({track, settled: track.goals.filter(goal => goal.state !== 'open')}))
+    .filter(row => row.settled.length);
+  if (!rows.length) return '';
+  return `<ul class="solved-wall">${rows.map(({track, settled}) =>
+    `<li>${trackLink(track.id, base)}<span class="wall-ticks" aria-hidden="true">${settled.map(tick).join('')}</span><strong>${settled.length}<span class="visually-hidden"> solved</span></strong></li>`).join('')}</ul>`;
+}
+
+// Records that beat their reference, largest cut first: how many times less, then the two numbers
+// and two bars on one scale. A target still at its reference is left out.
+export function recordCutsMarkup(results, {limit = 4, names = {}} = {}) {
+  const rows = (Array.isArray(results) ? results : [])
+    .filter(r => Number.isSafeInteger(r?.reference) && Number.isSafeInteger(r?.best) && r.best > 0 && r.best < r.reference && typeof r.unit === 'string')
+    .sort((a, b) => b.reference / b.best - a.reference / a.best).slice(0, limit);
+  if (!rows.length) return '';
+  return `<ol class="record-cuts">${rows.map(r => {
+    const share = Math.max(1, r.best / r.reference * 100).toFixed(1);
+    return `<li><p class="cut-name">${escape(names[r.id] ?? r.id)}</p><p class="cut-times"><strong>${(r.reference / r.best).toFixed(1)}×</strong> less ${escape(r.unit)}</p>`
+      + `<div class="cut-bars" aria-hidden="true"><i></i><i class="now" style="width:${share}%"></i></div>`
+      + `<p class="cut-values">${count(r.reference)} → ${count(r.best)} ${escape(r.unit)}</p></li>`;
+  }).join('')}</ol>`;
+}
+
 // What is open now: the problems the site publishes in bounties.json, grouped there by challenge.
 export function openProblems(bounties) {
   return (Array.isArray(bounties?.challenges) ? bounties.challenges : []).map(challenge => ({

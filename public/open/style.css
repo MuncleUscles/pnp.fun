@@ -581,6 +581,8 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .initiative-hero > .initiative-numbers { grid-area: numbers; }
 .initiative-hero > img { grid-area: art; align-self: center; }
 .initiative-hero .actions { gap: .9rem 1.6rem; }
+/* The two hero buttons are one width, so they line up whether they sit side by side or stack. */
+.initiative-hero .actions .button { min-width: 11.5rem; justify-content: center; text-align: center; }
 @media (max-width: 900px) {
   /* The numbers stay under the button, beside the picture: put below the picture they sat a picture's height away from the button. */
   .initiative-hero, .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); grid-template-areas: "title title" ". art" "pitch art" "numbers art" ". art"; grid-template-rows: auto 1fr auto auto 1fr; }
@@ -801,6 +803,11 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .theme-ethpq .initiative-header nav { flex: 1; justify-content: center; gap: clamp(.7rem,1.55vw,1.6rem); font-size: .875rem; }
 .theme-ethpq .initiative-header .button, .theme-ethpq .masthead .button { white-space: nowrap; }
 .theme-ethpq .initiative-header nav a { text-decoration: none; padding: 8px 0; }
+/* Just above the width where the links drop to their own row, the five and the button need tighter gaps to share one. */
+@media (min-width: 901px) and (max-width: 1040px) {
+  .theme-ethpq .initiative-header, .theme-ethpq .masthead { gap: .85rem; }
+  .theme-ethpq .initiative-header nav, .theme-ethpq .masthead nav { gap: .6rem; font-size: .84rem; }
+}
 
 /* On phones the five ethpq links always show, as a row under the lockup, on the app and the static
    pages alike; the app's menu button is for pnp.fun's longer list. */
@@ -906,13 +913,73 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .problem-feedback:hover { color: var(--paper); text-decoration-color: currentColor; }
 .open-list .problem { align-items: start; }
 
-/* The researchers' way in, between the track strip and the record: a ruled editorial line. */
-.researcher-callout { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 2rem; margin: clamp(1.5rem,3.5vw,2.5rem) 0 0; padding: 1rem 0; border-block: 1px solid var(--rule); }
-.researcher-callout p { margin: 0; font: 400 clamp(1.05rem,1.8vw,1.3rem)/1.35 var(--serif); color: var(--cream); }
-.researcher-callout strong { font-weight: 600; color: var(--paper); }
-.researcher-callout p a { text-decoration-color: var(--rule); }
-.researcher-callout p a:hover { text-decoration-color: currentColor; }
-.researcher-callout .text-link { margin-top: 0; color: var(--light, var(--paper)); white-space: nowrap; }
+/* The home page: why, then what has been done, then the one problem to start on. */
+.initiative-why { margin-top: clamp(2.5rem,6vw,4.5rem); scroll-margin-top: 1.5rem; }
+.initiative-page .initiative-why > h2 { max-width: 21ch; margin: 0 0 1.1rem; text-wrap: balance; }
+.initiative-why > p { max-width: 44rem; margin: 0; color: var(--cream); font-size: clamp(1.05rem,1.5vw,1.2rem); line-height: 1.5; }
+.initiative-proof { margin-top: clamp(3.5rem,8vw,6.5rem); scroll-margin-top: 1.5rem; }
+.initiative-proof > h2 { margin-bottom: clamp(1.4rem,3vw,2.2rem); }
+.initiative-proof h3 { font: 500 clamp(1.3rem,2.2vw,1.7rem)/1.15 var(--serif); letter-spacing: -.015em; margin: 0 0 .35rem; }
+.initiative-proof .fine { margin: 0; color: var(--muted); }
+.initiative-proof .text-link { display: inline-block; margin-top: 1.2rem; }
+.proof-solved { margin-top: clamp(2.6rem,6vw,4.2rem); }
+.proof-solved > h3 { display: flex; align-items: center; gap: .85rem; margin-bottom: 1.1rem; }
+/* A record against its reference: how many times less, then both on one scale. */
+.record-cuts { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 2rem clamp(1.5rem,3.5vw,3rem); --record: var(--paper); }
+.theme-ethpq .record-cuts { --record: #c98a34; }
+.record-cuts p { margin: 0; }
+.cut-name { font: 600 .82rem/1.3 var(--sans); color: var(--muted); }
+.cut-times { margin-top: .35rem; font: 400 .95rem/1.2 var(--sans); color: var(--cream); white-space: nowrap; }
+.cut-times strong { display: block; font: 500 clamp(2.5rem,4.6vw,3.9rem)/1 var(--serif); letter-spacing: -.035em; color: var(--paper); font-variant-numeric: lining-nums; }
+.cut-bars { display: grid; gap: 3px; margin-top: .95rem; }
+.cut-bars i { display: block; height: 4px; background: color-mix(in srgb, var(--paper) 38%, transparent); }
+.cut-bars i.now { background: var(--record); min-width: 3px; }
+.cut-values { margin-top: .55rem; font: 400 .82rem/1.35 var(--sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Every solved problem as a tick, a row a track. */
+.solved-wall { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.solved-wall > li { display: grid; grid-template-columns: minmax(0,15rem) minmax(0,1fr) auto; align-items: center; gap: .5rem 1.5rem; padding: .8rem 0; border-bottom: 1px solid var(--rule); }
+.solved-wall a { font: 500 1.05rem/1.25 var(--serif); color: var(--paper); text-decoration: none; }
+.solved-wall a:hover { text-decoration: underline; text-underline-offset: .18em; }
+.wall-ticks { display: flex; flex-wrap: wrap; gap: .3rem .42rem; }
+.wall-tick { width: 1.05rem; height: 1.05rem; fill: none; stroke: var(--paper); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.wall-tick.refuted { stroke: var(--light, var(--muted)); }
+.solved-wall strong { font: 500 1.35rem/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; color: var(--paper); min-width: 2ch; text-align: right; }
+.initiative-proof + .initiative-progress { margin-top: clamp(3rem,7vw,5.5rem); }
+.initiative-next { margin-top: clamp(3.5rem,8vw,6.5rem); padding-top: clamp(1.6rem,3.5vw,2.6rem); border-top: 1px solid var(--rule); }
+.next-label { margin: 0 0 .7rem; font: 600 .9rem/1.3 var(--sans); color: var(--light, var(--muted)); }
+.initiative-page .initiative-next > h2 { max-width: 20ch; margin: 0 0 1rem; text-wrap: balance; }
+.next-line { max-width: 42rem; margin: 0; color: var(--cream); font-size: clamp(1.05rem,1.5vw,1.2rem); line-height: 1.5; }
+.next-links { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1.5rem 0 0; }
+.next-links .text-link { margin-top: 0; }
+.initiative-next + .initiative-agent { margin-top: clamp(3rem,7vw,5.5rem); }
+/* The research page carries the record in full under the brief. */
+.research-record { max-width: 68rem; }
+.research-record > section { margin-top: clamp(3rem,7vw,5rem); padding-top: clamp(1.5rem,3vw,2.2rem); border-top: 1px solid var(--rule); scroll-margin-top: 1.5rem; }
+/* With room, the statement sits beside what explains it. */
+@media (min-width: 900px) {
+  .initiative-why, .initiative-next { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: clamp(2rem,5vw,5rem); }
+  .initiative-why { align-items: end; }
+  .initiative-page .initiative-why > h2 { margin-bottom: 0; }
+  .initiative-why > p { padding-bottom: .35rem; }
+  .initiative-why > .track-strip, .initiative-next > .next-label { grid-column: 1 / -1; }
+  .initiative-next { grid-template-rows: auto auto 1fr; }
+  .initiative-page .initiative-next > h2 { grid-column: 1; grid-row: 2 / span 2; margin-bottom: 0; }
+  .next-line, .next-links { grid-column: 2; }
+  .next-line { padding-top: .45rem; }
+}
+@media (max-width: 1000px) {
+  .record-cuts { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  .solved-wall > li { grid-template-columns: minmax(0,1fr) auto; }
+  .solved-wall > li > a { grid-column: 1; }
+  .solved-wall > li > strong { grid-column: 2; grid-row: 1; }
+  .wall-ticks { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  .cut-times strong { font-size: 2.2rem; }
+  .record-cuts { column-gap: 1.1rem; }
+}
 
 /* ethpq.org/research/: the technical brief. Plain editorial sections, ruled apart, tables kept quiet. */
 .research-brief { max-width: 68rem; }

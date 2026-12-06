@@ -122,7 +122,7 @@ const directory = (bounties, base) => {
 <p class="section-intro">Every open problem and live ratchet, with what it would change and who it helps. Problems are listed in suggested order of impact for Ethereum (#1 first); uncrowded steps are best for new provers. Each row opens the review form with its ID filled in.</p>
 ${spotlight(bounties, base)}<h3 class="research-subhead">Open problems (${problems.length})</h3><ol class="directory-list">${problems.map(row => directoryRow(row, base)).join('')}</ol>
 <h3 class="research-subhead">Live ratchets (${ratchets.length})</h3>${capped.length ? `<p class="fine">${capped.join(' and ')} also cap runtime code at max_codesize ≤ 2,048 B, so a result must fit a deployable contract.</p>` : ''}<ol class="directory-list">${ratchets.map(row => directoryRow(row, base)).join('')}</ol>
-<p><a class="text-link" href="/ethereum-pq/#record">The problems on the home page</a> · <a class="text-link" href="/open/blueprints/">Blueprint steps</a></p></section>`;
+<p><a class="text-link" href="#record">The problems, with their step drawings</a> · <a class="text-link" href="/open/blueprints/">Blueprint steps</a></p></section>`;
 };
 
 export function researchBriefMarkup(bounties, {base = '/'} = {}) {
