@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import {isAddress} from 'viem';
+import {abi} from 'genlayer-js';
 import {parseProblemJSON,readProblemFile,sha256,stableJSON} from './open-research.mjs';
 import {validateNativeDeploymentReceipt} from './deployment-receipt.mjs';
 import {digest} from './security.mjs';
@@ -38,7 +39,26 @@ export function walletIntake(problem,client=clientFor()){
   return exists;
  },async canRetry(candidate,hash,round){
   await (ready??=verify());
-  const receipt=await client.getTransaction({hash});
-  return confirmedUndetermined(receipt,{hash,address:config.ledger,sender:problem.deployment.executor,args:[candidate.id,round]});
+  return retryableReview(client,problem,config.ledger,candidate,hash,round);
  }};
+}
+
+const calldataArgs=receipt=>{
+ const decoded=abi.calldata.decode(Uint8Array.from(receipt?.data?.calldata?.raw||[]));
+ return decoded instanceof Map?decoded.get('args'):decoded?.args;
+};
+
+// ResearchV5 adjudicate(cid, round) has two arguments. ResearchV6 adjudicate(cid, round, evidence_json)
+// carries the full evidence witness as a third argument, so the retry check must recover it from the
+// receipt calldata and bind it to the ledger's finalized evidence digest before confirming the call.
+export async function retryableReview(client,problem,ledger,candidate,hash,round){
+ const receipt=await client.getTransaction({hash});
+ const expected={hash,address:ledger,sender:problem.deployment.executor};
+ if(problem.deployment?.protocolVersion!==6)return confirmedUndetermined(receipt,{...expected,args:[candidate.id,round]});
+ let evidenceJson;
+ try{evidenceJson=calldataArgs(receipt)?.[2];}catch{return false;}
+ if(typeof evidenceJson!=='string')return false;
+ const record=await read(client,ledger,'get',[candidate.id]);
+ if(!record||typeof record!=='object'||sha256(evidenceJson)!==record.evidence_digest)return false;
+ return confirmedUndetermined(receipt,{...expected,args:[candidate.id,round,evidenceJson]});
 }

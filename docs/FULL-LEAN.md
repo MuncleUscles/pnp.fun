@@ -119,6 +119,19 @@ Character bounds count JavaScript string length; the minimum applies to the trim
 | Rendered `formal_statement` (kernel semantic audit) | 32,768 bytes |
 | Research note (`research/notes/<slug>.md`) | 12,000 bytes |
 
+#### Policy v8 `ratchet` limits (alongside the `formal` limits above)
+
+| Field / file | Bound |
+| --- | --- |
+| `kind` | `algorithm`, `construction` or `infrastructure` |
+| `evidence.ratchet` | enrolled ratchet id, 1..64 chars `[a-z][a-z0-9_-]*` |
+| `evidence.artifact_path` | `research/artifacts/<slug>.json` |
+| Raw ratchet artifact (netlist or EVM bytecode JSON; data only, never on chain) | 3..50,331,648 bytes (48 MiB) |
+| `ratchet-summary-v1` on-chain `proof` (bound to `sha256(raw artifact)`) | 3..32,768 bytes |
+| Native evidence JSON (`register` calldata witness) | 65,536 bytes |
+
+`pnp preflight PR_NUMBER --wait` works on `ratchet` PRs on Policy v8 tracks: the preflight pulls the sha256-pinned ratchet checker image (`RATCHET_V1_IMAGE`, published by `.github/workflows/publish-ratchet-v1.yml`, or builds `github/RatchetV1.Dockerfile` via `github/build-ratchet-v1.sh`), runs the exact head artifact with zero wallet signature or Studio gas, and reports the metric against the live frontier. It shares the `8/h` completed check-run quota with formal preflights; the ratchet checker's hard cap is 26 minutes.
+
 ### Reading worker reports and points
 
 In `evidence/reports/*.json`, `points` and `walletTotalPoints` are the contributor wallet's cumulative track balance read when the contribution completed, not this PR's award. `prCreditedPoints` (equal to `record.credited_points`, following `record.verdict.award`) is that PR's own credited award, and `prAwardBudget` is its award budget. In `evidence/index.json`, each entry's `points` is the per-PR credited award; `walletTotalPoints` (when present) is the wallet balance at completion.

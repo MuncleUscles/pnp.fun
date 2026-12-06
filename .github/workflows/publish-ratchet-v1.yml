@@ -1,0 +1,58 @@
+name: Publish Ratchet v1 Checker Image
+on:
+  push:
+    branches: [main]
+    paths:
+      - github/RatchetV1.Dockerfile
+      - .github/workflows/publish-ratchet-v1.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: publish-ratchet-v1
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Build and push pinned ratchet checker image (z3, PySAT, Foundry)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+      - name: Build and push Policy v8 ratchet checker image
+        id: build_push
+        env:
+          IMAGE_REPO: ghcr.io/muncleuscles/open-math-ratchet-v1
+          SHA_TAG: ratchet-v1-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform=linux/amd64 \
+            -f github/RatchetV1.Dockerfile \
+            -t "${IMAGE_REPO}:latest" \
+            -t "${IMAGE_REPO}:${SHA_TAG}" \
+            github
+          docker push "${IMAGE_REPO}:${SHA_TAG}"
+          docker push "${IMAGE_REPO}:latest"
+          repo_digest=$(docker image inspect "${IMAGE_REPO}:${SHA_TAG}" --format '{{index .RepoDigests 0}}')
+          if [[ ! "${repo_digest}" =~ ^ghcr\.io/muncleuscles/open-math-ratchet-v1@sha256:[a-f0-9]{64}$ ]]; then
+            echo "Unexpected RepoDigests value: ${repo_digest}" >&2
+            exit 1
+          fi
+          printf 'image_digest=%s\n' "${repo_digest}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Published Ratchet v1 Checker Image"
+            echo ""
+            echo "- **Immutable Digest:** \`${repo_digest}\`"
+            echo "- **SHA Tag:** \`${IMAGE_REPO}:${SHA_TAG}\`"
+            echo "- **Latest Tag:** \`${IMAGE_REPO}:latest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io

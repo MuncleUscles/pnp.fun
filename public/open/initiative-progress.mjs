@@ -2,7 +2,7 @@ import {initiativeIds, isSeason0Calibration} from './initiative-activity.mjs';
 import {validProfileLabel,validGitHubLogin} from './profile-labels.mjs';
 
 // The short track names the initiative page uses everywhere.
-const names = {'post-quantum-signatures':'Post-Quantum Signatures','keccak-proving':'Keccak Optimization','verified-ethereum':'Protocol Soundness','pq-evm-blueprints':'On-Chain Blueprints'};
+const names = {'post-quantum-signatures':'Post-Quantum Signatures','keccak-proving':'Keccak Optimization','verified-ethereum':'Protocol Soundness','pq-evm-blueprints':'On-Chain Blueprints','pq-ratchets':'EVM & Circuit Ratchets'};
 // Editorial summaries are tied to the exact reviewed submission revision.
 const signatures = {
   'pr-90-48c81a2c974e-6346fceb4626': ['Hash-chain encodings for up to 1,000 uses', 'A Lean-checked construction covers every 256-bit digest. Its 1,000-use example takes 324,252,013 chains in the track’s reuse model.'],

@@ -10,11 +10,19 @@ if(fs.existsSync(accountsFile)){
  if(accounts?.implementationCommit!==protocolCommit)throw Error('GitHub account implementation pin must equal the workflow protocol commit');
 }
 const policy=JSON.parse(fs.readFileSync(path.join(directory,descriptor.policy.path),'utf8'));
-const v7=policy.version===7;
+// Policy v8 reuses the reviewed v7 Lean image and pins.
+const v7=policy.version===7||policy.version===8;
 const buildScript=v7?'github/build-full-lean-v7.sh':policy.version===6?'github/build-full-lean.sh':'github/build-verifier.sh';
 const v7ImageRef=v7&&typeof policy.image==='string'?policy.image:null;
 if(v7ImageRef!==null&&!/^([A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/.test(v7ImageRef))throw Error('Policy v7 image must be a sha256-pinned reference');
 const buildEnv=v7?`\n        env:\n          FULL_LEAN_V7_IMAGE: ${v7ImageRef??'${{ vars.FULL_LEAN_V7_IMAGE || \'\' }}'}`:'';
+// Policy v8 only: ratchet PRs build/pull the pinned ratchet checker image instead of Lean.
+const v8=policy.version===8;
+const ratchetEnv=`\n        env:\n          RATCHET_V1_IMAGE: \${{ vars.RATCHET_V1_IMAGE || '' }}`;
+const ratchetBuild=v8?`      - name: Build pinned isolated ratchet checker
+        if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_ratchet != 'false'
+        run: bash github/build-ratchet-v1.sh${ratchetEnv}
+`:'';
 const researchPermissions=v7?`permissions:\n  contents: write\n  pull-requests: write\n  checks: write\n  packages: read`:`permissions:\n  contents: write\n  pull-requests: write\n  checks: write`;
 const checkouts=`      - name: Read this exact reviewed problem configuration
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -77,7 +85,7 @@ ${checkouts}      - name: Select a valid signed claim
       - name: Build pinned isolated Lean
         if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_lean != 'false'
         run: bash ${buildScript}${buildEnv}
-      - name: Verify and implement GenLayer's final decision
+${ratchetBuild}      - name: Verify and implement GenLayer's final decision
         if: steps.claim.outputs.comment_id != ''
         run: node github/open-worker.mjs
         env:
@@ -150,5 +158,60 @@ ${checkouts}      - name: Process exact federation evidence and native decision
           GITHUB_TOKEN: \${{ github.token }}
           EXECUTOR_SIGNING_KEY: \${{ secrets.EXECUTOR_SIGNING_KEY }}
 `;
-fs.mkdirSync(path.join(directory,'.github/workflows'),{recursive:true});for(const [name,value]of Object.entries({'research.yml':research,'federation.yml':federation}))fs.writeFileSync(path.join(directory,'.github/workflows',name),value);
-console.log(JSON.stringify({protocolCommit,files:['research.yml','federation.yml']}));
+// Policy v8 also renders the zero-gas preflight from the same protocol pin: formal PRs
+// use the Lean image (needs_lean), ratchet PRs the ratchet image (needs_ratchet).
+const preflight=`name: Open research preflight
+run-name: \${{ github.event.issue.title && format('Preflight · {0}', github.event.issue.title) || 'Open research preflight' }}
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open research PR number to preflight
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  packages: read
+jobs:
+  preflight:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'created' && github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check')))
+    concurrency:
+      group: preflight-pr-\${{ github.event.issue.number || inputs.pr_number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: protocol
+    env:
+      OPEN_MATH_PROBLEM_DIR: \${{ github.workspace }}/problem
+      OPEN_MATH_VERIFIER_DIR: \${{ github.workspace }}/protocol
+    steps:
+${checkouts}      - name: Validate PR, rate limit, and artifact inputs before starting Docker
+        id: prepare
+        run: node github/open-preflight.mjs --prepare
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+          PR_NUMBER: \${{ inputs.pr_number || '' }}
+      - name: Build or pull pinned isolated Lean image
+        if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_lean == 'true'
+        run: bash ${buildScript}${buildEnv}
+      - name: Build or pull pinned isolated ratchet checker image
+        if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_ratchet == 'true'
+        run: bash github/build-ratchet-v1.sh${ratchetEnv}
+      - name: Run isolated Lean or ratchet preflight
+        if: steps.prepare.outputs.ready == 'true' && (steps.prepare.outputs.needs_lean == 'true' || steps.prepare.outputs.needs_ratchet == 'true')
+        run: node github/open-preflight.mjs --verify
+        env:
+          GITHUB_TOKEN: \${{ github.token }}
+`;
+const outputs={'research.yml':research,'federation.yml':federation,...(v8?{'preflight.yml':preflight}:{})};
+fs.mkdirSync(path.join(directory,'.github/workflows'),{recursive:true});for(const [name,value]of Object.entries(outputs))fs.writeFileSync(path.join(directory,'.github/workflows',name),value);
+console.log(JSON.stringify({protocolCommit,files:Object.keys(outputs)}));

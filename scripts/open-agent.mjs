@@ -18,6 +18,7 @@ import {sendResearchRequest} from './research-request.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import {readOpenClaimComment} from '../github/open-select.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
+import {MAX_RATCHET_ARTIFACT,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetWithinBound,validateRatchetArtifact} from '../src/ratchet.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export function claimFor(problem,{pr,head,base,recordPath,recordBytes,wallet,now=Date.now()}){
  const d=problem.deployment,claim={version:4,domain:d.origin,chainId:d.chainId,problem:d.problem,repository:d.repository,pr,head,base,branch:d.branch,contract:d.contract,policy:problem.policyHash,submission_path:recordPath,submission_hash:sha256(recordBytes),wallet,nonce:randomBytes(16).toString('hex'),expires:now+540000,protocol_commit:problem.descriptor.protocol.commit};
@@ -28,6 +29,7 @@ export function submissionTemplate(slug,wallet,{kind='formal',problem='p-vs-np'}
  return {schema_version:3,problem,kind:kind==='formal'?'lemma':'research-note',title:'REPLACE: Describe your contribution',claim:'REPLACE: State exactly what your artifact establishes and why it matters.',novelty:'REPLACE: Explain the incremental work compared with accepted contributions and known literature.',prior_art:[],research_direction:'REPLACE: Choose and explain your own research direction',provenance:{mode:'discovery',sources:[],discovery_basis:'REPLACE: Document your actual prior-art search and its limits; use formalization or integration for known results.'},evidence:{kind,artifact_path:`research/${kind==='formal'?'artifacts':'notes'}/${slug}.${kind==='formal'?'json':'md'}`,reproduce:`Run the trusted open-agent check research/submissions/${slug}.json${kind==='formal'?' --lean':''}.`},dependencies:[],attribution:{wallet,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},limitations:'REPLACE: Identify what is unproved, untested or outside this contribution. State how the result relates to the full research problem.'};
 }
 export function formalBundleTemplate({policyVersion=6}={}){
+ if(policyVersion===8)policyVersion=7;
  if(policyVersion===5)return {version:1,definitions:[],statement:'REPLACE: Your precise Lean proposition',proof:'by\n  REPLACE',dependencies:[]};
  if(policyVersion===7)return {version:2,imports:['EthLib.Cryptography.Xmss.Constants','Mathlib.Tactic.NormNum'],source:'namespace Contribution\n\n-- Format example over EthLib constants, not a new research result.\ntheorem result : EthLib.Cryptography.Xmss.Constants.LOG_LIFETIME = 32 := by\n  decide\n\nend Contribution\n',theorem:'Contribution.result',dependencies:[]};
  if(policyVersion!==6)throw Error('Unsupported formal policy version');
@@ -45,6 +47,73 @@ export function localCheckResult(result,{lean=false,bundle=null,policyVersion=6}
  if(!result||typeof result!=='object'||Array.isArray(result)||Object.entries(expected).some(([key,value])=>result[key]!==value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
  const diagnostics=bundle?.version===2?estimateBundleRisks(bundle,{policyVersion}):null;
  return {...result,local_check:true,...(diagnostics?{diagnostics}:{}),assessment:lean?'Isolated proof check of these local files. The worker must independently check the exact signed PR; this is not a merit decision or an award.':'Format and dependency-manifest check only. Lean has not parsed, typechecked or proved this source. Run check with --lean for isolated proof verification, or open a PR and run "pnp preflight PR_NUMBER --wait" (Open-Mathematics-Check) to run the hosted 6-checker checker before signing a claim.'};
+}
+export function artifactLimit(kind){return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='formal'?32768:12000;}
+export function enrolledRatchet(policy,id){
+ const ratchets=policyRatchets(policy),config=ratchets.find(r=>r.id===id);
+ if(!config)throw Error(`Ratchet ${JSON.stringify(id)} is not enrolled in this track policy; enrolled: ${ratchets.map(r=>r.id).join(', ')||'none'}`);
+ return config;
+}
+// A ratchet record plus a starting artifact. EVM targets start from the pinned reference
+// bytecode: equivalent by construction, so a local check scores exactly the baseline.
+export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=null}={}){
+ if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)||!isAddress(wallet)||/^0x0{40}$/i.test(wallet))throw Error('Use a slug and a public wallet');
+ const record=`research/submissions/${slug}.json`,artifactPath=`research/artifacts/${slug}.json`,evm=config.checker==='evm-equivalence-v1';
+ const submission={schema_version:3,problem,kind:'algorithm',title:'REPLACE: Name your optimization of '+config.id,
+  claim:`REPLACE: State the ${config.metric} your artifact reaches on ${config.id} (pinned ${config.checker} checker), and the technique that removes it.`,
+  novelty:'REPLACE: Explain the incremental technique compared with the reference, the live best and earlier credited rungs.',prior_art:[],
+  research_direction:'REPLACE: Name the optimization direction',
+  provenance:{mode:'discovery',sources:[],discovery_basis:'REPLACE: Document your prior-art search (credited rungs, open PRs, published implementations) and its limits.'},
+  evidence:{kind:'ratchet',artifact_path:artifactPath,reproduce:`pnp check ${record} runs the static checks and, with python3 + z3${evm?' + anvil':' + python-sat'}, the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`,ratchet:config.id},
+  dependencies:[],attribution:{wallet,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},
+  limitations:'REPLACE: Identify what the equivalence theorem does not cover (for example revert payloads or failure-path gas) and how this rung relates to the hard bound.'};
+ const artifact=evm?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:'REPLACE: Paste the Yul, Huff or Solidity source that compiles to bytecode, with the exact compiler command.'}
+  :{format:config.checker,stages:[]};
+ return {record,artifactPath,submission,artifact};
+}
+// Local-dev checker needs: z3 for both backends, python-sat (CaDiCaL) for keccak24, anvil (revm) for EVM.
+export function detectRatchetTools(checker,{python=process.env.RATCHET_PYTHON||'python3',anvil=process.env.RATCHET_ANVIL||'anvil',spawn=spawnSync}={}){
+ const modules=checker==='keccak24-circuit-v1'?['z3','pysat']:['z3'],missing=[];
+ const py=spawn(python,['-c',`import ${modules.join(',')}`],{encoding:'utf8',timeout:20000});
+ if(py.error||py.status!==0)missing.push(`${python} with ${modules.map(m=>m==='pysat'?'python-sat':'z3-solver').join(' + ')}`);
+ if(checker==='evm-equivalence-v1'){const a=spawn(anvil,['--version'],{encoding:'utf8',timeout:20000});if(a.error||a.status!==0)missing.push('anvil (Foundry v1.7.1)');}
+ return {python,available:missing.length===0,missing};
+}
+export function checkRatchetArtifact({policy,submission,artifactBytes}){
+ const text=validateOpenArtifactBytes(artifactBytes,'ratchet',{policyVersion:policy.version}),config=enrolledRatchet(policy,submission.evidence.ratchet);
+ const shape=validateRatchetArtifact(JSON.parse(text),config);
+ return {config,shape,artifact:{path:submission.evidence.artifact_path,bytes:artifactBytes.length,sha256:sha256(artifactBytes)}};
+}
+// Static checks always; the in-process `--local-dev` checker only when its tools exist. Never production evidence.
+export function localRatchetCheck({policy,submission,artifactBytes,verifierRoot,best=null,spawn=spawnSync,detect=detectRatchetTools}){
+ const {config,shape,artifact}=checkRatchetArtifact({policy,submission,artifactBytes});
+ const live=best===null?config.baseline_value:Number(best),frontier={metric:config.metric,direction:config.direction,best:live,min_step_delta:config.min_step_delta,hard_bound:config.hard_bound,
+  required:config.direction==='minimize'?live-config.min_step_delta:live+config.min_step_delta};
+ const base={record:'valid',evidence:'ratchet',ratchet:config.id,checker:config.checker,artifact,shape,frontier,production_verified:false};
+ const preflight=`Open the PR against research and run "pnp preflight PR_NUMBER --wait" for the pinned isolated ${config.checker} checker (zero wallet signature or Studio gas) before signing.`;
+ const tools=detect(config.checker);
+ if(!tools.available)return {...base,localChecker:'skipped',missing:tools.missing,next:`Static ratchet checks passed. Local equivalence and metric checks need ${tools.missing.join(' and ')} (set RATCHET_PYTHON / RATCHET_ANVIL to override paths). ${preflight}`};
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-ratchet-'));
+ try{
+  const file=path.join(temp,'candidate.json'),cfg=path.join(temp,'ratchet-config.json');
+  fs.writeFileSync(file,artifactBytes,{mode:0o600,flag:'wx'});fs.writeFileSync(cfg,JSON.stringify(config),{mode:0o600,flag:'wx'});
+  const run=spawn(tools.python,['-B',path.join(verifierRoot,'scripts/verify_ratchet.py'),'--checker',config.checker,'--artifact',file,'--ratchet-config',cfg,'--local-dev'],
+   {cwd:verifierRoot,encoding:'utf8',timeout:1560000,maxBuffer:512*1024,env:{PATH:process.env.PATH,...(process.env.RATCHET_ANVIL?{RATCHET_ANVIL:process.env.RATCHET_ANVIL}:{})}});
+  let result;try{result=JSON.parse(run.stdout);}catch{}
+  if(run.error||run.status!==0||result?.result!=='pass')throw Error('Local ratchet checker rejected the artifact: '+String(result?.error??run.error?.message??run.stderr??'no output').slice(0,2400));
+  if(result.production_verified!==false||result.mode!=='local-dev'||result.ratchet?.id!==config.id||result.ratchet.reference_hash!==config.reference_hash||!Number.isSafeInteger(result.ratchet.metric_value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
+  const value=result.ratchet.metric_value,beats=ratchetBeats(config,value,live),bounded=ratchetWithinBound(config,value);
+  return {...base,localChecker:'passed',verification:result.verification,metric_value:value,beats_frontier:beats&&bounded,artifact_hash:result.artifact_hash,report:result.report??{},tools:result.tools??{},
+   assessment:'Local-dev diagnostic outside the pinned isolated image: equivalence held and the metric was measured on these local files. It is not production evidence; the worker re-runs the pinned checker on the exact signed PR.',
+   next:!bounded?`${config.metric} ${value} is outside the hard bound ${config.hard_bound}; the contract rejects it.`:beats?`${config.metric} ${value} beats the frontier ${live} by at least ${config.min_step_delta}. ${preflight}`:`${config.metric} ${value} does not beat the frontier ${live} by ${config.min_step_delta} (needs ${frontier.direction==='minimize'?'<=':'>='} ${frontier.required}). Keep optimizing before opening a PR.`};
+ }finally{fs.rmSync(temp,{recursive:true,force:true});}
+}
+export function referenceBytecode(verifierRoot,id){
+ try{
+  const folder=path.join(verifierRoot,'ratchet/targets',id),target=JSON.parse(fs.readFileSync(path.join(folder,'target.json'),'utf8'));
+  const hex=fs.readFileSync(path.join(folder,path.basename(target.reference?.file??'reference.hex')),'utf8').trim().toLowerCase();
+  return /^(?:0x)?(?:[0-9a-f]{2})+$/.test(hex)?(hex.startsWith('0x')?hex:'0x'+hex):null;
+ }catch{return null;}
 }
 export function classifyOpenWorkerStatus(report){
  const status=report?.status,error=String(report?.error??report?.registrationRejection?.reason??'');
@@ -97,9 +166,10 @@ export async function prepareOpenContribution({problem,github,number,recordPath,
   const bytes=Buffer.from(b.content,'base64'),actual=createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
   if(bytes.length!==b.size||actual!==sha)throw Error('Immutable blob hash mismatch');return bytes;
  };
- const [recordBytes,artifactBytes]=await Promise.all([blob(files.submissionSha,16000),blob(files.artifactSha,files.artifactPath.endsWith('.md')?12000:32768)]);
- const submission=decodeOpenSubmission(recordBytes,{wallet,problem});
+ // The record decides the artifact limit: ratchet artifacts (Policy v8) may be up to 48 MiB.
+ const recordBytes=await blob(files.submissionSha,16000),submission=decodeOpenSubmission(recordBytes,{wallet,problem});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Record differs from exact changed artifact');
+ const artifactBytes=await blob(files.artifactSha,artifactLimit(submission.evidence.kind));
  validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
  return {pr,recordBytes,artifactBytes,submission};
 }
@@ -173,8 +243,37 @@ export async function readOpenContributionStatus({index,number,problem,native,re
  if(Number(record.evidence.pr)!==number||record.evidence.contract.toLowerCase()!==entry.contract.toLowerCase())throw Error('Indexed outcome differs from native contribution identity');
  return {archived:entry,native:record,contract:d.contract,sourceContract:record.evidence.contract,inheritance,next:'Native state is authoritative. Archived evidence may lag an active worker. needsResume means unfinished work, not a request to restart a running Actions job; check the linked run first. Historical evidence keeps its original contract; failed consensus is preserved, not rerolled.'};
 }
+// ResearchV6: one list_contribution_summaries(offset, limit) RPC returns each compact record
+// with its prior card and inheritance; no per-record get or get_inheritance reads.
+async function listOpenContributionSummaries({native,problem,offset,limit}){
+ const d=problem.deployment,page=await native('list_contribution_summaries',[offset,limit]);
+ const integer=x=>Number.isSafeInteger(x)&&x>=0?x:typeof x==='string'&&/^(0|[1-9][0-9]*)$/.test(x)&&Number.isSafeInteger(Number(x))?Number(x):null;
+ const total=integer(page?.total),next=page?.next_offset===null?null:integer(page?.next_offset);
+ const end=total===null?null:Math.min(total,offset+limit),ids=Array.isArray(page?.items)?page.items.map(item=>item?.id):[];
+ if(total===null||integer(page?.offset)!==offset||integer(page?.limit)!==limit||(page?.next_offset!==null&&next===null)||!Array.isArray(page?.items)||
+  page.items.length!==Math.max(0,end-offset)||new Set(ids).size!==ids.length||
+  page.items.some(item=>!item||typeof item!=='object'||Object.keys(item).length!==3||typeof item.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(item.id)||
+   !item.record||typeof item.record!=='object'||item.record.evidence?.id!==item.id||!item.inheritance||typeof item.inheritance!=='object')||
+  next!==(end<total?end:null))throw Error('Malformed bounded native contribution summary page');
+ const items=[];
+ for(const {id,record:r,inheritance:native_inheritance} of page.items){
+  const e=r.evidence,card=r.prior_card;
+  const inheritance=await readOpenRecordInheritance(r,id,problem,async()=>native_inheritance);
+  items.push({id,status:r.status,title:null,
+   scope:{claim:card?.claim??null,formal_statement:card?.formal_statement??null,evidence_kind:e.evidence_kind,verification:e.verification,kind:e.kind??null,
+    ...(e.ratchet?{ratchet:e.ratchet}:{}),statement_hash:e.statement_hash},
+   bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,
+   points:{author_credited:r.credited_points,award_budget:r.award_budget??null,reserve:r.impact_reserve??'0',reserve_settled:r.reserve_settled===true},
+   eligible_dependency:r.status==='credited'&&e.evidence_kind==='formal'&&e.verification==='verified',...(inheritance.inherited?{inheritance}:{})});
+ }
+ return {problem:d.problem,repository:d.repository,chainId:d.chainId,contract:d.contract,protocolCommit:problem.descriptor.protocol.commit,offset,limit,total,next_offset:next,items,
+  next:next===null?null:`pnp list ${next} ${limit}`,reads:1,
+  reuse:'Use pnp show ID for the full native record. ResearchV6 stores compact headers: claim and formal_statement are 600-character excerpts from credited prior cards. Only credited formal results can be imported.'};
+}
+
 export async function listOpenContributions({native,problem,offset=0,limit=10}){
  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('Usage: list [OFFSET >= 0] [LIMIT 1..50]; defaults: 0 10');
+ if(problem.deployment?.protocolVersion===6)return listOpenContributionSummaries({native,problem,offset,limit});
  const d=problem.deployment,page=await native('list_contributions',[offset,limit]),integer=x=>Number.isSafeInteger(x)&&x>=0?x:typeof x==='string'&&/^(0|[1-9][0-9]*)$/.test(x)&&Number.isSafeInteger(Number(x))?Number(x):null;
  const total=integer(page?.total),next=page?.next_offset===null?null:integer(page?.next_offset);
  const end=total===null?null:Math.min(total,offset+limit);
@@ -250,7 +349,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -270,7 +369,7 @@ export async function run(argv=process.argv.slice(2)){
   if(command==='submit'||command==='retry')return await sendResearchRequest(args,{problem,signerRoots});
   const gh=new GitHub({repository:d.repository,token:resolveContributorGitHubToken()}),native=createOpenNativeReader(problem);
   function decode(bytes,wallet){const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));return decodeOpenSubmission(bytes,{wallet:wallet||parsed.attribution?.wallet,problem});}
-  if(command==='inspect')out({admission:'open',objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:['formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles','research-note: reviewed arguments; no formal-proof badge'],rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
+  if(command==='inspect')out({admission:'open',objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
   else if(command==='list'){
    if(rest.length>2)throw Error('Usage: list [OFFSET] [LIMIT]');
    const numeric=rest.map(x=>/^(0|[1-9][0-9]*)$/.test(x)?Number(x):NaN);
@@ -281,11 +380,26 @@ export async function run(argv=process.argv.slice(2)){
    fs.writeFileSync(workFile(record),JSON.stringify(s,null,2)+'\n',{flag:'wx'});
    fs.writeFileSync(workFile(s.evidence.artifact_path),kind==='formal'?JSON.stringify(formalBundleTemplate({policyVersion:problem.policy.version}),null,2)+'\n':'# Research note\n\nREPLACE: Provide a substantive, supported argument. Distinguish conjectures from established results.\n',{flag:'wx'});
    out({record,artifact:s.evidence.artifact_path,...(kind==='formal'&&(problem.policy.version===6||problem.policy.version===7)?{example:problem.policy.version===7?'The starter is a format example over pinned EthLib constants, not a novel result or a claim to points.':'The starter is a standard textbook identity, not a novel result or a claim to points.'}:{}),next:'Replace all guidance with your work; disclose prior art and limits. Known mathematics needs formalization/integration provenance and actual sources. Run format, then check; add --lean for isolated proof verification.'});
+  }else if(command==='ratchet-init'){
+   const [target,wallet,slug=`${target}-${randomBytes(3).toString('hex')}`]=rest;
+   if(!target||!wallet||rest.length>3)throw Error('Usage: ratchet-init TARGET_ID PUBLIC_WALLET [SLUG]');
+   const config=enrolledRatchet(problem.policy,target),evm=config.checker==='evm-equivalence-v1';
+   const t=ratchetTemplate(slug,wallet,config,{problem:d.problem,referenceBytecode:evm?referenceBytecode(verifierRoot,config.id):null});
+   for(const f of [t.record,t.artifactPath]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
+   fs.writeFileSync(workFile(t.record),JSON.stringify(t.submission,null,2)+'\n',{flag:'wx'});
+   fs.writeFileSync(workFile(t.artifactPath),JSON.stringify(t.artifact,null,2)+'\n',{flag:'wx'});
+   out({record:t.record,artifact:t.artifactPath,ratchet:config,
+    next:evm?`The artifact starts from the ${config.id} reference bytecode${t.artifact.bytecode==='0x00'?' (unavailable in this tools checkout: replace 0x00)':''}, which scores exactly the baseline. Replace bytecode with your optimized runtime code (lowercase hex, at most 24,576 bytes) and source with its Yul/Huff/Solidity source; replace all record guidance; then run pnp check ${t.record}.`
+     :`Write your 24 one-round {XOR, AND, NOT} stages into ${t.artifactPath} (compact JSON is fine; at most 250,000 gates). Start from the canonical baseline with: python3 -c "import json,sys; sys.path.insert(0, sys.argv[1]); from ratchet import keccak_miter as K; json.dump(K.baseline_circuit(), open(sys.argv[2], 'w'), separators=(',', ':'))" "$OPEN_MATH_VERIFIER_DIR" ${t.artifactPath}. Replace all record guidance; then run pnp check ${t.record}.`});
   }else if(command==='check'){
-   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,s.evidence.kind==='formal'?32768:12000),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version});
+   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,artifactLimit(s.evidence.kind)),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version});
    const bundle=s.evidence.kind==='formal'?JSON.parse(artifactText):null;
    const resolved=await resolveOpenDependencies({problem,submission:s,artifactText,github:gh,readRecord:id=>native('get',[id]),readInheritance:id=>native('get_inheritance',[id])});
    if(s.evidence.kind==='research-note'){out({record:'valid',evidence:'research-note',formalVerification:false,next:'GenLayer still needs to review whether the argument is supported and useful.'});return;}
+   if(s.evidence.kind==='ratchet'){
+    let best=null;try{best=(await native('get_ratchet',[s.evidence.ratchet])).best_metric;}catch{}
+    out(localRatchetCheck({policy:problem.policy,submission:s,artifactBytes,verifierRoot,best}));return;
+   }
    const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-local-'));
    try{
     const artifact=path.join(temp,'candidate.json');fs.writeFileSync(artifact,artifactBytes,{mode:0o600,flag:'wx'});
@@ -308,10 +422,11 @@ export async function run(argv=process.argv.slice(2)){
    const comment=await withGitHubRetry(()=>gh.request(`/issues/${number}/comments`,{method:'POST',body:{body:triggerBody}}));
    const actionsUrl=`https://github.com/${d.repository}/actions`;
    if(!waitForResult){
-    out({pr:number,head:pr.head.sha,commentId:comment?.id??null,commentUrl:comment?.html_url??`https://github.com/${d.repository}/pull/${number}`,actions:actionsUrl,status:'preflight-requested',next:`Hosted 6-checker preflight requested on PR #${number} (no wallet signature or Studio gas used). Re-run with --wait or watch PR #${number} for the open-mathematics/preflight check and result comment (~2-5m).`});
+    out({pr:number,head:pr.head.sha,commentId:comment?.id??null,commentUrl:comment?.html_url??`https://github.com/${d.repository}/pull/${number}`,actions:actionsUrl,status:'preflight-requested',next:`Hosted ${problem.policy?.version===8?'6-checker (formal) or ratchet-checker (ratchet)':'6-checker'} preflight requested on PR #${number} (no wallet signature or Studio gas used). Re-run with --wait or watch PR #${number} for the open-mathematics/preflight check and result comment (~2-5m).`});
     return;
    }
-   const deadline=Date.now()+22*60*1000;
+   // Policy v8 ratchet checks may run up to 26 minutes inside the 35-minute preflight job.
+   const deadline=Date.now()+(problem.policy?.version===8?34:22)*60*1000;
    while(Date.now()<deadline){
     await new Promise(resolve=>setTimeout(resolve,10000));
     const runs=await withGitHubRetry(()=>gh.checks(pr.head.sha,'open-mathematics/preflight'));

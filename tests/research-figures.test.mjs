@@ -246,9 +246,9 @@ test('the track strip under the hero has one drawn tile per track, each leading 
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const strip = /<nav class="track-strip"[^>]*>(.*?)<\/nav>/.exec(html)[1];
   const tiles = [...strip.matchAll(/<a href="#(track-[a-z-]+)"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
-  assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints']);
+  assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints', 'track-pq-ratchets']);
   for (const [, target, drawing, name, line] of tiles) {
-    assert.ok(html.includes('<article id="' + target + '">'), target);
+    assert.ok(html.includes('<article id="' + target + '"'), target);
     assert.ok(drawing.includes('<path ') && !drawing.includes('undefined') && !drawing.includes('NaN'), name);
     assert.ok(line.length > 20 && line.endsWith('.'), name);
   }
@@ -273,7 +273,7 @@ test('the open list has one row for each problem in bounties.json, the largest f
   const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
   const pools = bounties.challenges.flatMap(challenge => challenge.subPools);
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
-  const size = id => pools.find(pool => pool.id === id).allocationUsd;
+  const size = id => pools.find(pool => pool.id === id).allocationUsd ?? 0;
   for (let i = 1; i < order.length; i++) assert.ok(size(order[i - 1]) >= size(order[i]), order[i]);
   assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 51 and 52</span>') && html.includes('<span>One proof</span>'));
   // Titles come from a data file, so they are escaped; and no file means no block, not an empty one.

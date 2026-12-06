@@ -8,6 +8,8 @@ import {validateProvenance} from './submission.mjs';
 import {readProblemFile,parseProblemJSON,sha256,stableJSON,isHash,isCommit} from './problem.mjs';
 import {validateOpenPredecessor} from './open-snapshot.mjs';
 import {FULL_LEAN,validateFullLeanBundle} from './full-lean.mjs';
+import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
+import {migrationSeed} from './open-v6-migration.mjs';
 export {readProblemFile,parseProblemJSON,sha256,stableJSON};
 export {openMigrationHash,validateOpenPredecessor,validateOpenRecordOrigin,readOpenRecordInheritance} from './open-snapshot.mjs';
 const need=(ok,msg)=>{if(!ok)throw Error('Open research: '+msg);};
@@ -17,7 +19,7 @@ const str=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
 const got=(v,min)=>typeof v!=='string'?'non-string':v.trim().length<min?v.trim().length:v.length;
 const span=(label,v,min,max)=>`${label} ${min}..${max} chars, got ${got(v,min)}`;
 const repo=v=>typeof v==='string'&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v);
-const supportedProblems=new Set(['p-vs-np','yang-mills','navier-stokes','post-quantum-signatures','keccak-proving','verified-ethereum','pq-evm-blueprints']);
+const supportedProblems=new Set(['p-vs-np','yang-mills','navier-stokes','post-quantum-signatures','keccak-proving','verified-ethereum','pq-evm-blueprints','pq-ratchets']);
 const wallet=v=>isAddress(v||'')&&!/^0x0{40}$/i.test(v);
 const slug='[a-z0-9][a-z0-9-]{0,63}';
 const recordPath=new RegExp(`^research/submissions/(${slug})\\.json$`);
@@ -31,20 +33,31 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  need(exact(descriptor.policy,['path','sha256'])&&descriptor.policy.path==='.open-math/open-policy.json'&&isHash(descriptor.policy.sha256),'immutable evaluation policy required');
  const policyBytes=readProblemFile(root,descriptor.policy.path),policyHash=sha256(policyBytes),policy=parseProblemJSON(policyBytes);
  need(policyHash===descriptor.policy.sha256,'evaluation policy bytes changed');
- const v6=policy.version===6,v7=policy.version===7,modern=v6||v7;
- const hasImage=v7&&Object.hasOwn(policy,'image');
- need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(v7?['libraries']:[]),...(hasImage?['image']:[])])&&(modern||policy.version===5),'exact open policy required');
+ const v6=policy.version===6,v7=policy.version===7,v8=policy.version===8,modern=v6||v7||v8,libraries=v7||v8;
+ const hasImage=libraries&&Object.hasOwn(policy,'image'),hasRatchets=v8&&Object.hasOwn(policy,'ratchets');
+ need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(hasRatchets?['ratchets']:[])])&&(modern||policy.version===5),'exact open policy required');
  need(policy.problem===descriptor.id&&policy.repository===descriptor.repository&&policy.branch===descriptor.branch&&policy.admission==='open','policy identity or admission mismatch');
  need(str(policy.objective,30,2000)&&str(policy.notes,30,2000)&&policy.toolchain===(modern?FULL_LEAN.toolchain:'lean4:4.19.0')&&stableJSON(policy.allowed_axioms)===stableJSON(modern?FULL_LEAN.axioms:['propext','Quot.sound']),'objective, pinned Lean and axiom policy required');
- if(modern)need(exact(policy.mathlib,['repository','commit'])&&policy.mathlib.repository==='leanprover-community/mathlib4'&&policy.mathlib.commit===FULL_LEAN.mathlibCommit&&policy.checker===FULL_LEAN.checker,'reviewed Mathlib and serialized proof checker pins required');
- if(v7)need(Array.isArray(policy.libraries)&&stableJSON(policy.libraries)===stableJSON(FULL_LEAN.v7Libraries),'reviewed v7 upstream library pins required');
+ if(modern)need(exact(policy.mathlib,['repository','commit'])&&policy.mathlib.repository==='leanprover-community/mathlib4'&&policy.mathlib.commit===FULL_LEAN.mathlibCommit&&(v8||policy.checker===FULL_LEAN.checker),'reviewed Mathlib and serialized proof checker pins required');
+ // Policy v8 keeps the v7 Lean pins and may enroll quantitative ratchets.
+ if(v8)validatePolicyV8Ratchets(policy);
+ if(libraries)need(Array.isArray(policy.libraries)&&stableJSON(policy.libraries)===stableJSON(FULL_LEAN.v7Libraries),'reviewed v7 upstream library pins required');
  if(hasImage)need(typeof policy.image==='string'&&/^(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/.test(policy.image),'pinned v7 Docker image digest required');
  let deployment=null;
  if(requireDeployment){
   deployment=parseProblemJSON(readProblemFile(root,'.open-math/open-deployment.json'));
   const d=deployment;
-  need(d.protocolVersion===5&&d.problem===descriptor.id&&d.repository===descriptor.repository&&d.branch===descriptor.branch&&d.policyHash===policyHash&&d.chainId===61999,'deployment identity mismatch');
+  need([5,6].includes(d.protocolVersion)&&d.problem===descriptor.id&&d.repository===descriptor.repository&&d.branch===descriptor.branch&&d.policyHash===policyHash&&d.chainId===61999,'deployment identity mismatch');
   need(wallet(d.contract)&&isHash(d.codeHash)&&wallet(d.verifier)&&wallet(d.executor)&&d.verifier.toLowerCase()!==d.executor.toLowerCase(),'separate live service roles required');
+  need(!v8||d.protocolVersion===6,'policy v8 requires a ResearchV6 deployment (protocolVersion 6)');
+  if(d.protocolVersion===6){
+   // The upgrader is a cold key: hot CI keys (verifier, executor) can never rewrite contract code.
+   need(wallet(d.upgrader)&&![d.verifier,d.executor].some(role=>role.toLowerCase()===d.upgrader.toLowerCase()),'cold upgrader distinct from verifier and executor required');
+   need(d.predecessor===undefined,'ResearchV6 migrates through pagedPredecessor, not predecessor');
+   if(d.pagedPredecessor!==undefined)validatePagedPredecessor(d.pagedPredecessor,d);
+   need(d.initialCodeHash===undefined||isHash(d.initialCodeHash),'initial code hash must be a sha256 digest');
+   need(d.freezeOnDeploy===undefined||typeof d.freezeOnDeploy==='boolean','freezeOnDeploy must be a boolean');
+  }else need(['upgrader','pagedPredecessor','initialCodeHash','freezeOnDeploy'].every(key=>d[key]===undefined),'ResearchV6-only deployment fields require protocolVersion 6');
   let origin;try{origin=new URL(d.origin);}catch{}need(origin?.protocol==='https:'&&!origin.username&&!origin.password,'HTTPS signing origin required');
   need(Number.isSafeInteger(d.windowSeconds)&&d.windowSeconds>=300&&d.windowSeconds<=604800,'challenge window of at least five minutes required');
   need(Number.isSafeInteger(d.minimumGitHubAccountAgeDays)&&d.minimumGitHubAccountAgeDays>=1&&d.minimumGitHubAccountAgeDays<=3650,'bounded GitHub account age rule required');
@@ -64,9 +77,24 @@ export function verifyPinnedTools(protocolRoot,commit){
  need(execFileSync('git',['ls-files','--others','--exclude-standard'],{cwd:protocolRoot,encoding:'utf8'}).trim()==='','untracked files in trusted protocol checkout');
 }
 
+export function openContractSource(deployment){
+ return deployment?.protocolVersion===6?'contracts/research_v6.py':'contracts/research_v5.py';
+}
+
 export function verifyOpenCheckout(problem,protocolRoot){
  verifyPinnedTools(protocolRoot,problem.descriptor.protocol.commit);
- if(problem.deployment)need(sha256(fs.readFileSync(path.join(protocolRoot,'contracts/research_v5.py')))===problem.deployment.codeHash,'deployed contract source mismatch');
+ // After an in-place GenVM upgrade the deployment's codeHash names the upgraded
+ // source; requireOpenConfiguration checks it against get_upgrade_state on chain.
+ if(problem.deployment)need(sha256(fs.readFileSync(path.join(protocolRoot,openContractSource(problem.deployment))))===problem.deployment.codeHash,'deployed contract source mismatch');
+}
+
+export function validatePagedPredecessor(p,d={}){
+ need(exact(p,['chain_id','address','count','pages','root'])&&p.chain_id===61999&&wallet(p.address)&&isHash(p.root),'exact paged predecessor commitment required');
+ need(!d.contract||p.address.toLowerCase()!==d.contract.toLowerCase(),'a ledger cannot migrate from itself');
+ need(Number.isSafeInteger(p.count)&&p.count>=0&&p.count<=4096&&p.pages===Math.ceil(p.count/16),'paged predecessor count must be 0..4096 in pages of sixteen');
+ need(!(d.legacyLedgers||d.legacy_ledgers||[]).some(l=>l.address.toLowerCase()===p.address.toLowerCase()),'predecessor cannot also be a separate historical ledger');
+ need(p.count>0||p.root===migrationSeed(p.address,0),'empty predecessor root must equal its seed');
+ return p;
 }
 
 export function validateOpenClaim(claim,problem,{now=Date.now()}={}){
@@ -82,10 +110,18 @@ export function validateOpenClaim(claim,problem,{now=Date.now()}={}){
 
 export function openNativeConfiguration(problem){
  const d=problem.deployment;
+ if(d.protocolVersion===6){
+  const ratchets=policyRatchets(problem.policy);
+  return {version:6,problem:d.problem,repository:d.repository,branch:d.branch,verifier:d.verifier,executor:d.executor,upgrader:d.upgrader,
+   window:d.windowSeconds,minimum_account_age_days:d.minimumGitHubAccountAgeDays,policy:problem.policyHash,objective:problem.policy.objective,
+   legacy_ledgers:d.legacyLedgers,...(ratchets.length?{ratchets}:{}),...(d.pagedPredecessor===undefined?{}:{paged_predecessor:d.pagedPredecessor}),
+   ...(d.initialCodeHash===undefined?{}:{initial_code_hash:d.initialCodeHash}),...(d.freezeOnDeploy===undefined?{}:{freeze_on_deploy:d.freezeOnDeploy})};
+ }
  return {version:5,problem:d.problem,repository:d.repository,branch:d.branch,verifier:d.verifier,executor:d.executor,window:d.windowSeconds,minimum_account_age_days:d.minimumGitHubAccountAgeDays,policy:problem.policyHash,objective:problem.policy.objective,legacy_ledgers:d.legacyLedgers,...(d.predecessor===undefined?{}:{predecessor:validateOpenPredecessor(d.predecessor,d)})};
 }
 
 export function validateOpenConstructor(c){
+ if(c?.version===6)return validateOpenConstructorV6(c);
  need(exact(c,['version','problem','repository','branch','verifier','executor','window','minimum_account_age_days','policy','objective','legacy_ledgers',...(c&&Object.hasOwn(c,'predecessor')?['predecessor']:[])])&&c.version===5,'exact v5 constructor required');
  need(supportedProblems.has(c.problem)&&typeof c.repository==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(c.repository)&&!['.','..'].includes(c.repository.split('/')[1])&&c.branch==='research','constructor problem identity required');
  need(wallet(c.verifier)&&wallet(c.executor)&&c.verifier.toLowerCase()!==c.executor.toLowerCase(),'distinct nonzero native roles required');
@@ -100,8 +136,24 @@ export function validateOpenConstructor(c){
  need(Buffer.byteLength(JSON.stringify(c))<=32768,'constructor exceeds 32,768 UTF-8 bytes');return c;
 }
 
+const V6_OPTIONAL=['ratchets','paged_predecessor','initial_code_hash','freeze_on_deploy'];
+
+function validateOpenConstructorV6(c){
+ const base=['version','problem','repository','branch','verifier','executor','upgrader','window','minimum_account_age_days','policy','objective','legacy_ledgers'];
+ need(exact(c,[...base,...V6_OPTIONAL.filter(k=>Object.hasOwn(c,k))])&&c.version===6,'exact v6 constructor required');
+ const {upgrader,ratchets,paged_predecessor,initial_code_hash,freeze_on_deploy,...rest}=c;
+ validateOpenConstructor({...rest,version:5});
+ need(wallet(upgrader)&&![c.verifier,c.executor].some(role=>role.toLowerCase()===upgrader.toLowerCase()),'cold upgrader distinct from verifier and executor required');
+ if(ratchets!==undefined)validateRatchets(ratchets);
+ if(paged_predecessor!==undefined)validatePagedPredecessor(paged_predecessor,c);
+ need(initial_code_hash===undefined||isHash(initial_code_hash),'initial code hash must be a sha256 digest');
+ need(freeze_on_deploy===undefined||typeof freeze_on_deploy==='boolean','freeze_on_deploy must be a boolean');
+ need(Buffer.byteLength(JSON.stringify(c))<=32768,'constructor exceeds 32,768 UTF-8 bytes');return c;
+}
+
 export function assertOpenConfiguration(actual,expected){
  validateOpenConstructor(expected);
+ if(expected.version===6)return assertOpenConfigurationV6(actual,expected);
  const integer=v=>{need(typeof v==='number'&&Number.isSafeInteger(v)||['string','bigint'].includes(typeof v)&&/^(0|[1-9][0-9]*)$/.test(String(v))&&Number.isSafeInteger(Number(v)),'native integer mismatch');return Number(v);};
  need(actual&&typeof actual==='object'&&!Array.isArray(actual),'native configuration mismatch');
  const normalized={...actual,version:integer(actual.version),window:integer(actual.window),minimum_account_age_days:integer(actual.minimum_account_age_days)};
@@ -114,19 +166,57 @@ export function assertOpenConfiguration(actual,expected){
  need(stableJSON(normalized)===stableJSON(wanted),'native configuration or role mismatch');return actual;
 }
 
+function assertOpenConfigurationV6(actual,expected){
+ const integer=v=>{need(typeof v==='number'&&Number.isSafeInteger(v)||['string','bigint'].includes(typeof v)&&/^(0|[1-9][0-9]*)$/.test(String(v))&&Number.isSafeInteger(Number(v)),'native integer mismatch');return Number(v);};
+ need(actual&&typeof actual==='object'&&!Array.isArray(actual)&&Array.isArray(actual.legacy_ledgers),'native configuration mismatch');
+ const lower=v=>{need(typeof v==='string','native role mismatch');return v.toLowerCase();};
+ const normalized={...actual,version:integer(actual.version),window:integer(actual.window),minimum_account_age_days:integer(actual.minimum_account_age_days),
+  verifier:lower(actual.verifier),executor:lower(actual.executor),upgrader:lower(actual.upgrader),
+  legacy_ledgers:actual.legacy_ledgers.map(l=>{need(l&&typeof l==='object'&&typeof l.address==='string','historical ledger mismatch');return {...l,chain_id:integer(l.chain_id),address:l.address.toLowerCase()};})};
+ if(Object.hasOwn(actual,'ratchets')){need(Array.isArray(actual.ratchets),'native ratchet mismatch');normalized.ratchets=actual.ratchets.map(r=>validateRatchetConfig(r,{allowString:true}));}
+ if(Object.hasOwn(actual,'paged_predecessor')){const p=actual.paged_predecessor;need(p&&typeof p==='object'&&typeof p.address==='string','native predecessor mismatch');
+  normalized.paged_predecessor={...p,chain_id:integer(p.chain_id),count:integer(p.count),pages:integer(p.pages),address:p.address.toLowerCase()};}
+ const wanted={...expected,verifier:expected.verifier.toLowerCase(),executor:expected.executor.toLowerCase(),upgrader:expected.upgrader.toLowerCase(),
+  legacy_ledgers:expected.legacy_ledgers.map(l=>({...l,address:l.address.toLowerCase()})),
+  ...(expected.paged_predecessor?{paged_predecessor:{...expected.paged_predecessor,address:expected.paged_predecessor.address.toLowerCase()}}:{})};
+ need(stableJSON(normalized)===stableJSON(wanted),'native configuration or role mismatch');return actual;
+}
+
+/** Live code identity after GenVM upgrades: the recorded hash must be the reviewed source. */
+export function assertOpenUpgradeState(state,deployment){
+ need(state&&typeof state==='object'&&typeof state.upgrader==='string'&&typeof state.current_code_hash==='string'&&typeof state.upgrades_frozen==='boolean','native upgrade state required');
+ const revision=Number(state.code_revision);
+ need(Number.isSafeInteger(revision)&&revision>=1,'native code revision required');
+ need(revision===1&&state.current_code_hash===''||state.current_code_hash===deployment.codeHash,'live contract code differs from the reviewed deployment source');
+ if(Object.hasOwn(deployment,'upgrader'))need(state.upgrader.toLowerCase()===deployment.upgrader.toLowerCase()||state.upgrades_frozen,'live upgrader differs from the deployment record');
+ return state;
+}
+
 export async function requireOpenConfiguration(problem,read){
- return assertOpenConfiguration(await read('get_config',[]),openNativeConfiguration(problem));
+ const config=assertOpenConfiguration(await read('get_config',[]),openNativeConfiguration(problem));
+ if(problem.deployment?.protocolVersion===6)assertOpenUpgradeState(await read('get_upgrade_state',[]),problem.deployment);
+ return config;
 }
 
 export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6}={}){
- need(bytes instanceof Uint8Array&&['formal','research-note'].includes(kind),'artifact bytes and evidence kind required');
+ need(bytes instanceof Uint8Array&&['formal','research-note','ratchet'].includes(kind),'artifact bytes and evidence kind required');
+ if(kind==='ratchet'){
+  // Raw ratchet artifacts are data for the isolated checker; only their hash and a bounded summary go on chain.
+  need(bytes.byteLength>=3&&bytes.byteLength<=MAX_RATCHET_ARTIFACT,`ratchet artifact must contain 3..50,331,648 bytes (got ${bytes.byteLength})`);
+  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  // Compact JSON is allowed (a pretty-printed netlist would be several times larger);
+  // the isolated checker re-parses strictly (duplicate keys, floats and NaN rejected).
+  let artifact;try{artifact=JSON.parse(text);}catch{need(false,'ratchet artifact must be JSON');}
+  need(artifact&&typeof artifact==='object'&&!Array.isArray(artifact)&&RATCHET_CHECKERS.includes(artifact.format),'ratchet artifact must be a JSON object with a known checker format');
+  return text;
+ }
  const maximum=kind==='formal'?32768:12000;
- need(bytes.byteLength>=3&&bytes.byteLength<=maximum,`artifact must contain 3..${maximum.toLocaleString('en-US')} UTF-8 bytes`);
+ need(bytes.byteLength>=3&&bytes.byteLength<=maximum,`artifact must contain 3..${maximum.toLocaleString('en-US')} UTF-8 bytes (got ${bytes.byteLength.toLocaleString('en-US')})`);
  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
  need(text.trim().length>0&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'nonempty UTF-8 artifact without control characters required');
  if(kind==='formal'){
   const b=parseProblemJSON(bytes);
-  if(b.version===2){validateFullLeanBundle(b,{policyVersion:policyVersion===7?7:6});return text;}
+  if(b.version===2){validateFullLeanBundle(b,{policyVersion:leanPolicyVersion({version:policyVersion})});return text;}
   need(exact(b,['version','definitions','statement','proof','dependencies'])&&b.version===1&&Array.isArray(b.definitions)&&b.definitions.length<=8&&typeof b.statement==='string'&&b.statement===b.statement.trim()&&Buffer.byteLength(b.statement)>0&&Buffer.byteLength(b.statement)<=4000&&typeof b.proof==='string'&&b.proof.startsWith('by\n')&&Buffer.byteLength(b.proof)<=12000&&Array.isArray(b.dependencies)&&b.dependencies.length<=4,'bounded exact formal bundle required; run check for expression validation');
  }
  return text;
@@ -140,11 +230,18 @@ export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np'}={}){
  validateProvenance(s.provenance);
  need(Array.isArray(s.prior_art)&&s.prior_art.length<=8,'at most eight prior art entries');
  for(const p of s.prior_art)need(exact(p,['reference','relationship'])&&str(p.reference,5,500)&&str(p.relationship,20,1000),'describe actual relationship to prior art'+` (${span('reference',p?.reference,5,500)}; ${span('relationship',p?.relationship,20,1000)})`);
- const e=s.evidence;
- need(exact(e,['kind','artifact_path','reproduce'])&&['formal','research-note'].includes(e.kind)&&str(e.reproduce,20,1000),'explicit evidence kind and reproduction required'+` (kind formal|research-note; ${span('reproduce',e?.reproduce,20,1000)})`);
+ const e=s.evidence,ratchet=e?.kind==='ratchet';
+ need(exact(e,['kind','artifact_path','reproduce',...(ratchet?['ratchet']:[])])&&['formal','research-note','ratchet'].includes(e.kind)&&str(e.reproduce,20,1000),'explicit evidence kind and reproduction required'+` (kind formal|research-note|ratchet; ${span('reproduce',e?.reproduce,20,1000)})`);
  const m=typeof e.artifact_path==='string'&&e.artifact_path.match(artifactPath);
- need(m&&(e.kind==='formal'?m[1]==='artifacts'&&m[3]==='json':m[1]==='notes'&&m[3]==='md'),'contained artifact path for evidence kind required');
+ need(m&&(e.kind==='research-note'?m[1]==='notes'&&m[3]==='md':m[1]==='artifacts'&&m[3]==='json'),'contained artifact path for evidence kind required');
  need(s.kind!=='research-note'||e.kind==='research-note','research notes cannot claim formal verification');
+ if(ratchet){
+  need(RATCHET_RESEARCH_KINDS.includes(s.kind)&&typeof e.ratchet==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(e.ratchet),'ratchet evidence needs an algorithm, construction or infrastructure kind and an enrolled ratchet id'+` (ratchet id 1..64 chars [a-z][a-z0-9_-]*, got ${typeof e.ratchet==='string'?e.ratchet.length:'non-string'})`);
+ }
+ if(typeof problem==='object'&&problem?.policy){
+  need(policyEvidenceKinds(problem.policy).includes(e.kind),`evidence kind ${e.kind} is not accepted by this track's policy`);
+  if(ratchet)need(policyRatchets(problem.policy).some(r=>r.id===e.ratchet),'ratchet id is not enrolled in this track policy');
+ }
  need(Array.isArray(s.dependencies)&&s.dependencies.length<=8,'bounded contribution dependencies required');
  const seen=new Set();for(const dep of s.dependencies){need(exact(dep,['id','use','importance'])&&str(dep.id,1,100)&&str(dep.use,30,1500)&&str(dep.importance,30,1500)&&!seen.has(dep.id),'unique dependency with substantive use required'+` (${span('id',dep?.id,1,100)}; ${span('use',dep?.use,30,1500)}; ${span('importance',dep?.importance,30,1500)})`);seen.add(dep.id);}
  need(exact(s.attribution,['wallet','contributions'])&&wallet(s.attribution.wallet)&&s.attribution.wallet.toLowerCase()===signer?.toLowerCase()&&str(s.attribution.contributions,20,1500),'attribution must match signing wallet'+` (and ${span('contributions',s.attribution?.contributions,20,1500)})`);

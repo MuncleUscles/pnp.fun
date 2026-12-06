@@ -382,6 +382,27 @@ test('dependency resolution follows exact canonical credited bundles in topologi
  await assert.rejects(resolveOpenDependencies({...input,readRecord:changeRecord({proof:'unrelated'})}),/bytes differ/);
 });
 
+test('ResearchV6 compact dependency records (no proof text) bind sha256(bytes) to artifact_hash and bundle_hash',async()=>{
+ const {problem}=await fixture();
+ const prior=creditFixture(problem,A,0);
+ // ResearchV6 get(id) returns only the compact header: no proof and no formal_statement.
+ delete prior.record.evidence.proof;delete prior.record.evidence.formal_statement;
+ const candidate=await fixture({dependencies:[{id:A,bundle_hash:prior.record.evidence.bundle_hash}]});
+ const v6={...candidate.problem,deployment:{...candidate.problem.deployment,protocolVersion:6}};
+ const input={...candidate,problem:v6,github:creditedGitHub([prior]),readRecord:async()=>prior.record};
+ const resolved=await resolveOpenDependencies(input);
+ assert.deepEqual(resolved.artifacts.map(item=>item.id),[A]);
+ assert.deepEqual(resolved.artifacts[0].bytes,prior.bytes);
+ assert.equal(resolved.artifacts[0].artifact_hash,digest(prior.bytes));
+ // A compact v5 deployment is not accepted: v5 records must still carry and match the proof text.
+ await assert.rejects(resolveOpenDependencies({...input,problem:candidate.problem}),/bytes differ/);
+ // Bytes on the canonical branch that do not hash to the native commitments are refused.
+ const forged={...prior,bytes:Buffer.concat([prior.bytes,Buffer.from('\n')])};
+ assert.notEqual(digest(forged.bytes),prior.record.evidence.artifact_hash);
+ const lie=structuredClone(prior.record);
+ await assert.rejects(resolveOpenDependencies({...input,github:creditedGitHub([{...forged,record:lie}]),readRecord:async()=>lie}),/bytes differ/);
+});
+
 test('a shared subtree cannot elide a longer branch of the dependency depth check',async()=>{
  const {problem}=await fixture(),credits=[];
  for(let index=0;index<5;index++){

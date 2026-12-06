@@ -10,10 +10,11 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createAccount} from 'genlayer-js';
 import {GitHub,executeDecision} from '../src/github.mjs';
 import {readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
-import {StudioAuthority} from '../src/studio.mjs';
+import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
+import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
-import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR} from './open-select.mjs';
+import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR} from './open-select.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
@@ -94,6 +95,7 @@ export async function openEvidenceJSON({attestation,problem,candidate,authorId,c
   verification:e.verification,claim:s.claim,kind:s.kind,research_direction:s.research_direction,provenance:s.provenance,
   dependencies:s.dependencies.map(dep=>dep.id),verified_dependencies:e.verified_dependencies.map(({id,artifact_hash,proof_body_use})=>({id,artifact_hash,proof_body_use})),
   formal_statement:e.formal_statement,proof:e.proof,context,evidence_kind:e.evidence_kind,artifact_path:e.artifact_path,
+  ...(e.evidence_kind==='ratchet'?{ratchet:e.ratchet}:{}),
   // A saved report keeps its original selection so resuming never re-derives it.
   related_contributions:(cached!==undefined&&cachedRelatedContributions(cached))||relatedContributions,
  });
@@ -102,9 +104,16 @@ export async function openEvidenceJSON({attestation,problem,candidate,authorId,c
  return evidenceJSON;
 }
 
-export function requireOpenRecord(record,evidenceJSON,{settledImpact}={}){
+// ResearchV6 stores a compact header; the digest binds every other byte.
+export const V6_HEADER_FIELDS=['id','problem','policy','protocol_commit','worker_commit','contract','repository','branch','pr','head','base','wallet','claim_digest','submission_hash','github_author_id','statement_hash','proposition_hash','artifact_hash','bundle_hash','kind','evidence_kind','artifact_path','dependencies','verified_dependencies','verification'];
+
+export function requireOpenRecord(record,evidenceJSON,{settledImpact,protocolVersion}={}){
  if(record?.digest!==digest(evidenceJSON))throw Error('Native record differs from signed verifier evidence');
- const expected=JSON.parse(evidenceJSON),actual={...record.evidence};
+ const full=JSON.parse(evidenceJSON);
+ const expected=protocolVersion===6?{...Object.fromEntries(V6_HEADER_FIELDS.map(key=>[key,full[key]])),
+  verified_trunk_dependencies:full.verified_trunk_dependencies??[],...(full.ratchet?{ratchet:full.ratchet}:{})}:full;
+ const actual=protocolVersion===6?Object.fromEntries(Object.keys(expected).map(key=>[key,record.evidence?.[key]])):{...record.evidence};
+ if(protocolVersion===6&&record.evidence_digest!==record.digest)throw Error('Native compact record lacks its evidence digest');
  // Studio may represent native integers as canonical decimal strings.
  for(const key of ['pr','github_author_id','claim_comment_id','github_account_created_at']){
   if(actual[key]===String(expected[key]))actual[key]=expected[key];
@@ -137,8 +146,16 @@ export async function settleOpenImpact({id,impact,transactions,tx,recoverOnly=fa
  return tx(`settle-impact-r${round}-route0-${route}`,'settle_impact_routed',[id,round,0,route],recoverOnly);
 }
 
-export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow,recordState,save}){
+export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow,recordState,save,witness}){
  let impact=await native('get_impact',[id]);
+ // ResearchV6 passes the exact registered bytes as a witness to review_impact.
+ const review=round=>witness===undefined?[id,round]:[id,round,witness];
+ // A zero-dependency reserve is settled inside confirm_merge (ResearchV6): no review_impact.
+ if(witness!==undefined&&impact.status==='settled'&&!Object.keys(report.transactions).some(stage=>stage.startsWith('impact-'))){
+  report.impact=impact;
+  await recordState({settledImpact:impact});
+  return;
+ }
  // confirm_merge pays documentary work in full. An empty impact record is
  // the contract's final state for a note that has never started impact review.
  if(record.evidence.evidence_kind==='research-note' && impact.status==='not-requested' &&
@@ -165,13 +182,13 @@ export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow
   if(Number(proposal.round)!==round)throw Error('Impact round changed before review');
   if(impact.status==='challenged'&&impact.route_commitments_hash!==proposal.route_commitments_hash)
    throw Error('Attribution route changed; reconcile recipients before the challenged impact review');
-  await tx(`impact-r${round}`,'review_impact',[id,round]);
+  await tx(`impact-r${round}`,'review_impact',review(round));
   impact=await native('get_impact',[id]);
  }
  report.impact=impact;
  await save();
  if(impact.status==='provisional'){
-  await tx(`impact-r${impact.round}`,'review_impact',[id,Number(impact.round)],true);
+  await tx(`impact-r${impact.round}`,'review_impact',review(Number(impact.round)),true);
   await waitWindow(impact);
   impact=await native('get_impact',[id]);
   if(impact.status==='challenged')throw Error('Impact challenge paused reserve settlement. Credit issued at merge remains settled.');
@@ -186,7 +203,7 @@ export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow
  if(settledImpact.status!=='settled')throw Error('Native reserve settlement is still pending');
  const round=Number(settledImpact.round);
  if(!Array.isArray(settledImpact.eligible))throw Error('Settled impact eligibility is missing');
- await tx(`impact-r${round}`,'review_impact',[id,round],true);
+ await tx(`impact-r${round}`,'review_impact',review(round),true);
  if(settledImpact.eligible.length){
   await settleOpenImpact({id,impact:settledImpact,transactions:report.transactions,tx,recoverOnly:true});
  }
@@ -281,12 +298,66 @@ export async function bindOpenRegistration({github,report,candidate,problem,expi
  }
 }
 
-export async function adjudicateOpenRecord({id,record,tx}){
+export async function adjudicateOpenRecord({id,record,tx,witness}){
  if(!['submitted','challenged'].includes(record.status))return false;
  const round=Number(record.round);
- await tx(`begin-adjudicate-r${round}`,'begin_adjudication',[id,round]);
- await tx(`adjudicate-r${round}`,'adjudicate',[id,round]);
+ // ResearchV6 commits the round-0 content fence in register; later rounds still begin explicitly.
+ if(witness===undefined||round>=1)await tx(`begin-adjudicate-r${round}`,'begin_adjudication',[id,round]);
+ await tx(`adjudicate-r${round}`,'adjudicate',witness===undefined?[id,round]:[id,round,witness]);
  return true;
+}
+
+/** Release method for a stale ResearchV6 claim: the round-0 fence is only returned when adjudicate was never attempted. */
+export function openReleaseMethod(protocolVersion,transactions){
+ if(protocolVersion!==6)return 'release_unmerged';
+ return Object.keys(transactions).some(stage=>stage.startsWith('adjudicate-r')||stage.startsWith('begin-adjudicate-r'))?'release_unmerged':'release_unadjudicated';
+}
+
+/**
+ * ResearchV6 decision driver. Happy path: register (done) -> adjudicate(id, 0, witness)
+ * -> confirm_merge after the window, with no begin_adjudication, finalize or review_impact.
+ * finalize is used only for rejected verdicts and superseded ratchet rungs, which are
+ * therefore never merged into the canonical branch.
+ */
+export async function runOpenV6Decision({id,report,claim,native,tx,recordState,waitWindow,github,expireIfStale,mergeAccepted,reconcileImpact}){
+ const witness=report.evidenceJSON;
+ let record=await recordState();
+ if(await adjudicateOpenRecord({id,record,tx,witness}))record=await recordState();
+ if(record.status==='provisional'){
+  await tx(`adjudicate-r${record.round}`,'adjudicate',[id,Number(record.round),witness],true);
+  await waitWindow(record);
+  record=await recordState();
+  if(record.status==='challenged')throw Error('Challenge blocks merge. Resume this signed comment for another review.');
+ }
+ if(record.status==='provisional'){
+  const round=Number(record.round),current=await github.pr(claim.pr);
+  // A crash after our own canonical merge resumes into confirm_merge.
+  const ownMerge=current.merged===true&&current.head?.sha===claim.head&&typeof report.mergeCommit==='string';
+  if(!ownMerge){
+   if(await expireIfStale(current))throw Error('Stale PR expired without locking the statement');
+   if(current.merged===true)throw Error('PR merged before this claim was approved');
+  }
+  let superseded=false;
+  if(record.verdict?.accept===true&&!ownMerge&&record.evidence?.ratchet){
+   const live=await native('get_ratchet',[record.evidence.ratchet.id]);
+   superseded=!ratchetBeats(live,record.evidence.ratchet.metric_value,live.best_metric);
+  }
+  if(record.verdict?.accept!==true||superseded){
+   await tx(`finalize-r${round}`,'finalize',[id,round]);
+   record=await recordState();
+   if(superseded)report.superseded=true;
+  }else{
+   report.outcome=await mergeAccepted(record);
+   record=await recordState();
+  }
+ }else if(record.status==='approved'){
+  report.outcome=await mergeAccepted(record);
+  record=await recordState();
+ }
+ if(record.status==='rejected')return {record,rejected:true};
+ if(record.status!=='credited')throw Error('Contribution awaits a resolved contract decision');
+ await reconcileImpact(record);
+ return {record,rejected:false};
 }
 
 export async function recoverStaleOpenRegistration({github,candidate,deployment,authorId,confirmRegistration,readRecord,expire}){
@@ -318,10 +389,10 @@ export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
   let output;
   try{
    output=await execVerifier(process.execPath,['github/open-verify.mjs',file],{
-    cwd:protocolRoot,encoding:'utf8',timeout:(problem.policy.version===6||problem.policy.version===7)?1260000:120000,maxBuffer:250000,
+    cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version>=6?1620000:120000,maxBuffer:250000,
     env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
      GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
-     OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,
+     OPEN_MATH_PROBLEM_DIR:problem.root,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:process.env.TRUSTED_RATCHET_IMAGE,
      CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
    });
   }catch(error){
@@ -480,7 +551,7 @@ export async function syncOpenTrackingComment({github,prNumber,commentId,body,st
  if(state.trackingCommentId===null){
   const comments=await github.request(`/issues/${prNumber}/comments?per_page=100`);
   if(Array.isArray(comments)){
-   const existing=comments.find(c=>c?.id!==commentId&&typeof c?.body==='string'&&c.body.includes(marker));
+   const existing=comments.find(c=>c?.id!==commentId&&botComment(c)&&c.body.includes(marker));
    if(existing?.id)state.trackingCommentId=existing.id;
   }
  }
@@ -525,7 +596,7 @@ export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,
    for(const c of claims){try{parsed=await readOpenClaimComment({comment:c,problem,commentId:c.id});comment=c;break;}catch{}}
    if(!parsed||parsed.claim.base===headSha)continue;
    const marker=`<!-- open-mathematics-claim-hint:${comment.id} -->`,trackerMarker=`<!-- open-mathematics-status:${comment.id} -->`;
-   if(comments.some(c=>typeof c?.body==='string'&&(c.body.includes(marker)||c.body.includes(trackerMarker))))continue;
+   if(comments.some(c=>botComment(c)&&(c.body.includes(marker)||c.body.includes(trackerMarker))))continue;
    if(await readEvidence('reports/'+parsed.id+'.json'))continue;
    const body=`${marker}
 ### Claim Not Queued — Canonical \`${d.branch}\` Branch Advanced
@@ -544,6 +615,25 @@ While this PR or claim (\`${comment.id}\`) was open, another contribution merged
   }catch(err){console.warn(`Could not check PR #${item.number} for a superseded claim:`,safeError(err));}
  }
  return notified;
+}
+
+// Shared v5/v6 completion: points clarity fields, then the best-effort post-merge
+// sibling stale-claim notifier. ResearchV6 merges through the same journal, so
+// report.mergeCommit and report.record are set identically on both protocols.
+export async function completeOpenContribution({report,claim,native,save,github,problem,readEvidence}){
+ recordCompletionPoints(report,await native('get_points',[claim.wallet]));
+ report.completedAt=new Date().toISOString();
+ delete report.error;
+ delete report.temporaryFailure;
+ delete report.blockedConsensus;
+ await save();
+ if(report.mergeCommit){
+  // Best effort only: a notification failure must never fail a completed merge.
+  try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence});}
+  catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
+ }
+ console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
+ return report;
 }
 
 async function main(){
@@ -631,7 +721,7 @@ async function main(){
  // openBuildPlan never throws and falls back to needs_lean:true on any doubt.
  if(!report.evidenceKind&&!report.attestation&&!candidate.recoveryOnly){
   const plan=await openBuildPlan({github,problem,candidate});
-  if(plan.needs_lean===false)report.evidenceKind='research-note';
+  if(plan.needs_lean===false)report.evidenceKind=plan.needs_ratchet===true?'ratchet':'research-note';
  }
  const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem,reader),candidate,report,requestedRetry,
   newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,reader)});
@@ -679,8 +769,9 @@ async function main(){
   while(Date.now()<=deadline)await sleep(Math.min(5000,Math.max(500,deadline-Date.now())));
  }
  let evidenceValidated=false,finalizedCheck;
+ const completeContribution=()=>completeOpenContribution({report,claim,native,save,github,problem,readEvidence:async file=>(await getFile(file))?.data});
  async function recordState({settledImpact}={}){
-  const record=requireOpenRecord(await native('get',[id]),report.evidenceJSON,{settledImpact});
+  const record=requireOpenRecord(await native('get',[id]),report.evidenceJSON,{settledImpact,protocolVersion:d.protocolVersion});
   report.record=record;
   report.status=record.status;
   if(settledImpact)report.impact=settledImpact;
@@ -700,7 +791,7 @@ async function main(){
    registered:Object.hasOwn(report.transactions,'register'),expirationStarted:Object.hasOwn(report.transactions,'expire'),
    confirmRegistration:confirmRecoveredRegistration,
    readRecord:async()=>Object.hasOwn(report.transactions,'register')?recordState():{status:'unregistered'},
-   release:reason=>tx('expire',executor,'release_unmerged',[id,reason]),
+   release:reason=>tx('expire',executor,openReleaseMethod(d.protocolVersion,report.transactions),[id,reason]),
   });
   if(expired&&expireUnregisteredOpenReport(report))await save();
   return expired;
@@ -775,6 +866,30 @@ async function main(){
    Number(record.adjudication_finished_round)===Number(record.round)||
    report.transactions[`adjudicate-r${record.round}`]?.hash!==requestedRetry))
    throw Error('Retry no longer matches an unfinished review of this exact signed claim');
+  if(d.protocolVersion===6){
+   const executorTx=(stage,method,args,recoverOnly)=>tx(stage,executor,method,args,recoverOnly);
+   const mergeAccepted=async current=>{
+    const adjudicated=report.transactions[`adjudicate-r${current.round}`];
+    const registry=new Map([[id,{mode:'live',evidenceJSON:report.evidenceJSON,evidenceDigest:digest(report.evidenceJSON),
+     adjudicationTx:adjudicated.hash,round:current.round}]]);
+    const chain=new StudioAuthorityV6({client:executor,contract:d.contract,chainId:d.chainId,
+     policy:problem.policyHash,registry,github,appId:d.appId,verifierAppId:d.verifierAppId,branch:d.branch});
+    chain.confirmMerge=async(_,head,merge)=>tx('merge',executor,'confirm_merge',[id,head,merge],current.status==='credited');
+    return executeDecision({id,chain,github,evidenceCheck:'open-mathematics/evidence',journal:{
+     finalizedCheck:async check=>{finalizedCheck=check;report.finalizedCheck=check;await save();},
+     record:async(_,sha)=>{report.mergeCommit=sha;await save();},
+    }});
+   };
+   const outcome=await runOpenV6Decision({id,report,claim,native,tx:executorTx,recordState,waitWindow,github,expireIfStale,mergeAccepted,
+    reconcileImpact:current=>reconcileOpenImpact({id,record:current,report,native,waitWindow,recordState,save,tx:executorTx,witness:report.evidenceJSON})});
+   record=outcome.record;
+   if(outcome.rejected){
+    const receipt=report.transactions[`finalize-r${record.round}`]?.hash||report.transactions.merge?.hash||id;
+    await check('open-mathematics/finalized','failure','GenLayer rejected contribution',String(record.verdict?.settlement_reason||record.verdict?.reason_excerpt||record.verdict?.reason||'Rejected'),receipt);
+   }
+   await completeContribution();
+   return;
+  }
   if(await adjudicateOpenRecord({id,record,tx:(stage,method,args)=>tx(stage,executor,method,args)})){
    record=await recordState();
   }
@@ -817,18 +932,7 @@ async function main(){
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
-  recordCompletionPoints(report,await native('get_points',[claim.wallet]));
-  report.completedAt=new Date().toISOString();
-  delete report.error;
-  delete report.temporaryFailure;
-  delete report.blockedConsensus;
-  await save();
-  if(report.mergeCommit){
-   // Best effort only: a notification failure must never fail a completed merge.
-   try{await notifySupersededOpenClaims({github,problem,mergedPrNumber:claim.pr,newCanonicalHead:report.mergeCommit,readEvidence:async file=>(await getFile(file))?.data});}
-   catch(err){console.warn('Could not notify superseded open claims:',safeError(err));}
-  }
-  console.log('Contribution outcome:',report.status,report.record.credited_points,'Upstream reserve allocation:',report.impact?.paid_points||'0');
+  await completeContribution();
  }catch(error){
   let failure=safeError(error);
   if(!candidate.recoveryOnly&&evidenceValidated&&report.record&&['submitted','provisional','challenged','approved'].includes(report.record.status)){

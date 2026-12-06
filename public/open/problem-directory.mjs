@@ -1,8 +1,13 @@
-import initiativeTracks from './ethereum-pq.json' with {type:'json'};
+import allInitiativeTracks from './ethereum-pq.json' with {type:'json'};
 import deployments from './wallet-tracks.json' with {type:'json'};
 import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord, readOpenRecordInheritance} from '../../src/open-snapshot.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
 import {siteFile} from './initiative-origin.mjs';
+
+// A track opens once it has a deployment. Until then it is listed as launch pending and stays out of
+// every ledger read, route and submission filter.
+const initiativeTracks = allInitiativeTracks.filter(t => Object.hasOwn(deployments, t.id));
+export const pendingInitiativeTracks = allInitiativeTracks.filter(t => !Object.hasOwn(deployments, t.id));
 
 export const trackNames = {
   'p-vs-np': 'P vs NP',

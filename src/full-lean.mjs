@@ -23,10 +23,13 @@ const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).
 const need=(ok,msg)=>{if(!ok)throw Error('Full Lean: '+msg);};
 const name=/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/;
 export function fullLeanLimits(policyVersion=6){
+ // Policy v8 (quantitative ratchets) keeps the reviewed v7 Lean pins and limits.
+ if(policyVersion===8)policyVersion=7;
  need(policyVersion===6||policyVersion===7,'unsupported full Lean policy version');
  return policyVersion===7?V7_LIMITS:V6_LIMITS;
 }
 export function validateFullLeanBundle(bundle,{policyVersion=6}={}){
+ if(policyVersion===8)policyVersion=7;
  const limits=fullLeanLimits(policyVersion);
  need(exact(bundle,['version','imports','source','theorem','dependencies'])&&bundle.version===2,'exact version-two source bundle required');
  need(Array.isArray(bundle.imports)&&bundle.imports.length<=limits.maxImports&&new Set(bundle.imports).size===bundle.imports.length&&bundle.imports.every(m=>typeof m==='string'&&m.length<=160&&limits.prefixes.some(p=>m.startsWith(p))&&name.test(m)),
@@ -165,7 +168,7 @@ export function estimateBundleRisks(bundle,{policyVersion=6}={}){
   });
  }
  const longProof=decls.find(d=>(d.kind==='theorem'||d.kind==='lemma')&&d.body.split('\n').length>140);
- if(/maxHeartbeats/.test(clean)||longProof||(Array.isArray(bundle.dependencies)&&bundle.dependencies.length>=(policyVersion===7?5:3))){
+ if(/maxHeartbeats/.test(clean)||longProof||(Array.isArray(bundle.dependencies)&&bundle.dependencies.length>=(policyVersion>=7?5:3))){
   warnings.push({
    code:'verifier-timeout-risk',
    message:`Verifier wall-clock budget is ${VERIFIER_TIMEOUT_SECONDS}s (18m 20s, -DmaxHeartbeats=2000000) across all dependency stages and all 6 checkers. Split >140-line tactic blocks into small helper lemmas with explicit types and run "pnp preflight PR_NUMBER" before signing.`,

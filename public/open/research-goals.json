@@ -6,7 +6,7 @@
       "id": "post-quantum-signatures",
       "name": "Post-Quantum Signature Aggregation",
       "readme": "https://github.com/MuncleUscles/post-quantum-signatures#readme",
-      "openDirections": 5,
+      "openDirections": 6,
       "goals": [
         {"id": "Goal1_GeneralSwapMin", "tier": "Warm-up", "state": "proved", "pr": 99, "plain": "The swap-neighbour minimum holds for every admissible leanXMSS parameter triple."},
         {"id": "Goal2_GeneralMinExposure", "tier": "Target", "state": "proved", "pr": 101, "plain": "The minimum exposure of two codewords, for every admissible parameter triple."},
@@ -18,7 +18,8 @@
         {"id": "GoalW3_SingleTree3204", "tier": "Frontier", "state": "proved", "pr": 132, "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes under SECURITY-ANALYSIS.md’s compressed (k - 1)-tree * 2^-z FORS+C predicate (it fails costs.sage’s plain k-tree predicate; the PR’s h = 14 plain-predicate companion needs 10,381,045 signer hashes, just above the 10M cap)."},
         {"id": "GoalW3_PorsFp2920", "tier": "Frontier", "state": "proved", "pr": 134, "plain": "Under the study’s PORS+FP predicate, witnesses reach 2,920 bytes / 369 hashes / 154,499 EIP-7623 gas at 2^16 queries and 3,096 bytes / 384 hashes / 160,228 gas at 2^20 queries (~9.4M signer hashes, 2.4× C7)."},
         {"id": "GoalW3_ExactWotsLayerFloor", "tier": "Frontier", "state": "proved", "pr": 136, "plain": "Exact constant-sum WOTS+C layer counts for every radix, a sharp 40-step completion floor, and global 425/565 verifier-hash lower bounds below 3,100 and 2,950 bytes at 2^16 queries."},
-        {"id": "GoalW3_AllRadixFloors", "tier": "Frontier", "state": "proved", "pr": 137, "plain": "Across all integer radices w >= 2 (with w^l >= 2^128 and <= 10M signer hashes, no verifier cap), single-tree d = 1 PORS+FP signatures need at least 2,804 bytes at 2^16 queries and 3,012 bytes at 2^20 (global d >= 1 2,792 / 3,000 B IsLeast certificate reported in contributor fork, pending hosted replay)."}
+        {"id": "GoalW3_AllRadixFloors", "tier": "Frontier", "state": "proved", "pr": 137, "plain": "Across all integer radices w >= 2 (with w^l >= 2^128 and <= 10M signer hashes, no verifier cap), single-tree d = 1 PORS+FP signatures need at least 2,804 bytes at 2^16 queries and 3,012 bytes at 2^20 (global d >= 1 2,792 / 3,000 B IsLeast certificate reported in contributor fork, pending hosted replay)."},
+        {"id": "GoalW4_HardwareWalletEnvelope", "tier": "Frontier", "state": "open", "plain": "Hardware-Wallet Signing Envelope (≤ 50,000 signer tweakable hashes & < 500,000 EIP-7623 ERC-4337 verification gas): SLH-DSA-128s signing takes ~2.1M hashes (~11 min on Secure Elements) and FALCON-512 signing needs 64-bit floating point, which hardware wallets lack. Give parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles that sign in ≤ 50,000 tweakable hashes while staying under the 500k ERC-4337 verification gas ceiling. Complements the launch-pending pq-ratchets targets mldsa-ntt64-norm-evm and sphincs-fors-wots-evm."}
       ]
     },
     {
@@ -75,6 +76,20 @@
         {"id": "W3B.WhirFoldSoundness", "tier": "Frontier", "state": "proved", "pr": 14, "plain": "The on-chain KoalaBear inverse, constants, butterfly and four-stage WHIR coset fold match their field specifications."},
         {"id": "DAS.KeccakColumnSpec", "tier": "Target", "state": "proved", "pr": 13, "plain": "PeerDAS Keccak column opening completeness across all nine EIP-8479 blob widths, reducing duplicate openings to a Keccak collision."},
         {"id": "W3B.FiatShamirGrinding", "tier": "Frontier", "state": "proved", "pr": 37, "plain": "PoW-grinding union bound for the MCA-128 WHIR profile, formal 85-query minimality at powBits 22, and the 79-query powBits-30 schedule."}
+      ]
+    },
+    {
+      "id": "pq-ratchets",
+      "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
+      "status": "launch-pending",
+      "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
+      "openDirections": 5,
+      "goals": [
+        {"id": "ethfalcon-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: an ETHFALCON q = 12289, n = 64 verification kernel below the ~365k-gas reference worst case, in steps of ~1%."},
+        {"id": "mldsa-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: an ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the ~232k-gas reference worst case, in steps of ~1%."},
+        {"id": "sphincs-fors-wots-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: a fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the ~138k-gas reference worst case, in steps of ~1%."},
+        {"id": "whir-pcs-fold-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: a WHIR-style KoalaBear^5 folding round below the ~128k-gas reference worst case, in steps of ~1%."},
+        {"id": "keccak24", "tier": "Frontier", "state": "open", "plain": "Launch pending: a full 24-round Keccak-f[1600] circuit below 38,400 AND gates, in steps of 64."}
       ]
     }
   ],

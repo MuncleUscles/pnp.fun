@@ -1,0 +1,24 @@
+{
+  "id": "sphincs-fors-wots-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8])",
+  "selector": "920c83b2",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "9bf40f95c866fc0299d850666a96ec1c21c112e5a17ab2c26fb1221567532c35",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "sphincs-fors-wots-v1",
+    "valid": 3,
+    "behavior": 7
+  },
+  "baseline_value": 138223,
+  "min_step_delta": 1380,
+  "hard_bound": 8000,
+  "description": "Fixed-shape SPHINCS+-style verification kernel over Keccak tweakable hashes Th = trunc_16(keccak256(pubSeed || adrs || m)): FORS (K = 10 trees, height A = 6) -> forsPk, WOTS (w = 4, 16 branch-free chains signing the top 32 bits of forsPk) -> leaf, Merkle path of height 8 (leafIdx >= 256 reverts), returns Th(ROOT; root || forsPk) == pkRoot. 129 tweakable Keccak calls. Reduced parameters for an optimization benchmark, not a secure parameter set."
+}

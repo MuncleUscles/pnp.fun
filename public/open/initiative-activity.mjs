@@ -1,7 +1,8 @@
 import deployments from './wallet-tracks.json' with {type:'json'};
 import newTracks from './ethereum-pq.json' with {type:'json'};
 
-export const initiativeIds = ['post-quantum-signatures', ...newTracks.map(track => track.id)];
+// Only deployed tracks have a ledger to read; a launch-pending track joins once it is in wallet-tracks.json.
+export const initiativeIds = ['post-quantum-signatures', ...newTracks.filter(track => Object.hasOwn(deployments, track.id)).map(track => track.id)];
 export const SEASON_1_CUTOFF = '2026-12-03T18:00:00Z';
 const SEASON_1_CUTOFF_MS = Date.parse(SEASON_1_CUTOFF);
 

@@ -1,0 +1,24 @@
+{
+  "id": "ethfalcon-ntt64-norm-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "verify(uint256[64],uint256[64],uint256[64],uint256[64])",
+  "selector": "71a98004",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "d348c67c18526f8e2f878ea715d2cb2529f1a4c17a257b81aa16cfc0ad08251a",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethfalcon-ntt64-v1",
+    "valid": 4,
+    "behavior": 9
+  },
+  "baseline_value": 365268,
+  "min_step_delta": 3650,
+  "hard_bound": 12000,
+  "description": "ETHFALCON / FALCON (FN-DSA) q = 12289 verification kernel at n = 64: canonical s1, s2, c (coefficient form) and hNtt (NTT-domain public key), any entry >= q reverts; returns ntt(s1 - c) + ntt(s2) o hNtt == 0 (two negacyclic forward NTTs plus pointwise MULMOD) and ||s1||^2 + ||s2||^2 <= floor(34034726 * 64 / 512) over centered representatives. n = 512 (~3.76M gas, ~94 s symbolic exploration per program) exceeds the checker budget, hence the honest n = 64 name."
+}
