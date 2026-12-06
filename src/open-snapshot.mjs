@@ -106,12 +106,22 @@ export function openSnapshotIdentity(problem) {
 
 export function validateSnapshotConfig(config, problem) {
   const d = problem.deployment;
-  const expected = {version: 5, problem: d.problem, repository: d.repository, branch: d.branch,
+  const shared = {problem: d.problem, repository: d.repository, branch: d.branch,
     verifier: d.verifier, executor: d.executor, window: d.windowSeconds,
     minimum_account_age_days: d.minimumGitHubAccountAgeDays, policy: problem.policyHash,
-    objective: problem.policy.objective, legacy_ledgers: d.legacyLedgers, ...(d.predecessor === undefined ? {} : {predecessor: validateOpenPredecessor(d.predecessor, d)})};
+    objective: problem.policy.objective, legacy_ledgers: d.legacyLedgers};
+  // ResearchV6 constructor (mirrors openNativeConfiguration, kept here because this module also runs in the browser).
+  const ratchets = problem.policy?.version === 8 && Array.isArray(problem.policy.ratchets) ? problem.policy.ratchets : [];
+  const expected = d.protocolVersion === 6
+    ? {version: 6, ...shared, upgrader: d.upgrader, ...(ratchets.length ? {ratchets} : {}),
+      ...(d.pagedPredecessor === undefined ? {} : {paged_predecessor: d.pagedPredecessor}),
+      ...(d.initialCodeHash === undefined ? {} : {initial_code_hash: d.initialCodeHash}),
+      ...(d.freezeOnDeploy === undefined ? {} : {freeze_on_deploy: d.freezeOnDeploy})}
+    : {version: 5, ...shared, ...(d.predecessor === undefined ? {} : {predecessor: validateOpenPredecessor(d.predecessor, d)})};
   // Native address casing is immaterial; all other constructor fields must match.
   const addresses = value => ({...value, verifier: value?.verifier?.toLowerCase(), executor: value?.executor?.toLowerCase(),
+    ...(value?.upgrader === undefined ? {} : {upgrader: value.upgrader.toLowerCase()}),
+    ...(value?.paged_predecessor === undefined ? {} : {paged_predecessor: {...value.paged_predecessor, address: value.paged_predecessor.address?.toLowerCase()}}),
     legacy_ledgers: value?.legacy_ledgers?.map(item => ({...item, address: item.address?.toLowerCase()})),
     ...(value?.predecessor === undefined ? {} : {predecessor: {...value.predecessor, address: value.predecessor.address?.toLowerCase()}})});
   need(object(config) && same(addresses(config), addresses(expected)), 'native configuration mismatch');

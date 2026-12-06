@@ -31,5 +31,11 @@
     "intake": "0xF57518B5682a029664B3156a1c137268Fd412C5c",
     "policy": "8349556fd9f8a5d61b48bf9bd1ed0604230ecf10564ccca318a6d2383c311d0a",
     "origin": "https://pnp.fun"
+  },
+  "pq-ratchets": {
+    "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
+    "intake": "0xA1c823F8c7746b9297a177dbE616C914bc02D721",
+    "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+    "origin": "https://pnp.fun"
   }
 }

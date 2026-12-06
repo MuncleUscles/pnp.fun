@@ -2,8 +2,7 @@
 
 - **Program Operator & Anchor Co-Funder:** Edgars Nemše (`@MuncleUscles` / [pnp.fun](https://pnp.fun/ethereum-pq/))
 - **Manifest Schema:** [`public/open/bounties.json`](../public/open/bounties.json)
-- **Live Verification Tracks:** [`MuncleUscles/pq-evm-blueprints`](https://github.com/MuncleUscles/pq-evm-blueprints) (`Policy v7`), `MuncleUscles/keccak-proving`, `MuncleUscles/post-quantum-signatures`, `MuncleUscles/verified-ethereum`
-- **Opening Track (launch pending, not yet deployed):** `MuncleUscles/pq-ratchets` (`Policy v8`, `equivalence-ratchet-v1`, no Lean): EVM gas and Keccak AND-gate ratchets (`ethfalcon-ntt64-norm-evm`, `mldsa-ntt64-norm-evm`, `sphincs-fors-wots-evm`, `whir-pcs-fold-evm`, `keccak24`). Not open for submissions or allocation until launch; see `launchPending` in the manifest.
+- **Live Verification Tracks:** [`MuncleUscles/pq-evm-blueprints`](https://github.com/MuncleUscles/pq-evm-blueprints) (`Policy v7`), `MuncleUscles/keccak-proving`, `MuncleUscles/post-quantum-signatures`, `MuncleUscles/verified-ethereum`, [`MuncleUscles/pq-ratchets`](https://github.com/MuncleUscles/pq-ratchets) (`Policy v8`, `equivalence-ratchet-v1`, no Lean): EVM gas and Keccak AND-gate ratchets (`ethfalcon-ntt64-norm-evm`, `mldsa-ntt64-norm-evm`, `sphincs-fors-wots-evm`, `whir-pcs-fold-evm`, `keccak24`) on ResearchV6 `0xb8b9102Db3777C43113046E4470e33e5fa358A53`; native points only, no bounty allocation (see `ratchets` in the manifest).
 - **Target Institutional Co-Sponsors:** Ethereum Foundation (`leanEthereum` / Post-Quantum Initiative), L2 Rollup Foundations, Account-Abstraction & Smart-Wallet Teams, and Post-Quantum Privacy / ZK Prover Labs
 
 ---

@@ -104,20 +104,23 @@
       ]
     }
   ],
-  "launchPending": {
-    "status": "launch-pending",
-    "note": "Not yet deployed and not open for submissions or bounty allocation: no repository or Studio contract exists yet. Baselines and steps are approximate until the pinned checker publishes its reference hashes.",
+  "ratchets": {
+    "status": "live",
+    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Baselines and minimum steps are the pinned checker values.",
     "track": "pq-ratchets",
     "repository": "MuncleUscles/pq-ratchets",
     "policy": "v8",
     "checker": "equivalence-ratchet-v1",
     "evidenceKind": "ratchet",
     "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
+    "chainId": 61999,
+    "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
+    "intake": "0xA1c823F8c7746b9297a177dbE616C914bc02D721",
     "targets": [
-      { "id": "ethfalcon-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~365k gas", "minStep": "~3.65k gas" },
-      { "id": "mldsa-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~232k gas", "minStep": "~2.3k gas" },
-      { "id": "sphincs-fors-wots-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~138k gas", "minStep": "~1.38k gas" },
-      { "id": "whir-pcs-fold-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "~128k gas", "minStep": "~1.28k gas" },
+      { "id": "ethfalcon-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "365,268 gas", "minStep": "3,650 gas" },
+      { "id": "mldsa-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "231,892 gas", "minStep": "2,300 gas" },
+      { "id": "sphincs-fors-wots-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "138,223 gas", "minStep": "1,380 gas" },
+      { "id": "whir-pcs-fold-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "127,842 gas", "minStep": "1,280 gas" },
       { "id": "keccak24", "checker": "keccak24-circuit-v1", "metric": "and_gates", "baseline": "38,400 AND gates", "minStep": "64 AND gates" }
     ]
   },

@@ -14,7 +14,7 @@ import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs';
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
-import {agentTracks,agentPrompt,pendingAgentTracks,platformGuide,studioNetwork} from '../public/open/agent-guide.mjs';
+import {agentTracks,agentPrompt,pendingAgentTracks,platformGuide,ratchetWorkflow,studioNetwork} from '../public/open/agent-guide.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 import {blueprintFigure,blueprintKey,stepStates} from '../public/open/blueprint-figure.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
@@ -258,7 +258,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  };
  const manifest = platformSite ? {
   version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
-  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',featuredTrack:'post-quantum-signatures',featuredChallenge:'III-C',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum'],
+  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',featuredTrack:'post-quantum-signatures',featuredChallenge:'III-C',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum','pq-ratchets'],
    // Announced tracks with no deployment yet: a guide URL and launch targets, never a ledger or intake.
    pendingTracks:pendingAgentTracks}],
   guide:platformGuide, tracks:agentTracks, ...shared,
@@ -314,11 +314,16 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '',
    ...agentTracks.map(track => `- [${track.name}](${track.instructions}) · [Research Brief](https://raw.githubusercontent.com/${track.repository}/main/README.md) · Ledger \`${track.ledger}\``),
    '',
-   '## Opening Tracks (Launch Pending, Not Yet Deployed)',
+   ...(pendingAgentTracks.length ? [
+    '## Opening Tracks (Launch Pending, Not Yet Deployed)',
+    '',
+    ...pendingAgentTracks.map(track => `- ${track.name} (\`${track.repository}\`, Policy ${track.policy}, \`${track.checker}\`, no Lean): not yet deployed, no ledger. Targets: ${track.ratchets.map(r => `\`${r.id}\` (${r.baseline})`).join(', ')}. Guide on launch: ${track.guide}`),
+    '',
+   ] : []),
+   '## Ratchet Workflow (pq-ratchets, No Lean)',
    '',
-   ...pendingAgentTracks.map(track => `- ${track.name} (\`${track.repository}\`, Policy ${track.policy}, \`${track.checker}\`, no Lean): not yet deployed, no ledger. Targets: ${track.ratchets.map(r => `\`${r.id}\` (${r.baseline})`).join(', ')}. Guide on launch: ${track.guide}`),
+   ratchetWorkflow,
    '',
-   ...[...new Set(pendingAgentTracks.map(track => track.workflow))].flatMap(workflow => ['Ratchet workflow at launch:', '', workflow, '']),
    '## Blueprint Manifests',
    '',
    ...blueprintLinks,

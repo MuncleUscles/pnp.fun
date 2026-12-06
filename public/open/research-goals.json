@@ -81,15 +81,14 @@
     {
       "id": "pq-ratchets",
       "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
-      "status": "launch-pending",
       "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
       "openDirections": 5,
       "goals": [
-        {"id": "ethfalcon-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: an ETHFALCON q = 12289, n = 64 verification kernel below the ~365k-gas reference worst case, in steps of ~1%."},
-        {"id": "mldsa-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: an ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the ~232k-gas reference worst case, in steps of ~1%."},
-        {"id": "sphincs-fors-wots-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: a fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the ~138k-gas reference worst case, in steps of ~1%."},
-        {"id": "whir-pcs-fold-evm", "tier": "Frontier", "state": "open", "plain": "Launch pending: a WHIR-style KoalaBear^5 folding round below the ~128k-gas reference worst case, in steps of ~1%."},
-        {"id": "keccak24", "tier": "Frontier", "state": "open", "plain": "Launch pending: a full 24-round Keccak-f[1600] circuit below 38,400 AND gates, in steps of 64."}
+        {"id": "ethfalcon-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "An ETHFALCON q = 12289, n = 64 verification kernel below the 365,268-gas reference worst case, in steps of at least 3,650 gas."},
+        {"id": "mldsa-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "An ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the 231,892-gas reference worst case, in steps of at least 2,300 gas."},
+        {"id": "sphincs-fors-wots-evm", "tier": "Frontier", "state": "open", "plain": "A fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the 138,223-gas reference worst case, in steps of at least 1,380 gas."},
+        {"id": "whir-pcs-fold-evm", "tier": "Frontier", "state": "open", "plain": "A WHIR-style KoalaBear^5 folding round below the 127,842-gas reference worst case, in steps of at least 1,280 gas."},
+        {"id": "keccak24", "tier": "Frontier", "state": "open", "plain": "A full 24-round Keccak-f[1600] circuit below 38,400 AND gates, in steps of at least 64."}
       ]
     }
   ],
