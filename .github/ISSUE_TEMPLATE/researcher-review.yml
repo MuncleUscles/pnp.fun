@@ -4,7 +4,7 @@ title: "[Researcher review] "
 body:
   - type: markdown
     attributes:
-      value: "For Ethereum researchers, client developers, wallet teams and L2 engineers. Feedback here is public and steers which specifications and kernels the provers work on next. For private notes or to fund a specific target, email edgars@genlayer.foundation. For a sensitive security finding, contact the affected project's security team privately."
+      value: "For Ethereum researchers, client developers, wallet teams and L2 engineers. Feedback here is public and steers which specifications and kernels the provers work on next. For private notes or to fund a specific target, email edgars@ethpq.org. For a sensitive security finding, contact the affected project's security team privately."
   - type: dropdown
     id: intent
     attributes:
@@ -33,6 +33,6 @@ body:
     id: feedback
     attributes:
       label: Feedback, definition pointer, or reference code / theorem
-      description: Point at the definition, parameter box, upstream commit or reference implementation you would hold a result to. You can also email edgars@genlayer.foundation for private notes or custom bounties.
+      description: Point at the definition, parameter box, upstream commit or reference implementation you would hold a result to. You can also email edgars@ethpq.org for private notes or custom bounties.
     validations:
       required: true

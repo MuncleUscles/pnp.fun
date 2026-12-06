@@ -10,7 +10,7 @@ const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;
 const gh = (repo, pr) => `https://github.com/MuncleUscles/${repo}/pull/${pr}`;
 const prLink = (repo, pr, label = `${repo}#${pr}`) => `<a href="${gh(repo, pr)}">${escape(label)}</a>`;
 
-export const researchContact = 'edgars@genlayer.foundation';
+export const researchContact = 'edgars@ethpq.org';
 export const bountyMail = `mailto:${researchContact}?subject=Bounty%20or%20problem%20on%20ethpq.org`;
 export const researchTitle = 'The results, and how to check them';
 export const researchDescription = 'What ethpq has proved and measured against pinned references, how each result is checked, and how Ethereum, wallet and L2 teams can steer or fund open targets.';
