@@ -970,5 +970,13 @@ end Contribution
         with self.assertRaisesRegex(ValueError, 'Untrusted declaration outside bundle namespace'):
             self.run_v7_bundle(evil_raw, [(dep_id, dep_raw)])
 
+    def test_v7_imports_ethlib_proofs_library(self):
+        # pnp.fun#134: the image must ship .olean files for lean_lib Proofs, not only lean_lib EthLib.
+        raw = bundle('namespace Contribution\ntheorem result : True := trivial\nend Contribution',
+                     imports=['EthLib.Execution.Proofs.Evm.Call.Parent'])
+        result = self.run_v7_bundle(raw)
+        self.assertTrue(result['production_verified'])
+        self.assertEqual(result['full_kernel']['checker_set'], verifier.CHECKERS)
+
 
 if __name__ == '__main__': unittest.main()
