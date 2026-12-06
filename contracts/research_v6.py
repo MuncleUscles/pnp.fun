@@ -149,6 +149,13 @@ MIGRATION_RECORD_LIMIT = 4096
 RATCHET_LIMIT = 32
 METRIC_BOUND = 2 ** 62
 MAX_UPGRADE_CODE = 524288
+# A ratchet's raw artifact (a 24-round Keccak netlist is ~3.4 MB) never goes on chain.
+# The trusted verifier attests artifact_hash = sha256(raw artifact); `proof` is a bounded
+# jury-readable summary (sha256(proof) == bundle_hash) that must commit to that hash.
+RATCHET_SUMMARY_FORMAT = "ratchet-summary-v1"
+RATCHET_SUMMARY_REQUIRED = {"format", "ratchet", "checker", "metric", "metric_value", "reference_hash", "artifact_sha256", "artifact_bytes", "artifact_path", "statement"}
+RATCHET_SUMMARY_OPTIONAL = {"baseline_value", "target", "bytecode_sha256", "report", "source_excerpt", "source_sha256", "tools", "boundaries"}
+MAX_RATCHET_ARTIFACT = 48 * 1024 * 1024
 REUSABLE_KINDS = ["formal", "ratchet"]
 RATCHET_RESEARCH_KINDS = ["algorithm", "construction", "infrastructure"]
 EVIDENCE_FIELDS = {"id", "problem", "policy", "protocol_commit", "worker_commit", "contract", "repository", "branch", "pr", "head", "base", "wallet", "claim_digest", "submission_hash", "github_author_id", "github_account_created_at", "github_account_type", "claim_comment_id", "claim_comment_created_at", "statement_hash", "proposition_hash", "artifact_hash", "verification", "claim", "kind", "research_direction", "provenance", "dependencies", "verified_dependencies", "formal_statement", "proof", "context", "evidence_kind", "artifact_path", "bundle_hash", "related_contributions"}
@@ -222,6 +229,20 @@ def ratchet_within_bound(cfg: dict, value: int) -> bool:
     if cfg["direction"] == "minimize":
         return value >= cfg["hard_bound"]
     return value <= cfg["hard_bound"]
+
+
+def check_ratchet_summary(e: dict):
+    """Bind the bounded on-chain ratchet summary to the attested claim and raw artifact hash."""
+    s = strict_object(e["proof"], 32768)
+    if not RATCHET_SUMMARY_REQUIRED <= set(s) or not set(s) <= RATCHET_SUMMARY_REQUIRED | RATCHET_SUMMARY_OPTIONAL or s["format"] != RATCHET_SUMMARY_FORMAT:
+        fail("exact ratchet summary required")
+    claim = e["ratchet"]
+    if s["ratchet"] != claim["id"] or s["checker"] != claim["checker"] or s["metric"] != claim["metric"] or s["reference_hash"] != claim["reference_hash"] or type(s["metric_value"]) is not int or s["metric_value"] != claim["metric_value"]:
+        fail("ratchet summary differs from the attested claim")
+    if s["artifact_sha256"] != e["artifact_hash"] or s["artifact_path"] != e["artifact_path"] or s["statement"] != e["formal_statement"]:
+        fail("ratchet summary differs from the attested artifact")
+    if type(s["artifact_bytes"]) is not int or not 1 <= s["artifact_bytes"] <= MAX_RATCHET_ARTIFACT:
+        fail("bounded raw ratchet artifact size required")
 
 
 def ratchet_beats(cfg: dict, value: int, best: int) -> bool:
@@ -987,6 +1008,7 @@ class ResearchV6(gl.Contract):
             if e["verification"] != "verified" or e["kind"] not in RATCHET_RESEARCH_KINDS or not isinstance(e["formal_statement"], str) or e["formal_statement"] != e["formal_statement"].strip() or not 1 <= utf8_size(e["formal_statement"]) <= 32768 or not matches(e["artifact_path"], r"research/artifacts/[a-z0-9][a-z0-9-]{0,63}\.json"):
                 fail("verified ratchet artifact evidence required")
             self._check_ratchet_claim(e["ratchet"])
+            check_ratchet_summary(e)
         elif e["evidence_kind"] == "research-note":
             if e["verification"] != "not-formal" or e["formal_statement"] != "" or utf8_size(e["proof"]) > 12000 or e["verified_dependencies"] != [] or not matches(e["artifact_path"], r"research/notes/[a-z0-9][a-z0-9-]{0,63}\.md"):
                 fail("research notes must be explicitly nonformal")

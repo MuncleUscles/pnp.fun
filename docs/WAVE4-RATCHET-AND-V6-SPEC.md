@@ -142,6 +142,13 @@ The settled dict must equal `_auto_settled_impact(key, record)`, or the call fai
 
 `ratchet` must be present exactly when `evidence_kind == "ratchet"`. `checker` matches `[a-z0-9][a-z0-9_.-]{0,63}` (for example `keccak24-circuit-v1`). `reference_hash` is a sha256 hex digest. `metric_value` is a bounded integer.
 
+**Large artifacts: bounded summary instead of raw bytes.** A ratchet's raw artifact never goes on chain: the canonical 24-round Keccak baseline netlist alone is 3,404,721 bytes, far above the 32 KiB `proof` and 64 KiB `evidence_json` caps. For `evidence_kind == "ratchet"`:
+
+- `artifact_hash = sha256(raw artifact bytes)`, attested by the trusted verifier from `scripts/verify_ratchet.py`'s isolated run (raw artifacts up to 48 MiB). Duplicate fencing uses this hash, so an identical circuit or bytecode is still fenced.
+- `proof` is a `ratchet-summary-v1` JSON object (≤ 32,768 B, `sha256(proof) == bundle_hash` as for every kind). Required fields: `format, ratchet, checker, metric, metric_value, reference_hash, artifact_sha256, artifact_bytes, artifact_path, statement`. Optional: `baseline_value, target, bytecode_sha256, report, source_excerpt, source_sha256, tools, boundaries`.
+- `register` requires `ratchet/checker/metric/metric_value/reference_hash` to equal the `ratchet` claim (`metric_value` a real int), `artifact_sha256 == artifact_hash`, `artifact_path` and `statement == formal_statement` to match, and `1 <= artifact_bytes <= 48 MiB` ("exact ratchet summary required", "ratchet summary differs from the attested claim/artifact", "bounded raw ratchet artifact size required").
+- The jury reads the summary (checker report, Yul/Solidity source excerpt for EVM targets), never megabytes of gate indices. A full 24-round Keccak submission with the real netlist hash registers, adjudicates and merges within the caps (tested).
+
 Gate 1 has six checks:
 
 1. `id` is configured.

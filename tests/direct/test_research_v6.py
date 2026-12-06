@@ -83,10 +83,17 @@ def raw(data):
 def ratchet_evidence(vm, contributor, key, value, *, ratchet=KECCAK, **changes):
     claim = {"id": ratchet["id"], "checker": ratchet["checker"], "metric": ratchet["metric"], "metric_value": value,
              "reference_hash": ratchet["reference_hash"]}
-    fields = {"kind": "algorithm", "evidence_kind": "ratchet", "ratchet": claim,
-              "formal_statement": f"Circuit {key} is miter-equivalent to the pinned reference with {value} {ratchet['metric']}."}
+    raw_artifact = f"raw ratchet artifact {key} {value}".encode() * 4
+    statement = f"Circuit {key} is miter-equivalent to the pinned reference with {value} {ratchet['metric']}."
+    fields = {"kind": "algorithm", "evidence_kind": "ratchet", "ratchet": claim, "formal_statement": statement,
+              "artifact_hash": sha256(raw_artifact).hexdigest(), "artifact_path": f"research/artifacts/{key}.json"}
     fields.update(changes)
-    return evidence(vm, contributor, key, **fields)
+    summary = {"format": "ratchet-summary-v1", "ratchet": claim["id"], "checker": claim["checker"], "metric": claim["metric"],
+               "metric_value": claim["metric_value"], "reference_hash": claim["reference_hash"], "artifact_sha256": fields["artifact_hash"],
+               "artifact_bytes": len(raw_artifact), "artifact_path": fields["artifact_path"], "statement": fields["formal_statement"],
+               "report": {"stages": 24}}
+    proof = fields.pop("proof", None) or json.dumps(summary, sort_keys=True, separators=(",", ":"))
+    return evidence(vm, contributor, key, proof=proof, bundle_hash=digest(proof), **fields)
 
 
 def submit6(c, vm, verifier, contributor, key="open-result", *, value=None, ratchet=KECCAK, **changes):
@@ -1169,3 +1176,72 @@ def test_freeze_upgrades_is_irreversible(v6, direct_vm, direct_alice, direct_bob
                 call()
     assert root_upgraders() == [] and root_code() == b""
     credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "after-freeze")          # the ledger itself keeps working
+
+
+# ---------------------------------------------------------------- large ratchet artifacts (bounded on-chain summary)
+
+
+def real_keccak24_baseline_bytes():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from ratchet import keccak_miter
+    from ratchet.common import canonical
+    return canonical(keccak_miter.baseline_circuit())
+
+
+def test_full_24_round_keccak_artifact_registers_through_its_bounded_summary_and_merges(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    circuit = real_keccak24_baseline_bytes()
+    assert len(circuit) > 3_000_000                       # far above the 32 KiB proof and 64 KiB evidence caps
+    artifact_hash = sha256(circuit).hexdigest()
+    report = {"stages": [{"rounds": [i, i], "and_gates": 1600, "cadical": "unsat", "z3": "unsat"} for i in range(24)], "and_gates": 38240}
+    data = ratchet_evidence(direct_vm, direct_owner, "keccak-full", 38240, artifact_hash=artifact_hash)
+    summary = json.loads(data["proof"])
+    summary.update(artifact_bytes=len(circuit), report=report)
+    proof = json.dumps(summary, sort_keys=True, separators=(",", ":"))
+    data.update(proof=proof, bundle_hash=digest(proof))
+    assert len(proof.encode()) <= 32768 and len(raw(data).encode()) <= 65536
+    direct_vm.sender = direct_alice
+    v6.register(raw(data))
+    assert v6.get("keccak-full")["evidence"]["artifact_hash"] == artifact_hash
+    judge6(v6, direct_vm, direct_bob, data)
+    after_deadline(v6, direct_vm, "keccak-full")
+    assert merge6(v6, direct_vm, direct_bob, data)["status"] == "credited"
+    assert v6.get_ratchet("keccak24")["best_metric"] == 38240 and v6.get_ratchet("keccak24")["best_record"] == "keccak-full"
+
+
+def resummarize(data, **changes):
+    summary = {**json.loads(data["proof"]), **changes}
+    for key, value in changes.items():
+        if value is None:
+            del summary[key]
+    proof = json.dumps(summary, sort_keys=True, separators=(",", ":"))
+    return {**data, "proof": proof, "bundle_hash": digest(proof)}
+
+
+@pytest.mark.parametrize("changes,error", [
+    ({"artifact_sha256": "0" * 64}, "summary differs from the attested artifact"),
+    ({"artifact_path": "research/artifacts/other.json"}, "summary differs from the attested artifact"),
+    ({"statement": "A different statement."}, "summary differs from the attested artifact"),
+    ({"metric_value": 37000}, "summary differs from the attested claim"),
+    ({"metric_value": "38000"}, "summary differs from the attested claim"),
+    ({"reference_hash": "1" * 64}, "summary differs from the attested claim"),
+    ({"ratchet": "evm-throughput"}, "summary differs from the attested claim"),
+    ({"checker": "evm-equivalence-v1"}, "summary differs from the attested claim"),
+    ({"format": "ratchet-summary-v2"}, "exact ratchet summary"),
+    ({"artifact_bytes": None}, "exact ratchet summary"),
+    ({"unexpected": 1}, "exact ratchet summary"),
+    ({"artifact_bytes": 0}, "bounded raw ratchet artifact size"),
+    ({"artifact_bytes": 48 * 1024 * 1024 + 1}, "bounded raw ratchet artifact size"),
+    ({"artifact_bytes": True}, "bounded raw ratchet artifact size"),
+])
+def test_ratchet_summary_must_bind_claim_and_raw_artifact(v6, direct_vm, direct_alice, direct_owner, changes, error):
+    data = resummarize(ratchet_evidence(direct_vm, direct_owner, "bound-rung", 38000), **changes)
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert(error):
+        v6.register(raw(data))
+
+
+def test_ratchet_proof_must_be_a_json_summary_not_raw_bytes(v6, direct_vm, direct_alice, direct_owner):
+    data = ratchet_evidence(direct_vm, direct_owner, "raw-rung", 38000, proof="0x6080604052 raw bytecode, not a summary")
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("invalid JSON"):
+        v6.register(raw(data))
