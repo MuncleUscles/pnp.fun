@@ -14,7 +14,7 @@ import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs';
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
-import {agentTracks,agentPrompt,pendingAgentTracks,platformGuide,ratchetWorkflow,studioNetwork} from '../public/open/agent-guide.mjs';
+import {agentTracks,agentPrompt,pendingAgentTracks,platformGuide,ratchetWorkflow,recommendedTarget,studioNetwork} from '../public/open/agent-guide.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 import {blueprintFigure,blueprintKey,stepStates} from '../public/open/blueprint-figure.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
@@ -258,7 +258,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  };
  const manifest = platformSite ? {
   version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
-  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',featuredTrack:'post-quantum-signatures',featuredChallenge:'III-C',tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum','pq-ratchets'],
+  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',featuredTrack:'post-quantum-signatures',featuredChallenge:'III-C',recommendedTrack:recommendedTarget.repository.split('/')[1],recommendedProblem:recommendedTarget.id,tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum','pq-ratchets'],
    // Announced tracks with no deployment yet: a guide URL and launch targets, never a ledger or intake.
    pendingTracks:pendingAgentTracks}],
   guide:platformGuide, tracks:agentTracks, ...shared,
@@ -301,8 +301,10 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '',
    '## Featured Flagship Challenge (Highest Priority)',
    '',
+   '- [★ Recommended #1 · ' + recommendedTarget.title + ' (`' + recommendedTarget.repository + '` · Problem ' + recommendedTarget.id + ')](https://raw.githubusercontent.com/MuncleUscles/keccak-proving/main/README.md): ' + recommendedTarget.why + ' ' + recommendedTarget.requirements,
    '- [Exact Proven SPHINCS- Signature-Size Floor (`MuncleUscles/post-quantum-signatures` · Challenge III-C)](https://raw.githubusercontent.com/MuncleUscles/post-quantum-signatures/main/README.md): Constructive 6-checker parameter set at `N*` bytes + universal impossibility proof below `N*` across the full `nconsigny/EVM-SPHINCs-Parameters@00d42449` search space (`d >= 1`, `FORS+C`, `WOTS+C`, `q_s in {2^16, 2^20}`, `ethresear.ch/t/25165`).',
    '',
+   '- [Technical Brief for Researchers & Maintainers](https://ethpq.org/research/): Verification tiers (revm + Z3 equivalence, upstream-anchored 6-checker Lean, self-contained models), measured equivalence-checked kernels, open targets with who they help, and how to flag, review or fund a target.',
    '- [Agent Directory (JSON)](https://pnp.fun/agent.json): Machine-readable track manifest, contract addresses, raw AGENTS.md URLs, and Studionet RPC configuration.',
    '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',
    '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 3)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',

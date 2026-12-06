@@ -258,7 +258,7 @@ test('the track strip under the hero has one drawn tile per track, each leading 
   fs.rmSync(out, {recursive:true, force:true});
 });
 
-test('the open list has one row for each problem in bounties.json, the largest first', () => {
+test('the open list has one row for each problem in bounties.json, in suggested order of impact', () => {
   const challenges = openProblems(bounties);
   const published = bounties.challenges.reduce((sum, challenge) => sum + challenge.subPools.length, 0);
   assert.equal(challenges.reduce((sum, challenge) => sum + challenge.problems.length, 0), published);
@@ -273,13 +273,30 @@ test('the open list has one row for each problem in bounties.json, the largest f
   const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
   const pools = bounties.challenges.flatMap(challenge => challenge.subPools);
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
-  const size = id => pools.find(pool => pool.id === id).allocationUsd ?? 0;
-  for (let i = 1; i < order.length; i++) assert.ok(size(order[i - 1]) >= size(order[i]), order[i]);
+  // Ranked 1..N with no gaps or repeats; the list follows the rank, I-D first and III-A second.
+  const rank = id => pools.find(pool => pool.id === id).priorityRank;
+  assert.deepEqual(order.map(rank), pools.map((_, i) => i + 1));
+  assert.deepEqual(order.slice(0, 2), ['I-D', 'III-A']);
+  assert.ok(html.includes('<code class="problem-id">I-D</code> · <span class="priority-rank" title="Suggested impact rank">#1</span> <strong class="priority-badge">Recommended #1</strong>'));
+  assert.ok(html.includes('<strong class="priority-badge">Runner-up</strong>') && html.split('class="priority-badge"').length - 1 === 2);
+  assert.ok(html.includes('<h3>Open: ' + published + ' problems</h3>\n<p class="fine board-order">Suggested order of impact for Ethereum'));
   assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 51 and 52</span>') && html.includes('<span>One proof</span>'));
   // Titles come from a data file, so they are escaped; and no file means no block, not an empty one.
   assert.ok(openBoardMarkup({challenges:[{number:1, title:'<b>', repositories:['x/y'], subPools:[{id:'A', title:'a < b & "c"'}]}]}).includes('a &lt; b &amp; &quot;c&quot;'));
   assert.equal(openBoardMarkup(undefined), '');
   assert.equal(openBoardMarkup({challenges:[{number:1, title:'t', subPools:[]}]}), '');
+});
+
+test('without a priorityRank the open list falls back to the largest allocation first, featured leading ties', () => {
+  const html = openBoardMarkup({challenges:[{number:1, title:'t', repositories:['x/y'], subPools:[
+    {id:'S', title:'s', allocationUsd:5000}, {id:'L', title:'l', allocationUsd:40000}, {id:'F', title:'f', allocationUsd:5000, featured:true}, {id:'N', title:'n'}]}]});
+  assert.deepEqual([...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(m => m[1]), ['L', 'F', 'S', 'N']);
+  assert.ok(!html.includes('priority-rank') && !html.includes('board-order'));
+  // Ranked problems lead the unranked, whatever their allocation.
+  const mixed = openBoardMarkup({challenges:[{number:1, title:'t', repositories:['x/y'], subPools:[
+    {id:'BIG', title:'b', allocationUsd:90000}, {id:'R2', title:'r', priorityRank:2}, {id:'R1', title:'r', priorityRank:1, priorityTag:'<Top>'}]}]});
+  assert.deepEqual([...mixed.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(m => m[1]), ['R1', 'R2', 'BIG']);
+  assert.ok(mixed.includes('<strong class="priority-badge">&lt;Top&gt;</strong>') && mixed.includes('board-order'));
 });
 
 test('a problem split into steps shows the whole result with the steps of other problems faded', () => {

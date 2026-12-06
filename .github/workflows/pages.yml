@@ -156,10 +156,11 @@ jobs:
           fi
           cp ../site/ethpq/index.html ../site/ethpq/CNAME ../site/ethpq/.nojekyll .
           cp ../site/ethpq/changelog.json ../site/ethpq/agent.json ../site/ethpq/llms.txt .
-          mkdir -p app blueprints changelog
+          mkdir -p app blueprints changelog research
           cp ../site/ethpq/app/index.html app/index.html
           cp ../site/ethpq/blueprints/index.html blueprints/index.html
           cp ../site/ethpq/changelog/index.html changelog/index.html
+          cp ../site/ethpq/research/index.html research/index.html
           git add --all
           if git diff --cached --quiet; then
             echo "ethpq.org already shows this page."
