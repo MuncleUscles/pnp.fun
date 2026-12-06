@@ -11,7 +11,7 @@ import {FULL_LEAN,validateFullLeanBundle} from './full-lean.mjs';
 import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
 import {migrationSeed} from './open-v6-migration.mjs';
 export {readProblemFile,parseProblemJSON,sha256,stableJSON};
-export {openMigrationHash,validateOpenPredecessor,validateOpenRecordOrigin,readOpenRecordInheritance} from './open-snapshot.mjs';
+export {openMigrationHash,validateOpenPredecessor,validateOpenRecordOrigin,readOpenRecordInheritance,openLedgerPolicies} from './open-snapshot.mjs';
 const need=(ok,msg)=>{if(!ok)throw Error('Open research: '+msg);};
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const str=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
@@ -62,7 +62,10 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
    if(d.pagedPredecessor!==undefined)validatePagedPredecessor(d.pagedPredecessor,d);
    need(d.initialCodeHash===undefined||isHash(d.initialCodeHash),'initial code hash must be a sha256 digest');
    need(d.freezeOnDeploy===undefined||typeof d.freezeOnDeploy==='boolean','freezeOnDeploy must be a boolean');
-  }else need(['upgrader','pagedPredecessor','initialCodeHash','freezeOnDeploy'].every(key=>d[key]===undefined),'ResearchV6-only deployment fields require protocolVersion 6');
+   // enroll_ratchets moves a live ResearchV6 ledger to a new policy in place; records credited
+   // earlier keep their original policy hash. New claims always use the current policyHash.
+   if(d.priorPolicyHashes!==undefined)validatePriorPolicyHashes(d.priorPolicyHashes,policyHash);
+  }else need(['upgrader','pagedPredecessor','initialCodeHash','freezeOnDeploy','priorPolicyHashes'].every(key=>d[key]===undefined),'ResearchV6-only deployment fields require protocolVersion 6');
   let origin;try{origin=new URL(d.origin);}catch{}need(origin?.protocol==='https:'&&!origin.username&&!origin.password,'HTTPS signing origin required');
   need(Number.isSafeInteger(d.windowSeconds)&&d.windowSeconds>=300&&d.windowSeconds<=604800,'challenge window of at least five minutes required');
   need(Number.isSafeInteger(d.minimumGitHubAccountAgeDays)&&d.minimumGitHubAccountAgeDays>=1&&d.minimumGitHubAccountAgeDays<=3650,'bounded GitHub account age rule required');
@@ -91,6 +94,14 @@ export function verifyOpenCheckout(problem,protocolRoot){
  // After an in-place GenVM upgrade the deployment's codeHash names the upgraded
  // source; requireOpenConfiguration checks it against get_upgrade_state on chain.
  if(problem.deployment)need(sha256(fs.readFileSync(path.join(protocolRoot,openContractSource(problem.deployment))))===problem.deployment.codeHash,'deployed contract source mismatch');
+}
+
+export const MAX_PRIOR_POLICIES=16;
+/** Earlier policies of this same ledger (ResearchV6 enroll_ratchets). Historical records only. */
+export function validatePriorPolicyHashes(list,policyHash){
+ need(Array.isArray(list)&&list.length>=1&&list.length<=MAX_PRIOR_POLICIES&&list.every(isHash)&&new Set(list).size===list.length,`priorPolicyHashes must be 1..${MAX_PRIOR_POLICIES} unique lowercase sha256 digests`);
+ need(!list.includes(policyHash),'priorPolicyHashes cannot include the current policy hash');
+ return list;
 }
 
 export function validatePagedPredecessor(p,d={}){

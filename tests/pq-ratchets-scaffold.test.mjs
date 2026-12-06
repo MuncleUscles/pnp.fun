@@ -7,14 +7,18 @@ import os from 'node:os';
 import path from 'node:path';
 import {loadOpenProblem,sha256} from '../src/open-research.mjs';
 import {policyEvidenceKinds,validatePolicyV8Ratchets} from '../src/ratchet.mjs';
-import {PQ_RATCHET_TARGETS,buildPqRatchetsScaffold,checkerConfigs} from '../scripts/build-pq-ratchets-scaffold.mjs';
+import {LAUNCH_RATCHET_IDS,POLICY_OBJECTIVE,PQ_RATCHET_TARGETS,buildPqRatchetsScaffold,checkerConfigs} from '../scripts/build-pq-ratchets-scaffold.mjs';
 
 const json=value=>JSON.stringify(value,null,2)+'\n';
+// sha256 of get_config().objective on the live pq-ratchets ledger 0xb8b9102Db3777C43113046E4470e33e5fa358A53.
+const LIVE_OBJECTIVE_SHA256='da9c0694b0b9ffde27b62e6cec635050dcd1e7a9264302a1a5c5470420dbd121';
 const SPECS={
  'ethfalcon-ntt64-norm-evm':{abi:'verify(uint256[64],uint256[64],uint256[64],uint256[64])',selector:'71a98004',baseline_value:365268,min_step_delta:3650,hard_bound:12000},
  'mldsa-ntt64-norm-evm':{abi:'verify(uint256[64],uint256[64],uint256[64],uint256[64])',selector:'71a98004',baseline_value:231892,min_step_delta:2300,hard_bound:10000},
  'sphincs-fors-wots-evm':{abi:'verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8])',selector:'920c83b2',baseline_value:138223,min_step_delta:1380,hard_bound:8000},
  'whir-pcs-fold-evm':{abi:'fold(bytes32,bytes32,uint256[5][8])',selector:'c9bd4263',baseline_value:127842,min_step_delta:1280,hard_bound:3000},
+ 'whir-johnson128-coset8-evm':{abi:'foldCoset8(bytes32,bytes32,uint256[8],uint256)',selector:'debe7441',baseline_value:62699,min_step_delta:630,hard_bound:1500,max_codesize:2048},
+ 'shake256-keccak-perm-evm':{abi:'permute(uint256[7],uint256)',selector:'99319c97',baseline_value:71420,min_step_delta:720,hard_bound:2000,max_codesize:2048},
 };
 const config=(id,i)=>id==='keccak24'
  ?{id,metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
@@ -28,7 +32,7 @@ function fakeProtocol(root){
   fs.writeFileSync(path.join(dir,'reference.hex'),'6080\n');
   fs.writeFileSync(path.join(dir,'target.json'),json({id,checker:'evm-equivalence-v1',metric:'exec_gas',direction:'minimize',abi:spec.abi,selector:spec.selector,hardfork:'prague',
    reference:{file:'reference.hex',sha256:'0'.repeat(64),source:'Reference.sol',compiler:'solc 0.8.37 --evm-version prague --optimize'},corpus:{generator:'x',valid:1,behavior:1},
-   baseline_value:spec.baseline_value,min_step_delta:spec.min_step_delta,hard_bound:spec.hard_bound,description:'fixture'}));
+   baseline_value:spec.baseline_value,min_step_delta:spec.min_step_delta,hard_bound:spec.hard_bound,description:'fixture',...(spec.max_codesize?{max_codesize:spec.max_codesize}:{})}));
  }
  const k=path.join(root,'ratchet/targets/keccak24');fs.mkdirSync(k,{recursive:true});
  const {metric,direction,...pin}=config('keccak24');
@@ -56,7 +60,10 @@ test('scaffold writes a valid Policy v8 ratchet-only policy, baselines and agent
   for(const c of CONFIGS){assert.ok(text.includes('`'+c.id+'`'));assert.ok(text.includes(c.baseline_value.toLocaleString('en-US')));assert.ok(text.includes(c.reference_hash));}
   for(const [id,s] of Object.entries(SPECS)){assert.ok(text.includes(s.abi));assert.ok(text.includes('0x'+s.selector));assert.ok(text.includes(`baselines/${id}/Reference.sol`));}
   assert.match(text,/symbolic worst case/);assert.match(text,/fails closed/);assert.match(text,/AND`\/`XOR` masks/);
+  assert.match(text,/\| Max code \|/);assert.match(text,/\| 2,048 B \|/);assert.match(text,/\*\*`max_codesize`: 2,048 bytes\*\* of runtime code \(reference: 2 bytes\)/);
+  assert.equal((text.match(/24,576 B \(EIP-170\)/g)??[]).length,4);           // launch EVM targets carry no cap
  }
+ assert.deepEqual(policy.ratchets.slice(0,5).map(r=>r.id),LAUNCH_RATCHET_IDS);
  for(const step of ['pnp ratchet-init','pnp check','pnp preflight PR_NUMBER --wait','pnp sign PR_NUMBER','pnp submit "$COMMENT_ID" --send','sim_fundAccount','61999','studionet','1 credited note per GitHub account'])assert.ok(agents.includes(step),step);
  assert.ok(readme.includes(result.policyHash));assert.doesNotMatch(readme+agents,/undefined|NaN|\[object/);
  assert.deepEqual(result.files.slice(0,1),['.open-math/open-policy.json']);assert.ok(result.files.includes('AGENTS.md'));
@@ -70,6 +77,20 @@ test('scaffold refuses configs that drift from the target pins or miss a launch 
  assert.throws(()=>build(CONFIGS.map(c=>c.id==='whir-pcs-fold-evm'?{...c,baseline_value:c.baseline_value+1}:c)),/whir-pcs-fold-evm baseline_value differs/);
  assert.throws(()=>build(CONFIGS.map(c=>c.id==='keccak24'?{...c,reference_hash:'f'.repeat(64)}:c)),/keccak24 reference_hash differs/);
  assert.throws(()=>build(CONFIGS.map(c=>({...c,hard_bound:c.baseline_value}))),/at least one step/);
+ const capped=path.join(protocol,'ratchet/targets/whir-johnson128-coset8-evm/target.json'),cap=JSON.parse(fs.readFileSync(capped,'utf8'));
+ fs.writeFileSync(capped,json({...cap,max_codesize:1}));
+ assert.throws(()=>build(structuredClone(CONFIGS)),/whir-johnson128-coset8-evm must pin a max_codesize that fits its reference/);
+ const {max_codesize:_,...uncapped}=cap;fs.writeFileSync(capped,json(uncapped));
+ assert.throws(()=>build(structuredClone(CONFIGS)),/must pin a max_codesize/);
+ fs.writeFileSync(capped,json(cap));
+ const launch=path.join(protocol,'ratchet/targets/mldsa-ntt64-norm-evm/target.json');
+ fs.writeFileSync(launch,json({...JSON.parse(fs.readFileSync(launch,'utf8')),max_codesize:4096}));
+ assert.throws(()=>build(structuredClone(CONFIGS)),/mldsa-ntt64-norm-evm is a live launch target/);
+});
+
+// The objective lives in the live ResearchV6 config; enroll_ratchets moves only policy + ratchets.
+test('the policy objective stays byte-identical to the live ledger objective',()=>{
+ assert.equal(sha256(Buffer.from(POLICY_OBJECTIVE)),LIVE_OBJECTIVE_SHA256);
 });
 
 test('checker configs are read through RATCHET_PYTHON-style executables in one call',()=>{

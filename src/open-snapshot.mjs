@@ -56,11 +56,19 @@ function validatePagedOrigin(record, problem, inheritance) {
   return inheritance;
 }
 
+// A ResearchV6 ledger can move to a new policy in place (enroll_ratchets). Records it credited
+// earlier keep their original policy hash; deployment.priorPolicyHashes names those reviewed
+// policies. Only history may carry them: claims and registrations use problem.policyHash alone.
+export function openLedgerPolicies(problem) {
+  const prior = problem?.deployment?.protocolVersion === 6 && Array.isArray(problem.deployment.priorPolicyHashes) ? problem.deployment.priorPolicyHashes : [];
+  return [problem.policyHash, ...prior.filter(hash)];
+}
+
 export function validateOpenRecordOrigin(record, contributionId, problem, inheritance) {
   const e = record?.evidence, d = problem.deployment;
   need(object(record) && object(e) && e.id === contributionId && e.problem === d.problem && e.repository === d.repository && e.branch === d.branch, 'record scope mismatch');
   if (sameAddress(e.contract, d.contract)) {
-    need(e.policy===problem.policyHash,'record policy mismatch');
+    need(openLedgerPolicies(problem).includes(e.policy), 'record policy mismatch');
     need(inheritance === undefined || exact(inheritance, ['inherited']) && inheritance.inherited === false, 'unexpected record inheritance');
     return {inherited: false};
   }
@@ -136,17 +144,47 @@ export function validatePoints(points, problem) {
   need(BigInt(points.total_note_points) <= BigInt(points.total_initial_points) && BigInt(points.total_returned_points) <= BigInt(points.total_initial_points), 'point subset mismatch');
 }
 
+// ResearchV6 stores a compact evidence header: claim, context, research_direction and
+// formal_statement never go on chain. get(key) attaches prior_card (600-character excerpts)
+// exactly to credited records, and verdicts keep reason_excerpt plus reason_hash.
+const COMPACT_EXCERPT = 600;
+const CARD_KEYS = ['id', 'claim', 'formal_statement', 'statement_hash', 'artifact_hash', 'evidence_kind'];
+const RATCHET_KEYS = ['checker', 'id', 'metric', 'metric_value', 'reference_hash'];
+function validateCompactDisplay(record, e, problem) {
+  need(['claim', 'context', 'research_direction', 'formal_statement'].every(key => !Object.hasOwn(e, key)), 'ResearchV6 record is not a compact header');
+  const ratchet = e.evidence_kind === 'ratchet';
+  need(ratchet && e.verification === 'verified' || e.evidence_kind === 'formal' && e.verification === 'verified' ||
+    e.evidence_kind === 'research-note' && e.verification === 'not-formal', 'formal evidence label mismatch');
+  need(ratchet === Object.hasOwn(e, 'ratchet'), 'ratchet evidence mismatch');
+  if (ratchet) {
+    const r = e.ratchet;
+    need(exact(r, RATCHET_KEYS) && id(r.id) && text(r.checker, 64) && /^[a-z][a-z0-9_]{0,31}$/.test(r.metric) && integer(r.metric_value) && hash(r.reference_hash), 'invalid ratchet claim');
+    // Without a loaded policy (a bare track page) the pinned ledger address and policy hash bind the target.
+    const enrolled = problem.policy?.ratchets;
+    if (Array.isArray(enrolled)) need(enrolled.some(t => t.id === r.id && t.checker === r.checker && t.metric === r.metric && t.reference_hash === r.reference_hash), 'ratchet target is not enrolled');
+  }
+  const card = record.prior_card;
+  need(card === undefined ? record.status !== 'credited' : record.status === 'credited' && exact(card, ratchet ? [...CARD_KEYS, 'ratchet'] : CARD_KEYS) &&
+    card.id === e.id && card.statement_hash === e.statement_hash && card.artifact_hash === e.artifact_hash && card.evidence_kind === e.evidence_kind &&
+    (!ratchet || same(card.ratchet, e.ratchet)) && text(card.claim, COMPACT_EXCERPT) && text(card.formal_statement, COMPACT_EXCERPT) &&
+    (e.evidence_kind !== 'research-note' || card.formal_statement === ''), 'invalid prior card');
+  need(record.verdict === null || object(record.verdict) && text(record.verdict.reason_excerpt, COMPACT_EXCERPT) && hash(record.verdict.reason_hash), 'invalid verdict');
+}
+
 export function validateSnapshotRecord(record, impact, contributionId, problem, inheritance) {
   const e = record?.evidence, d = problem.deployment;
   validateOpenRecordOrigin(record, contributionId, problem, inheritance);
   need(['submitted', 'provisional', 'challenged', 'approved', 'credited', 'rejected', 'expired'].includes(record.status) && integer(record.credited_points) && hash(record.digest), 'invalid native record');
   need(['head', 'base', 'protocol_commit', 'worker_commit'].every(key => commit(e[key])) && e.protocol_commit === e.worker_commit, 'invalid original record source pins');
   need(address(e.wallet) && integer(e.pr) && Number.isSafeInteger(Number(e.pr)) && Number(e.pr) > 0, 'invalid contributor reference');
-  need(text(e.claim, 4000) && text(e.context, 12000) && text(e.research_direction, 160) && text(e.formal_statement, 32768), 'invalid display evidence');
-  need(e.evidence_kind === 'formal' && e.verification === 'verified' || e.evidence_kind === 'research-note' && e.verification === 'not-formal' && e.formal_statement === '', 'formal evidence label mismatch');
+  if (d.protocolVersion === 6) validateCompactDisplay(record, e, problem);
+  else {
+    need(text(e.claim, 4000) && text(e.context, 12000) && text(e.research_direction, 160) && text(e.formal_statement, 32768), 'invalid display evidence');
+    need(e.evidence_kind === 'formal' && e.verification === 'verified' || e.evidence_kind === 'research-note' && e.verification === 'not-formal' && e.formal_statement === '', 'formal evidence label mismatch');
+    need(record.verdict === null || object(record.verdict) && text(record.verdict.reason, 4000), 'invalid verdict');
+  }
   need(Array.isArray(e.dependencies) && e.dependencies.length <= 8 && e.dependencies.every(id) && new Set(e.dependencies).size === e.dependencies.length, 'invalid dependencies');
   need(Array.isArray(e.verified_dependencies) && e.verified_dependencies.length <= 8 && e.verified_dependencies.every(use => object(use) && e.dependencies.includes(use.id) && use.proof_body_use === true && hash(use.artifact_hash)), 'invalid direct proof use');
-  need(record.verdict === null || object(record.verdict) && text(record.verdict.reason, 4000), 'invalid verdict');
   for (const key of ['award_budget', 'initial_paid', 'impact_reserve', 'reserve_returned']) if (record[key] !== undefined) need(integer(record[key]), 'invalid record points');
   need(object(impact) && impact.downstream === contributionId && ['not-requested', 'provisional', 'challenged', 'settled'].includes(impact.status), 'impact scope mismatch');
   if (impact.status !== 'not-requested') {

@@ -40,7 +40,7 @@ from . import evm_disasm as D
 from . import symbolic_evm as S
 from . import evm_corpora as C
 from . import keccak_ref as K
-from .common import Counterexample, RatchetError, canonical, exact_keys, require, sha256_hex, strict_json
+from .common import Counterexample, RatchetError, canonical, exact_keys, is_int, require, sha256_hex, strict_json
 
 CHECKER = 'evm-equivalence-v1'
 FORMAT = 'evm-equivalence-v1'
@@ -56,6 +56,9 @@ MAX_REPLAY_CALLDATA = 1 << 20
 WITNESS_CALLDATA = 1 << 15
 TOOL_PINS = {'z3-solver': '5.5.0.0', 'foundry': 'v1.7.1 (4072e48705af9d93e3c0f6e29e93b5e9a40caed8)', 'hardfork': 'prague'}
 P_KOALA = 2130706433
+# Optional per-target `max_codesize` (runtime bytes): blocks straight-line unrolling of looped baselines.
+MIN_CODESIZE_CAP = 64
+EIP170_CODESIZE = 24576
 
 
 # ----------------------------------------------------------------------------- corpora
@@ -103,7 +106,20 @@ def corpus_hash_chain(target):
     return valid, invalid
 
 
-GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS}
+def _wave41_generators():
+    # Each max_codesize-capped Wave 4.1 target keeps its generator and model in its own module
+    # (they import helpers from evm_corpora, never the reverse, so any import order works).
+    # Adding generators never changes a launch target's corpus bytes, hence never its reference_hash.
+    from . import corpus_keccak_perm, corpus_merkle_multiproof, corpus_poseidon2, corpus_whir_coset8
+    merged = {}
+    for module in (corpus_poseidon2, corpus_whir_coset8, corpus_merkle_multiproof, corpus_keccak_perm):
+        for name, generator in module.GENERATORS.items():
+            require(name not in merged and name not in C.GENERATORS, 'Duplicate corpus generator ' + name)
+            merged[name] = generator
+    return merged
+
+
+GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS, **_wave41_generators()}
 
 
 # ----------------------------------------------------------------------------- targets
@@ -117,16 +133,27 @@ def load_target(target_id):
     raw = (folder / 'target.json').read_bytes()
     target = strict_json(raw, 65536)
     exact_keys(target, {'id', 'checker', 'metric', 'direction', 'abi', 'selector', 'hardfork', 'reference', 'corpus',
-                        'baseline_value', 'min_step_delta', 'hard_bound', 'description'})
+                        'baseline_value', 'min_step_delta', 'hard_bound', 'description'}, {'max_codesize'})
     require(target['id'] == target_id and target['checker'] == CHECKER and target['metric'] == METRIC
             and target['direction'] == 'minimize' and target['hardfork'] == TOOL_PINS['hardfork'], 'Target identity mismatch')
+    if 'max_codesize' in target:
+        require(is_int(target['max_codesize']) and MIN_CODESIZE_CAP <= target['max_codesize'] <= EIP170_CODESIZE,
+                'max_codesize must be an integer in %d..%d' % (MIN_CODESIZE_CAP, EIP170_CODESIZE))
     ref_hex = (folder / target['reference']['file']).read_text().strip()
     code = D.parse_hex(ref_hex)
     require(sha256_hex(code) == target['reference']['sha256'], 'Reference bytecode does not match its pin')
+    check_codesize(target, code, 'Reference')
     D.disassemble(code)
     valid, behavior = GENERATORS[target['corpus']['generator']](target)
     require(len(valid) == target['corpus']['valid'] and len(behavior) == target['corpus']['behavior'], 'Corpus size mismatch')
     return {'target': target, 'target_bytes': raw, 'reference': code, 'valid': valid, 'behavior': behavior}
+
+
+def check_codesize(target, code, label):
+    """Optional anti-unrolling cap: runtime bytecode length <= target['max_codesize'] (bound by target_json_sha256)."""
+    cap = target.get('max_codesize')
+    if cap is not None and len(code) > cap:
+        raise RatchetError('%s runtime bytecode is %d bytes, exceeding target max_codesize %d bytes' % (label, len(code), cap))
 
 
 def corpus_hash(valid, behavior):
@@ -559,6 +586,7 @@ def parse_artifact(artifact):
 def verify_artifact(artifact, anvil):
     target_id, cand_code = parse_artifact(artifact)
     loaded = load_target(target_id)
+    check_codesize(loaded['target'], cand_code, 'Candidate')
     require(anvil is not None, 'revm (anvil) is required for the gas metric')
     corpus_precheck(loaded['reference'], cand_code, loaded['valid'] + loaded['behavior'], anvil)
     proof = prove_equivalent(loaded['reference'], cand_code, anvil)

@@ -127,12 +127,36 @@
         "baseline": "38,400 AND gates",
         "minStep": "64 AND gates",
         "summary": "Full 24-round Keccak-f[1600] circuit over {XOR, AND, NOT}; the metric is the number of AND gates."
+      },
+      {
+        "id": "whir-johnson128-coset8-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "62,699 gas",
+        "minStep": "630 gas",
+        "maxCodesize": 2048,
+        "wave": "4.1",
+        "summary": "foldCoset8(bytes32,bytes32,uint256[8],uint256) returns (bytes32,uint256,bool): Wave 4.1. The per-query kernel of unconditional Johnson-128 (no proximity-gap conjecture) WHIR profiles for post-BN254 / PQAI hash-SNARK verifiers: one k = 3 coset fold (8 -> 4 -> 2 -> 1, 7 extension multiplications) plus the sumcheck flag sum(coset) == claim over packed KoalaBear^5 words (five canonical 32-bit limbs per uint256; non-canonical words revert) with keccak Fiat-Shamir. Runtime code capped at 2,048 B, so unrolling does not pay."
+      },
+      {
+        "id": "shake256-keccak-perm-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "71,420 gas",
+        "minStep": "720 gas",
+        "maxCodesize": 2048,
+        "wave": "4.1",
+        "summary": "permute(uint256[7],uint256) returns (uint256[7]): Wave 4.1. Three rounds (roundOffset .. roundOffset + 2) of the raw FIPS-202 Keccak-f[1600] permutation, the SHAKE256 core of ML-DSA and SLH-DSA-SHAKE signatures from NIST-profile hardware wallets (opcode 0x20 hardcodes Ethereum keccak256 padding). Lanes packed four per word; eight calls compose the 24 rounds, so a k% cheaper slice is a k% cheaper permutation. Runtime code capped at 2,048 B."
       }
     ],
     "tasks": [
       [
         "[Ratchets] Cut the exact worst-case gas of ETHFALCON, ML-DSA, SPHINCS+-style and WHIR EVM kernels",
         "Write Yul, Huff or Solidity for ethfalcon-ntt64-norm-evm (365,268 gas), mldsa-ntt64-norm-evm (231,892 gas), sphincs-fors-wots-evm (138,223 gas) or whir-pcs-fold-evm (127,842 gas) that the pinned evm-equivalence-v1 checker proves equivalent to the reference on every calldata, and whose exact symbolic worst-case execution gas (not average or corpus gas) beats the live best by at least the minimum step (~1%)."
+      ],
+      [
+        "[Ratchets · Wave 4.1] Packed-word kernels for post-BN254 hash-SNARK and SHAKE256 verification (max_codesize <= 2,048 B)",
+        "Beat whir-johnson128-coset8-evm (62,699 gas: unconditional Johnson-128 WHIR coset fold + sumcheck over packed KoalaBear^5) or shake256-keccak-perm-evm (71,420 gas: raw 3-round Keccak-f[1600] SHAKE256 slice) by the minimum step (630 / 720 gas) in at most 2,048 bytes of runtime code. Both feed the open pq-evm-blueprints goal GoalW41_PostBn254PrivacyPool (<= 600,000 L1 gas per single withdrawal proof)."
       ],
       [
         "[Ratchets] Fewer than 38,400 AND gates for 24-round Keccak-f[1600]",

@@ -100,11 +100,26 @@ export function checkRatchetArtifact({policy,submission,artifactBytes}){
  return {config,shape,artifact:{path:submission.evidence.artifact_path,bytes:artifactBytes.length,sha256:sha256(artifactBytes)}};
 }
 // Static checks always; the in-process `--local-dev` checker only when its tools exist. Never production evidence.
+// Wave 4.1 EVM targets pin an anti-unrolling runtime-size cap (`max_codesize`) in target.json,
+// bound into reference_hash; the pinned checker rejects larger candidates before solving.
+export function targetMaxCodesize(verifierRoot,id){
+ try{
+  const t=JSON.parse(fs.readFileSync(path.join(verifierRoot,'ratchet/targets',path.basename(id),'target.json'),'utf8'));
+  return Number.isSafeInteger(t.max_codesize)?t.max_codesize:null;
+ }catch{return null;}
+}
+export function checkMaxCodesize(config,shape,verifierRoot){
+ if(config.checker!=='evm-equivalence-v1')return null;
+ const cap=targetMaxCodesize(verifierRoot,config.id);
+ if(cap!==null&&shape.bytecode_bytes>cap)throw Error(`Candidate runtime bytecode is ${shape.bytecode_bytes} bytes, exceeding target max_codesize ${cap} bytes (${config.id}); the pinned checker rejects it before any proof. Shrink the code (loops instead of unrolling).`);
+ return cap;
+}
 export function localRatchetCheck({policy,submission,artifactBytes,verifierRoot,best=null,spawn=spawnSync,detect=detectRatchetTools}){
  const {config,shape,artifact}=checkRatchetArtifact({policy,submission,artifactBytes});
+ const maxCodesize=checkMaxCodesize(config,shape,verifierRoot);
  const live=best===null?config.baseline_value:Number(best),frontier={metric:config.metric,direction:config.direction,best:live,min_step_delta:config.min_step_delta,hard_bound:config.hard_bound,
   required:config.direction==='minimize'?live-config.min_step_delta:live+config.min_step_delta};
- const base={record:'valid',evidence:'ratchet',ratchet:config.id,checker:config.checker,artifact,shape,frontier,production_verified:false};
+ const base={record:'valid',evidence:'ratchet',ratchet:config.id,checker:config.checker,artifact,shape:maxCodesize===null?shape:{...shape,max_codesize:maxCodesize},frontier,production_verified:false};
  const preflight=`Open the PR against research and run "pnp preflight PR_NUMBER --wait" for the pinned isolated ${config.checker} checker (zero wallet signature or Studio gas) before signing.`;
  const tools=detect(config.checker);
  if(!tools.available)return {...base,localChecker:'skipped',missing:tools.missing,next:`Static ratchet checks passed. Local equivalence and metric checks need ${tools.missing.join(' and ')} (set RATCHET_PYTHON / RATCHET_ANVIL to override paths). ${preflight}`};
@@ -418,8 +433,9 @@ export async function run(argv=process.argv.slice(2)){
    for(const f of [t.record,t.artifactPath]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
    fs.writeFileSync(workFile(t.record),JSON.stringify(t.submission,null,2)+'\n',{flag:'wx'});
    fs.writeFileSync(workFile(t.artifactPath),JSON.stringify(t.artifact,null,2)+'\n',{flag:'wx'});
-   out({record:t.record,artifact:t.artifactPath,ratchet:config,
-    next:evm?`The artifact starts from the ${config.id} reference bytecode${t.artifact.bytecode==='0x00'?' (unavailable in this tools checkout: replace 0x00)':''}, which scores exactly the baseline. Replace bytecode with your optimized runtime code (lowercase hex, at most 24,576 bytes) and source with its Yul/Huff/Solidity source; replace all record guidance; then run pnp check ${t.record}.`
+   const cap=evm?targetMaxCodesize(verifierRoot,config.id):null;
+   out({record:t.record,artifact:t.artifactPath,ratchet:config,...(cap===null?{}:{max_codesize:cap}),
+    next:evm?`The artifact starts from the ${config.id} reference bytecode${t.artifact.bytecode==='0x00'?' (unavailable in this tools checkout: replace 0x00)':''}, which scores exactly the baseline. Replace bytecode with your optimized runtime code (lowercase hex, at most ${cap===null?'24,576 bytes':`${cap.toLocaleString('en-US')} bytes: this target's max_codesize cap blocks loop unrolling`}) and source with its Yul/Huff/Solidity source; replace all record guidance; then run pnp check ${t.record}.`
      :`Write your 24 one-round {XOR, AND, NOT} stages into ${t.artifactPath} (compact JSON is fine; at most 250,000 gates). Start from the canonical baseline with: python3 -c "import json,sys; sys.path.insert(0, sys.argv[1]); from ratchet import keccak_miter as K; json.dump(K.baseline_circuit(), open(sys.argv[2], 'w'), separators=(',', ':'))" "$OPEN_MATH_VERIFIER_DIR" ${t.artifactPath}. Replace all record guidance; then run pnp check ${t.record}.`});
   }else if(command==='check'){
    const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,artifactLimit(s.evidence.kind)),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version});

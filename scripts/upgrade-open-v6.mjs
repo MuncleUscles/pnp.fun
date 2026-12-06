@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// Trusted cold-upgrader tool for a live ResearchV6 ledger. Preview by default.
+//   upgrade PROBLEM_DIR JOURNAL [--send]
+// Replaces the ledger code in place with the reviewed contracts/research_v6.py
+// (upgrade_code) when its live hash differs, then appends the problem policy's new
+// ratchets and moves the ledger to the problem's current policy (enroll_ratchets).
+// With --send, OPERATOR_KEY_FILE must name the cold upgrader key file (outside every
+// repository, chmod 600). Each transaction intent is journaled before signing, so a
+// re-run after a crash resumes from the journal and live state and never sends twice.
+import fs from 'node:fs';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+import {assertOpenConfiguration,loadOpenProblem,openLedgerPolicies,openNativeConfiguration,sha256,stableJSON} from '../src/open-research.mjs';
+import {policyRatchets,validateRatchetConfig} from '../src/ratchet.mjs';
+import {createStudioClient} from '../src/studio-client.mjs';
+import {clientFor,read,saveJSON} from '../github/runtime.mjs';
+import {journaledTransaction} from '../github/journaled-transaction.mjs';
+import {requireOpenNative} from '../github/open-verify.mjs';
+import {operatorClientOptions} from './manage-open.mjs';
+import {loadLocalSigner,toolRoot} from './problem-agent.mjs';
+
+const need=(ok,message)=>{if(!ok)throw Error('ResearchV6 upgrade: '+message);};
+export const CONTRACT_SOURCE='contracts/research_v6.py';
+export const USAGE='Usage: upgrade-open-v6.mjs upgrade PROBLEM_DIR JOURNAL [--send]';
+const lower=value=>typeof value==='string'?value.toLowerCase():value;
+
+/** The live ratchets must be an exact, unchanged, same-order prefix of the problem's list. Returns the rest. */
+export function ratchetAdditions(live,wanted){
+ need(Array.isArray(live)&&Array.isArray(wanted),'ratchet lists required');
+ need(live.length<=wanted.length,`live ledger enrolls ${live.length} ratchets but the problem policy lists only ${wanted.length}`);
+ live.forEach((ratchet,index)=>{
+  const actual=validateRatchetConfig(ratchet,{allowString:true});
+  need(stableJSON(actual)===stableJSON(wanted[index]),`live ratchet ${index} (${actual.id}) differs from the problem policy entry ${index} (${wanted[index]?.id}); enrolled ratchets are append-only`);
+ });
+ return wanted.slice(live.length);
+}
+
+export function upgradeStages(codeHash,policyHash){
+ return {upgrade:'upgrade-code-'+codeHash,enroll:'enroll-ratchets-'+policyHash};
+}
+
+/**
+ * Pure plan from the reviewed problem and finalized live views. Everything in the live
+ * config other than policy and ratchets must already equal the deployment constructor.
+ */
+export function upgradePlan({problem,codeHash,config,state}){
+ const d=problem?.deployment;
+ need(d?.protocolVersion===6,'protocolVersion 6 deployment required');
+ need(typeof codeHash==='string'&&/^[a-f0-9]{64}$/.test(codeHash),'reviewed code hash required');
+ need(codeHash===d.codeHash,`deployment codeHash ${d.codeHash} does not name the reviewed ${CONTRACT_SOURCE} (${codeHash}); update open-deployment.json first`);
+ need(state&&typeof state==='object'&&typeof state.upgrader==='string'&&typeof state.upgrades_frozen==='boolean'&&typeof state.current_code_hash==='string','native upgrade state required');
+ need(state.upgrades_frozen===false,'upgrades are permanently frozen on this ledger');
+ need(lower(state.upgrader)===lower(d.upgrader),'live upgrader differs from the deployment cold upgrader');
+ const revision=Number(state.code_revision);
+ need(Number.isSafeInteger(revision)&&revision>=1,'native code revision required');
+ need(config&&typeof config==='object'&&!Array.isArray(config),'native configuration required');
+ need(config.ratchets===undefined||Array.isArray(config.ratchets),'native ratchet list required');
+ const live=(config.ratchets??[]).map(r=>validateRatchetConfig(r,{allowString:true}));
+ const wanted=policyRatchets(problem.policy);
+ const added=ratchetAdditions(live,wanted);
+ // Compare the live config with the deployment constructor except for the two fields enroll_ratchets moves.
+ const {ratchets:_wanted,...constructor}=openNativeConfiguration(problem);
+ assertOpenConfiguration(config,{...constructor,policy:config.policy,...(live.length?{ratchets:live}:{})});
+ const policyChanged=config.policy!==problem.policyHash;
+ need(!policyChanged||added.length>0,'live policy differs from the problem policy but no ratchets are added; enroll_ratchets cannot reconcile this');
+ need(policyChanged||added.length===0,'the problem adds ratchets without a new policy hash');
+ need(!policyChanged||openLedgerPolicies(problem).includes(config.policy),`live policy ${config.policy} is not listed in deployment.priorPolicyHashes; historical records would no longer validate`);
+ need(live.length+added.length<=32,'at most 32 ratchets can be enrolled');
+ const upgradeCode=state.current_code_hash!==codeHash,enroll=added.length>0,stages=upgradeStages(codeHash,problem.policyHash);
+ return {action:'upgrade-open-v6',network:'Studio',chainId:d.chainId,contract:d.contract,problem:d.problem,upgrader:d.upgrader,
+  codeRevision:String(revision),currentCodeHash:state.current_code_hash,expectedCodeHash:codeHash,upgradeCode,
+  livePolicy:config.policy,policy:problem.policyHash,liveRatchets:live.map(r=>r.id),addedRatchets:added,enroll,
+  steps:[...(upgradeCode?[{stage:stages.upgrade,method:'upgrade_code',args:['<'+CONTRACT_SOURCE+' bytes>',codeHash]}]:[]),
+   ...(enroll?[{stage:stages.enroll,method:'enroll_ratchets',args:[problem.policyHash,added.map(r=>r.id)]}]:[])]};
+}
+
+/**
+ * Network-free orchestration: view(method) reads finalized state, tx(stage,method,args) is a
+ * journaled send that resumes an existing stage, verify() runs the full native check.
+ */
+export async function executeUpgrade({problem,code,codeHash,view,tx,verify,log=()=>{}}){
+ const bytes=Buffer.from(code,'utf8');
+ need(sha256(bytes)===codeHash,'contract code bytes do not match the reviewed code hash');
+ const current=async()=>upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state')});
+ let plan=await current();
+ const stages=upgradeStages(codeHash,problem.policyHash);
+ if(plan.upgradeCode){
+  const entry=await tx(stages.upgrade,'upgrade_code',[bytes,codeHash]);
+  log({stage:stages.upgrade,hash:entry?.hash});
+  plan=await current();
+  need(!plan.upgradeCode,'upgrade_code finalized but the live code hash still differs');
+ }
+ if(plan.enroll){
+  const entry=await tx(stages.enroll,'enroll_ratchets',[problem.policyHash,JSON.stringify(plan.addedRatchets)]);
+  log({stage:stages.enroll,hash:entry?.hash});
+  plan=await current();
+  need(!plan.enroll&&plan.livePolicy===problem.policyHash,'enroll_ratchets finalized but the live policy or ratchets still differ');
+ }
+ return verify();
+}
+
+export function openJournal(file,identity){
+ const journal=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{...identity,transactions:{}};
+ const saved=Object.fromEntries(Object.keys(identity).map(key=>[key,journal[key]]));
+ need(stableJSON(saved)===stableJSON(identity)&&journal.transactions&&typeof journal.transactions==='object'&&!Array.isArray(journal.transactions),'journal belongs to another upgrade intent or signer');
+ return journal;
+}
+
+function assertCleanTree(root){
+ execFileSync('git',['diff','--quiet','HEAD','--'],{cwd:root,stdio:'pipe'});
+ need(execFileSync('git',['ls-files','--others','--exclude-standard'],{cwd:root,encoding:'utf8'}).trim()==='','untracked files in trusted protocol checkout');
+}
+
+export async function run(argv=process.argv.slice(2)){
+ const [command,directory,journalFile,...flags]=argv,send=flags.includes('--send');
+ if(command!=='upgrade'||!directory||!journalFile||flags.length>1||flags.some(flag=>flag!=='--send'))throw Error(USAGE);
+ assertCleanTree(toolRoot);
+ const code=fs.readFileSync(path.join(toolRoot,CONTRACT_SOURCE),'utf8'),codeHash=sha256(Buffer.from(code,'utf8'));
+ const problem=loadOpenProblem(directory),d=problem.deployment;
+ need(d.protocolVersion===6,'protocolVersion 6 deployment required');
+ const output=value=>console.log(JSON.stringify(value,null,2));
+ if(!send){
+  const reader=clientFor();
+  need(Number(await reader.getChainId())===d.chainId,'wrong native chain');
+  const view=method=>read(reader,d.contract,method,[]);
+  output({...upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state')}),
+   next:'Review the plan. Repeat with --send and OPERATOR_KEY_FILE pointing to the cold upgrader key file.'});
+  return;
+ }
+ const account=loadLocalSigner(process.env.OPERATOR_KEY_FILE,[toolRoot,problem.root]);
+ need(lower(account.address)===lower(d.upgrader),'the cold upgrader signer is required');
+ const client=createStudioClient(operatorClientOptions(account));
+ need(Number(await client.getChainId())===d.chainId,'wrong native chain');
+ const view=method=>read(client,d.contract,method,[]);
+ output(upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state')}));
+ const journal=openJournal(journalFile,{version:1,action:'upgrade-open-v6',chainId:d.chainId,contract:lower(d.contract),
+  problem:d.problem,expectedCodeHash:codeHash,policy:problem.policyHash,sender:lower(account.address)});
+ const tx=(stage,method,args)=>journaledTransaction({client,address:d.contract,sender:account.address,method,args,
+  transactions:journal.transactions,stage,save:async()=>saveJSON(journalFile,journal)});
+ const config=await executeUpgrade({problem,code,codeHash,view,tx,verify:()=>requireOpenNative(problem,client),log:value=>console.log(JSON.stringify(value))});
+ output({status:'complete',contract:d.contract,policy:config.policy,ratchets:(config.ratchets??[]).map(r=>r.id),codeHash});
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)run().catch(error=>{console.error(String(error.message));process.exitCode=1;});

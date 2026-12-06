@@ -106,7 +106,7 @@
   ],
   "ratchets": {
     "status": "live",
-    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Baselines and minimum steps are the pinned checker values.",
+    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Baselines and minimum steps are the pinned checker values. The two Wave 4.1 targets (whir-johnson128-coset8-evm, shake256-keccak-perm-evm) also cap runtime bytecode at max_codesize 2,048 B and accept rungs once ResearchV6.enroll_ratchets adds them to the live ledger.",
     "track": "pq-ratchets",
     "repository": "MuncleUscles/pq-ratchets",
     "policy": "v8",
@@ -121,7 +121,9 @@
       { "id": "mldsa-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "231,892 gas", "minStep": "2,300 gas" },
       { "id": "sphincs-fors-wots-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "138,223 gas", "minStep": "1,380 gas" },
       { "id": "whir-pcs-fold-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "127,842 gas", "minStep": "1,280 gas" },
-      { "id": "keccak24", "checker": "keccak24-circuit-v1", "metric": "and_gates", "baseline": "38,400 AND gates", "minStep": "64 AND gates" }
+      { "id": "keccak24", "checker": "keccak24-circuit-v1", "metric": "and_gates", "baseline": "38,400 AND gates", "minStep": "64 AND gates" },
+      { "id": "whir-johnson128-coset8-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "62,699 gas", "minStep": "630 gas", "maxCodesize": 2048, "wave": "4.1" },
+      { "id": "shake256-keccak-perm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "71,420 gas", "minStep": "720 gas", "maxCodesize": 2048, "wave": "4.1" }
     ]
   },
   "challenges": [
@@ -283,6 +285,26 @@
             { "maxTotalBlockGas": 3000000, "sub25kCrossoverBatchSize": 120, "payoutUsd": 15000 },
             { "maxTotalBlockGas": 1500000, "sub25kCrossoverBatchSize": 60, "payoutUsd": 18000, "flagshipTargetBLe64": true }
           ]
+        },
+        {
+          "id": "II-D",
+          "title": "Post-BN254 / PQAI Single-Withdrawal Hash-SNARK Privacy Pool (<= 600,000 L1 Gas at B = 1, Unconditional Johnson-128, Zero Precompiles)",
+          "payoutModel": "open-goal-unfunded",
+          "funding": "Open research goal; no allocation is attached.",
+          "goalId": "GoalW41_PostBn254PrivacyPool",
+          "track": "pq-evm-blueprints",
+          "metric": "evm_gas",
+          "direction": "minimize",
+          "batchSize": 1,
+          "maxTotalBlockGas": 600000,
+          "minimumSoundnessBits": 128.0,
+          "soundnessRegime": "unconditional-proven-list-decoding",
+          "hardfork": "Prague/Osaka (today's L1 EVM)",
+          "precompilesAllowed": [],
+          "baselineTotalBlockGas": 10759524,
+          "why": "Upgradeable L1 privacy pools (RAILGUN via its governance upgrade path, Privacy Pools) and BN254-wrapped rollups verify Groth16 over BN254, which a quantum adversary breaks. Migrating before an L1 leanPCS hardfork ships needs one hash-based withdrawal proof verified on today's EVM within a normal transaction budget, not a 10.76M-gas batch amortized over hundreds of claims.",
+          "deliverable": "A Lean-verified (Policy v7, all six checkers) hash-based SNARK/STARK verifier and pool withdrawal path (nullifier + Merkle membership + value conservation) whose single-proof revm execution plus calldata gas is <= 600,000 at B = 1, with >= 128-bit soundness under the Johnson bound and no precompile calls.",
+          "complements": ["pq-ratchets:whir-johnson128-coset8-evm", "pq-ratchets:shake256-keccak-perm-evm"]
         }
       ]
     },

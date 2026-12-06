@@ -22,12 +22,19 @@ const githubAuthorId = value => {
 // Strings remain plain text, including any angle brackets; consumers must use
 // textContent, never innerHTML. Only selected context fields enter this model.
 const plain = (value, maximum = 4000) => typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, maximum) : '';
+// ResearchV6 records carry no claim text; a credited one has its prior_card excerpts.
+const displayText = (record, key) => typeof record.evidence[key] === 'string' ? record.evidence[key] : record.prior_card?.[key];
+const ratchetTitle = ({id, metric, metric_value: value}) => `${id}: ${metric} ${/^[0-9]+$/.test(String(value)) ? BigInt(value).toLocaleString('en-US') : ''}`.trim();
 const contextOf = record => {
   let context = {};
   try { const parsed = JSON.parse(record.evidence.context); if (object(parsed)) context = parsed; } catch {}
-  return {title: plain(context.title, 160) || plain(record.evidence.claim, 160) || record.evidence.id,
+  const ratchet = object(record.evidence.ratchet) ? plain(ratchetTitle(record.evidence.ratchet), 160) : '';
+  return {title: plain(context.title, 160) || ratchet || plain(displayText(record, 'claim'), 160) || record.evidence.id,
     novelty: plain(context.novelty), attribution: plain(context.attribution), limitations: plain(context.limitations)};
 };
+// Mirrors the contract's REUSABLE_KINDS: formal and ratchet results carry an attribution reserve.
+const reusable = e => (e.evidence_kind === 'formal' || e.evidence_kind === 'ratchet') && e.verification === 'verified';
+const evidenceLabels = {formal: 'Lean-checked statement', ratchet: 'Checker-verified ratchet rung', 'research-note': 'Research note · not formally verified'};
 const states = {
   submitted: 'Awaiting an agreed verdict', provisional: 'Decision in challenge window', challenged: 'Under challenge',
   approved: 'Approved · merge pending', credited: 'Accepted · credited', rejected: 'Rejected', expired: 'Closed without credit',
@@ -82,7 +89,7 @@ export function buildResearchView({records, impacts, count, points}) {
     const author = githubAuthorId(e.github_author_id); authors.set(e.id, author);
     if (author === null) missingAuthorIds.push(e.id);
     nodes.set(e.id, {id: e.id, title: contextOf(record).title, status: record.status, wallet: wallet(e.wallet), loaded: true,
-      eligibleDependency: record.status === 'credited' && e.evidence_kind === 'formal' && e.verification === 'verified'});
+      eligibleDependency: record.status === 'credited' && reusable(e)});
   }
   for (const impact of impacts) {
     need(object(impact) && byId.has(impact.downstream) && !impactById.has(impact.downstream) &&
@@ -91,13 +98,13 @@ export function buildResearchView({records, impacts, count, points}) {
   }
   for (const record of records) {
     const e = record.evidence, impact = impactById.get(e.id), owner = account(e.wallet), author = contributor(record), context = contextOf(record);
-    const credited = record.status === 'credited', formal = e.evidence_kind === 'formal';
-    need(formal && e.verification === 'verified' || e.evidence_kind === 'research-note' && e.verification === 'not-formal', 'invalid evidence label');
+    const credited = record.status === 'credited', formal = e.evidence_kind === 'formal', reuse = reusable(e), note = e.evidence_kind === 'research-note';
+    need(reuse || note && e.verification === 'not-formal', 'invalid evidence label');
     need(Array.isArray(e.dependencies) && e.dependencies.every(validId) && new Set(e.dependencies).size === e.dependencies.length &&
       !e.dependencies.includes(e.id) && Array.isArray(e.verified_dependencies), 'invalid dependency references');
     const verified = new Map();
     for (const use of e.verified_dependencies) {
-      need(object(use) && e.dependencies.includes(use.id) && !verified.has(use.id) && use.proof_body_use === true && formal, 'invalid verified dependency');
+      need(object(use) && e.dependencies.includes(use.id) && !verified.has(use.id) && use.proof_body_use === true && reuse, 'invalid verified dependency');
       verified.set(use.id, use);
     }
     const dependencyEdges = new Map();
@@ -105,7 +112,7 @@ export function buildResearchView({records, impacts, count, points}) {
       const prior = byId.get(id), use = verified.get(id);
       if (prior) {
         need(prior.status === 'credited', 'dependency is not credited');
-        if (use) need(prior.evidence.evidence_kind === 'formal' && prior.evidence.verification === 'verified' &&
+        if (use) need(reusable(prior.evidence) &&
           use.artifact_hash === prior.evidence.artifact_hash, 'verified dependency artifact mismatch');
       } else {
         unresolved.add(id);
@@ -124,16 +131,16 @@ export function buildResearchView({records, impacts, count, points}) {
       const initial = amount(record.initial_paid, 'initial payment');
       need(typeof record.reserve_settled === 'boolean' && initial + reserve === budget && initial + returned === authorPoints && returned <= reserve,
         'contribution budget mismatch');
-      need(formal || reserve === 0n, 'research note cannot have an attribution reserve');
+      need(reuse || reserve === 0n, 'research note cannot have an attribution reserve');
       need(record.reserve_settled || returned === 0n, 'unsettled reserve was returned');
       outstanding = record.reserve_settled ? 0n : reserve;
       for (const row of [owner, author]) {
         row.acceptedContributions++; if (formal) row.formalContributions++;
         row.authorPoints += authorPoints; row.returnedPoints += returned;
-        if (!formal) row.notePoints += authorPoints;
+        if (note) row.notePoints += authorPoints;
       }
       computed.authorPoints += authorPoints; computed.returnedPoints += returned;
-      computed.notePoints += formal ? 0n : authorPoints; computed.awardBudgets += budget; computed.reservedPoints += outstanding;
+      computed.notePoints += note ? authorPoints : 0n; computed.awardBudgets += budget; computed.reservedPoints += outstanding;
     }
     owner.contributionIds.push(e.id); author.contributionIds.push(e.id);
     if (impact.status !== 'not-requested') {
@@ -166,10 +173,12 @@ export function buildResearchView({records, impacts, count, points}) {
       need(!credited || reserve === 0n || !record.reserve_settled, 'settled reserve is missing its impact record');
     }
     contributions.push({id: e.id, title: context.title, context, status: record.status, stateLabel: states[record.status],
-      evidenceKind: e.evidence_kind, evidenceLabel: formal ? 'Lean-checked statement' : 'Research note · not formally verified',
-      wallet: wallet(e.wallet), githubAuthorId: authors.get(e.id), pr: String(e.pr), head: e.head, claim: plain(e.claim), formalStatement: plain(e.formal_statement),
-      researchDirection: plain(e.research_direction, 160),
-      reason: plain(record.status === 'expired' ? record.expiration_reason : record.verdict?.reason) ||
+      evidenceKind: e.evidence_kind, evidenceLabel: evidenceLabels[e.evidence_kind],
+      wallet: wallet(e.wallet), githubAuthorId: authors.get(e.id), pr: String(e.pr), head: e.head, claim: plain(displayText(record, 'claim')),
+      formalStatement: plain(displayText(record, 'formal_statement')), researchDirection: plain(e.research_direction, 160),
+      ...(object(e.ratchet) ? {ratchet: {id: e.ratchet.id, metric: e.ratchet.metric, metricValue: String(e.ratchet.metric_value), checker: e.ratchet.checker}} : {}),
+      reason: plain(record.status === 'expired' ? record.expiration_reason :
+        record.verdict?.reason ?? record.verdict?.settlement_reason ?? record.verdict?.reason_excerpt) ||
         (record.status === 'expired' ? 'Closed without a merit verdict or points.' : 'No agreed merit verdict is recorded yet.'),
       authorPoints: String(authorPoints), awardBudget: credited ? String(budget) : null, returnedPoints: String(returned),
       reservePoints: String(outstanding), settledImpactPoints: String(settledImpact), dependencyIds: [...e.dependencies]});

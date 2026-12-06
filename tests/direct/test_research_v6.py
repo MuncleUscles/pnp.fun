@@ -1407,3 +1407,147 @@ def test_redteam_register_rejects_ids_that_collide_with_trunk_entries(v6, direct
     store(v6).trunk_entries["trunk-twin"] = json.dumps({"epoch": 1})
     with direct_vm.expect_revert("duplicate or invalid contribution id"):
         submit6(v6, direct_vm, direct_alice, direct_owner, "trunk-twin")
+
+
+# ---------------------------------------------------------------- Wave 4.1: in-place upgrade + enroll_ratchets
+
+# Byte-exact copy of the code live on the pq-ratchets ResearchV6 ledger (get_upgrade_state().current_code_hash).
+LIVE_V6 = "tests/direct/fixtures/research_v6_live_5e3a8329.py"
+LIVE_V6_CODE_HASH = "5e3a83299f487c285d19cda552a043c84763c24dfbada4ec54ef63fdf6f245c0"
+NEW_POLICY = "e" * 64
+MLDSA = {"id": "mldsa-ntt64-norm-evm", "metric": "exec_gas", "direction": "minimize", "baseline_value": 231892, "min_step_delta": 2300,
+         "hard_bound": 10000, "checker": "evm-equivalence-v1", "reference_hash": sha256(b"reference:mldsa").hexdigest()}
+WAVE41 = [{"id": name, "metric": "exec_gas", "direction": "minimize", "baseline_value": base, "min_step_delta": step, "hard_bound": bound,
+           "checker": "evm-equivalence-v1", "reference_hash": sha256(b"reference:" + name.encode()).hexdigest()}
+          for name, base, step, bound in [("poseidon2-wave41-evm", 200000, 2000, 5000), ("whir-coset16-wave41-evm", 150000, 1500, 4000),
+                                          ("merkle-multiproof-wave41-evm", 60000, 600, 3000), ("keccak-perm-wave41-evm", 90000, 900, 3000)]]
+
+
+def upgrader(vm):
+    from genlayer.py.types import Address
+    vm.sender = Address(UPGRADER)
+
+
+def live_ledger(vm, deploy, verifier, executor, owner, charlie):
+    """The live code, deployed with launch-style ratchets: one credited rung, one formal result, one rung in flight."""
+    assert sha256(Path(LIVE_V6).read_bytes()).hexdigest() == LIVE_V6_CODE_HASH
+    c = fresh(vm, deploy, LIVE_V6, config6(verifier, executor, ratchets=[MLDSA, KECCAK], initial_code_hash=LIVE_V6_CODE_HASH))
+    credited = credited6(c, vm, verifier, executor, owner, "pr-3-mldsa", value=59422, ratchet=MLDSA)
+    formal = credited6(c, vm, verifier, executor, charlie, "pr-2-formal", github_author_id=2)
+    pending = submit6(c, vm, verifier, owner, "pr-6-keccak", value=38000, ratchet=KECCAK, github_author_id=3)
+    judge6(c, vm, executor, pending)                          # approved under the old policy, merge still ahead
+    return c, credited, formal, pending
+
+
+def upgrade_live_to_current(vm, c):
+    code = Path(V6).read_bytes()
+    upgrader(vm)
+    assert c.upgrade_code(code, V6_CODE_HASH) == {"code_revision": "2", "current_code_hash": V6_CODE_HASH}
+    return load_in_place(vm, V6)
+
+
+def test_in_place_upgrade_from_live_code_then_enroll_keeps_history_byte_exact(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c, credited, formal, pending = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
+    keys = ["pr-3-mldsa", "pr-2-formal", "pr-6-keccak"]
+    before = {"records": [c.get(k) for k in keys], "mldsa": c.get_ratchet("mldsa-ntt64-norm-evm"), "keccak": c.get_ratchet("keccak24"),
+              "history": c.get_ratchet_history("mldsa-ntt64-norm-evm", 0, 10), "points": [c.get_points(address(w)) for w in [direct_owner, direct_charlie]],
+              "cards": [c.get_prior_card(k) for k in keys[:2]], "count": c.count_contributions()}
+    assert before["mldsa"]["best_metric"] == 59422 and before["mldsa"]["best_record"] == "pr-3-mldsa"
+    assert all(r["evidence"]["policy"] == POLICY for r in before["records"])
+    assert "policy" not in json.loads(store(c).records["pr-3-mldsa"])["evidence"]      # live code stores it implicitly
+
+    v6 = upgrade_live_to_current(direct_vm, c)
+    assert {k: v for k, v in before.items()} == {"records": [v6.get(k) for k in keys], "mldsa": v6.get_ratchet("mldsa-ntt64-norm-evm"),
+        "keccak": v6.get_ratchet("keccak24"), "history": v6.get_ratchet_history("mldsa-ntt64-norm-evm", 0, 10),
+        "points": [v6.get_points(address(w)) for w in [direct_owner, direct_charlie]], "cards": [v6.get_prior_card(k) for k in keys[:2]],
+        "count": v6.count_contributions()}
+
+    upgrader(direct_vm)
+    revision = int(store(v6).federation_revision)
+    assert v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41)) == {"policy": NEW_POLICY, "ratchet_count": "6"}
+    assert int(store(v6).federation_revision) == revision + 1
+    # Historical records keep their original policy hash byte for byte, through get() and the stored JSON.
+    for key, old in zip(keys, before["records"]):
+        assert v6.get(key) == old and v6.get(key)["evidence"]["policy"] == POLICY
+        assert json.loads(store(v6).records[key])["evidence"]["policy"] == POLICY
+    assert [v6.get_prior_card(k) for k in keys[:2]] == before["cards"]
+    assert v6.get_ratchet("mldsa-ntt64-norm-evm") == before["mldsa"] and v6.get_ratchet("keccak24") == before["keccak"]
+    assert v6.get_ratchet_history("mldsa-ntt64-norm-evm", 0, 10) == before["history"]
+    config = v6.get_config()
+    assert config["policy"] == NEW_POLICY and config["ratchets"] == [MLDSA, KECCAK] + WAVE41
+    assert {k: v for k, v in config.items() if k not in ["policy", "ratchets"]} == {k: v for k, v in c.get_config().items() if k not in ["policy", "ratchets"]} | {}
+    assert [r["id"] for r in v6.list_ratchets()] == ["mldsa-ntt64-norm-evm", "keccak24"] + [r["id"] for r in WAVE41]
+    for item in WAVE41:
+        assert v6.get_ratchet(item["id"]) == {**item, "best_metric": item["baseline_value"], "best_record": None, "improvements_count": 0}
+        assert v6.get_ratchet_history(item["id"], 0, 10) == {"items": [], "total": 0, "next_offset": None}
+
+    # The approved old-policy rung still merges: its witness carries the old policy and its stored header matches.
+    after_deadline(v6, direct_vm, "pr-6-keccak")
+    assert merge6(v6, direct_vm, direct_bob, pending)["status"] == "credited"
+    assert v6.get_ratchet("keccak24")["best_metric"] == 38000 and v6.get("pr-6-keccak")["evidence"]["policy"] == POLICY
+
+    # New claims must use the new policy; a newly enrolled ratchet runs register -> adjudicate -> confirm_merge.
+    with direct_vm.expect_revert("objective verification"):
+        submit6(v6, direct_vm, direct_alice, direct_charlie, "pr-7-stale", value=190000, ratchet=WAVE41[0], github_author_id=4)
+    fresh_rung = submit6(v6, direct_vm, direct_alice, direct_charlie, "pr-8-poseidon", value=190000, ratchet=WAVE41[0], github_author_id=4, policy=NEW_POLICY)
+    assert "policy" not in json.loads(store(v6).records["pr-8-poseidon"])["evidence"]    # current policy stays implicit
+    judge6(v6, direct_vm, direct_bob, fresh_rung)
+    after_deadline(v6, direct_vm, "pr-8-poseidon")
+    assert merge6(v6, direct_vm, direct_bob, fresh_rung)["status"] == "credited"
+    assert v6.get("pr-8-poseidon")["evidence"]["policy"] == NEW_POLICY
+    assert v6.get_ratchet(WAVE41[0]["id"])["best_metric"] == 190000 and v6.get_ratchet(WAVE41[0]["id"])["best_record"] == "pr-8-poseidon"
+    with direct_vm.expect_revert("minimum step"):                                       # frontier gates apply to new ratchets too
+        submit6(v6, direct_vm, direct_alice, direct_owner, "pr-9-poseidon", value=189000, ratchet=WAVE41[0], github_author_id=5, policy=NEW_POLICY)
+    assert [v6.get(k)["evidence"]["policy"] for k in keys] == [POLICY] * 3
+    del credited, formal
+
+
+def test_enroll_ratchets_is_cold_upgrader_only_and_frozen_upgrades_block_it(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c, *_ = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
+    from genlayer.py.types import Address
+    v6 = upgrade_live_to_current(direct_vm, c)
+    for sender in [direct_alice, direct_bob, direct_owner, direct_charlie, Address(UPGRADER2)]:    # verifier, executor, contributors, stranger
+        direct_vm.sender = sender
+        with direct_vm.expect_revert("cold upgrader required"):
+            v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41))
+    upgrader(direct_vm)
+    assert v6.freeze_upgrades()["upgrades_frozen"] is True
+    for sender in [Address(UPGRADER), direct_alice]:
+        direct_vm.sender = sender
+        with direct_vm.expect_revert("permanently frozen"):
+            v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41))
+    assert v6.get_config()["policy"] == POLICY and len(v6.list_ratchets()) == 2
+
+
+@pytest.mark.parametrize("policy,payload,error", [
+    (POLICY, json.dumps(WAVE41), "distinct from the current policy"),
+    ("E" * 64, json.dumps(WAVE41), "distinct from the current policy"), ("ab", json.dumps(WAVE41), "distinct from the current policy"),
+    (NEW_POLICY, "[]", "at least one new ratchet"),
+    (NEW_POLICY, json.dumps([KECCAK]), "already enrolled"),
+    (NEW_POLICY, json.dumps([WAVE41[0], WAVE41[0]]), "unique ratchet slug"),
+    (NEW_POLICY, json.dumps([{**WAVE41[0], "extra": 1}]), "exact ratchet fields"),
+    (NEW_POLICY, json.dumps([{**WAVE41[0], "hard_bound": 199000}]), "at least one step"),
+    (NEW_POLICY, json.dumps([{**WAVE41[0], "id": "w%d" % i} for i in range(31)]), "bounded ratchet list"),   # 2 + 31 > 32
+    (NEW_POLICY, json.dumps({"ratchets": WAVE41}), "bounded ratchet list"),
+    (NEW_POLICY, json.dumps(WAVE41) + ', "x": 1', "bounded ratchet list"),
+    (NEW_POLICY, json.dumps(WAVE41)[:-1], "invalid JSON"),
+    (NEW_POLICY, "[NaN]", "invalid JSON constant"),
+    (NEW_POLICY, "[" + json.dumps(WAVE41[0]) + "]" + " " * 32768, "bounded ratchet list"),
+])
+def test_enroll_ratchets_validates_strictly_and_is_atomic(v6, direct_vm, direct_alice, direct_bob, direct_owner, policy, payload, error):
+    credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "rung", value=38000)
+    before = (v6.get_config(), v6.list_ratchets(), v6.get("rung"), store(v6).records["rung"])
+    upgrader(direct_vm)
+    with direct_vm.expect_revert(error):
+        v6.enroll_ratchets(policy, payload)
+    assert (v6.get_config(), v6.list_ratchets(), v6.get("rung"), store(v6).records["rung"]) == before
+
+
+def test_enroll_ratchets_fills_up_to_the_limit_and_can_run_again_under_a_third_policy(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "rung", value=38000)
+    upgrader(direct_vm)
+    assert v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41[:2]))["ratchet_count"] == "4"
+    assert v6.enroll_ratchets("f" * 64, json.dumps([{**WAVE41[0], "id": "w%d" % i} for i in range(28)]))["ratchet_count"] == "32"
+    assert v6.get("rung")["evidence"]["policy"] == POLICY and v6.get_config()["policy"] == "f" * 64
+    with direct_vm.expect_revert("bounded ratchet list"):
+        v6.enroll_ratchets("0" * 64, json.dumps([{**WAVE41[0], "id": "w-extra"}]))

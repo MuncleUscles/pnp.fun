@@ -1071,3 +1071,86 @@ def test_redteam_oversized_json_integer_is_a_ratchet_error():
     """Red-team (keccak, cosmetic): integers beyond the int-string limit fail as RatchetError, not ValueError."""
     with pytest.raises(RatchetError, match='Malformed JSON value'):
         strict_json(b'{"rounds": ' + b'9' * 5000 + b'}', 1 << 20)
+
+
+# ============================================================================ Wave 4.1: max_codesize + frozen launch pins
+
+# The five enrolled launch targets are live on the pq-ratchets ResearchV6 ledger: open PRs and merged
+# records reference these exact digests, so no checker or target change may move a single bit.
+FROZEN_LAUNCH_REF_HASHES = {**LAUNCH_REF_HASHES, 'keccak24': '7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
+
+
+def test_five_live_launch_target_reference_hashes_are_frozen():
+    from ratchet import keccak_miter as KM
+    assert FROZEN_LAUNCH_REF_HASHES == {
+        'ethfalcon-ntt64-norm-evm': '6bc99c3c170f37e05f6669945814f8c67115bf7d039a2be6e304765cc5e7db0b',
+        'mldsa-ntt64-norm-evm': '1aae809031db09aa3951f9f5ddc2fbad369d6f1cce1a1410cbcee3312e333797',
+        'sphincs-fors-wots-evm': '399175f74fab92bb97e76883ba1108a1928dc94a85ecdd57a1063f09ebfc58f6',
+        'whir-pcs-fold-evm': 'fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2',
+        'keccak24': '7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
+    for target in LAUNCH_TARGETS:
+        assert E.ratchet_config(target)['reference_hash'] == FROZEN_LAUNCH_REF_HASHES[target]
+        assert 'max_codesize' not in E.load_target(target)['target']          # launch target.json bytes untouched
+    assert KM.ratchet_config()['reference_hash'] == KECCAK_PIN['reference_hash'] == FROZEN_LAUNCH_REF_HASHES['keccak24']
+
+
+def test_max_codesize_wave41_keeps_launch_configs_byte_identical_to_the_live_ledger_policy():
+    """The first five ratchets must equal the live pq-ratchets ResearchV6 config entries byte-for-byte.
+
+    tests/fixtures/pq-ratchets-v6-ledger.json is a finalized read of get_config() on the live ledger
+    0xb8b9102Db3777C43113046E4470e33e5fa358A53 (policy 7c995436...): enroll_ratchets may only append."""
+    from ratchet import keccak_miter as KM
+    live = json.loads((ROOT / 'tests/fixtures/pq-ratchets-v6-ledger.json').read_text())
+    assert live['contract'] == '0xb8b9102Db3777C43113046E4470e33e5fa358A53'
+    live_ratchets = live['config']['ratchets']
+    assert [r['id'] for r in live_ratchets] == list(FROZEN_LAUNCH_REF_HASHES)
+    canon = lambda value: json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
+    for entry in live_ratchets:
+        ours = KM.ratchet_config() if entry['id'] == 'keccak24' else E.ratchet_config(entry['id'])
+        assert canon(ours) == canon(entry), entry['id']
+        assert bytes.fromhex(ours['reference_hash']) == bytes.fromhex(entry['reference_hash'])
+    for wave41 in ('whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'):
+        cfg = E.ratchet_config(wave41)
+        assert cfg['reference_hash'] not in FROZEN_LAUNCH_REF_HASHES.values()
+        assert E.load_target(wave41)['target']['max_codesize'] == 2048
+
+
+def capped_target(tmp_path, monkeypatch, cap):
+    """Copy of the koalabear micro-target with a max_codesize field (fixture only, never enrolled)."""
+    import shutil
+    folder = tmp_path / 'koalabear-ext5-mul-evm'
+    shutil.copytree(FIXTURES / 'koalabear-ext5-mul-evm', folder)
+    target = json.loads((folder / 'target.json').read_text())
+    target['max_codesize'] = cap
+    (folder / 'target.json').write_text(json.dumps(target, indent=2))
+    monkeypatch.setattr(E, 'TARGET_ROOTS', [TARGETS, tmp_path])
+    return folder
+
+
+@pytest.mark.parametrize('cap,error', [(63, 'max_codesize must be an integer'), (24577, 'max_codesize must be an integer'),
+                                       (True, 'max_codesize must be an integer'), ('2048', 'max_codesize must be an integer'),
+                                       (2048.0, 'float')])
+def test_max_codesize_field_is_a_strict_bounded_integer(tmp_path, monkeypatch, cap, error):
+    capped_target(tmp_path, monkeypatch, cap)
+    with pytest.raises(RatchetError, match=error):
+        E.load_target('koalabear-ext5-mul-evm')
+
+
+def test_max_codesize_binds_reference_and_candidate_and_moves_the_reference_hash(tmp_path, monkeypatch):
+    plain = E.ratchet_config('koalabear-ext5-mul-evm')['reference_hash']
+    folder = capped_target(tmp_path, monkeypatch, 24576)
+    ref = bytes.fromhex((folder / 'reference.hex').read_text().strip())
+    cand = bytes.fromhex((folder / 'candidate.hex').read_text().strip())
+    assert len(cand) < len(ref)
+    capped = E.ratchet_config('koalabear-ext5-mul-evm')['reference_hash']
+    assert capped != plain                                   # the cap is part of target.json, hence of reference_hash
+    capped_target(tmp_path / 'small', monkeypatch, len(ref) - 1)
+    with pytest.raises(RatchetError, match='Reference runtime bytecode is %d bytes, exceeding target max_codesize %d bytes' % (len(ref), len(ref) - 1)):
+        E.load_target('koalabear-ext5-mul-evm')
+    capped_target(tmp_path / 'tight', monkeypatch, len(ref))
+    unrolled = {'format': 'evm-equivalence-v1', 'target': 'koalabear-ext5-mul-evm', 'bytecode': '0x' + (ref + b'\x00' * 1).hex()}
+    with pytest.raises(RatchetError, match='Candidate runtime bytecode is %d bytes, exceeding target max_codesize %d bytes' % (len(ref) + 1, len(ref))):
+        E.verify_artifact(unrolled, None)                    # rejected before any solving or revm work
+    ok = {'format': 'evm-equivalence-v1', 'target': 'koalabear-ext5-mul-evm', 'bytecode': '0x' + cand.hex()}
+    with pytest.raises(RatchetError, match='revm \\(anvil\\) is required'):
+        E.verify_artifact(ok, None)                          # within the cap: proceeds to the gas stage

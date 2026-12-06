@@ -309,3 +309,4 @@ def corpus_mldsa(target):
 
 GENERATORS = {'ethfalcon-ntt64-v1': corpus_falcon, 'sphincs-fors-wots-v1': corpus_sphincs, 'whir-koalabear5-fold-v1': corpus_whir,
               'mldsa-ntt64-v1': corpus_mldsa}
+

@@ -1,0 +1,25 @@
+{
+  "id": "whir-johnson128-coset8-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "foldCoset8(bytes32,bytes32,uint256[8],uint256)",
+  "selector": "debe7441",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "6b26b3a37e0a63e96fee098bb6632c775cb3af6250cf7f2f425718929efd99cd",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "whir-coset8-v1",
+    "valid": 6,
+    "behavior": 12
+  },
+  "baseline_value": 62699,
+  "min_step_delta": 630,
+  "hard_bound": 1500,
+  "max_codesize": 2048,
+  "description": "The per-query folding kernel used by unconditional (Johnson-bound, no proximity-gap conjecture) WHIR profiles, one round with folding factor k = 3 plus the sumcheck consistency check over packed KoalaBear^5 = F_p[X]/(X^5 + X^2 - 1), p = 2^31 - 2^24 + 1: each word packs 5 canonical limbs at 32-bit stride (top 96 bits zero, any limb >= p reverts) for sumcheckClaim and the 8 coset evaluations; ok = (sum of the coset == sumcheckClaim) is returned, not reverted; Fiat-Shamir state = keccak256(transcript || root), then 3 rounds state = keccak256(state || r) with alpha_r from five 48-bit chunks reduced mod p; 8 -> 4 -> 2 -> 1 multilinear fold (7 extension multiplications); nextState = keccak256(state || folded); returns (nextState, folded, ok). Runtime code is capped at 2048 bytes, so the 7 multiplications cannot simply be unrolled."
+}

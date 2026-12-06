@@ -789,6 +789,51 @@ class ResearchV6(gl.Contract):
         self.upgrades_frozen = True
         return {"upgrades_frozen": True, "code_revision": str(self.code_revision)}
 
+    @gl.public.write
+    def enroll_ratchets(self, new_policy: str, new_ratchets_json: str) -> dict:
+        """Cold upgrader appends new ratchet targets under a new policy hash (append-only).
+
+        Enrolled ratchets, their frontier state and history are immutable here. Records
+        store their policy implicitly when it equals self.policy (see _save/_load), so
+        before the policy moves every record without an explicit policy is stamped with
+        the current one: get() keeps returning each record's original policy hash.
+        """
+        self._require_upgrader()
+        if not digest(new_policy) or new_policy == self.policy:
+            fail("new lowercase sha256 policy hash distinct from the current policy required")
+        if not isinstance(new_ratchets_json, str) or utf8_size(new_ratchets_json) > 32768:
+            fail("bounded ratchet list required")
+        # Same strict parser as every other JSON input (duplicate keys and NaN rejected);
+        # the exact single-key wrapper rejects anything but one top-level JSON list.
+        wrapper = strict_object('{"ratchets":' + new_ratchets_json + '}', 32768 + 16)
+        if set(wrapper) != {"ratchets"}:
+            fail("bounded ratchet list required")
+        new_ratchets = self._checked_ratchets(wrapper["ratchets"])
+        if len(new_ratchets) < 1:
+            fail("at least one new ratchet required")
+        if len(self.ratchet_order) + len(new_ratchets) > RATCHET_LIMIT:
+            fail("bounded ratchet list required")
+        for item in new_ratchets:
+            if item["id"] in self.ratchet_configs:
+                fail("ratchet already enrolled; enrolled ratchets are immutable")
+        for index in range(len(self.order)):
+            key = self.order[index]
+            stored = json.loads(self.records[key])
+            if "policy" not in stored["evidence"]:
+                stored["evidence"]["policy"] = self.policy
+                self.records[key] = canonical_json(stored)
+        for item in new_ratchets:
+            self.ratchet_configs[item["id"]] = json.dumps(item, sort_keys=True)
+            self.ratchet_states[item["id"]] = json.dumps({"best_metric": item["baseline_value"], "best_record": None, "improvements_count": 0}, sort_keys=True)
+            self.ratchet_order.append(item["id"])
+        cfg = json.loads(self.config)
+        cfg["policy"] = new_policy
+        cfg["ratchets"] = list(cfg.get("ratchets", [])) + new_ratchets
+        self.config = json.dumps(cfg, sort_keys=True)
+        self.policy = new_policy
+        self._touch_federation()
+        return {"policy": self.policy, "ratchet_count": str(len(self.ratchet_order))}
+
     @gl.public.view
     def get_upgrade_state(self) -> dict:
         return {"upgrader": str(self.upgrader), "upgrades_frozen": bool(self.upgrades_frozen), "code_revision": str(self.code_revision),

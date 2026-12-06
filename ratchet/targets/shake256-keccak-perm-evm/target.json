@@ -1,0 +1,25 @@
+{
+  "id": "shake256-keccak-perm-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "permute(uint256[7],uint256)",
+  "selector": "99319c97",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "e769c1134d223a1bb4fb31540f20a94bcf3a92e2590daf0d0ad7d22e8ae1275b",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "keccak-perm-slice-v1",
+    "valid": 8,
+    "behavior": 11
+  },
+  "baseline_value": 71420,
+  "min_step_delta": 720,
+  "hard_bound": 2000,
+  "max_codesize": 2048,
+  "description": "A 3-round slice of the raw FIPS-202 Keccak-f[1600] permutation (the SHAKE128/SHAKE256 core for ML-DSA and SLH-DSA-SHAKE; opcode 0x20 hardcodes Ethereum keccak256 padding). permute(state, roundOffset) runs rounds roundOffset..roundOffset+2 (theta, rho, pi, chi, iota with RC[ir]); eight calls with roundOffset = 0, 3, ..., 21 compose to the full 24 rounds, so a k% cheaper slice is a k% cheaper permutation. Packing: lane i = x + 5y is bits [64(i mod 4), +64) of state[i / 4], lane 24 the low 64 bits of state[6]; same packing out. Reverts unless state[6] >> 64 == 0, roundOffset % 3 == 0 and roundOffset <= 21, plus Solidity ABI calldata checks. Runtime bytecode is capped at 2048 bytes. The slice is 3 rounds because the pinned symbolic checker's exploration time grows steeply with rounds (4 rounds: ~35 s, 6: > 2.5 min)."
+}

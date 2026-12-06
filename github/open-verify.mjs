@@ -13,7 +13,7 @@ import {fetchGitHubIdentity,validateGitHubIdentityEvidence} from '../src/github-
 import {canonical,digest,message} from '../src/security.mjs';
 import {
  decodeOpenSubmission,openSubmissionBlobs,parseProblemJSON,requireOpenConfiguration,sha256,stableJSON,
- validateOpenArtifactBytes,validateOpenClaim,verifyOpenCheckout,readOpenRecordInheritance,acceptedOpenProtocolCommits,
+ validateOpenArtifactBytes,validateOpenClaim,verifyOpenCheckout,readOpenRecordInheritance,openLedgerPolicies,acceptedOpenProtocolCommits,
 } from '../src/open-research.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresUpToDateBranch,verifyCanonicalMergeCommit} from '../src/canonical-ancestor.mjs';
 import {clientFor,read} from './runtime.mjs';
@@ -126,7 +126,7 @@ function validateBundleDeps(bundle,expectedIds,policyVersion=6){
 // Resolve one exact, previously credited record at a time. A regular blob
 // reachable from an exact two-parent canonical merge is the prior input.
 async function creditedArtifact(github,problem,id,readRecord,formal,readInheritance){
- const {deployment:d,policyHash}=problem;
+ const {deployment:d}=problem;
  const record=await readRecord(id);
  const e=record?.evidence;
  ensure(record?.status==='credited'&&e?.id===id&&e.repository===d.repository&&e.branch===d.branch&&
@@ -169,17 +169,19 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
  const compact=d.protocolVersion===6&&e.proof===undefined,bytesHash=sha256(bytes);
  ensure(bytesHash===e.artifact_hash&&bytesHash===e.bundle_hash&&(compact||proof===e.proof),'Credited dependency bytes differ from its native commitment');
  if(formalRecord){
+  // Records credited on this ledger under an earlier policy (enroll_ratchets) are still this ledger's own.
+  const own=sameAddress(e.contract,d.contract)&&openLedgerPolicies(problem).includes(e.policy);
   const bundle=parseBundle(proof,problem.policy.version);
   const modern=problem.policy.version>=6;
-  ensure((e.policy!==policyHash||!sameAddress(e.contract,d.contract)||modern||(compact&&e.formal_statement===undefined)||bundle.statement===e.formal_statement)&&Array.isArray(e.dependencies),'Credited formal statement commitment mismatch');
+  ensure((!own||modern||(compact&&e.formal_statement===undefined)||bundle.statement===e.formal_statement)&&Array.isArray(e.dependencies),'Credited formal statement commitment mismatch');
   validateBundleDeps(bundle,e.dependencies,problem.policy.version);
-  const fence=(e.policy!==policyHash||!sameAddress(e.contract,d.contract))&&d.predecessor?.version===2?d.predecessor.semantic_fences?.find(item=>item.id===id)?.statement_hash:undefined;
+  const fence=!own&&d.predecessor?.version===2?d.predecessor.semantic_fences?.find(item=>item.id===id)?.statement_hash:undefined;
   const statement_hash=fence??e.statement_hash;
   if(problem.policy.version>=7||statement_hash!==undefined){
    ensure(typeof statement_hash==='string'&&HASH.test(statement_hash),'Credited formal statement commitment mismatch');
   }
   let export_closure_hash;
-  if(problem.policy.version>=7&&e.policy===policyHash&&sameAddress(e.contract,d.contract)){
+  if(problem.policy.version>=7&&own){
    const saved=(await readEvidenceFile(github,`reports/${id}.json`))?.data??null;
    if(saved!==null){
     const att=saved.attestation;

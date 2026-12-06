@@ -40,8 +40,11 @@ const attackCount = folder => fs.readdirSync(path.join(folder, 'attacks')).filte
 // The pq-ratchets launch targets are exactly the enrolled EVM folders under ratchet/targets.
 test('enrolled EVM launch targets pin their reference bytecode, fit the contract ratchet rules and have adversarial fixtures', () => {
   const launch = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm'];
-  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), launch);
-  for (const id of launch) {
+  const wave41 = ['whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];   // appended, max_codesize-capped
+  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41].sort());
+  for (const id of launch) assert.equal(Object.hasOwn(JSON.parse(read(`ratchet/targets/${id}/target.json`)), 'max_codesize'), false, id);
+  for (const id of wave41) assert.equal(JSON.parse(read(`ratchet/targets/${id}/target.json`)).max_codesize, 2048, id);
+  for (const id of [...launch, ...wave41]) {
     checkPinnedTarget(path.join(targets, id), id);
     const fixtures = path.join(root, 'tests/fixtures/ratchet/launch', id);
     assert.ok(fs.existsSync(path.join(fixtures, 'mild.hex')), `${id} needs an improving candidate fixture`);
