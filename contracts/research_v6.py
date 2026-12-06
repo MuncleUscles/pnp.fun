@@ -148,6 +148,7 @@ PAGE_SIZE = 16
 MIGRATION_RECORD_LIMIT = 4096
 RATCHET_LIMIT = 32
 METRIC_BOUND = 2 ** 62
+MAX_UPGRADE_CODE = 524288
 REUSABLE_KINDS = ["formal", "ratchet"]
 RATCHET_RESEARCH_KINDS = ["algorithm", "construction", "infrastructure"]
 EVIDENCE_FIELDS = {"id", "problem", "policy", "protocol_commit", "worker_commit", "contract", "repository", "branch", "pr", "head", "base", "wallet", "claim_digest", "submission_hash", "github_author_id", "github_account_created_at", "github_account_type", "claim_comment_id", "claim_comment_created_at", "statement_hash", "proposition_hash", "artifact_hash", "verification", "claim", "kind", "research_direction", "provenance", "dependencies", "verified_dependencies", "formal_statement", "proof", "context", "evidence_kind", "artifact_path", "bundle_hash", "related_contributions"}
@@ -314,17 +315,35 @@ class ResearchV6(gl.Contract):
     migration_head: str
     migration_wallets: TreeMap[str, bool]
     migration_wallet_order: DynArray[str]
+    # GenVM in-place upgradability (gl.storage.Root). The upgrader is a cold key that is
+    # distinct from the hot verifier and executor keys, so CI secrets can never rewrite code.
+    upgrader: Address
+    code_revision: u256
+    current_code_hash: str
+    upgrades_frozen: bool
+    # Storage layout rule for in-place upgrades: new code MUST keep every field above in
+    # this exact order with the same types. New state goes into `extra_state` (namespaced
+    # keys) or into new fields appended after it; never insert, remove, reorder or retype.
+    extra_state: TreeMap[str, str]
 
     def __init__(self, config_json: str):
         config = strict_object(config_json, 32768)
-        required = {"version", "problem", "repository", "branch", "verifier", "executor", "window", "policy", "objective", "legacy_ledgers", "minimum_account_age_days"}
-        optional = {"ratchets", "paged_predecessor"}
+        required = {"version", "problem", "repository", "branch", "verifier", "executor", "upgrader", "window", "policy", "objective", "legacy_ledgers", "minimum_account_age_days"}
+        optional = {"ratchets", "paged_predecessor", "initial_code_hash", "freeze_on_deploy"}
         if not required <= set(config) or not set(config) <= required | optional or type(config["version"]) is not int or config["version"] != 6:
             fail("exact version 6 configuration required")
         if not slug(config["problem"]) or not matches(config["repository"], r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}") or config["repository"].split("/")[1] in [".", ".."] or config["branch"] != "research":
             fail("valid problem repository and research branch required")
         if not wallet(config["verifier"]) or not wallet(config["executor"]) or config["verifier"].lower() == config["executor"].lower():
             fail("distinct nonzero verifier and executor required")
+        if not wallet(config["upgrader"]) or config["upgrader"].lower() in [config["verifier"].lower(), config["executor"].lower()]:
+            fail("cold upgrader distinct from verifier and executor required")
+        initial_code_hash = config.get("initial_code_hash", "")
+        if "initial_code_hash" in config and not digest(initial_code_hash):
+            fail("initial code hash must be a lowercase sha256 hex digest")
+        freeze_on_deploy = config.get("freeze_on_deploy", False)
+        if type(freeze_on_deploy) is not bool:
+            fail("freeze_on_deploy must be a boolean")
         if type(config["window"]) is not int or not 10 <= config["window"] <= 604800:
             fail("invalid dispute window")
         if type(config["minimum_account_age_days"]) is not int or not 1 <= config["minimum_account_age_days"] <= 3650:
@@ -408,6 +427,17 @@ class ResearchV6(gl.Contract):
                 if source.count_contributions() != predecessor["count"]:
                     fail("predecessor record count changed before migration")
                 self.migration_complete = False
+        self.upgrader = Address(config["upgrader"])
+        self.code_revision = u256(1)
+        self.current_code_hash = initial_code_hash
+        self.upgrades_frozen = freeze_on_deploy
+        # Root.upgraders is exactly [upgrader] while upgradable and empty once frozen.
+        # GenVM locks the root, code, locked_slots and upgraders slots by default, so only
+        # a listed upgrader can rewrite code or the upgrader list.
+        upgraders = gl.storage.Root.get().upgraders.get()
+        upgraders.truncate()
+        if not freeze_on_deploy:
+            upgraders.append(Address(config["upgrader"]))
 
     def _checked_ratchets(self, ratchets) -> list:
         if not isinstance(ratchets, list) or len(ratchets) > RATCHET_LIMIT:
@@ -690,6 +720,51 @@ class ResearchV6(gl.Contract):
     @gl.public.view
     def get_config(self) -> dict:
         return json.loads(self.config)
+
+    def _require_upgrader(self):
+        if self.upgrades_frozen:
+            fail("upgrades are permanently frozen")
+        if gl.message.sender_address != self.upgrader:
+            fail("cold upgrader required")
+
+    @gl.public.write
+    def upgrade_code(self, new_code: bytes, expected_code_hash: str) -> dict:
+        """Replace this contract's code in place; storage is kept as is (see field layout rule)."""
+        self._require_upgrader()
+        if not isinstance(new_code, (bytes, bytearray)) or not 1 <= len(new_code) <= MAX_UPGRADE_CODE:
+            fail("bounded contract code bytes required")
+        if not digest(expected_code_hash) or hashlib.sha256(bytes(new_code)).hexdigest() != expected_code_hash:
+            fail("contract code does not match the expected sha256")
+        code = gl.storage.Root.get().code.get()
+        code.truncate()
+        code.extend(bytes(new_code))
+        self.code_revision = u256(int(self.code_revision) + 1)
+        self.current_code_hash = expected_code_hash
+        return {"code_revision": str(self.code_revision), "current_code_hash": self.current_code_hash}
+
+    @gl.public.write
+    def rotate_upgrader(self, new_upgrader: str) -> dict:
+        self._require_upgrader()
+        if not wallet(new_upgrader) or new_upgrader.lower() in [str(self.verifier).lower(), str(self.executor).lower(), str(self.upgrader).lower()]:
+            fail("new cold upgrader distinct from verifier executor and current upgrader required")
+        upgraders = gl.storage.Root.get().upgraders.get()
+        upgraders.truncate()
+        upgraders.append(Address(new_upgrader))
+        self.upgrader = Address(new_upgrader)
+        return {"upgrader": str(self.upgrader)}
+
+    @gl.public.write
+    def freeze_upgrades(self) -> dict:
+        """Irreversible: with no upgraders, GenVM refuses every later write to the locked code slot."""
+        self._require_upgrader()
+        gl.storage.Root.get().upgraders.get().truncate()
+        self.upgrades_frozen = True
+        return {"upgrades_frozen": True, "code_revision": str(self.code_revision)}
+
+    @gl.public.view
+    def get_upgrade_state(self) -> dict:
+        return {"upgrader": str(self.upgrader), "upgrades_frozen": bool(self.upgrades_frozen), "code_revision": str(self.code_revision),
+                "current_code_hash": self.current_code_hash}
 
     def _load(self, key: str) -> dict:
         if key not in self.records:

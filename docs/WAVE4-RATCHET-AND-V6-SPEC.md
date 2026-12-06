@@ -249,13 +249,13 @@ Because of steps 5 and 7, each page is fully determined by the finalized v5 stat
 
 | Method | Change |
 | --- | --- |
-| constructor | `version: 6`, optional `ratchets` (each pinning `checker` and `reference_hash`, §5.1) and `paged_predecessor`. `predecessor` removed |
+| constructor | `version: 6`, required cold `upgrader` (§11), optional `ratchets` (each pinning `checker` and `reference_hash`, §5.1), `paged_predecessor`, `initial_code_hash` and `freeze_on_deploy`. `predecessor` removed |
 | `adjudicate` | `+ evidence_json`, returns the compact verdict + `round_reason` |
 | `review_impact` | `+ evidence_json`, returns the impact + `round_reason` |
 | `review_attribution` | `+ evidence_json` |
 | `finalize` | returns `{id, status[, reason]}` |
 | `confirm_merge` | accepts provisional-past-deadline, returns a status dict, supersedes cleanly |
-| new | `release_unadjudicated`, `import_page`, `get_migration`, `get_prior_card`, `get_ratchet`, `list_ratchets`, `get_ratchet_history` |
+| new | `release_unadjudicated`, `import_page`, `get_migration`, `get_prior_card`, `get_ratchet`, `list_ratchets`, `get_ratchet_history`, `upgrade_code`, `rotate_upgrader`, `freeze_upgrades`, `get_upgrade_state` |
 | `get` | compact record + `evidence_digest` + `prior_card` when credited |
 | `get_provenance` | `declared` is `{mode, references}`. The full declaration is in the witness |
 
@@ -314,6 +314,21 @@ Note on the KoalaBear modulus: `LeanPcs8288Verifier.sol` documents `X^5 + X^2 �
 ### 9.3 Verifier and image
 
 `scripts/verify_ratchet.py --checker C --artifact A.json --ratchet-config CFG.json [--local-dev]` follows `verify_full_lean.py`. In production mode it uses `TRUSTED_RATCHET_IMAGE` (`[name@]sha256:…`, `--pull=never`), `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534`, CPU, memory, pids, file-size and nofile limits, a noexec tmpfs, the artifact mounted read-only, and the protocol commit's `ratchet/` mounted read-only at `/trusted/ratchet`. stdout is capped at 256 KiB and stderr at 32 KiB. In the container, `run.py` refuses to run unless z3, PySAT and anvil report their pinned versions. Only this mode emits `production_verified: true, verification: "verified"`. `--local-dev` runs the same checker in-process and always emits `production_verified: false`. The image is Ubuntu 24.04 at a pinned digest, with Python 3.12, hash-locked wheels (`z3-solver==5.5.0.0`, `python-sat==1.9.dev25`, `six==1.17.0`, `--require-hashes`), and the Foundry v1.7.1 tarball checked against its sha256 `cf7e688e…c88b`. It runs as `USER 65534:65534`.
+
+## 11. GenVM in-place upgradability (`gl.storage.Root`)
+
+GenVM keeps the contract code in `Root.code` and locks the root, `code`, `locked_slots` and `upgraders` slots by default (`Root.lock_default()`). At the start of each write transaction GenVM reads `Root.upgraders`: a listed sender may write any slot, including `code`; anyone else is refused on locked slots. ResearchV6 uses that mechanism with one extra rule: the only upgrader is a **cold** key.
+
+| Item | Rule |
+| --- | --- |
+| Constructor | `upgrader` is required: a nonzero wallet that is neither `verifier` nor `executor` (case-insensitive). The verifier and executor keys live in CI secrets, so they can never rewrite code or the upgrader list. Optional `initial_code_hash` (lowercase sha256 hex of the deployed source, default `""`) and `freeze_on_deploy` (strict bool, default `false`). Root.upgraders is set to exactly `[upgrader]`, or left empty when frozen on deploy. `code_revision = 1`. |
+| `upgrade_code(new_code: bytes, expected_code_hash)` | Upgrader only, not frozen. `1 <= len(new_code) <= 524,288` and `sha256(new_code) == expected_code_hash` (lowercase hex). Replaces `Root.code` (`truncate` + `extend`), increments `code_revision` and records `current_code_hash`. Storage is untouched. Returns `{code_revision, current_code_hash}`. |
+| `rotate_upgrader(new_upgrader)` | Upgrader only, not frozen. The new key must be a nonzero wallet distinct from `verifier`, `executor` and the current upgrader. Root.upgraders becomes exactly `[new_upgrader]`; the old key loses authority in the same transaction. |
+| `freeze_upgrades()` | Upgrader only, not frozen. Empties Root.upgraders and sets `upgrades_frozen`. With no upgraders GenVM refuses every later write to the locked code and upgrader slots, so this is irreversible; the ledger keeps working. |
+| `get_upgrade_state()` | `{upgrader, upgrades_frozen, code_revision, current_code_hash}`. `get_config()` still returns the deploy-time configuration. |
+| Storage layout rule | New code runs over the existing storage without `__init__`. It MUST keep every existing field declaration in the same order with the same type. New state goes into the reserved final map `extra_state: TreeMap[str, str]` (namespaced keys such as `"v6.1:..."`) or into fields appended after it. Never insert, remove, reorder or retype a field. |
+
+Tests (direct VM): a v6.1 build that adds a view and an `extra_state` writer is installed with `upgrade_code`, then loaded over the same storage. Every record, impact, points view, ratchet config/state/history, listing and migration view is identical before and after. The upgraded code then adjudicates and merges a pending ratchet rung (the frontier moves to the new best) and writes `extra_state`. Also tested: constructor validation, hot-key rejection (verifier, executor, stranger), sha256 and size mismatches, rotation (the old key is refused afterwards), and freezing (every upgrade path is refused for every sender, `Root.upgraders == []`). Direct mode does not enforce GenVM's locked-slot rule itself, so the contract's own upgrader checks are what these tests exercise.
 
 ## 10. Verification run (Phase A)
 

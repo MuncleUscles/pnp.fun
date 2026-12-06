@@ -23,10 +23,15 @@ THROUGHPUT = {"id": "evm-throughput", "metric": "ops_per_gas", "direction": "max
               "checker": "evm-equivalence-v1", "reference_hash": sha256(b"reference:evm-throughput").hexdigest()}
 
 
+UPGRADER = "0x" + "c01d" * 10
+UPGRADER2 = "0x" + "c02d" * 10
+V6_CODE_HASH = sha256(Path(V6).read_bytes()).hexdigest() if Path(V6).exists() else "0" * 64
+
+
 def config6(verifier, executor, /, **changes):
     return {
         "version": 6, "problem": "p-vs-np", "repository": "fixture/open-research", "branch": "research",
-        "verifier": address(verifier), "executor": address(executor), "window": 10, "policy": POLICY, "minimum_account_age_days": 30,
+        "verifier": address(verifier), "executor": address(executor), "upgrader": UPGRADER, "window": 10, "policy": POLICY, "minimum_account_age_days": 30,
         "objective": "Resolve P versus NP; useful work toward either outcome is welcome.",
         "legacy_ledgers": [{"chain_id": 61999, "address": "0x" + "9" * 40,
                             "reserved_statement_hashes": ["c" * 64], "reserved_proposition_hashes": ["d" * 64],
@@ -39,6 +44,7 @@ def config6(verifier, executor, /, **changes):
 def config5(verifier, executor):
     value = config6(verifier, executor, version=5)
     del value["ratchets"]
+    del value["upgrader"]
     return value
 
 
@@ -973,3 +979,193 @@ def test_paged_migration_refuses_policy_cutover_sources_and_dropped_historical_e
     dropped["config"]["legacy_ledgers"][0]["reserved_statement_hashes"].append("e" * 64)
     with direct_vm.expect_revert("historical exclusions must carry over"):
         deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, dropped)
+
+
+# ---------------------------------------------------------------- GenVM in-place upgradability
+
+
+def checksum(value):
+    from genlayer.py.types import Address
+    return str(Address(value))
+
+
+def root_upgraders():
+    root = sys.modules["genlayer.gl"].storage.Root.get()
+    return [str(a).lower() for a in root.upgraders.get()]
+
+
+def root_code():
+    return bytes(sys.modules["genlayer.gl"].storage.Root.get().code.get())
+
+
+def load_in_place(vm, source_path):
+    """Run new code over the SAME storage, as GenVM does after root.code is replaced (no __init__)."""
+    from gltest.direct.loader import _make_contract_proxy, load_contract_class
+    from genlayer.py.storage import ROOT_SLOT_ID
+    from genlayer.py.storage._internal.generate import _storage_build
+    sys.modules["genlayer.gl.genvm_contracts"].__known_contract__ = None
+    cls = load_contract_class(Path(source_path), vm, "v0.2.16")
+    return _make_contract_proxy(_storage_build(cls, {}).get(vm._storage.get_store_slot(ROOT_SLOT_ID), 0))
+
+
+V61_METHODS = """    @gl.public.view
+    def get_code_release(self) -> dict:
+        return {"release": "research-v6.1", "code_revision": str(self.code_revision), "records": len(self.order),
+                "note": self.extra_state.get("v6.1:note", "")}
+
+    @gl.public.write
+    def set_release_note(self, note: str) -> None:
+        if gl.message.sender_address != self.executor:
+            fail("executor required")
+        self.extra_state["v6.1:note"] = note
+
+"""
+
+
+def v61_source():
+    source = Path(V6).read_text()
+    anchor = "    @gl.public.view\n    def get_upgrade_state(self) -> dict:"
+    assert source.count(anchor) == 1
+    return source.replace(anchor, V61_METHODS + anchor).encode()
+
+
+@pytest.mark.parametrize("change,error", [
+    ({"upgrader": None}, "exact version 6 configuration"),
+    ({"upgrader": "0x" + "0" * 40}, "cold upgrader distinct"), ({"upgrader": "c01d" * 10}, "cold upgrader distinct"),
+    ({"initial_code_hash": "A" * 64}, "initial code hash"), ({"initial_code_hash": "ab"}, "initial code hash"), ({"initial_code_hash": 7}, "initial code hash"),
+    ({"freeze_on_deploy": "yes"}, "freeze_on_deploy must be a boolean"), ({"freeze_on_deploy": 1}, "freeze_on_deploy must be a boolean"),
+    ({"upgrade_admin": UPGRADER}, "exact version 6 configuration"),
+])
+def test_upgrader_configuration_is_exact(direct_vm, direct_deploy, direct_alice, direct_bob, change, error):
+    config = config6(direct_alice, direct_bob, **change)
+    if change.get("upgrader", 0) is None:
+        del config["upgrader"]
+    with direct_vm.expect_revert(error):
+        fresh(direct_vm, direct_deploy, V6, config)
+
+
+@pytest.mark.parametrize("hot", ["verifier", "executor"])
+def test_upgrader_can_never_be_a_hot_ci_key(direct_vm, direct_deploy, direct_alice, direct_bob, hot):
+    hot_key = address(direct_alice if hot == "verifier" else direct_bob)
+    for variant in [hot_key.lower(), hot_key.upper().replace("0X", "0x")]:
+        with direct_vm.expect_revert("cold upgrader distinct from verifier and executor"):
+            fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, upgrader=variant))
+
+
+def test_deploy_registers_only_the_cold_upgrader_in_genvm_root(direct_vm, direct_deploy, direct_alice, direct_bob):
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, initial_code_hash=V6_CODE_HASH))
+    assert c.get_upgrade_state() == {"upgrader": checksum(UPGRADER), "upgrades_frozen": False, "code_revision": "1", "current_code_hash": V6_CODE_HASH}
+    assert root_upgraders() == [UPGRADER.lower()]
+    assert c.get_config()["upgrader"] == UPGRADER
+    plain = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+    assert plain.get_upgrade_state()["current_code_hash"] == "" and root_upgraders() == [UPGRADER.lower()]
+
+
+def test_freeze_on_deploy_leaves_no_upgraders_and_refuses_every_upgrade_path(direct_vm, direct_deploy, direct_alice, direct_bob):
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, freeze_on_deploy=True))
+    from genlayer.py.types import Address
+    assert root_upgraders() == [] and c.get_upgrade_state()["upgrades_frozen"] is True
+    direct_vm.sender = Address(UPGRADER)
+    code = v61_source()
+    for call in [lambda: c.upgrade_code(code, sha256(code).hexdigest()), lambda: c.rotate_upgrader(UPGRADER2), lambda: c.freeze_upgrades()]:
+        with direct_vm.expect_revert("permanently frozen"):
+            call()
+
+
+def test_only_the_cold_upgrader_can_upgrade_rotate_or_freeze(v6, direct_vm, direct_alice, direct_bob, direct_charlie):
+    from genlayer.py.types import Address
+    code = v61_source()
+    good = sha256(code).hexdigest()
+    for sender in [direct_alice, direct_bob, direct_charlie, Address(UPGRADER2)]:       # verifier, executor, stranger, future key
+        direct_vm.sender = sender
+        for call in [lambda: v6.upgrade_code(code, good), lambda: v6.rotate_upgrader(UPGRADER2), lambda: v6.freeze_upgrades()]:
+            with direct_vm.expect_revert("cold upgrader required"):
+                call()
+    assert v6.get_upgrade_state()["code_revision"] == "1" and root_code() == b"" and root_upgraders() == [UPGRADER.lower()]
+
+
+def test_upgrade_code_requires_exact_bounded_sha256_bound_bytes(v6, direct_vm):
+    from genlayer.py.types import Address
+    code = v61_source()
+    direct_vm.sender = Address(UPGRADER)
+    for new_code, expected, error in [
+        (code, sha256(code + b" ").hexdigest(), "does not match the expected sha256"),
+        (code, sha256(code).hexdigest().upper(), "does not match the expected sha256"),
+        (code, "", "does not match the expected sha256"),
+        (b"", sha256(b"").hexdigest(), "bounded contract code bytes"),
+        (b"x" * 524289, sha256(b"x" * 524289).hexdigest(), "bounded contract code bytes"),
+    ]:
+        with direct_vm.expect_revert(error):
+            v6.upgrade_code(new_code, expected)
+    assert v6.get_upgrade_state()["code_revision"] == "1" and root_code() == b""
+
+
+def test_in_place_upgrade_to_v61_preserves_records_points_and_ratchet_state(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie, tmp_path):
+    from genlayer.py.types import Address
+    formal = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "formal-before")
+    rung = credited6(v6, direct_vm, direct_alice, direct_bob, direct_charlie, "rung-before", value=38000, github_author_id=2)
+    pending = submit6(v6, direct_vm, direct_alice, direct_owner, "pending-rung", value=37000, github_author_id=3)
+    views = lambda c: {
+        "records": [c.get(k) for k in ["formal-before", "rung-before", "pending-rung"]],
+        "impacts": [c.get_impact(k) for k in ["formal-before", "rung-before"]],
+        "points": [c.get_points(address(w)) for w in [direct_owner, direct_charlie]],
+        "ratchets": c.list_ratchets(), "keccak": c.get_ratchet("keccak24"), "history": c.get_ratchet_history("keccak24", 0, 10),
+        "listing": c.list_contributions(0, 16), "count": c.count_contributions(), "config": c.get_config(), "migration": c.get_migration()}
+    before = views(v6)
+    assert before["keccak"]["best_metric"] == 38000 and before["keccak"]["best_record"] == "rung-before"
+
+    code = v61_source()
+    code_hash = sha256(code).hexdigest()
+    direct_vm.sender = Address(UPGRADER)
+    assert v6.upgrade_code(code, code_hash) == {"code_revision": "2", "current_code_hash": code_hash}
+    assert root_code() == code and root_upgraders() == [UPGRADER.lower()]
+
+    path = tmp_path / "research_v6_1.py"
+    path.write_bytes(code)
+    v61 = load_in_place(direct_vm, path)
+    assert v61.get_code_release() == {"release": "research-v6.1", "code_revision": "2", "records": 3, "note": ""}
+    assert views(v61) == before
+    assert v61.get_upgrade_state() == {"upgrader": checksum(UPGRADER), "upgrades_frozen": False, "code_revision": "2", "current_code_hash": code_hash}
+    # The upgraded code keeps operating on the migrated state: the pending rung adjudicates and
+    # merges, moving the frontier; new state lands in the reserved extra_state map.
+    judge6(v61, direct_vm, direct_bob, pending)
+    after_deadline(v61, direct_vm, "pending-rung")
+    assert merge6(v61, direct_vm, direct_bob, pending)["status"] == "credited"
+    assert v61.get_ratchet("keccak24")["best_metric"] == 37000 and v61.get_ratchet("keccak24")["improvements_count"] == 2
+    v61.set_release_note("v6.1 live")
+    assert v61.get_code_release()["note"] == "v6.1 live"
+    assert v61.get("formal-before") == before["records"][0] and v61.get("rung-before") == before["records"][1]
+    # Repeatable: the same upgrader can roll the code forward again.
+    direct_vm.sender = Address(UPGRADER)
+    assert v61.upgrade_code(code + b"\n", sha256(code + b"\n").hexdigest())["code_revision"] == "3"
+    del formal, rung
+
+
+def test_rotate_upgrader_moves_genvm_root_authority_and_rejects_hot_keys(v6, direct_vm, direct_alice, direct_bob):
+    from genlayer.py.types import Address
+    direct_vm.sender = Address(UPGRADER)
+    for bad in [address(direct_alice), address(direct_bob), UPGRADER, UPGRADER.upper().replace("0X", "0x"), "0x" + "0" * 40, "nope"]:
+        with direct_vm.expect_revert("new cold upgrader distinct"):
+            v6.rotate_upgrader(bad)
+    assert v6.rotate_upgrader(UPGRADER2) == {"upgrader": checksum(UPGRADER2)}
+    assert root_upgraders() == [UPGRADER2.lower()] and v6.get_upgrade_state()["upgrader"] == checksum(UPGRADER2)
+    code = v61_source()
+    with direct_vm.expect_revert("cold upgrader required"):                      # the old key lost authority
+        v6.upgrade_code(code, sha256(code).hexdigest())
+    direct_vm.sender = Address(UPGRADER2)
+    assert v6.upgrade_code(code, sha256(code).hexdigest())["code_revision"] == "2"
+
+
+def test_freeze_upgrades_is_irreversible(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    from genlayer.py.types import Address
+    direct_vm.sender = Address(UPGRADER)
+    assert v6.freeze_upgrades() == {"upgrades_frozen": True, "code_revision": "1"}
+    assert root_upgraders() == [] and v6.get_upgrade_state()["upgrades_frozen"] is True
+    code = v61_source()
+    for sender in [Address(UPGRADER), Address(UPGRADER2), direct_alice, direct_bob]:
+        direct_vm.sender = sender
+        for call in [lambda: v6.upgrade_code(code, sha256(code).hexdigest()), lambda: v6.rotate_upgrader(UPGRADER2), lambda: v6.freeze_upgrades()]:
+            with direct_vm.expect_revert("permanently frozen"):
+                call()
+    assert root_upgraders() == [] and root_code() == b""
+    credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "after-freeze")          # the ledger itself keeps working
