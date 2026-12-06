@@ -49,6 +49,11 @@ RUN curl --fail --location --retry 3 -o /tmp/lean.tar.zst https://github.com/lea
     && mkdir -p /opt/lean && tar --zstd -xf /tmp/lean.tar.zst --strip-components=1 -C /opt/lean \
     && rm /tmp/lean.tar.zst
 ENV PATH="/opt/lean/bin:${PATH}"
+# EthLib's lakefile splits the executable specification (lean_lib EthLib) from
+# its proofs (lean_lib Proofs, roots EthLib.{,Base.,Serialization.,Cryptography.,
+# Networking.,Execution.,Consensus.,Engine.}Proofs). Building only EthLib left
+# e.g. EthLib.Execution.Proofs.Evm.Call.Parent without an .olean (pnp.fun#134),
+# so build Proofs explicitly and fail closed if sentinel proof modules are absent.
 RUN mkdir -p /opt/full-lean && cd /opt/full-lean && git init \
     && git remote add origin https://github.com/ethereum/EthLib.git \
     && git fetch --depth=1 origin 212d502f4cdecf59985e427a7c31e5a623be5416 \
@@ -71,12 +76,14 @@ RUN mkdir -p /opt/full-lean && cd /opt/full-lean && git init \
     && test "$(git -C .lake/packages/Cli rev-parse HEAD)" = 50810f72af7618bee62fe9800dc26e806c188703 \
     && lake build \
          EthLib \
-         EthLib.Cryptography.Proofs.Sphincs.Correctness \
-         EthLib.Cryptography.Proofs.Xmss.Encoding \
-         EthLib.Cryptography.Proofs.Xmss.CodeSize \
+         Proofs \
          VCVio \
          QuantumFoundations \
          PolyFun \
+    && for m in Execution/Proofs/Evm/Call/Parent Cryptography/Proofs/Sphincs/Correctness \
+                Cryptography/Proofs/Xmss/Encoding Cryptography/Proofs/Xmss/CodeSize; do \
+         test -f ".lake/build/lib/lean/EthLib/$m.olean" || { echo "missing EthLib/$m.olean" >&2; exit 1; }; \
+       done \
     && rm -rf /root/.cache/mathlib \
     && chmod -R a+rX /opt/full-lean
 # Replace only the two bundled kernels; lean, leanexport, leanchecker,

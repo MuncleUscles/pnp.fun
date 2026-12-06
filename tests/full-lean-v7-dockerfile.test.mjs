@@ -43,3 +43,18 @@ test('runtime stage copies only the two kernels and carries no Rust toolchain', 
   assert.ok(runtime.includes('test -x /opt/lean/bin/con-ron && /opt/lean/bin/con-ron --help >/dev/null'));
   assert.match(runtime, /USER 65534:65534\n$/);
 });
+
+test('runtime stage builds the EthLib Proofs library and fails closed on missing proof oleans', () => {
+  // pnp.fun#134: building only lean_lib EthLib left EthLib.Execution.Proofs.* without .olean files.
+  const build = runtime.match(/lake build \\\n((?:\s+[\w.]+ \\\n)+)/);
+  assert.ok(build, 'lake build target list');
+  const targets = build[1].split('\\').map(s => s.trim()).filter(Boolean);
+  for (const target of ['EthLib', 'Proofs', 'VCVio', 'QuantumFoundations', 'PolyFun'])
+    assert.ok(targets.includes(target), target);
+  for (const module of ['Execution/Proofs/Evm/Call/Parent', 'Cryptography/Proofs/Sphincs/Correctness',
+                        'Cryptography/Proofs/Xmss/Encoding', 'Cryptography/Proofs/Xmss/CodeSize'])
+    assert.ok(runtime.includes(module), module);
+  assert.ok(runtime.includes('test -f ".lake/build/lib/lean/EthLib/$m.olean" || { echo "missing EthLib/$m.olean" >&2; exit 1; }'));
+  assert.ok(runtime.indexOf('test -f ".lake/build/lib/lean/EthLib/$m.olean"') > runtime.indexOf('lake build'));
+  assert.ok(runtime.indexOf('test -f ".lake/build/lib/lean/EthLib/$m.olean"') < runtime.indexOf('chmod -R a+rX /opt/full-lean'));
+});
