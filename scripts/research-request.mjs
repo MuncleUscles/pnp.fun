@@ -7,6 +7,7 @@ import {readEvidenceFile} from '../github/evidence-file.mjs';
 import {resolveContributorGitHubToken} from './contributor-local.mjs';
 import {loadLocalSigner} from './problem-agent.mjs';
 import {createStudioClient} from '../src/studio-client.mjs';
+import {openClaimStillMergeable} from '../src/canonical-ancestor.mjs';
 
 // The GenLayer CLI infers scalar types. Only offer a shell command when every
 // argument round-trips with its native type, including unusual numeric digests.
@@ -18,16 +19,20 @@ export function cliSubmission(address,request){
  return `genlayer write ${address} submit --args ${claim} ${pr} ${comment}`;
 }
 
-export function staleBaseMessage({claim,branch,canonicalHead,prBase}){
+export function staleBaseMessage({claim,branch,canonicalHead,prBase,reason}){
+ const why=reason==='path-collision'||reason==='conflict'
+  ?`. Its submission slug (${claim.submission_path} or its matching artifact) already exists on ${branch} or GitHub reports a conflict, so this claim can never merge and sending it would waste a Studio transaction. Rename to a new unique slug, rebase and sign a fresh claim: `
+  :`. ${!reason||reason==='strict-branch'?'Another contribution merged first':'The signed base is outside the 250-commit canonical ancestor window'}, so this claim can never merge and sending it would waste a Studio transaction. Rebase and sign a fresh claim: `;
  return `The signed PR is no longer current: claim ${claim.pr} was signed against base ${claim.base.slice(0,12)}, but current ${branch} head is ${canonicalHead.slice(0,12)}`+
-  (prBase&&prBase!==canonicalHead?` (PR base ${prBase.slice(0,12)})`:'')+
-  `. Another contribution merged first, so this claim can never merge and sending it would waste a Studio transaction. Rebase and sign a fresh claim: `+
+  (prBase&&prBase!==canonicalHead?` (PR base ${prBase.slice(0,12)})`:'')+why+
   `git fetch origin ${branch} && git rebase origin/${branch} && git push --force-with-lease; then pnp sign ${claim.pr} ${claim.submission_path} > /tmp/claim.md && gh pr comment ${claim.pr} --body-file /tmp/claim.md; then pnp submit <NEW_COMMENT_ID> --send`;
 }
 
 // A canonical merge during finality makes this finalized claim stale; tell the contributor now.
-export function postFinalityBaseWarning({claim,branch,postHead}){
- if(!postHead||postHead===claim.base)return {};
+// `stillMergeable` (from the ancestor-snapshot check) suppresses the warning when
+// research advanced without touching this claim's paths.
+export function postFinalityBaseWarning({claim,branch,postHead,stillMergeable=false}){
+ if(!postHead||postHead===claim.base||stillMergeable===true)return {};
  return {staleBaseAfterFinality:true,currentCanonicalBase:postHead,
   warning:'Canonical '+branch+' advanced to '+postHead.slice(0,12)+' while your submit transaction was finalizing; rebase onto origin/'+branch+' and sign + submit a fresh claim now (no need to wait for the queue).'};
 }
@@ -46,7 +51,10 @@ export async function sendResearchRequest(args,{problem,signerRoots}){
  if(pr.draft===true)throw Error(`PR #${claim.pr} is marked as Draft; mark it ready for review (gh pr ready ${claim.pr}) before submitting to GenLayer Studio`);
  if(pr.state!=='open'||pr.merged!==false||pr.base.ref!==d.branch||pr.head.sha!==claim.head)throw Error('The signed PR is no longer current');
  const canonicalHead=await github.branchHead(d.branch);
- if(pr.base.sha!==claim.base||canonicalHead!==claim.base)throw Error(staleBaseMessage({claim,branch:d.branch,canonicalHead,prBase:pr.base.sha}));
+ if(pr.base.sha!==claim.base||canonicalHead!==claim.base||pr.mergeable===false){
+  const live=await openClaimStillMergeable({github,claim,pr,canonicalHead});
+  if(!live.ok)throw Error(staleBaseMessage({claim,branch:d.branch,canonicalHead,prBase:pr.base.sha,reason:live.reason}));
+ }
  const client=clientFor(),intake=walletIntake(problem,client),previous=prior||'';
  const alreadySent=await intake.has(candidate,previous);
  const request=walletRequest(candidate,previous);
@@ -72,6 +80,10 @@ export async function sendResearchRequest(args,{problem,signerRoots}){
  if(receipt.from_address?.toLowerCase()!==claim.wallet.toLowerCase()||!await intake.has(candidate,previous))
   throw Error('Finalized sender or intake state mismatch for '+hash);
  let postHead=null;
- try{postHead=await github.branchHead(d.branch);}catch(error){console.error('Could not re-read canonical '+d.branch+' after finality: '+error.message);}
- console.log(JSON.stringify({...info,hash,status:'finalized',optionalWakeComment:notify,...postFinalityBaseWarning({claim,branch:d.branch,postHead})},null,2));
+ let stillMergeable=false;
+ try{
+  postHead=await github.branchHead(d.branch);
+  if(postHead!==claim.base)stillMergeable=(await openClaimStillMergeable({github,claim,pr:await github.pr(claim.pr),canonicalHead:postHead})).ok;
+ }catch(error){console.error('Could not re-read canonical '+d.branch+' after finality: '+error.message);}
+ console.log(JSON.stringify({...info,hash,status:'finalized',optionalWakeComment:notify,...postFinalityBaseWarning({claim,branch:d.branch,postHead,stillMergeable})},null,2));
 }

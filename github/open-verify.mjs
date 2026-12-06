@@ -13,8 +13,9 @@ import {fetchGitHubIdentity,validateGitHubIdentityEvidence} from '../src/github-
 import {canonical,digest,message} from '../src/security.mjs';
 import {
  decodeOpenSubmission,openSubmissionBlobs,parseProblemJSON,requireOpenConfiguration,sha256,stableJSON,
- validateOpenArtifactBytes,validateOpenClaim,verifyOpenCheckout,readOpenRecordInheritance,
+ validateOpenArtifactBytes,validateOpenClaim,verifyOpenCheckout,readOpenRecordInheritance,acceptedOpenProtocolCommits,
 } from '../src/open-research.mjs';
+import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresUpToDateBranch,verifyCanonicalMergeCommit} from '../src/canonical-ancestor.mjs';
 import {clientFor,read} from './runtime.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
@@ -145,13 +146,14 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
   typeof e.bundle_hash==='string'&&HASH.test(e.bundle_hash)&&
   (ratchetRecord?typeof e.artifact_hash==='string'&&HASH.test(e.artifact_hash):e.artifact_hash===e.bundle_hash),
  'Credited dependency is missing immutable artifact commitments');
- const [head,merge,canonicalMerge]=await Promise.all([
-  github.commit(e.head),github.commit(record.merge_commit),github.canonicalMerge(d.branch,record.merge_commit),
- ]);
- ensure(canonicalMerge===true&&head.sha===e.head&&merge.sha===record.merge_commit&&
-  head.parents?.length===1&&head.parents[0].sha===e.base&&merge.parents?.length===2&&
-  merge.parents[0].sha===e.base&&merge.parents[1].sha===e.head&&head.tree?.sha===merge.tree?.sha,
- 'Credited dependency is not an exact canonical merge');
+ // Exact-base or ancestor-snapshot merge, both with exact tree conservation.
+ let head;
+ try{
+  ({head}=await verifyCanonicalMergeCommit({github,branch:d.branch,headSha:e.head,baseSha:e.base,mergeSha:record.merge_commit}));
+ }catch(error){
+  if(error instanceof CanonicalMergeMismatch)throw Error('Credited dependency is not an exact canonical merge');
+  throw error;
+ }
  const tree=await readTree(github,head.tree?.sha);
  const entry=tree.tree.find(item=>item.path===e.artifact_path);
  ensure(entry?.type==='blob'&&entry.mode==='100644','Credited dependency artifact must be a plain immutable file');
@@ -405,7 +407,8 @@ export async function verifyOpenAttestation(attestation,{problem,claim,authorId,
  const e=attestation.evidence;
  const signer=await recoverMessageAddress({message:ATTESTATION_DOMAIN+canonical(e),signature:attestation.signature});
  ensure(sameAddress(signer,d.verifier),'Unknown evidence verifier');
- if(e.worker_commit!==problem.descriptor.protocol.commit)
+ // A queued claim signed under a reviewed prior pin is attested with that same pin.
+ if(!acceptedOpenProtocolCommits(problem).includes(e.worker_commit)||e.worker_commit!==claim.protocol_commit)
   throw Object.assign(Error('Attestation has another worker pin. Reconcile the journal under its original reviewed worker.'),{code:'WORKER_ATTESTATION_MISMATCH'});
  ensure(e.claim_digest===claimDigest&&e.pr===claim.pr&&e.chainId===d.chainId&&e.contract===d.contract&&
   e.branch===d.branch&&e.submission_path===claim.submission_path&&e.submission_hash===claim.submission_hash&&
@@ -510,6 +513,29 @@ export async function nativeRatchetConfig({problem,submission,readNative}){
  return {config,best:live.best_metric};
 }
 
+// Ancestor-snapshot admission: the signed base may trail the live branch along
+// bounded canonical history. Returns the canonical head the paths must be absent from.
+export async function requireOpenClaimBase({github,claim,pr,branch}){
+ ensure(pr.state==='open'&&pr.merged===false&&pr.draft!==true&&pr.mergeable!==false&&pr.base?.ref===branch,
+  'PR is not an open, mergeable pull request on the canonical branch');
+ const canonicalHead=await github.branchHead(branch);
+ // Strict (up-to-date) rulesets keep exact-base admission.
+ ensure(canonicalHead===claim.base||!await requiresUpToDateBranch(github,branch),'Canonical branch advanced; rebase and sign a new claim');
+ ensure(await isCanonicalAncestor(github,claim.base,canonicalHead)&&
+  (pr.base.sha===claim.base||pr.base.sha===canonicalHead||await isCanonicalAncestor(github,pr.base.sha,canonicalHead)),
+  'Canonical branch diverged from the signed base; rebase and sign a new claim');
+ return canonicalHead;
+}
+
+/** Neither added file may exist (or prefix-collide) on the live canonical tree. */
+export async function requireOpenPathsAbsent({github,claim,canonicalHead,artifactPath}){
+ if(canonicalHead===claim.base)return;
+ const live=await github.commit(canonicalHead);
+ ensure(live?.sha===canonicalHead,'Immutable canonical head binding required');
+ ensure(pathsAbsentFromTree(await readTree(github,live.tree?.sha),[claim.submission_path,artifactPath]),
+  'Submission slug already exists on the canonical branch; rename the slug or rebase and sign a new claim');
+}
+
 async function main(){
  const [claimFile]=process.argv.slice(2);
  ensure(claimFile,'Usage: node github/open-verify.mjs signed-claim.json');
@@ -525,14 +551,16 @@ async function main(){
  ensure(sameAddress(signer,claim.wallet),'Invalid wallet claim');
  const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
  const pr=await github.bindAuthor({claim,signature},{commentId,createdAt});
- ensure(pr.state==='open'&&pr.merged===false&&pr.base.ref===d.branch&&pr.base.sha===claim.base&&
-  await github.branchHead(d.branch)===claim.base,'Canonical branch advanced; rebase and sign a new claim');
+ // Ancestor-snapshot admission: the signed base may trail the live branch along
+ // bounded canonical history; the paths are rechecked against the live tree below.
+ const canonicalHead=await requireOpenClaimBase({github,claim,pr,branch:d.branch});
  const identity=await fetchGitHubIdentity({
   github,authorId:pr.user.id,login:pr.user.login,at:createdAt,minimumAgeDays:d.minimumGitHubAccountAgeDays,
  });
  const client=clientFor();
  await requireOpenNative(problem,client);
  const {artifactBytes,recordBytes,submission}=await readOpenBlobs(github,claim,problem);
+ await requireOpenPathsAbsent({github,claim,canonicalHead,artifactPath:submission.evidence.artifact_path});
  const kind=submission.evidence.kind;
  const artifactText=validateOpenArtifactBytes(artifactBytes,kind,{policyVersion:problem.policy.version});
  const dependencies=await resolveOpenDependencies({github,problem,claim,submission,artifactText,
@@ -545,7 +573,7 @@ async function main(){
  }else result=kind==='formal'?
   runFormal({problem,claim,artifactBytes,artifactText,submission,dependencies}):noteResult(problem,claim,artifactText);
  const claimDigest=digest(claim);
- const evidence={...result,claim_digest:claimDigest,worker_commit:problem.descriptor.protocol.commit,
+ const evidence={...result,claim_digest:claimDigest,worker_commit:claim.protocol_commit,
   wallet:claim.wallet,pr:claim.pr,chainId:d.chainId,contract:d.contract,branch:d.branch,
   submission_path:claim.submission_path,submission_hash:claim.submission_hash,submission_text:text(recordBytes),
   github_author_id:pr.user.id,...identity,comment_id:commentId,comment_created_at:createdAt,submission,

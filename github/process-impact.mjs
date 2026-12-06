@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import {createAccount} from 'genlayer-js';
 import {GitHub} from '../src/github.mjs';
+import {CanonicalMergeMismatch,verifyCanonicalMergeCommit} from '../src/canonical-ancestor.mjs';
 import {digest} from '../src/security.mjs';
 import {verifyReceipt} from '../src/studio.mjs';
 import {clientFor,read,clean,sleep} from './runtime.mjs';
@@ -17,8 +18,11 @@ if(sender.toLowerCase()!==d.executor.toLowerCase())throw Error('Enrolled executo
 const c=clientFor(process.env.EXECUTOR_SIGNING_KEY),gh=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
 const record=await read(c,d.contract,'get',[id]);
 if(record.status!=='credited'||record.evidence.repository!==d.repository)throw Error('Settled enrolled contribution required');
-const pr=await gh.pr(Number(record.evidence.pr)),commit=await gh.commit(record.merge_commit);
-if(!pr.merged||pr.head.sha!==record.evidence.head||pr.merge_commit_sha!==record.merge_commit||!await gh.canonicalMerge(d.branch,record.merge_commit)||commit.parents.length!==2||commit.parents[0].sha!==record.evidence.base||commit.parents[1].sha!==record.evidence.head)throw Error('Exact canonical historical merge required');
+const pr=await gh.pr(Number(record.evidence.pr));
+if(!pr.merged||pr.head.sha!==record.evidence.head||pr.merge_commit_sha!==record.merge_commit)throw Error('Exact canonical historical merge required');
+// Exact-base or ancestor-snapshot merge with exact tree conservation, on the canonical branch.
+await verifyCanonicalMergeCommit({github:gh,branch:d.branch,headSha:record.evidence.head,baseSha:record.evidence.base,mergeSha:record.merge_commit}).catch(error=>{
+ if(error instanceof CanonicalMergeMismatch)throw Error('Exact canonical historical merge required: '+error.message);throw error;});
 const reportPath=`impacts/${d.contract}/${id}.json`;
 async function getFile(path){try{const r=await gh.request(`/contents/${path}?ref=evidence`);return {sha:r.sha,data:JSON.parse(Buffer.from(r.content,'base64'))};}catch(e){if(e.message==='GitHub 404')return null;throw e;}}
 const saved=(await getFile(reportPath))?.data;
