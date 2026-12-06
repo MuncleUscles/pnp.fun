@@ -767,9 +767,12 @@ test('checkpoint the finalized wallet request before slow checks and resume its 
 
 test('isolated verification leaves the worker event loop available for network I/O',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'pnp-test-verifier-'));
- t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
- fs.mkdirSync(path.join(root,'github'));
- const script=path.join(root,'github','open-verify.mjs');
+ const execPath=process.execPath;
+ t.after(()=>{process.execPath=execPath;fs.rmSync(root,{recursive:true,force:true});});
+ // verifierRun always runs this checkout's open-verify.mjs; a wrapper "node" substitutes the stub.
+ const script=path.join(root,'stub-verify.mjs'),node=path.join(root,'node');
+ fs.writeFileSync(node,`#!/bin/sh\nexec ${JSON.stringify(execPath)} ${JSON.stringify(script)}\n`,{mode:0o755});
+ process.execPath=node;
  fs.writeFileSync(script,"process.stdout.write(JSON.stringify({checked:true}));");
  const problem={root,policy:{version:6},deployment:{repository:'Owner/problem'}};
  const candidate={envelope:{},commentId:COMMENT,createdAt:CREATED};

@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {privateKeyToAccount} from 'viem/accounts';
 import {digest,message} from '../src/security.mjs';
 import {
@@ -19,6 +21,7 @@ import {acceptedOpenProtocolCommits,loadOpenProblem,sha256,validateOpenClaim} fr
 import {expireStaleUnmergedClaim} from '../github/claim-recovery.mjs';
 import {eligibleOpenClaim,openClaimLive,readOpenClaimComment,selectOpenClaim,staleOpenRecoveryPR,diagnoseSkippedClaimComment} from '../github/open-select.mjs';
 import {requireOpenClaimBase,requireOpenPathsAbsent} from '../github/open-verify.mjs';
+import {verifierRun} from '../github/open-worker.mjs';
 
 const sha1=text=>createHash('sha1').update(text).digest('hex');
 const commit=x=>x.repeat(40);
@@ -477,4 +480,152 @@ test('strict (up-to-date) rulesets keep exact-base semantics upstream of the mer
  const failing=expireOptions(gh,{claim,pr});
  await assert.rejects(expireStaleUnmergedClaim(failing.options),/GitHub 503/);
  assert.deepEqual(failing.calls,[]);
+});
+
+// ---------------------------------------------------------------------------
+// ResearchV5 split checkout: workflows run the review checkout's worker and
+// verifier against an older pinned protocol checkout (OPEN_MATH_VERIFIER_DIR).
+// ---------------------------------------------------------------------------
+const REVIEW_ROOT=fileURLToPath(new URL('../',import.meta.url));
+const VERIFIER_KEY='0x'+'31'.repeat(32);
+const gitBlob=bytes=>createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+
+function pinnedProtocolCheckout(dir){
+ fs.mkdirSync(path.join(dir,'contracts'),{recursive:true});
+ fs.mkdirSync(path.join(dir,'github'));
+ fs.writeFileSync(path.join(dir,'contracts/research_v5.py'),'# pinned ResearchV5 contract source\n');
+ // A pre-ancestor-snapshot verifier: running it at all is the regression.
+ fs.writeFileSync(path.join(dir,'github/open-verify.mjs'),"throw Error('must not run old verifier');\n");
+ const git=(...args)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.test','-c','commit.gpgsign=false',...args],{cwd:dir,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ git('init','-q');git('add','-A');git('commit','-q','-m','pinned protocol');
+ return git('rev-parse','HEAD');
+}
+
+function splitCheckoutWorld(t){
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'split-checkout-'));
+ t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const protocolRoot=path.join(tmp,'protocol'),problemDir=path.join(tmp,'problem'),mocks=path.join(tmp,'mocks');
+ fs.mkdirSync(protocolRoot);fs.mkdirSync(path.join(problemDir,'.open-math'),{recursive:true});fs.mkdirSync(mocks);
+ const protocolCommit=pinnedProtocolCheckout(protocolRoot);
+ const {policy,policyHash}=problemFixture(),policyBytes=json(policy);
+ const deployment={protocolVersion:5,problem:policy.problem,repository:policy.repository,branch:policy.branch,chainId:61999,
+  contract:'0x'+commit('9'),codeHash:sha256(fs.readFileSync(path.join(protocolRoot,'contracts/research_v5.py'))),
+  origin:'https://example.test',verifier:privateKeyToAccount(VERIFIER_KEY).address,executor:'0x'+commit('2'),
+  windowSeconds:300,minimumGitHubAccountAgeDays:30,appId:1,verifierAppId:2,legacyLedgers:[],policyHash};
+ const writeDescriptor=commitPin=>fs.writeFileSync(path.join(problemDir,'.open-math/open.json'),json({schemaVersion:5,id:policy.problem,
+  repository:policy.repository,branch:'research',configBranch:'main',protocol:{repository:'MuncleUscles/pnp.fun',commit:commitPin},
+  policy:{path:'.open-math/open-policy.json',sha256:sha256(policyBytes)}}));
+ const writeDeployment=d=>fs.writeFileSync(path.join(problemDir,'.open-math/open-deployment.json'),json(d));
+ fs.writeFileSync(path.join(problemDir,'.open-math/open-policy.json'),policyBytes);
+ writeDescriptor(protocolCommit);writeDeployment(deployment);
+ return {tmp,protocolRoot,problemDir,mocks,protocolCommit,deployment,writeDescriptor,writeDeployment};
+}
+
+// GitHub at api.github.com: the live research head M1 is one merge ahead of the
+// signed base B0; PR 7 adds a static research note directly on B0.
+async function splitCheckoutGitHub(problem,{protocolCommit}){
+ const B0=commit('b'),H=commit('c'),M1=commit('d'),PR=7,COMMENT=7001,login='note-author';
+ const slug='ancestor-note',notePath=`research/notes/${slug}.md`,recordPath=`research/submissions/${slug}.json`;
+ const note=Buffer.from('# Ancestor note\n\nA static research note signed on an ancestor of the live research head.\n');
+ const record=Buffer.from(json({schema_version:3,problem:'p-vs-np',kind:'research-note',title:'An ancestor-base research note',
+  claim:'This note is signed on a canonical ancestor of the live research branch head and must still be admitted.',
+  novelty:'It exercises ancestor-snapshot admission through the split review and protocol checkouts.',prior_art:[],
+  research_direction:'Split checkout regression',provenance:{mode:'extension',sources:[],
+   discovery_basis:'This pilot checks repository context only; no claim of a globally novel mathematical discovery is made.'},
+  evidence:{kind:'research-note',artifact_path:notePath,reproduce:'Read the exact note and follow each stated assumption and implication.'},
+  dependencies:[],attribution:{wallet:contributor.address,contributions:'I wrote the note and documented its limitations.'},
+  limitations:'This is a reviewed argument, not a formal Lean proof or a solution to P versus NP.'}));
+ const readme={path:'README.md',mode:'100644',type:'blob',sha:gitBlob(Buffer.from('readme'))};
+ const research={path:'research',mode:'040000',type:'tree',sha:commit('e')};
+ const entry=(p,bytes)=>({path:p,mode:'100644',type:'blob',sha:gitBlob(bytes)});
+ const merged=[entry('research/submissions/merged.json',Buffer.from('{}')),entry('research/notes/merged.md',Buffer.from('m'))];
+ const trees={[commit('1')]:[readme,research],[commit('2')]:[readme,research,entry(recordPath,record),entry(notePath,note)],[commit('3')]:[readme,research,...merged]};
+ const claim={version:4,domain:problem.deployment.origin,chainId:61999,problem:'p-vs-np',repository:problem.deployment.repository,
+  pr:PR,head:H,base:B0,branch:'research',contract:problem.deployment.contract,policy:problem.policyHash,
+  submission_path:recordPath,submission_hash:sha256(record),wallet:contributor.address,
+  nonce:'8'.repeat(32),expires:Date.parse(CREATED)+300000,protocol_commit:protocolCommit};
+ const envelope={claim,signature:await contributor.signMessage({message:message(claim)})};
+ const comment={id:COMMENT,user:{id:AUTHOR},created_at:CREATED,updated_at:CREATED,
+  issue_url:`https://api.github.com/repos/${claim.repository}/issues/${PR}`,
+  body:[`Open-Mathematics-Claim: ${digest(claim)}`,'```json',JSON.stringify(envelope,null,2),'```'].join('\n')};
+ const repo=`/repos/${claim.repository}`;
+ const routes={
+  [`${repo}/pulls/${PR}`]:{number:PR,state:'open',merged:false,draft:false,mergeable:true,user:{id:AUTHOR,login},
+   head:{sha:H},base:{ref:'research',sha:B0,repo:{full_name:claim.repository}}},
+  [`${repo}/issues/comments/${COMMENT}`]:comment,
+  [`${repo}/git/ref/heads/research`]:{object:{type:'commit',sha:M1}},
+  [`${repo}/rules/branches/research?per_page=100`]:[],
+  [`${repo}/compare/${B0}...${M1}`]:{status:'ahead',ahead_by:1,behind_by:0,merge_base_commit:{sha:B0}},
+  [`${repo}/git/commits/${B0}`]:{sha:B0,tree:{sha:commit('1')},parents:[]},
+  [`${repo}/git/commits/${H}`]:{sha:H,tree:{sha:commit('2')},parents:[{sha:B0}]},
+  [`${repo}/git/commits/${M1}`]:{sha:M1,tree:{sha:commit('3')},parents:[{sha:B0},{sha:commit('f')}]},
+  [`/users/${login}`]:{id:AUTHOR,login,type:'User',created_at:'2020-01-01T00:00:00Z'},
+ };
+ for(const [sha,tree] of Object.entries(trees))routes[`${repo}/git/trees/${sha}?recursive=1`]={sha,truncated:false,tree};
+ for(const bytes of [record,note])routes[`${repo}/git/blobs/${gitBlob(bytes)}`]={sha:gitBlob(bytes),encoding:'base64',content:bytes.toString('base64'),size:bytes.length};
+ return {claim,envelope,routes,M1,COMMENT};
+}
+
+// The verifier child runs with a scrubbed environment, so a wrapper "node" preloads
+// fetch and Studio stubs; nothing reaches the network.
+function mockVerifierNode(mocks,routes){
+ const routesFile=path.join(mocks,'routes.json'),runtime=path.join(mocks,'runtime.mjs');
+ fs.writeFileSync(routesFile,JSON.stringify(routes));
+ fs.writeFileSync(runtime,`import {loadOpenProblem,openNativeConfiguration} from ${JSON.stringify(new URL('../src/open-research.mjs',import.meta.url).href)};
+export const clientFor=()=>({getChainId:async()=>61999});
+export async function read(client,contract,method){
+ if(method==='get_config')return openNativeConfiguration(loadOpenProblem(process.env.OPEN_MATH_PROBLEM_DIR));
+ throw Error('unexpected Studio read '+method);
+}
+`);
+ fs.writeFileSync(path.join(mocks,'hooks.mjs'),`export async function resolve(specifier,context,next){
+ if(specifier==='./runtime.mjs'&&context.parentURL?.endsWith('/github/open-verify.mjs'))return {url:${JSON.stringify('file://'+runtime)},shortCircuit:true};
+ return next(specifier,context);
+}
+`);
+ fs.writeFileSync(path.join(mocks,'preload.mjs'),`import fs from 'node:fs';
+import {register} from 'node:module';
+register(${JSON.stringify('file://'+path.join(mocks,'hooks.mjs'))});
+const routes=JSON.parse(fs.readFileSync(${JSON.stringify(routesFile)},'utf8'));
+globalThis.fetch=async url=>{
+ const u=new URL(String(url));
+ if(u.origin!=='https://api.github.com')throw Error('unexpected network '+u.origin);
+ const body=routes[u.pathname+u.search];
+ return body===undefined?new Response('{}',{status:404}):new Response(JSON.stringify(body),{status:200,headers:{'content-type':'application/json'}});
+};
+`);
+ const node=path.join(mocks,'node');
+ fs.writeFileSync(node,`#!/bin/sh\nexec ${JSON.stringify(process.execPath)} --import ${JSON.stringify(path.join(mocks,'preload.mjs'))} "$@"\n`,{mode:0o755});
+ return node;
+}
+
+test('ResearchV5 split checkout: review verifier admits an ancestor-base note against the pinned protocol checkout',async t=>{
+ const world=splitCheckoutWorld(t);
+ const problem=loadOpenProblem(world.problemDir);
+ const {claim,envelope,routes,COMMENT}=await splitCheckoutGitHub(problem,world);
+ const node=mockVerifierNode(world.mocks,routes);
+ const saved={execPath:process.execPath,...Object.fromEntries(['GITHUB_REF','GITHUB_TOKEN','VERIFIER_SIGNING_KEY'].map(k=>[k,process.env[k]]))};
+ t.after(()=>{
+  process.execPath=saved.execPath;
+  for(const k of ['GITHUB_REF','GITHUB_TOKEN','VERIFIER_SIGNING_KEY'])saved[k]===undefined?delete process.env[k]:process.env[k]=saved[k];
+ });
+ process.execPath=node;
+ Object.assign(process.env,{GITHUB_REF:'refs/heads/main',GITHUB_TOKEN:'test-token',VERIFIER_SIGNING_KEY:VERIFIER_KEY});
+ const candidate={envelope,commentId:COMMENT,createdAt:CREATED};
+ // The review checkout is a different directory from the pinned protocol checkout.
+ assert.notEqual(world.protocolRoot,REVIEW_ROOT);
+ const attestation=await verifierRun(problem,candidate,world.protocolRoot);
+ assert.equal(attestation.evidence.worker_commit,claim.protocol_commit);
+ assert.equal(attestation.evidence.worker_commit,world.protocolCommit);
+ assert.equal(attestation.evidence.base,claim.base);
+ assert.equal(attestation.evidence.evidence_kind,'research-note');
+ assert.equal(attestation.evidence.claim_digest,digest(claim));
+ assert.equal(attestation.claimDigest,digest(claim));
+ assert.equal(attestation.verifier,world.deployment.verifier);
+ // The child verified OPEN_MATH_VERIFIER_DIR, not its own checkout, against codeHash and the pin.
+ world.writeDeployment({...world.deployment,codeHash:'0'.repeat(64)});
+ await assert.rejects(verifierRun(loadOpenProblem(world.problemDir),candidate,world.protocolRoot),/Proof verifier rejected: .*deployed contract source mismatch/);
+ world.writeDeployment(world.deployment);
+ world.writeDescriptor(commit('a'));
+ await assert.rejects(verifierRun(loadOpenProblem(world.problemDir),candidate,world.protocolRoot),/Proof verifier rejected: .*refresh tools to the pinned protocol commit/);
 });
