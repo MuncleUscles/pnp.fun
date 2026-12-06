@@ -4,10 +4,12 @@ import fs from 'node:fs';import path from 'node:path';import {execFileSync} from
 import {isAddress} from 'viem';
 import {validateNativeDeploymentReceipt} from '../src/deployment-receipt.mjs';
 import {createStudioClient,studioEnvelopeFailure} from '../src/studio-client.mjs';
-import {read,finalized,saveJSON} from '../github/runtime.mjs';
+import {read,finalized,saveJSON,studioEndpoint} from '../github/runtime.mjs';
 import {parseProblemJSON,sha256,stableJSON,validateOpenConstructor,assertOpenConfiguration} from '../src/open-research.mjs';
 import {loadLocalSigner,toolRoot} from './problem-agent.mjs';
 
+// ResearchV6 constructors (version 6) deploy contracts/research_v6.py; everything else stays on v5.
+export const deploymentContractSource=config=>config?.version===6?'contracts/research_v6.py':'contracts/research_v5.py';
 export function deploymentIntent(code,config,protocolCommit){
  validateOpenConstructor(config);
  if(!/^[a-f0-9]{40}$/.test(protocolCommit)||protocolCommit==='0'.repeat(40))throw Error('Exact protocol commit required');
@@ -19,18 +21,24 @@ export function assertDeploymentJournal(journal,intent,sender){
  if(journal.hash&&!/^0x[a-fA-F0-9]{64}$/.test(journal.hash))throw Error('Invalid deployment transaction hash');
  if(!journal.hash&&journal.status!=='prepared')throw Error('Prior deployment broadcast outcome unknown. Inspect history before reconciliation; do not retry.');
 }
+// STUDIO_API_KEY (when set) routes the deployment signer through the keyed Studio RPC so
+// deployment polling is not throttled by anonymous rate limits; unset keeps the default endpoint.
+export function operatorClientOptions(account,env=process.env){
+ const endpoint=studioEndpoint(env);
+ return {account,...(endpoint?{endpoint}:{})};
+}
 export async function run(argv=process.argv.slice(2)){
  const [command,directory,selection,...flags]=argv,send=flags.includes('--send'),output=x=>console.log(JSON.stringify(x,null,2));
  if(command!=='deploy'||!directory||!selection||flags.some(x=>x!=='--send')||flags.length>1)throw Error('Usage: manage-open.mjs deploy CONFIG JOURNAL [--send]');
  const stat=fs.lstatSync(directory);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>32768)throw Error('Bounded regular constructor config required');
  const configBytes=fs.readFileSync(directory);if(configBytes.length>32768)throw Error('Constructor config grew beyond byte bound');
- const config=parseProblemJSON(configBytes),code=fs.readFileSync(path.join(toolRoot,'contracts/research_v5.py'),'utf8');
+ const config=parseProblemJSON(configBytes),code=fs.readFileSync(path.join(toolRoot,deploymentContractSource(config)),'utf8');
  execFileSync('git',['diff','--quiet','HEAD','--'],{cwd:toolRoot});
  if(execFileSync('git',['ls-files','--others','--exclude-standard'],{cwd:toolRoot,encoding:'utf8'}).trim())throw Error('Untracked files in trusted protocol checkout');
  const protocolCommit=execFileSync('git',['rev-parse','HEAD'],{cwd:toolRoot,encoding:'utf8'}).trim(),intent=deploymentIntent(code,config,protocolCommit);
  if(!send){output({action:'deploy',network:'Studio',...intent,next:'Review the exact source/config. Repeat with --send and OPERATOR_KEY_FILE pointing to the dedicated deployment signer.'});return;}
  const account=loadLocalSigner(process.env.OPERATOR_KEY_FILE,[toolRoot]);if([config.verifier,config.executor].some(role=>role.toLowerCase()===account.address.toLowerCase()))throw Error('Use the dedicated deployment signer, separate from service roles');
- const client=createStudioClient({account});if(await client.getChainId()!==intent.chainId)throw Error('Wrong deployment chain');
+ const client=createStudioClient(operatorClientOptions(account));if(await client.getChainId()!==intent.chainId)throw Error('Wrong deployment chain');
  const journal=fs.existsSync(selection)?JSON.parse(fs.readFileSync(selection,'utf8')):{...intent,sender:account.address,status:'prepared'};
  assertDeploymentJournal(journal,intent,account.address);
  if(!journal.hash){

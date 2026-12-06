@@ -53,6 +53,19 @@ const knownRegistrationErrors=new Set([
  'content has unresolved adjudication; same-content resubmission is fenced',
  'previously rejected content cannot receive a fresh adjudication',
  'same content already has an active or settled claim',
+ // ResearchV6.register (+ _check_ratchet_claim): deterministic, bounded user-facing reasons so a
+ // superseded or invalid ratchet rung surfaces its exact cause instead of an opaque failure.
+ 'paged predecessor migration incomplete; ledger is read-only',
+ 'ratchet evidence is required exactly for ratchet submissions',
+ 'verified ratchet artifact evidence required',
+ 'exact ratchet evidence fields required',
+ 'unknown ratchet',
+ 'pinned checker integer metric and reference hash required',
+ 'ratchet metric mismatch',
+ 'ratchet checker mismatch',
+ 'ratchet reference hash mismatch',
+ 'ratchet metric violates the configured hard bound',
+ 'ratchet improvement below the minimum step from the current best',
 ]);
 const leaderReceipt=r=>Array.isArray(r?.consensus_data?.leader_receipt)?r.consensus_data.leader_receipt[0]:r?.consensus_data?.leader_receipt;
 const transactionStatuses=['UNINITIALIZED','PENDING','PROPOSING','COMMITTING','REVEALING','ACCEPTED',

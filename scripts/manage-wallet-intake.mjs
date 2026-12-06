@@ -7,13 +7,19 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {loadOpenProblem,sha256,stableJSON} from '../src/open-research.mjs';
 import {intakeConfig} from '../src/wallet-intake.mjs';
 import {requireOpenNative} from '../github/open-verify.mjs';
-import {read,finalized,saveJSON} from '../github/runtime.mjs';
+import {read,finalized,saveJSON,studioEndpoint} from '../github/runtime.mjs';
 import {loadLocalSigner} from './problem-agent.mjs';
 import {createStudioClient,studioEnvelopeFailure} from '../src/studio-client.mjs';
 import {validateNativeDeploymentReceipt} from '../src/deployment-receipt.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 export {validateNativeDeploymentReceipt as validateWalletDeploymentReceipt} from '../src/deployment-receipt.mjs';
+// STUDIO_API_KEY (when set) routes the deployment signer through the keyed Studio RPC so
+// deployment polling is not throttled by anonymous rate limits; unset keeps the default endpoint.
+export function operatorClientOptions(account,env=process.env){
+ const endpoint=studioEndpoint(env);
+ return {account,...(endpoint?{endpoint}:{})};
+}
 export async function run(argv=process.argv.slice(2)){
  const [command,directory,journalFile,...flags]=argv;
  if(command!=='deploy'||!directory||!journalFile||flags.length>1||flags.some(x=>x!=='--send'))
@@ -26,7 +32,7 @@ export async function run(argv=process.argv.slice(2)){
  const intent={version:1,chainId:61999,implementationCommit,codeHash:sha256(code),config,configJSONHash:sha256(JSON.stringify(config))};
  if(!flags.includes('--send')){console.log(JSON.stringify({action:'deploy',...intent},null,2));return;}
  const account=loadLocalSigner(process.env.OPERATOR_KEY_FILE,[root,problem.root]);
- const client=createStudioClient({account});await requireOpenNative(problem,client);
+ const client=createStudioClient(operatorClientOptions(account));await requireOpenNative(problem,client);
  const journal=fs.existsSync(journalFile)?JSON.parse(fs.readFileSync(journalFile,'utf8')):{...intent,sender:account.address,status:'prepared'};
  if(stableJSON(Object.fromEntries(Object.keys(intent).map(k=>[k,journal[k]])))!==stableJSON(intent)||journal.sender!==account.address)
   throw Error('Saved deployment intent or signer changed');
