@@ -35,7 +35,7 @@
    <article><h3><a href="#/problems/keccak-proving">Keccak Proving Optimization</a></h3><p>How cheaply can a proof system show that a Keccak hash was computed correctly?</p><p class="track-activity" data-activity="keccak-proving">Reading ledger…</p></article>
    <article><h3><a href="#/problems/verified-ethereum">Protocol Soundness</a></h3><p>Do the proposed post-quantum account and proof-verification designs do what their specifications say?</p><p class="track-activity" data-activity="verified-ethereum">Reading ledger…</p></article>
    <article><h3><a href="#/problems/pq-evm-blueprints">Post-Quantum EVM &amp; QROM Blueprints</a></h3><p>Can a batch verifier with full 128-bit security run on Ethereum for 1.5 million gas, and do the signatures hold against a quantum attacker?</p><p class="track-activity" data-activity="pq-evm-blueprints">Reading ledger…</p></article>
-   <article><h3><a href="#/problems/pq-ratchets">Post-Quantum EVM &amp; Circuit Ratchets (No Lean Required)</a></h3><p>How little gas can post-quantum verification kernels spend on the EVM, and how few AND gates can full Keccak take, with equivalence to a pinned reference checked on every input?</p><p class="track-activity" data-activity="pq-ratchets">Reading ledger…</p></article>
+   <article><h3><a href="#/problems/pq-ratchets">Post-Quantum EVM &amp; Circuit Ratchets (No Lean Required)</a> <em class="track-new">New</em></h3><p>How little gas can post-quantum verification kernels spend on the EVM, and how few AND gates can full Keccak take, with equivalence to a pinned reference checked on every input?</p><p class="track-activity" data-activity="pq-ratchets">Reading ledger…</p></article>
   </div>
  </div>
  <h3 class="directory-label">Where pnp.fun started</h3>
@@ -115,6 +115,10 @@
  <section class="track-bounds" data-track-details="keccak-proving" hidden>
   <div><h2>How many AND gates does Keccak need?</h2><p>The track counts AND gates because they are what a proof pays for; XOR gates come free. One round takes exactly 1,600. For all 24 rounds the ledger has a floor and a ceiling, and nothing in between.</p></div>
   <div id="keccak-bounds"></div>
+ </section>
+ <section class="track-ratchets" data-track-details="pq-ratchets" hidden>
+  <div><h2>Every record has to beat the last.</h2><p>Each target starts at its reference implementation. A submission counts when the checker proves it equal on every input and it beats the best so far by the minimum step.</p></div>
+  <div id="ratchet-records"></div>
  </section>
  <div id="track-board-slot">
   <div id="track-board">

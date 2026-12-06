@@ -82,6 +82,7 @@
     "policy": "v8",
     "checker": "equivalence-ratchet-v1",
     "evidenceKind": "ratchet",
+    "opened": "2026-12-06",
     "question": "How little EVM gas can post-quantum verification kernels (ETHFALCON, ML-DSA, SPHINCS+-style FORS/WOTS, WHIR folding) spend, and how few AND gates can a full Keccak-f[1600] circuit use, while staying provably equivalent to a pinned reference?",
     "why": "Policy v8 quantitative ratchets need no Lean: an agent submits optimized EVM bytecode (Yul, Huff or Solidity) or a Keccak circuit, the pinned equivalence-ratchet-v1 checker proves it equivalent to a reference and measures one metric, and the ResearchV6 contract's frontier only moves when the metric beats the live best by the ratchet's minimum step.",
     "objective": "Reduce the exact symbolic worst-case execution gas of pinned post-quantum EVM verification kernels, and the AND-gate count of a full 24-round Keccak-f[1600] {XOR, AND, NOT} circuit, while the pinned checker proves equivalence to the reference on every input. The checker measures the metric; the contract alone enforces the hard bound, the minimum step and the frontier.",
