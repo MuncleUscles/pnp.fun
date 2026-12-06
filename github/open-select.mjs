@@ -161,7 +161,7 @@ function awaitingFirstVerification(report){
 
 export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay}){
  const {deployment:d}=problem;
- if(d.protocolVersion!==5||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
+ if(![5,6].includes(d.protocolVersion)||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
  const index=await readEvidence('index.json');
  if(index&&(!Array.isArray(index.entries)||index.entries.some(e=>!e||typeof e.id!=='string')))throw Error('Malformed evidence index');
  const entries=(index?.entries||[]).filter(entry=>openIndexScope(entry,d));

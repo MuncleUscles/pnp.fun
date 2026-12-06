@@ -172,3 +172,14 @@ test('the draft fence covers Policy v8 ratchet tracks on ResearchV6 (preflight a
  assert.equal(eligibleOpenClaim({candidate,pr:openPR(39,{draft:true}),deployment:v8.deployment,canonicalHead:BASE}),false);
  assert.equal(eligibleOpenClaim({candidate,pr:openPR(39),deployment:v8.deployment,canonicalHead:BASE}),true);
 });
+
+test('selectOpenClaim runs the queue on a ResearchV6 deployment and still rejects unknown protocol versions',async()=>{
+ const v6={...problem,deployment:{...deployment,protocolVersion:6}};
+ const readyClaim=await signedComment({id:361,pr:41});
+ const github=githubDouble({prs:[openPR(41)],comments:{41:[readyClaim]}});
+ const selected=await selectOpenClaim({github,problem:v6,eventName:'schedule',readEvidence:async()=>null,intake:{has:async()=>true}});
+ assert.equal(selected.commentId,361);
+ assert.equal(await selectOpenClaim({github:githubDouble({prs:[],comments:{}}),problem:v6,eventName:'workflow_dispatch',readEvidence:async()=>null,intake:{has:async()=>true}}),null);
+ const v7={...problem,deployment:{...deployment,protocolVersion:7}};
+ await assert.rejects(selectOpenClaim({github,problem:v7,eventName:'schedule',readEvidence:async()=>null,intake:{has:async()=>true}}),/Reviewed open research deployment required/);
+});
