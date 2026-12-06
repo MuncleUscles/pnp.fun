@@ -1,0 +1,24 @@
+{
+  "id": "koalabear-ext5-mul-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "mul(uint256[5],uint256[5])",
+  "selector": "8f67479f",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "d5ea47fd0ebbeffe8d7202b5a28aba413216d0f942ccaa06f50d59d49953fcfd",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "koalabear-ext5-v1",
+    "valid": 16,
+    "behavior": 16
+  },
+  "baseline_value": 15717,
+  "min_step_delta": 25,
+  "hard_bound": 200,
+  "description": "Multiplication in F_{p^5} = F_p[X]/(X^5 + X^2 - 1) over KoalaBear p = 2^31 - 2^24 + 1 (the LeanPcs8288Verifier extension), canonical inputs only: any limb >= p reverts."
+}

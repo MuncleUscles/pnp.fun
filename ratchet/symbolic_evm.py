@@ -1,0 +1,673 @@
+"""Exact 256-bit symbolic EVM for the pure-static opcode subset of `evm-equivalence-v1`.
+
+Semantics follow the Yellow Paper / execution-specs (Prague) for every admitted
+opcode. Values are Python ints when concrete and Z3 256-bit terms otherwise.
+
+Fail-closed rules (raise RatchetError, never a pass):
+  * memory offsets, copy/return/hash sizes, calldata offsets and jump targets
+    must be concrete or provably single-valued on the path;
+  * memory accesses beyond MAX_MEMORY, hashes over MAX_HASH bytes, symbolic
+    exponents, and step/path budgets;
+  * any internal inconsistency.
+
+Shared symbolic inputs (one `Shared` per theorem, used by both programs):
+  * calldata: symbolic length `cds` (constrained < 2^32, which covers every
+    length a transaction or call can carry) and lazily created bytes; byte i
+    reads as ite(i < cds, b_i, 0), exactly the EVM zero-padding rule;
+  * KECCAK256: exact digests for concrete inputs; for symbolic inputs a fresh
+    256-bit variable per distinct input, constrained by Ackermann congruence
+    axioms (sym/sym and sym/concrete), which is sound and complete for an
+    uninterpreted hash.
+CALLVALUE is the constant 0 (STATICCALL semantics).
+"""
+import z3
+
+from . import evm_disasm as D
+from .common import RatchetError, require
+from .keccak_ref import keccak256
+
+U256 = 1 << 256
+MASK = U256 - 1
+SIGN = 1 << 255
+CDS_BOUND = 1 << 32
+
+MAX_MEMORY = 1 << 20
+MAX_HASH = 4096
+MAX_RETURN = 1 << 16
+MAX_STACK = 1024
+MAX_STEPS_PATH = 200_000
+MAX_STEPS_TOTAL = 2_000_000
+MAX_PATHS = 1024
+BRANCH_RLIMIT = 2_000_000
+LIFTED_RLIMIT = 20_000_000
+# Verdicts are bounded by deterministic rlimits; this wall-clock backstop can only
+# turn a run into `unknown` (not judged), never into a pass.
+WALL_BACKSTOP_MS = 60_000
+
+STATIC_GAS = {0x00: 0, 0x01: 3, 0x02: 5, 0x03: 3, 0x04: 5, 0x05: 5, 0x06: 5, 0x07: 5, 0x08: 8, 0x09: 8, 0x0b: 5,
+              0x34: 2, 0x35: 3, 0x36: 2, 0x38: 2, 0x50: 2, 0x51: 3, 0x52: 3, 0x53: 3, 0x56: 8, 0x57: 10, 0x58: 2, 0x59: 2, 0x5b: 1, 0x5f: 2,
+              0xf3: 0, 0xfd: 0}
+for _op in range(0x10, 0x1e):
+    STATIC_GAS[_op] = 3
+for _op in range(0x60, 0xa0):
+    STATIC_GAS[_op] = 3
+
+
+def words(n):
+    return (n + 31) // 32
+
+
+def mem_cost(w):
+    return 3 * w + w * w // 512
+
+
+def signed(x):
+    return x - U256 if x & SIGN else x
+
+
+# ----------------------------------------------------------------------------- concrete arithmetic
+
+
+def c_sdiv(a, b):
+    sa, sb = signed(a), signed(b)
+    if sb == 0:
+        return 0
+    q = abs(sa) // abs(sb)
+    return (q if (sa < 0) == (sb < 0) else -q) & MASK
+
+
+def c_smod(a, b):
+    sa, sb = signed(a), signed(b)
+    if sb == 0:
+        return 0
+    r = abs(sa) % abs(sb)
+    return (-r if sa < 0 else r) & MASK
+
+
+def c_signextend(b, x):
+    if b >= 31:
+        return x
+    bit = 8 * b + 7
+    low = (1 << (bit + 1)) - 1
+    return (x | (MASK ^ low)) if (x >> bit) & 1 else (x & low)
+
+
+def c_byte(i, x):
+    return 0 if i >= 32 else (x >> (8 * (31 - i))) & 0xff
+
+
+def c_sar(s, v):
+    sv = signed(v)
+    if s >= 256:
+        return MASK if sv < 0 else 0
+    return (sv >> s) & MASK
+
+
+CONCRETE = {
+    0x01: lambda a, b: (a + b) & MASK,
+    0x02: lambda a, b: (a * b) & MASK,
+    0x03: lambda a, b: (a - b) & MASK,
+    0x04: lambda a, b: 0 if b == 0 else a // b,
+    0x05: c_sdiv,
+    0x06: lambda a, b: 0 if b == 0 else a % b,
+    0x07: c_smod,
+    0x0b: c_signextend,
+    0x10: lambda a, b: int(a < b),
+    0x11: lambda a, b: int(a > b),
+    0x12: lambda a, b: int(signed(a) < signed(b)),
+    0x13: lambda a, b: int(signed(a) > signed(b)),
+    0x14: lambda a, b: int(a == b),
+    0x16: lambda a, b: a & b,
+    0x17: lambda a, b: a | b,
+    0x18: lambda a, b: a ^ b,
+    0x1a: c_byte,
+    0x1b: lambda s, v: 0 if s >= 256 else (v << s) & MASK,
+    0x1c: lambda s, v: 0 if s >= 256 else v >> s,
+    0x1d: c_sar,
+}
+
+
+# ----------------------------------------------------------------------------- symbolic arithmetic
+
+
+def bv(x):
+    return z3.BitVecVal(x, 256) if isinstance(x, int) else x
+
+
+def simp(e):
+    if isinstance(e, int):
+        return e
+    # bv_le2extract=False keeps `x < c` as a word-level comparison (instead of byte-level
+    # bit tests), so bound facts stay visible to the exact Int lifting.
+    e = z3.simplify(e, bv_le2extract=False)
+    return e.as_long() if z3.is_bv_value(e) else e
+
+
+ONE, ZERO = z3.BitVecVal(1, 256), z3.BitVecVal(0, 256)
+
+
+def flag(cond):
+    return z3.If(cond, ONE, ZERO)
+
+
+def s_signextend(b, x):
+    def ext(k):
+        bit = 8 * k + 7
+        return z3.SignExt(255 - bit, z3.Extract(bit, 0, x))
+    out = x
+    for k in range(30, -1, -1):
+        out = z3.If(b == k, ext(k), out)
+    return out
+
+
+SYMBOLIC = {
+    0x01: lambda a, b: a + b,
+    0x02: lambda a, b: a * b,
+    0x03: lambda a, b: a - b,
+    0x04: lambda a, b: z3.If(b == 0, ZERO, z3.UDiv(a, b)),
+    0x05: lambda a, b: z3.If(b == 0, ZERO, a / b),          # bvsdiv truncates; -2^255 / -1 wraps to -2^255
+    0x06: lambda a, b: z3.If(b == 0, ZERO, z3.URem(a, b)),
+    0x07: lambda a, b: z3.If(b == 0, ZERO, z3.SRem(a, b)),   # SRem: sign of dividend (EVM SMOD), not SMod
+    0x0b: lambda b, x: s_signextend(b, x),
+    0x10: lambda a, b: flag(z3.ULT(a, b)),
+    0x11: lambda a, b: flag(z3.UGT(a, b)),
+    0x12: lambda a, b: flag(a < b),
+    0x13: lambda a, b: flag(a > b),
+    0x14: lambda a, b: flag(a == b),
+    0x16: lambda a, b: a & b,
+    0x17: lambda a, b: a | b,
+    0x18: lambda a, b: a ^ b,
+    0x1a: lambda i, x: z3.If(z3.ULT(i, 32), z3.LShR(x, (31 - i) * 8) & 0xff, ZERO),
+    0x1b: lambda s, v: z3.If(z3.UGE(s, 256), ZERO, v << s),
+    0x1c: lambda s, v: z3.If(z3.UGE(s, 256), ZERO, z3.LShR(v, s)),
+    0x1d: lambda s, v: z3.If(z3.UGE(s, 256), z3.If(v < 0, z3.BitVecVal(MASK, 256), ZERO), v >> s),
+}
+
+
+def s_addmod(a, b, n):
+    wide = z3.ZeroExt(256, a) + z3.ZeroExt(256, b)               # 257+ bits: never overflows
+    return z3.If(n == 0, ZERO, z3.Extract(255, 0, z3.URem(wide, z3.ZeroExt(256, n))))
+
+
+def s_mulmod(a, b, n):
+    wide = z3.ZeroExt(256, a) * z3.ZeroExt(256, b)               # exact 512-bit product
+    return z3.If(n == 0, ZERO, z3.Extract(255, 0, z3.URem(wide, z3.ZeroExt(256, n))))
+
+
+# ----------------------------------------------------------------------------- shared inputs
+
+
+class Calldata:
+    def __init__(self, data=None):
+        self.concrete = data is not None
+        if self.concrete:
+            self.data = bytes(data)
+            self.size = len(self.data)
+        else:
+            # A 32-bit length variable zero-extended to 256 bits builds the bound
+            # cds < 2^32 into the term itself (every realisable calldata length).
+            self.size32 = z3.BitVec('cds', 32)
+            self.size = z3.ZeroExt(224, self.size32)
+            self.bytes = {}
+
+    def var(self, i):
+        if i not in self.bytes:
+            self.bytes[i] = z3.BitVec('cd_%d' % i, 8)
+        return self.bytes[i]
+
+    def byte(self, i, known=0):
+        """Byte i; `known` is a length the current path has proven cds >= known."""
+        if self.concrete:
+            return self.data[i] if i < len(self.data) else 0
+        if i >= CDS_BOUND:
+            return 0
+        if i < known:
+            return self.var(i)
+        self.var(i)
+        return z3.If(z3.ULT(z3.BitVecVal(i, 32), self.size32), self.bytes[i], z3.BitVecVal(0, 8))
+
+    def assumptions(self):
+        return []
+
+
+class Shared:
+    """Inputs and hash tables shared by the reference and candidate runs of one theorem."""
+
+    def __init__(self, calldata):
+        self.calldata = calldata
+        self.sym_hashes = []      # (size, tuple(byte terms), digest var)
+        self.sym_index = {}
+        self.const_hashes = {}    # (size, bytes) -> digest int
+
+    def keccak(self, entries):
+        byts = [byte_term(e) for e in entries]
+        if all(isinstance(b, int) for b in byts):
+            data = bytes(byts)
+            digest = int.from_bytes(keccak256(data), 'big')
+            self.const_hashes[(len(data), data)] = digest
+            return digest
+        key = tuple(('c', b) if isinstance(b, int) else ('s', b.get_id()) for b in byts)
+        hit = self.sym_index.get(key)
+        if hit is not None:
+            return hit
+        var = z3.BitVec('keccak_%d' % len(self.sym_hashes), 256)
+        terms = tuple(z3.BitVecVal(b, 8) if isinstance(b, int) else b for b in byts)
+        self.sym_hashes.append((len(byts), terms, var))
+        self.sym_index[key] = var
+        return var
+
+    def axioms(self):
+        """Ackermann congruence for an uninterpreted KECCAK256 (sound and complete)."""
+        out = []
+        sym = self.sym_hashes
+        for i in range(len(sym)):
+            size_i, bytes_i, k_i = sym[i]
+            for j in range(i + 1, len(sym)):
+                size_j, bytes_j, k_j = sym[j]
+                if size_i == size_j:
+                    out.append(z3.Implies(z3.And([a == b for a, b in zip(bytes_i, bytes_j)]) if size_i else z3.BoolVal(True), k_i == k_j))
+            for (size_c, data), digest in self.const_hashes.items():
+                if size_c == size_i:
+                    out.append(z3.Implies(z3.And([a == z3.BitVecVal(c, 8) for a, c in zip(bytes_i, data)]),
+                                          k_i == z3.BitVecVal(digest, 256)))
+        return out
+
+
+def byte_term(entry):
+    """Memory entry -> int byte or 8-bit term."""
+    if isinstance(entry, tuple):
+        return _extract_byte(*entry)
+    return entry
+
+
+def chunk_terms(entries):
+    """Split return-data entries into <=32-byte chunks, each an int or a bit-vector term.
+
+    A chunk that is exactly the 32 big-endian bytes of one stored word becomes that
+    word, so comparisons stay word-level; otherwise the chunk is the Concat of its
+    bytes. Equality of all chunks is equivalent to byte-wise equality.
+    """
+    out = []
+    for start in range(0, len(entries), 32):
+        part = entries[start:start + 32]
+        first = part[0]
+        if len(part) == 32 and isinstance(first, tuple) and first[1] == 0 and all(
+                isinstance(e, tuple) and e[1] == i and e[0].eq(first[0]) for i, e in enumerate(part)):
+            out.append((256, first[0]))
+            continue
+        terms = [byte_term(e) for e in part]
+        if all(isinstance(t, int) for t in terms):
+            out.append((8 * len(part), int.from_bytes(bytes(terms), 'big')))
+        else:
+            out.append((8 * len(part), simp(z3.Concat([z3.BitVecVal(t, 8) if isinstance(t, int) else t for t in terms])
+                                            if len(terms) > 1 else (z3.BitVecVal(terms[0], 8) if isinstance(terms[0], int) else terms[0]))))
+    return out
+
+
+def _extract_byte(expr, k):
+    e = z3.simplify(z3.Extract(255 - 8 * k, 248 - 8 * k, expr), bv_le2extract=False)
+    return e.as_long() if z3.is_bv_value(e) else e
+
+
+# ----------------------------------------------------------------------------- execution
+
+
+class Outcome:
+    __slots__ = ('path', 'ok', 'ret', 'gas', 'reason', 'steps')
+
+    def __init__(self, path, ok, ret, gas, reason, steps):
+        self.path, self.ok, self.ret, self.gas, self.reason, self.steps = path, ok, ret, gas, reason, steps
+
+
+class State:
+    __slots__ = ('pc', 'stack', 'mem', 'msize', 'path', 'gas', 'steps', 'cds_min')
+
+    def __init__(self, pc, stack, mem, msize, path, gas, steps, cds_min=0):
+        self.pc, self.stack, self.mem, self.msize, self.path, self.gas, self.steps = pc, stack, mem, msize, path, gas, steps
+        self.cds_min = cds_min   # this path implies calldatasize >= cds_min
+
+    def fork(self):
+        return State(self.pc, list(self.stack), dict(self.mem), self.msize, list(self.path), self.gas, self.steps, self.cds_min)
+
+
+class Halt(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def decide(formulas, bv_rlimit=None, int_rlimit=None):
+    """sat / unsat / unknown for a conjunction, via bit-vectors then the exact Int lifting.
+
+    Both encodings are exact, so either `unsat` is a proof. Returns (result, model, lifter).
+    """
+    from .bv2int import lift
+    s = z3.SolverFor('QF_BV')
+    s.set('rlimit', bv_rlimit or BRANCH_RLIMIT)
+    s.set('timeout', WALL_BACKSTOP_MS)
+    s.add(*formulas)
+    result = s.check()
+    if result != z3.unknown:
+        return result, (s.model() if result == z3.sat else None), None
+    lifted, lifter = lift(formulas)
+    s = z3.Solver()
+    s.set('rlimit', int_rlimit or LIFTED_RLIMIT)
+    s.set('timeout', WALL_BACKSTOP_MS)
+    s.add(*lifted)
+    result = s.check()
+    return result, (s.model() if result == z3.sat else None), lifter
+
+
+def concretize(value, path, what):
+    """Return the unique concrete value of `value` on this path, or fail closed."""
+    if isinstance(value, int):
+        return value
+    value = simp(value)
+    if isinstance(value, int):
+        return value
+    s = z3.SolverFor('QF_BV')
+    s.set('rlimit', BRANCH_RLIMIT)
+    s.add(*path)
+    require(s.check() == z3.sat, 'Unresolved symbolic ' + what + ' (path not decidable)')
+    v = s.model().eval(value, model_completion=True).as_long()
+    result, _, _ = decide(list(path) + [value != v])
+    require(result == z3.unsat, 'Unresolved symbolic ' + what + ' (not provably single-valued on its path)')
+    return v
+
+
+def implied(path, cond):
+    return decide(list(path) + [z3.Not(cond)])[0] == z3.unsat
+
+
+def feasible(path, cond):
+    return decide(list(path) + [cond])[0] != z3.unsat     # unknown => explore (sound over-approximation)
+
+
+class Machine:
+    def __init__(self, code, shared, label):
+        self.code = bytes(code)
+        self.instrs, self.jumpdests = D.disassemble(self.code)
+        self.at = {pc: i for i, (pc, _, _) in enumerate(self.instrs)}
+        self.shared = shared
+        self.label = label
+        self.total_steps = 0
+
+    # memory -----------------------------------------------------------------
+    def expand(self, st, offset, size):
+        if size == 0:
+            return
+        end = offset + size
+        require(end <= MAX_MEMORY, '%s: memory access beyond %d bytes' % (self.label, MAX_MEMORY))
+        w = words(end)
+        if w > st.msize:
+            st.gas += mem_cost(w) - mem_cost(st.msize)
+            st.msize = w
+
+    def mload(self, st, off):
+        entries = [st.mem.get(off + i, 0) for i in range(32)]
+        if all(isinstance(e, int) for e in entries):
+            return int.from_bytes(bytes(entries), 'big')
+        first = entries[0]
+        if isinstance(first, tuple) and first[1] == 0 and all(
+                isinstance(e, tuple) and e[1] == i and e[0].eq(first[0]) for i, e in enumerate(entries)):
+            return first[0]
+        terms = [byte_term(e) for e in entries]
+        return simp(z3.Concat([z3.BitVecVal(t, 8) if isinstance(t, int) else t for t in terms]))
+
+    def mstore(self, st, off, value):
+        if isinstance(value, int):
+            for i, b in enumerate(value.to_bytes(32, 'big')):
+                st.mem[off + i] = b
+        else:
+            for i in range(32):
+                st.mem[off + i] = (value, i)
+
+    def read_bytes(self, st, off, size):
+        return [st.mem.get(off + i, 0) for i in range(size)]
+
+    # main loop --------------------------------------------------------------
+    def run(self):
+        cd = self.shared.calldata
+        start = State(0, [], {}, 0, list(cd.assumptions()), 0, 0)
+        work, outcomes = [start], []
+        while work:
+            st = work.pop()
+            try:
+                result = self.step_until_halt(st, work)
+            except Halt as halt:
+                result = Outcome(st.path, False, [], None, halt.reason, st.steps)
+            outcomes.append(result)
+            require(len(outcomes) + len(work) <= MAX_PATHS, '%s: path budget exhausted' % self.label)
+        return outcomes
+
+    def pop(self, st, n):
+        if len(st.stack) < n:
+            raise Halt('stack underflow')
+        out = st.stack[-1:-n - 1:-1]
+        del st.stack[-n:]
+        return out
+
+    def push(self, st, value):
+        if len(st.stack) >= MAX_STACK:
+            raise Halt('stack overflow')
+        st.stack.append(value)
+
+    def step_until_halt(self, st, work):
+        code, shared = self.code, self.shared
+        while True:
+            st.steps += 1
+            self.total_steps += 1
+            require(st.steps <= MAX_STEPS_PATH, '%s: per-path step budget exhausted (unbounded loop?)' % self.label)
+            require(self.total_steps <= MAX_STEPS_TOTAL, '%s: total step budget exhausted' % self.label)
+            index = self.at.get(st.pc)
+            if index is None:
+                require(st.pc >= len(code), '%s: pc %d inside PUSH data' % (self.label, st.pc))
+                return Outcome(st.path, True, [], st.gas, 'stop (end of code)', st.steps)
+            pc, op, imm = self.instrs[index]
+            st.gas += STATIC_GAS.get(op, 0)
+            nxt = self.instrs[index + 1][0] if index + 1 < len(self.instrs) else len(code)
+            if op in CONCRETE:
+                a, b = self.pop(st, 2)
+                if isinstance(a, int) and isinstance(b, int):
+                    self.push(st, CONCRETE[op](a, b))
+                else:
+                    self.push(st, simp(SYMBOLIC[op](bv(a), bv(b))))
+            elif op == 0x00:
+                return Outcome(st.path, True, [], st.gas, 'stop', st.steps)
+            elif op in (0x08, 0x09):
+                a, b, n = self.pop(st, 3)
+                if all(isinstance(x, int) for x in (a, b, n)):
+                    self.push(st, 0 if n == 0 else ((a + b) if op == 0x08 else (a * b)) % n)
+                else:
+                    self.push(st, simp((s_addmod if op == 0x08 else s_mulmod)(bv(a), bv(b), bv(n))))
+            elif op == 0x0a:
+                base, exponent = self.pop(st, 2)
+                exponent = concretize(exponent, st.path, 'EXP exponent')
+                st.gas += 10 + 50 * ((exponent.bit_length() + 7) // 8)
+                if isinstance(base, int):
+                    self.push(st, pow(base, exponent, U256))
+                else:
+                    acc, sq, e = ONE, base, exponent
+                    while e:
+                        if e & 1:
+                            acc = acc * sq
+                        sq = sq * sq
+                        e >>= 1
+                    self.push(st, simp(acc))
+            elif op == 0x15:
+                (a,) = self.pop(st, 1)
+                self.push(st, int(a == 0) if isinstance(a, int) else simp(flag(a == 0)))
+            elif op == 0x19:
+                (a,) = self.pop(st, 1)
+                self.push(st, a ^ MASK if isinstance(a, int) else simp(~a))
+            elif op == 0x20:
+                off, size = self.pop(st, 2)
+                size = concretize(size, st.path, 'KECCAK256 size')
+                require(size <= MAX_HASH, '%s: KECCAK256 over more than %d bytes' % (self.label, MAX_HASH))
+                off = concretize(off, st.path, 'KECCAK256 offset') if size else 0
+                st.gas += 30 + 6 * words(size)
+                self.expand(st, off, size)
+                self.push(st, shared.keccak(self.read_bytes(st, off, size)))
+            elif op == 0x34:
+                self.push(st, 0)
+            elif op == 0x35:
+                (off,) = self.pop(st, 1)
+                off = concretize(off, st.path, 'CALLDATALOAD offset')
+                self.push(st, self.calldata_word(st, off))
+            elif op == 0x36:
+                self.push(st, shared.calldata.size)
+            elif op in (0x37, 0x39):
+                dst, src, size = self.pop(st, 3)
+                size = concretize(size, st.path, 'copy size')
+                st.gas += 3 + 3 * words(size)
+                if size:
+                    dst = concretize(dst, st.path, 'copy destination')
+                    self.expand(st, dst, size)
+                    if op == 0x37 and not isinstance(simp(src), int) and implied(st.path, z3.UGE(bv(src), bv(shared.calldata.size))):
+                        # Copy starting at/after the calldata end (Solidity's zeroing idiom
+                        # calldatacopy(p, calldatasize(), n)): every byte is the EVM zero pad.
+                        for i in range(size):
+                            st.mem[dst + i] = 0
+                        st.pc = nxt
+                        continue
+                    src = concretize(src, st.path, 'copy source')
+                    known = self.known_length(st, min(src + size, CDS_BOUND - 1)) if op == 0x37 else 0
+                    for i in range(size):
+                        idx = src + i
+                        if op == 0x37:
+                            value = self.calldata_byte(idx, known)
+                        else:
+                            value = code[idx] if idx < len(code) else 0
+                        st.mem[dst + i] = value
+            elif op == 0x38:
+                self.push(st, len(code))
+            elif op == 0x50:
+                self.pop(st, 1)
+            elif op == 0x51:
+                (off,) = self.pop(st, 1)
+                off = concretize(off, st.path, 'MLOAD offset')
+                self.expand(st, off, 32)
+                self.push(st, self.mload(st, off))
+            elif op == 0x52:
+                off, value = self.pop(st, 2)
+                off = concretize(off, st.path, 'MSTORE offset')
+                self.expand(st, off, 32)
+                self.mstore(st, off, value)
+            elif op == 0x53:
+                off, value = self.pop(st, 2)
+                off = concretize(off, st.path, 'MSTORE8 offset')
+                self.expand(st, off, 1)
+                st.mem[off] = value & 0xff if isinstance(value, int) else _extract_byte(value, 31)
+            elif op == 0x56:
+                (dest,) = self.pop(st, 1)
+                st.pc = self.jump(st, dest)
+                continue
+            elif op == 0x57:
+                dest, cond = self.pop(st, 2)
+                if isinstance(cond, int):
+                    if cond:
+                        st.pc = self.jump(st, dest)
+                        continue
+                else:
+                    taken = z3.simplify(cond != 0, bv_le2extract=False)
+                    can_jump, can_fall = feasible(st.path, taken), feasible(st.path, z3.Not(taken))
+                    if can_jump and can_fall:
+                        other = st.fork()
+                        other.path.append(z3.Not(taken))
+                        other.pc = nxt
+                        work.append(other)
+                        st.path.append(taken)
+                        st.pc = self.jump(st, dest)
+                        continue
+                    if can_jump:
+                        st.path.append(taken)
+                        st.pc = self.jump(st, dest)
+                        continue
+                    if not can_fall:
+                        raise RatchetError('%s: infeasible path reached JUMPI' % self.label)
+                    st.path.append(z3.Not(taken))
+            elif op == 0x58:
+                self.push(st, pc)
+            elif op == 0x59:
+                self.push(st, 32 * st.msize)
+            elif op == 0x5b:
+                pass
+            elif op == 0x5e:
+                dst, src, size = self.pop(st, 3)
+                size = concretize(size, st.path, 'MCOPY size')
+                st.gas += 3 + 3 * words(size)
+                if size:
+                    dst = concretize(dst, st.path, 'MCOPY destination')
+                    src = concretize(src, st.path, 'MCOPY source')
+                    self.expand(st, max(dst, src), size)
+                    chunk = self.read_bytes(st, src, size)
+                    for i, value in enumerate(chunk):
+                        st.mem[dst + i] = value
+            elif 0x5f <= op <= 0x7f:
+                self.push(st, imm)
+            elif 0x80 <= op <= 0x8f:
+                n = op - 0x7f
+                if len(st.stack) < n:
+                    raise Halt('stack underflow')
+                self.push(st, st.stack[-n])
+            elif 0x90 <= op <= 0x9f:
+                n = op - 0x8f
+                if len(st.stack) < n + 1:
+                    raise Halt('stack underflow')
+                st.stack[-1], st.stack[-1 - n] = st.stack[-1 - n], st.stack[-1]
+            elif op in (0xf3, 0xfd):
+                off, size = self.pop(st, 2)
+                size = concretize(size, st.path, 'return size')
+                require(size <= MAX_RETURN, '%s: return data above %d bytes' % (self.label, MAX_RETURN))
+                off = concretize(off, st.path, 'return offset') if size else 0
+                self.expand(st, off, size)
+                data = self.read_bytes(st, off, size)    # raw memory entries; see chunk_terms()
+                return Outcome(st.path, op == 0xf3, data, st.gas, 'return' if op == 0xf3 else 'revert', st.steps)
+            elif op == 0xfe:
+                raise Halt('INVALID')
+            else:
+                raise RatchetError('%s: opcode 0x%02x escaped the static gate' % (self.label, op))
+            st.pc = nxt
+
+    def jump(self, st, dest):
+        dest = concretize(dest, st.path, 'jump target')
+        if dest not in self.jumpdests:
+            raise Halt('invalid jump destination')
+        return dest
+
+    def known_length(self, st, end):
+        """Largest proven lower bound on calldatasize, trying to establish cds >= end."""
+        cd = self.shared.calldata
+        if cd.concrete or end <= st.cds_min or end >= CDS_BOUND:
+            return st.cds_min
+        if implied(st.path, z3.ULE(z3.BitVecVal(end, 32), cd.size32)):
+            st.cds_min = end
+        return st.cds_min
+
+    def calldata_byte(self, idx, known):
+        if idx >= U256:
+            return 0
+        return self.shared.calldata.byte(idx, known)
+
+    def calldata_word(self, st, off):
+        cd = self.shared.calldata
+        if cd.concrete:
+            return int.from_bytes(bytes(cd.byte(off + i) if off + i < U256 else 0 for i in range(32)), 'big')
+        known = self.known_length(st, min(off + 32, CDS_BOUND - 1))
+        parts = [self.calldata_byte(off + i, known) for i in range(32)]
+        return simp(z3.Concat([z3.BitVecVal(p, 8) if isinstance(p, int) else p for p in parts]))
+
+
+def execute(code, shared, label):
+    return Machine(code, shared, label).run()
+
+
+def run_concrete(code, calldata):
+    """Concrete execution through the same interpreter; returns (ok, return_bytes, gas, reason)."""
+    shared = Shared(Calldata(calldata))
+    outcomes = execute(code, shared, 'concrete')
+    require(len(outcomes) == 1, 'Concrete execution forked')
+    o = outcomes[0]
+    data = [byte_term(e) for e in o.ret]
+    require(all(isinstance(b, int) for b in data), 'Concrete execution produced symbolic output')
+    return o.ok, bytes(data), o.gas, o.reason

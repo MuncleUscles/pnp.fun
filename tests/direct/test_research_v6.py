@@ -17,8 +17,10 @@ from test_federation import provenance as federation_provenance, source as feder
 V5 = "contracts/research_v5.py"
 V6 = "contracts/research_v6.py"
 POLICY = "a" * 64
-KECCAK = {"id": "keccak24", "metric": "and_gates", "direction": "minimize", "baseline_value": 38400, "min_step_delta": 160, "hard_bound": 20000}
-THROUGHPUT = {"id": "evm-throughput", "metric": "ops_per_gas", "direction": "maximize", "baseline_value": 1000, "min_step_delta": 10, "hard_bound": 100000}
+KECCAK = {"id": "keccak24", "metric": "and_gates", "direction": "minimize", "baseline_value": 38400, "min_step_delta": 160, "hard_bound": 20000,
+          "checker": "keccak24-circuit-v1", "reference_hash": sha256(b"reference:keccak24").hexdigest()}
+THROUGHPUT = {"id": "evm-throughput", "metric": "ops_per_gas", "direction": "maximize", "baseline_value": 1000, "min_step_delta": 10, "hard_bound": 100000,
+              "checker": "evm-equivalence-v1", "reference_hash": sha256(b"reference:evm-throughput").hexdigest()}
 
 
 def config6(verifier, executor, /, **changes):
@@ -73,8 +75,8 @@ def raw(data):
 
 
 def ratchet_evidence(vm, contributor, key, value, *, ratchet=KECCAK, **changes):
-    claim = {"id": ratchet["id"], "checker": "keccak24-circuit-v1", "metric": ratchet["metric"], "metric_value": value,
-             "reference_hash": digest("reference:" + ratchet["id"])}
+    claim = {"id": ratchet["id"], "checker": ratchet["checker"], "metric": ratchet["metric"], "metric_value": value,
+             "reference_hash": ratchet["reference_hash"]}
     fields = {"kind": "algorithm", "evidence_kind": "ratchet", "ratchet": claim,
               "formal_statement": f"Circuit {key} is miter-equivalent to the pinned reference with {value} {ratchet['metric']}."}
     fields.update(changes)
@@ -119,7 +121,11 @@ def credited6(c, vm, verifier, executor, contributor, key, *, scores=(1, 1, 2), 
     ({"version": 5}, "version 6"), ({"version": True}, "version 6"), ({"predecessor": {"address": "0x" + "6" * 40}}, "version 6"),
     ({"ratchets": {}}, "bounded ratchet list"), ({"ratchets": [KECCAK] * 33}, "bounded ratchet list"),
     ({"ratchets": [KECCAK, KECCAK]}, "unique ratchet slug"), ({"ratchets": [{**KECCAK, "id": "Bad Id"}]}, "unique ratchet slug"),
-    ({"ratchets": [{**KECCAK, "checker": "x"}]}, "exact ratchet fields"), ({"ratchets": [{**KECCAK, "direction": "down"}]}, "minimize or maximize"),
+    ({"ratchets": [{**KECCAK, "extra": "x"}]}, "exact ratchet fields"),
+    ({"ratchets": [{k: v for k, v in KECCAK.items() if k != "checker"}]}, "exact ratchet fields"),
+    ({"ratchets": [{k: v for k, v in KECCAK.items() if k != "reference_hash"}]}, "exact ratchet fields"),
+    ({"ratchets": [{**KECCAK, "checker": "Bad Checker"}]}, "pinned ratchet checker"), ({"ratchets": [{**KECCAK, "checker": ""}]}, "pinned ratchet checker"),
+    ({"ratchets": [{**KECCAK, "reference_hash": "A" * 64}]}, "pinned ratchet checker"), ({"ratchets": [{**KECCAK, "reference_hash": "ab"}]}, "pinned ratchet checker"), ({"ratchets": [{**KECCAK, "direction": "down"}]}, "minimize or maximize"),
     ({"ratchets": [{**KECCAK, "metric": "AND gates"}]}, "ratchet metric"), ({"ratchets": [{**KECCAK, "min_step_delta": 0}]}, "integer ratchet"),
     ({"ratchets": [{**KECCAK, "baseline_value": True}]}, "integer ratchet"), ({"ratchets": [{**KECCAK, "baseline_value": 2 ** 63}]}, "integer ratchet"),
     ({"ratchets": [{**KECCAK, "hard_bound": 38300}]}, "at least one step"), ({"ratchets": [{**THROUGHPUT, "hard_bound": 900}]}, "at least one step"),
@@ -377,6 +383,10 @@ def test_jury_receives_full_witness_but_only_compact_prior_cards(v6, direct_vm, 
     ({"value": 38300}, "below the minimum step"), ({"value": 38241}, "below the minimum step"), ({"value": 19999}, "hard bound"),
     ({"value": 38000, "ratchet": {**KECCAK, "id": "unknown"}}, "unknown ratchet"),
     ({"value": 38000, "ratchet": {**KECCAK, "metric": "xor_gates"}}, "ratchet metric mismatch"),
+    ({"value": 38000, "ratchet": {**KECCAK, "checker": "evm-equivalence-v1"}}, "ratchet checker mismatch"),
+    ({"value": 38000, "ratchet": {**KECCAK, "checker": "keccak24-circuit-v2"}}, "ratchet checker mismatch"),
+    ({"value": 38000, "ratchet": {**KECCAK, "reference_hash": THROUGHPUT["reference_hash"]}}, "ratchet reference hash mismatch"),
+    ({"value": 38000, "ratchet": {**KECCAK, "reference_hash": "0" * 64}}, "ratchet reference hash mismatch"),
     ({"value": 38000, "kind": "lemma"}, "verified ratchet artifact"), ({"value": 38000, "verification": "not-formal"}, "verified ratchet artifact"),
     ({"value": 38000, "artifact_path": "research/notes/x.md"}, "verified ratchet artifact"), ({"value": 38000, "formal_statement": ""}, "verified ratchet artifact"),
     ({"value": True}, "integer metric"), ({"value": 2 ** 63}, "integer metric"),

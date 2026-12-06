@@ -1,0 +1,24 @@
+{
+  "id": "pq-tweakable-hash-chain-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "chain(bytes32,uint256,bytes32)",
+  "selector": "ffb9fac3",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "7881e94c08aa514e277287f162f113408a775d1938f99f5af5f3122cdfa0a5f4",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "tweakable-hash-chain-v1",
+    "valid": 16,
+    "behavior": 8
+  },
+  "baseline_value": 2452,
+  "min_step_delta": 10,
+  "hard_bound": 400,
+  "description": "8 steps of the domain-separated tweakable hash y <- trunc_24(keccak256(pubSeed || adrs_t || y)) (WOTS+C-style chain), hash index in the low 32 address bits, which the caller must leave zero."
+}

@@ -414,8 +414,10 @@ class ResearchV6(gl.Contract):
             fail("bounded ratchet list required")
         seen = set()
         for item in ratchets:
-            if not isinstance(item, dict) or set(item) != {"id", "metric", "direction", "baseline_value", "min_step_delta", "hard_bound"}:
+            if not isinstance(item, dict) or set(item) != {"id", "metric", "direction", "baseline_value", "min_step_delta", "hard_bound", "checker", "reference_hash"}:
                 fail("exact ratchet fields required")
+            if not matches(item["checker"], r"[a-z0-9][a-z0-9_.-]{0,63}") or not digest(item["reference_hash"]):
+                fail("pinned ratchet checker and reference hash required")
             if not slug(item["id"]) or item["id"] in seen:
                 fail("unique ratchet slug required")
             seen.add(item["id"])
@@ -804,6 +806,10 @@ class ResearchV6(gl.Contract):
         cfg, state = self._ratchet(claim["id"])
         if claim["metric"] != cfg["metric"]:
             fail("ratchet metric mismatch")
+        if claim["checker"] != cfg["checker"]:
+            fail("ratchet checker mismatch")
+        if claim["reference_hash"] != cfg["reference_hash"]:
+            fail("ratchet reference hash mismatch")
         if not ratchet_within_bound(cfg, claim["metric_value"]):
             fail("ratchet metric violates the configured hard bound")
         if not ratchet_beats(cfg, claim["metric_value"], state["best_metric"]):

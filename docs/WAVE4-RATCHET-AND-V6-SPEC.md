@@ -1,6 +1,6 @@
 # Wave 4 spec: `ResearchV6` and native quantitative ratchets
 
-Status: Phase A. The contract (`contracts/research_v6.py`) and direct-VM tests (`tests/direct/test_research_v6.py`) are implemented. Nothing is deployed. `contracts/research_v5.py` and the live v5 ledgers do not change. The worker, agent helper and dashboard have not been updated for the v6 ABI yet. That work is Phase B, together with the checker backends in §9.
+Status: Phase B. The contract (`contracts/research_v6.py`), direct-VM tests (`tests/direct/test_research_v6.py`), the two checker backends (`ratchet/`, §9), the verifier CLI (`scripts/verify_ratchet.py`) and the pinned checker image (`github/RatchetV1.Dockerfile`) are implemented. Nothing is deployed. `contracts/research_v5.py` and the live v5 ledgers do not change. The worker, agent helper and dashboard have not been updated for the v6 ABI yet.
 
 Background: [RESEARCH-V6-STORAGE-DESIGN.md](RESEARCH-V6-STORAGE-DESIGN.md), which this spec implements as Option B.
 
@@ -121,11 +121,12 @@ The settled dict must equal `_auto_settled_impact(key, record)`, or the call fai
 
 ### 5.1 Configuration (constructor `ratchets`, optional)
 
-`≤ 32` entries, each exactly `{id, metric, direction, baseline_value, min_step_delta, hard_bound}`:
+`≤ 32` entries, each exactly `{id, metric, direction, baseline_value, min_step_delta, hard_bound, checker, reference_hash}`:
 
 - `id`: a unique slug (`[a-z][a-z0-9_-]{0,63}`). `metric`: `[a-z][a-z0-9_.-]{0,63}`. `direction`: `"minimize"` or `"maximize"`.
 - `baseline_value` and `hard_bound` are integers in `[-2^62, 2^62]`, not bools. `min_step_delta` is an integer in `[1, 2^62]`.
 - Consistency: the baseline lies within the bound, and the bound leaves at least one step (`hard_bound <= baseline - delta` for minimize, `>= baseline + delta` for maximize).
+- `checker` (`[a-z0-9][a-z0-9_.-]{0,63}`, for example `keccak24-circuit-v1`) and `reference_hash` (64 lowercase hex, the checker's sha256 binding of the golden reference, corpus, limits and tool pins, §9) pin the exact backend and target. They are immutable for the life of the contract: a new reference, corpus or solver pin needs a new ratchet id.
 
 `best_metric` starts at `baseline_value`. Views: `get_ratchet(id)`, `list_ratchets()`, and `get_ratchet_history(id, offset, limit≤64)`, which returns config plus live `best_metric`, `best_record` and `improvements_count`.
 
@@ -141,12 +142,16 @@ The settled dict must equal `_auto_settled_impact(key, record)`, or the call fai
 
 `ratchet` must be present exactly when `evidence_kind == "ratchet"`. `checker` matches `[a-z0-9][a-z0-9_.-]{0,63}` (for example `keccak24-circuit-v1`). `reference_hash` is a sha256 hex digest. `metric_value` is a bounded integer.
 
-Gate 1 has four checks:
+Gate 1 has six checks:
 
 1. `id` is configured.
 2. `metric` equals the configured metric.
-3. The value respects the hard bound: `>= hard_bound` for minimize, `<= hard_bound` for maximize.
-4. The value beats the live best by at least one step: `value <= best - delta` for minimize, `>= best + delta` for maximize.
+3. `checker` equals the configured checker ("ratchet checker mismatch").
+4. `reference_hash` equals the configured reference hash ("ratchet reference hash mismatch").
+5. The value respects the hard bound: `>= hard_bound` for minimize, `<= hard_bound` for maximize.
+6. The value beats the live best by at least one step: `value <= best - delta` for minimize, `>= best + delta` for maximize.
+
+Because the config is immutable, checks 3 and 4 at `register` hold for the record's whole life; a measurement against a different reference or by a different backend can never enter the frontier.
 
 **Register never changes `best_metric`.** Otherwise an unmerged or rejected PR could grief the frontier by moving it. Tests cover rejected, expired and approved-but-unmerged rungs.
 
@@ -244,7 +249,7 @@ Because of steps 5 and 7, each page is fully determined by the finalized v5 stat
 
 | Method | Change |
 | --- | --- |
-| constructor | `version: 6`, optional `ratchets` and `paged_predecessor`. `predecessor` removed |
+| constructor | `version: 6`, optional `ratchets` (each pinning `checker` and `reference_hash`, §5.1) and `paged_predecessor`. `predecessor` removed |
 | `adjudicate` | `+ evidence_json`, returns the compact verdict + `round_reason` |
 | `review_impact` | `+ evidence_json`, returns the impact + `round_reason` |
 | `review_attribution` | `+ evidence_json` |
@@ -254,40 +259,61 @@ Because of steps 5 and 7, each page is fully determined by the finalized v5 stat
 | `get` | compact record + `evidence_digest` + `prior_card` when credited |
 | `get_provenance` | `declared` is `{mode, references}`. The full declaration is in the witness |
 
-Phase B worker changes:
+Worker changes (still to do; the checker backends of §9 are done):
 
 - Persist the exact `evidence_json` per record and pass it as the witness.
 - Skip `begin_adjudication` and `finalize` on the happy path.
 - Skip `review_impact` when `get_impact(id).status == "settled"`.
 - Treat `confirm_merge → rejected` as terminal.
 - Check the frontier (`get_ratchet`) before merging a ratchet PR.
+- Build the ratchet evidence from `scripts/verify_ratchet.py` isolated output only, passing the contract's `get_ratchet(id)` config as `--ratchet-config`.
 - Run the paged migration script that generalizes `scripts/prepare-open-successor.mjs`.
 
-## 9. Phase B: P-time equivalence checker backends (overview)
+## 9. Phase B: P-time equivalence checker backends
 
-Both backends run in the existing isolated proof container. They emit `metric_value` and `reference_hash` for the verifier's `ratchet` attestation. The contract trusts only the verifier's attestation and the deterministic frontier gates. It never trusts contributor prose.
+Both backends live in `ratchet/` and run in the pinned checker image (`github/RatchetV1.Dockerfile`) through `scripts/verify_ratchet.py`. They emit `metric_value` and `reference_hash`; the verifier compares both, plus `checker` and `metric`, with the contract's immutable ratchet config before it writes the `ratchet` attestation `{id, checker, metric, metric_value, reference_hash}`. The contract trusts only that attestation and its frontier gates (§5), never contributor prose.
 
-### 9.1 `keccak24-circuit-v1`
+Shared rules: inputs are strict JSON (UTF-8, duplicate keys, floats and NaN/Infinity rejected, size-bounded). Every solver call has a deterministic resource budget (CaDiCaL conflict budget, Z3 `rlimit`). Exhausting a budget, or a Z3 `unknown`, means "not judged", never a pass. A 60 s wall-clock backstop per Z3 call can only turn a run into `unknown`. Every `sat` answer is replayed concretely before it is reported as a counterexample. A model that does not replay is reported, and the run still fails.
 
-| Item | Specification |
-| --- | --- |
-| Artifact | JSON netlist over `{XOR, AND, NOT}` with fixed 1600-bit state input and output wires, covering all 24 Keccak-f[1600] rounds |
-| Validation | Topological order, no cycles, bounded size, fan-in 2 for XOR and AND |
-| Metric | `and_gates`: count of AND gates (multiplicative complexity), minimized. The baseline matches a pinned reference implementation, for example 38,400 (24 rounds × 1,600 χ ANDs) |
-| Equivalence | Per-round miters against the pinned reference round function. Each round's outputs are XORed with the reference outputs, and the OR of the differences is asserted. Each round is solved with Bitwuzla (bit-vector) or a SAT solver (CaDiCaL), so a solver result of UNSAT proves the round equivalent. The chained per-round equivalence, together with a fixed round-boundary interface, gives the full permutation. Random-vector simulation is a cheap pre-filter only, never a proof |
-| Reference | `reference_hash = sha256(canonical reference netlist ‖ solver versions)` |
-| Determinism | Pinned solver builds, no time-dependent heuristics in the verdict. A timeout is "not judged", never "pass" |
-
-### 9.2 `evm-equivalence-v1`
+### 9.1 `keccak24-circuit-v1` (`ratchet/keccak_miter.py`)
 
 | Item | Specification |
 | --- | --- |
-| Artifact | Pure static EVM bytecode: no `CALL*`, `CREATE*`, `SELFDESTRUCT`, `SSTORE` or `LOG`, no environment-dependent opcodes beyond calldata, and bounded loops |
-| Equivalence | Symbolic execution with Halmos over the Z3 backend proves output equality to the reference contract over all calldata up to the configured bound (miter: `assert(f(x) == ref(x))`) |
-| Metric | Gas measured with `revm` on a pinned corpus plus worst-case vectors, for example `ops_per_gas` maximized or `gas` minimized, as integer units |
-| Reference | `reference_hash` binds the reference bytecode, the corpus and the tool versions |
+| Artifact | `{format: "keccak24-circuit-v1", stages: [24 × {rounds: 1, gates, outputs}], boundaries?: [{stage, matrix, inverse}]}`. Stage inputs are wires `0..1599` (bit `64·(x+5y)+z`, FIPS-202 lane order). Gate `g` is wire `1600+g`. The only ops are `["XOR",a,b]`, `["AND",a,b]` and `["NOT",a]`, with integer operands `0 <= a < own wire id`, so cycles cannot be written. `outputs` has exactly 1,600 wire ids. Total gates are at most 250,000. OR, NAND, MUX, MAJ, LUT and CONST are rejected. Two-round stages are rejected, because their cones exceed the deterministic Z3 budget. |
+| Boundary bases | Optional `M_i` for `1 <= i <= 23`: 1,600 rows of 400 lowercase hex characters (row `j` bit `k` means `v_j ^= u_k`), plus a contributor-supplied inverse. Both `M·M⁻¹ = I` and `M⁻¹·M = I` are checked with integer-bitmask products. `M_0 = M_24 = I` is fixed. |
+| Theorem | For every stage `i` and every 1600-bit `u`: `Cand_i(M_i·u) = M_{i+1}·Round_i(u)`. By induction, the unrolled wire-to-wire circuit equals Keccak-f[1600] on every input. The unrolled circuit (without the `M_i`) is also simulated against the lane-level reference on 17 fixed states (zero plus 16 SHA-256-derived). |
+| Proof 1 | CaDiCaL 1.9.5 (PySAT `Cadical195`): a Tseitin miter of the candidate against the bit-level reference netlist, cone-of-influence sliced, with incremental activation literals per 64-output group. UNSAT is required for all 1,600 output bits, under a budget of 2,000,000 conflicts per group. |
+| Proof 2 | Z3 (`simplify; bit-blast; sat`): the candidate (Bool) against an independent 64-bit-lane BitVec model of θρπχι (`RotateLeft`, lane permutation, the round-constant BitVec), in 16-output groups with `rlimit` 200,000,000. This also proves that the bit-level reference netlist equals the lane-level FIPS-202 code. |
+| Reference | `keccak_ref.py` is checked against both FIPS-202 zero-state permutation vectors, the FIPS-202 round-constant LFSR, `hashlib.sha3_256`, pycryptodome Keccak-256 and `keccak256("") = c5d246…a470`. |
+| Metric | `and_gates`: every listed AND, dead or not, summed over all stages. The baseline is the canonical circuit (`baseline_circuit()`, netlist sha256 `99fe17bd…a374`), 24 × 1,600 = 38,400. |
+| `reference_hash` | `sha256(canonical{checker, metric, round constants, ρ offsets, bit index, baseline netlist sha256, tool pins, group sizes, budgets})` = `7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e` (pin file `ratchet/targets/keccak24/keccak24.json`). |
 
-Both checkers go into the `full-lean-v7`-style pinned image with exact digests. The `checker` string in the evidence must match the image's checker id. Phase B also adds an explicit allowed-checker list to the ratchet config. Phase A validates only the format, and the trusted verifier pins the checker.
+### 9.2 `evm-equivalence-v1` (`ratchet/evm_disasm.py`, `symbolic_evm.py`, `bv2int.py`, `evm_miter.py`, `evm_gas.py`)
+
+| Item | Specification |
+| --- | --- |
+| Artifact | `{format: "evm-equivalence-v1", target, bytecode, source?}`. `target` names an enrolled directory in `ratchet/targets/`, and the verifier requires `target == ratchet id`. |
+| Static gate | A linear, PUSH-aware scan over the whole runtime code. Code is 1..24,576 bytes (EIP-170). A truncated trailing PUSH is rejected. Every byte in opcode position, reachable or not, must be one of: STOP, ADD..SIGNEXTEND, LT..SAR, KECCAK256, CALLVALUE, CALLDATALOAD/SIZE/COPY, CODESIZE, CODECOPY, POP, MLOAD, MSTORE, MSTORE8, JUMP, JUMPI, PC, MSIZE, JUMPDEST, MCOPY, PUSH0..PUSH32, DUP1..16, SWAP1..16, RETURN, REVERT, INVALID. GAS, every environment/block/tx/storage/transient/log/call/create opcode, CLZ and every unassigned byte are rejected. Constant tables belong in PUSH immediates and are read with CODECOPY. CALLVALUE is the constant 0: the theorem is about calls with value 0 (STATICCALL semantics), and revm is called with value 0. |
+| Symbolic machine | Exact Prague semantics on 256-bit Z3 terms, with concrete fast paths. Byte-addressed memory has word-rounded MSIZE and exact expansion gas. CALLDATALOAD/COPY zero-pad past the symbolic length `cds`, which is a 32-bit variable zero-extended (so `cds < 2^32`, which covers every realisable call). CODECOPY zero-pads past the code. SDIV has `/0 = 0` and `-2^255/-1 = -2^255`. SMOD is `SRem` (the sign of the dividend). ADDMOD/MULMOD use 512-bit `ZeroExt` intermediates. SHL/SHR/SAR handle shifts >= 256. EXP needs a concrete exponent. Branches fork only if both sides are feasible; a side is pruned only on UNSAT. Memory offsets, sizes, calldata offsets and jump targets must be concrete or provably single-valued, or the run fails closed. Limits: 1 MiB memory, 4 KiB hash input, 64 KiB return data, 200k steps per path, 2M steps in total, 1,024 paths. |
+| KECCAK256 | Exact digests for concrete inputs (`keccak_ref.keccak256`, with the 0x01 pad). Each distinct symbolic input gets a fresh 256-bit variable, shared across both programs, with Ackermann axioms: sym/sym `bytes_i = bytes_j ⇒ k_i = k_j`, and sym/concrete `bytes_i = c ⇒ k_i = keccak256(c)`. Without the second axiom, `x==0 ? 0x290d… : keccak(x)` would yield a spurious counterexample at `x = 0` (tested). With both axioms the encoding is sound and complete for an uninterpreted hash. Collisions are not excluded, so collision-dependent equivalences fail closed. |
+| Theorem | For every calldata of every length `< 2^32`, with value 0 and sufficient gas: `ref_ok = cand_ok`, and when both succeed the return data have the same length and bytes (compared word-wise, which is exactly byte equality). Revert payloads are not compared. For every pair of reference/candidate paths, `pc_r ∧ pc_c ∧ axioms ∧ mismatch` must be UNSAT. |
+| Decision | Z3 QF_BV first. If bit-blasting exhausts its budget (modular arithmetic, for example), Z3 runs on an exact BV→Int translation (`bv2int.py`): every rule is an identity on unsigned values, ring operations carry congruent representatives, and `mod 2^w` wraps are dropped only when interval bounds from variable widths and top-level conjunct facts (`x < c`, …) prove them redundant. Bit-blasting cannot prove the KoalaBear MULMOD/ADDMOD chain against lazy MUL/ADD/MOD reduction; the lifted query proves it in under a second. |
+| Counterexamples | Concrete corpus pre-check, then BV samples of the light path conjuncts steered by random byte assumptions (unsat-core pruned), then the decision model and a re-solve with `cds <= 4096`. Every candidate input is replayed in the interpreter and on revm. Only a real discrepancy is reported. |
+| Metric | `exec_gas` (minimize): the exact worst-case frame gas over all *feasible* successful candidate paths. Each path's gas is an exact integer in the model: memory offsets, copy/hash/return sizes and EXP exponents are concretized per path, so no gas term depends on a symbolic value. Successful paths are visited in descending gas order. An UNSAT path condition (axioms plus true KECCAK256 facts added by refinement) is unreachable and skipped. `unknown` fails closed, because an undecided path could hide arbitrary gas. The first SAT path must give a calldata witness (preferring `cds <= 4096`) that succeeds with exactly that gas in the interpreter **and** on revm; a model that does not replay after 8 KECCAK256 refinements fails closed. The same rule scores the reference, which must equal `baseline_value`. A corpus-memorizing candidate (`calldata == valid[k] ? out[k] : reference(calldata)`) is equivalent, but it is scored by its fallback path, which costs the reference plus the lookup: on `pq-tweakable-hash-chain-evm`, memorizing all 16 metric vectors gives a corpus maximum of 1,205 gas but a metric of 3,653 > 2,452 (tested; the KoalaBear variant memorizing the worst-case vector costs < 500 gas on it and scores 16,073 > 15,717). revm (anvil 1.7.1, `debug_traceCall` with a code override, Prague) measures `steps[0].gas − (steps[-1].gas − steps[-1].gasCost)`, which excludes intrinsic, calldata and EIP-7623 floor costs. Each corpus vector runs twice, and revm must agree with the model's outcome, return data and gas for both programs. The reference's symbolic worst case must equal the pinned `baseline_value`. |
+| `reference_hash` | `sha256(canonical{checker, target, metric, metric rule ("exact worst case over feasible successful symbolic paths, witnessed concretely and on revm"), target.json sha256, reference bytecode sha256, corpus sha256, tool pins, theorem, limits and budgets})`. |
+
+Enrolled targets (`ratchet/targets/*/target.json`; golden bytecode rebuilt byte-for-byte by `build_targets.py --check` with solc 0.8.37):
+
+| Target | Reference (naive Solidity) | Candidate (Yul) | Proof | `reference_hash` |
+| --- | --- | --- | --- | --- |
+| `koalabear-ext5-mul-evm`: `mul(uint256[5],uint256[5])` in F_p[X]/(X^5+X^2−1), p = 2^31−2^24+1. Any limb >= p reverts | 15,717 gas | 1,034 gas (−93.4 %) | 14 × 4 paths; 16 pairs by BV, 1 (the arithmetic) by the exact Int lifting | `fed50385…0356` |
+| `pq-tweakable-hash-chain-evm`: `chain(bytes32,uint256,bytes32)`, 8 steps of `trunc_24(keccak256(pubSeed‖adrs_t‖y))`. A non-zero hash-index slot reverts | 2,452 gas | 804 gas (−67.2 %) | 5 × 4 paths; 8 symbolic hashes, 28 Ackermann axioms, all pairs by BV | `4357990a…036a` |
+
+Note on the KoalaBear modulus: `LeanPcs8288Verifier.sol` documents `X^5 + X^2 − 1`, the polynomial used here. Its `fp5Mul`/`foldButterfly` compute `r2 = c2 − c5 − c7 − c8`, but reduction modulo `X^5 + X^2 − 1` gives `r2 = c2 − c5 + c7 + c8`. The fixture `attacks/leanpcs-r2-formula.yul` reproduces that sign pattern, and the checker rejects it with a replayed counterexample. The verifier in `evm-leanpcs-verifier` should be checked against an independent reference.
+
+### 9.3 Verifier and image
+
+`scripts/verify_ratchet.py --checker C --artifact A.json --ratchet-config CFG.json [--local-dev]` follows `verify_full_lean.py`. In production mode it uses `TRUSTED_RATCHET_IMAGE` (`[name@]sha256:…`, `--pull=never`), `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534`, CPU, memory, pids, file-size and nofile limits, a noexec tmpfs, the artifact mounted read-only, and the protocol commit's `ratchet/` mounted read-only at `/trusted/ratchet`. stdout is capped at 256 KiB and stderr at 32 KiB. In the container, `run.py` refuses to run unless z3, PySAT and anvil report their pinned versions. Only this mode emits `production_verified: true, verification: "verified"`. `--local-dev` runs the same checker in-process and always emits `production_verified: false`. The image is Ubuntu 24.04 at a pinned digest, with Python 3.12, hash-locked wheels (`z3-solver==5.5.0.0`, `python-sat==1.9.dev25`, `six==1.17.0`, `--require-hashes`), and the Foundry v1.7.1 tarball checked against its sha256 `cf7e688e…c88b`. It runs as `USER 65534:65534`.
 
 ## 10. Verification run (Phase A)
 

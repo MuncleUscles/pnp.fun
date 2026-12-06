@@ -1,0 +1,519 @@
+"""`evm-equivalence-v1`: sound EVM bytecode equivalence plus exact revm gas metric.
+
+Theorem checked (UNSAT required for every pair of reference/candidate paths):
+
+    For every calldata of every length < 2^32 bytes, executed as a call with value 0
+    and sufficient gas:  ref_ok == cand_ok  and, when both succeed,
+    ref_returndata == cand_returndata (same length, same bytes).
+
+Revert payloads are not compared (both "not ok"); KECCAK256 is uninterpreted with
+Ackermann congruence plus exact digests for concrete inputs. Each path pair is
+decided by Z3 over bit-vectors, falling back to the exact BV->Int lifting
+(bv2int.py) when bit-blasting runs out of its deterministic budget; any `sat`
+is replayed concretely (our interpreter and revm) and reported, `unknown` fails.
+
+Metric `exec_gas` (minimize): the worst-case frame gas over ALL feasible successful
+paths, not over the public corpus. Every symbolic path has an exact integer gas
+cost (offsets, copy/hash/return sizes and EXP exponents are concretized per path,
+so no gas term can depend on a symbolic value). Successful paths are visited in
+descending gas order: an `unsat` path condition (with KECCAK256 refinement facts)
+is unreachable and skipped, `unknown` fails closed, and the first `sat` path must
+yield a concrete calldata witness that takes a successful execution with exactly
+that gas in our interpreter AND on revm. A corpus-memorizing candidate
+(`if calldata == valid[k] return out[k] else reference(calldata)`) is therefore
+scored by its fallback path (reference gas plus the lookup overhead), never by
+its cheap memorized paths.
+
+revm also cross-checks the corpus: on every vector of the target's deterministic
+corpus (valid inputs plus non-canonical, short, trailing and wrong-selector
+calldata), measured twice for determinism, revm must agree with the model's
+outcome, return data and gas for both programs, and no revm measurement may
+exceed the witnessed worst case.
+"""
+import hashlib
+import time
+from pathlib import Path
+
+import z3
+
+from . import evm_disasm as D
+from . import symbolic_evm as S
+from . import keccak_ref as K
+from .common import Counterexample, RatchetError, canonical, exact_keys, require, sha256_hex, strict_json
+
+CHECKER = 'evm-equivalence-v1'
+FORMAT = 'evm-equivalence-v1'
+METRIC = 'exec_gas'
+TARGETS = Path(__file__).resolve().parent / 'targets'
+MAX_ARTIFACT = 256 * 1024
+EQ_BV_RLIMIT = 5_000_000
+EQ_INT_RLIMIT = 50_000_000
+MAX_REPLAY_CALLDATA = 1 << 20
+TOOL_PINS = {'z3-solver': '5.5.0.0', 'foundry': 'v1.7.1 (4072e48705af9d93e3c0f6e29e93b5e9a40caed8)', 'hardfork': 'prague'}
+P_KOALA = 2130706433
+
+
+# ----------------------------------------------------------------------------- corpora
+
+
+def _stream(label, k, n):
+    seed = hashlib.sha256(label.encode() + b'/' + k.to_bytes(4, 'big')).digest()
+    out = b''
+    i = 0
+    while len(out) < n:
+        out += hashlib.sha256(seed + i.to_bytes(4, 'big')).digest()
+        i += 1
+    return out[:n]
+
+
+def corpus_koalabear(target):
+    sel = bytes.fromhex(target['selector'])
+    enc = lambda limbs: sel + b''.join(x.to_bytes(32, 'big') for x in limbs)
+    valid = [enc([P_KOALA - 1] * 10)]                     # worst case: every limb p - 1
+    for k in range(15):
+        raw = _stream('koalabear-ext5-mul-evm/corpus', k, 80)
+        valid.append(enc([1 + int.from_bytes(raw[8 * i: 8 * i + 8], 'big') % (P_KOALA - 1) for i in range(10)]))
+    invalid = []
+    for k in range(10):
+        limbs = [1 + int.from_bytes(_stream('koalabear-ext5-mul-evm/invalid', k, 80)[8 * i: 8 * i + 8], 'big') % (P_KOALA - 1)
+                 for i in range(10)]
+        limbs[k] = P_KOALA + k                              # non-canonical limb must revert
+        invalid.append(enc(limbs))
+    invalid += [enc([(1 << 256) - 1] * 10), valid[1][:323], valid[1] + b'\x00' * 32, valid[1][:4], b'', b'\x12\x34\x56\x78' + valid[1][4:]]
+    return valid, invalid
+
+
+def corpus_hash_chain(target):
+    sel = bytes.fromhex(target['selector'])
+    valid, invalid = [], []
+    for k in range(16):
+        raw = _stream('pq-tweakable-hash-chain-evm/corpus', k, 96)
+        adrs = (int.from_bytes(raw[32:64], 'big') | (1 << 255)) & ~0xffffffff
+        valid.append(sel + raw[:32] + adrs.to_bytes(32, 'big') + raw[64:96])
+    for k in range(4):
+        raw = _stream('pq-tweakable-hash-chain-evm/invalid', k, 96)
+        adrs = int.from_bytes(raw[32:64], 'big') | (1 << (8 * k))    # non-zero hash-index slot must revert
+        invalid.append(sel + raw[:32] + adrs.to_bytes(32, 'big') + raw[64:96])
+    invalid += [valid[0][:99], valid[0] + b'\xff', valid[0][:4], b'']
+    return valid, invalid
+
+
+GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain}
+
+
+# ----------------------------------------------------------------------------- targets
+
+
+def load_target(target_id):
+    require(isinstance(target_id, str) and target_id in {p.name for p in TARGETS.iterdir() if (p / 'target.json').is_file()},
+            'Unknown evm-equivalence-v1 target')
+    folder = TARGETS / target_id
+    raw = (folder / 'target.json').read_bytes()
+    target = strict_json(raw, 65536)
+    exact_keys(target, {'id', 'checker', 'metric', 'direction', 'abi', 'selector', 'hardfork', 'reference', 'corpus',
+                        'baseline_value', 'min_step_delta', 'hard_bound', 'description'})
+    require(target['id'] == target_id and target['checker'] == CHECKER and target['metric'] == METRIC
+            and target['direction'] == 'minimize' and target['hardfork'] == TOOL_PINS['hardfork'], 'Target identity mismatch')
+    ref_hex = (folder / target['reference']['file']).read_text().strip()
+    code = D.parse_hex(ref_hex)
+    require(sha256_hex(code) == target['reference']['sha256'], 'Reference bytecode does not match its pin')
+    D.disassemble(code)
+    valid, behavior = GENERATORS[target['corpus']['generator']](target)
+    require(len(valid) == target['corpus']['valid'] and len(behavior) == target['corpus']['behavior'], 'Corpus size mismatch')
+    return {'target': target, 'target_bytes': raw, 'reference': code, 'valid': valid, 'behavior': behavior}
+
+
+def corpus_hash(valid, behavior):
+    h = hashlib.sha256()
+    for group in (valid, behavior):
+        h.update(len(group).to_bytes(4, 'big'))
+        for cd in group:
+            h.update(len(cd).to_bytes(4, 'big') + cd)
+    return h.hexdigest()
+
+
+def reference_hash(loaded):
+    t = loaded['target']
+    descriptor = {'checker': CHECKER, 'target': t['id'], 'metric': METRIC, 'target_json_sha256': sha256_hex(loaded['target_bytes']),
+                  'reference_bytecode_sha256': sha256_hex(loaded['reference']), 'corpus_sha256': corpus_hash(loaded['valid'], loaded['behavior']),
+                  'tools': TOOL_PINS, 'theorem': 'all calldata < 2^32 bytes, value 0: ok and success returndata equal', 'metric_rule': 'exact worst case over feasible successful symbolic paths, witnessed concretely and on revm',
+                  'limits': {'memory': S.MAX_MEMORY, 'hash': S.MAX_HASH, 'return': S.MAX_RETURN, 'steps_path': S.MAX_STEPS_PATH,
+                             'steps_total': S.MAX_STEPS_TOTAL, 'paths': S.MAX_PATHS, 'bv_rlimit': EQ_BV_RLIMIT, 'int_rlimit': EQ_INT_RLIMIT}}
+    return sha256_hex(canonical(descriptor))
+
+
+def ratchet_config(target_id):
+    loaded = load_target(target_id)
+    t = loaded['target']
+    return {'id': t['id'], 'metric': METRIC, 'direction': 'minimize', 'baseline_value': t['baseline_value'],
+            'min_step_delta': t['min_step_delta'], 'hard_bound': t['hard_bound'], 'checker': CHECKER,
+            'reference_hash': reference_hash(loaded)}
+
+
+# ----------------------------------------------------------------------------- equivalence
+
+
+def mismatch(r, c):
+    """Formula that holds iff these two path outcomes are observably different (None: never)."""
+    if r.ok != c.ok:
+        return z3.BoolVal(True)
+    if not r.ok:
+        return None
+    if len(r.ret) != len(c.ret):
+        return z3.BoolVal(True)
+    diffs = []
+    for (width, a), (_, b) in zip(S.chunk_terms(r.ret), S.chunk_terms(c.ret)):
+        if isinstance(a, int) and isinstance(b, int):
+            if a != b:
+                return z3.BoolVal(True)
+            continue
+        a = z3.BitVecVal(a, width) if isinstance(a, int) else a
+        b = z3.BitVecVal(b, width) if isinstance(b, int) else b
+        diffs.append(a != b)
+    return z3.Or(diffs) if diffs else None
+
+
+def _model_calldata(model, lifter, shared):
+    cd = shared.calldata
+    if lifter is None:
+        size = model.eval(cd.size32, model_completion=True).as_long()
+        value = lambda i: model.eval(cd.bytes[i], model_completion=True).as_long() if i in cd.bytes else 0
+    else:
+        ints = {name: iv for name, (_, iv) in lifter.ints.items()}
+        get = lambda name: model.eval(ints[name], model_completion=True).as_long() if name in ints else 0
+        size = get('cds')
+        value = lambda i: get('cd_%d' % i)
+    if size > MAX_REPLAY_CALLDATA:
+        return None
+    return bytes(value(i) & 0xff for i in range(size))
+
+
+def _replay(ref_code, cand_code, calldata, anvil=None):
+    r = S.run_concrete(ref_code, calldata)
+    c = S.run_concrete(cand_code, calldata)
+    differs = r[0] != c[0] or (r[0] and r[1] != c[1])
+    revm = None
+    if anvil is not None:
+        rr, cc = anvil.measure(ref_code, calldata), anvil.measure(cand_code, calldata)
+        revm = {'reference_ok': rr[0], 'candidate_ok': cc[0], 'reference_return': rr[1].hex(), 'candidate_return': cc[1].hex()}
+        differs = differs and (rr[0] != cc[0] or (rr[0] and rr[1] != cc[1]))
+    return differs, r, c, revm
+
+
+def _raise_counterexample(calldata, rr, cc, revm, how):
+    raise Counterexample(
+        'NOT equivalent (%s, replayed concretely%s): calldata=0x%s reference=(ok=%s, %s) candidate=(ok=%s, %s)'
+        % (how, ' and on revm' if revm else '', calldata.hex(), rr[0], rr[1].hex() or '-', cc[0], cc[1].hex() or '-'),
+        calldata=calldata, reference=rr, candidate=cc, revm=revm)
+
+
+def _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, how):
+    calldata = _model_calldata(model, lifter, shared)
+    if calldata is None or calldata in tried:
+        return
+    tried.add(calldata)
+    differs, rr, cc, revm = _replay(ref_code, cand_code, calldata, anvil)
+    if differs:
+        _raise_counterexample(calldata, rr, cc, revm, how)
+
+
+SAMPLES = 8
+QUICK_BV_RLIMIT = 1_000_000
+LIGHT_CONJUNCT = 160
+
+
+def _size(e):
+    seen, stack = set(), [e]
+    while stack and len(seen) <= LIGHT_CONJUNCT:
+        x = stack.pop()
+        if x.get_id() not in seen:
+            seen.add(x.get_id())
+            stack.extend(x.children())
+    return len(seen)
+
+
+def _sample(formulas, seed, shared):
+    """A model of `formulas` steered towards seed-random calldata bytes.
+
+    Random byte assumptions are guarded by literals; conflicting ones are dropped
+    through unsat cores, so the result is always a genuine model of `formulas`.
+    """
+    import random
+    rng = random.Random(seed)
+    s = z3.SolverFor('QF_BV')
+    s.set('rlimit', EQ_BV_RLIMIT)
+    s.add(*formulas)
+    cd = shared.calldata
+    assumptions = []
+    top = max(cd.bytes, default=0) + 64
+    lit = z3.Bool('pick_%d_cds' % seed)
+    s.add(z3.Implies(lit, cd.size32 == rng.choice([rng.randrange(top + 1), top - 64 + rng.randrange(-40, 40) % top])))
+    assumptions.append(lit)
+    for i in sorted(cd.bytes):
+        if rng.random() < 0.6:
+            lit = z3.Bool('pick_%d_%d' % (seed, i))
+            s.add(z3.Implies(lit, cd.bytes[i] == rng.randrange(256)))
+            assumptions.append(lit)
+    for _ in range(8):
+        result = s.check(*assumptions)
+        if result == z3.sat:
+            return z3.sat, s.model(), None
+        if result != z3.unsat:
+            return result, None, None
+        core = {c.get_id() for c in s.unsat_core()}
+        if not core:
+            return z3.unsat, None, None
+        assumptions = [a for a in assumptions if a.get_id() not in core]
+    result = s.check()
+    return result, (s.model() if result == z3.sat else None), None
+
+
+REFINE_ROUNDS = 8
+
+
+def _model_value(term, model, lifter):
+    if isinstance(term, int):
+        return term
+    if lifter is None:
+        return model.eval(term, model_completion=True).as_long()
+    subs, stack, seen = [], [term], set()
+    while stack:
+        x = stack.pop()
+        if x.get_id() in seen:
+            continue
+        seen.add(x.get_id())
+        if z3.is_const(x) and x.decl().kind() == z3.Z3_OP_UNINTERPRETED:
+            entry = lifter.ints.get(x.decl().name())
+            value = model.eval(entry[1], model_completion=True).as_long() if entry else 0
+            subs.append((x, z3.BitVecVal(value, x.size())))
+        stack.extend(x.children())
+    return z3.simplify(z3.substitute(term, *subs) if subs else term).as_long()
+
+
+def _hash_instances(model, lifter, shared):
+    """True KECCAK256 facts for the concrete inputs a model assigned to symbolic hash calls."""
+    facts = []
+    for size, terms, var in shared.sym_hashes:
+        data = bytes(_model_value(t, model, lifter) & 0xff for t in terms)
+        key = (size, data)
+        if key in shared.const_hashes:
+            digest = shared.const_hashes[key]
+        else:
+            digest = int.from_bytes(K.keccak256(data), 'big')
+        claimed = _model_value(var, model, lifter)
+        if claimed != digest:
+            facts.append(z3.Implies(z3.And([t == z3.BitVecVal(b, 8) for t, b in zip(terms, data)]),
+                                    var == z3.BitVecVal(digest, 256)))
+    return facts
+
+
+def corpus_precheck(ref_code, cand_code, vectors, anvil=None):
+    """Fast, sound bug finding: any corpus discrepancy is a real counterexample."""
+    for calldata in vectors:
+        differs, rr, cc, revm = _replay(ref_code, cand_code, calldata, anvil)
+        if differs:
+            _raise_counterexample(calldata, rr, cc, revm, 'corpus vector')
+
+
+def prove_equivalent(ref_code, cand_code, anvil=None):
+    """UNSAT for every observably-different path pair, or Counterexample / RatchetError."""
+    t0 = time.monotonic()
+    shared = S.Shared(S.Calldata())
+    ref = S.execute(ref_code, shared, 'reference')
+    cand = S.execute(cand_code, shared, 'candidate')
+    t1 = time.monotonic()
+    axioms = shared.axioms()
+    pairs = {'bv': 0, 'int': 0, 'skipped': 0, 'refined': 0}
+    pending = []
+    for r in ref:
+        for c in cand:
+            mm = mismatch(r, c)
+            if mm is None:
+                pairs['skipped'] += 1
+                continue
+            paths = axioms + list(r.path) + list(c.path)
+            formulas = paths + [mm]
+            # 1. cheap bit-vector attempt (most pairs are decided here)
+            s = z3.SolverFor('QF_BV')
+            s.set('rlimit', QUICK_BV_RLIMIT)
+            s.add(*formulas)
+            if s.check() == z3.unsat:
+                pairs['bv'] += 1
+                continue
+            pending.append((z3.is_true(mm), r, c, paths, formulas))
+    # Pairs whose outcomes differ in ok-ness first: their mismatch is the path condition alone.
+    pending.sort(key=lambda item: not item[0])
+    tried = set()
+    small = z3.ULE(shared.calldata.size32, z3.BitVecVal(4096, 32))
+    # 2. counterexample sampling over the light conjuncts of the two path conditions
+    #    (finds rare triggers fast; samples need not follow the path, every one is replayed)
+    for _, r, c, paths, formulas in pending:
+        light = [f for f in paths if _size(f) <= LIGHT_CONJUNCT]
+        for seed in range(SAMPLES):
+            result, model, lifter = _sample(light + [small], seed, shared)
+            if result != z3.sat:
+                break
+            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 path sample')
+    # 3. full decision: bit-vectors, then the exact Int lifting, with lazy KECCAK256
+    #    instantiation (CEGAR): a model that does not replay contributes the true facts
+    #    `bytes_i == c => k_i == keccak256(c)` for the hash inputs it chose, then re-solve.
+    failures = []
+    for _, r, c, paths, formulas in pending:
+        refinements = 0
+        while True:
+            result, model, lifter = S.decide(formulas, EQ_BV_RLIMIT, EQ_INT_RLIMIT)
+            if result != z3.sat or refinements >= REFINE_ROUNDS:
+                break
+            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample')
+            facts = _hash_instances(model, lifter, shared)
+            if not facts:
+                break
+            formulas = formulas + facts
+            refinements += 1
+        if result == z3.unsat:
+            pairs['int' if lifter is not None else 'bv'] += 1
+            pairs['refined'] += 1 if refinements else 0
+            continue
+        if result == z3.sat:
+            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample')
+            again = S.decide(formulas + [small], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
+            if again[0] == z3.sat:
+                _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample')
+            failures.append('Z3 found a model that does not replay (uninterpreted KECCAK256 collision or model artefact) '
+                            'for path pair (%s / %s); failing closed' % (r.reason, c.reason))
+        else:
+            failures.append('Z3 returned unknown on a path pair (%s / %s); not judged' % (r.reason, c.reason))
+    if failures:
+        raise RatchetError(failures[0] + (' (+%d more)' % (len(failures) - 1) if len(failures) > 1 else ''))
+    t2 = time.monotonic()
+    ref_worst = worst_case_gas(ref_code, ref, axioms, shared, 'reference', anvil)
+    cand_worst = worst_case_gas(cand_code, cand, axioms, shared, 'candidate', anvil)
+    t3 = time.monotonic()
+    return {'reference_paths': len(ref), 'candidate_paths': len(cand), 'symbolic_hashes': len(shared.sym_hashes),
+            'reference_worst_gas': ref_worst['gas'], 'candidate_worst_gas': cand_worst['gas'],
+            'reference_worst_case': ref_worst, 'candidate_worst_case': cand_worst,
+            'concrete_hashes': len(shared.const_hashes), 'ackermann_axioms': len(axioms), 'pairs': pairs,
+            'exploration_ms': int(1000 * (t1 - t0)), 'z3_ms': int(1000 * (t2 - t1)), 'worst_case_ms': int(1000 * (t3 - t2))}
+
+
+# ----------------------------------------------------------------------------- worst-case gas
+
+
+def _decide_path(formulas, small):
+    """Feasibility of one path, preferring a short (<= 4096 byte) calldata model."""
+    result, model, lifter = S.decide(formulas + [small], EQ_BV_RLIMIT, EQ_INT_RLIMIT)
+    if result == z3.sat:
+        return result, model, lifter
+    return S.decide(formulas, EQ_BV_RLIMIT, EQ_INT_RLIMIT)
+
+
+def worst_case_gas(code, outcomes, axioms, shared, label, anvil=None):
+    """Exact worst-case gas over the feasible successful paths of `code`, with a witness.
+
+    Every explored path carries an exact integer gas cost, and the explored paths cover
+    every concrete execution (KECCAK256 is uninterpreted, so the real hash is one model
+    of the axioms). Successful paths are visited from the most expensive down:
+      * `unsat` (possibly after adding true KECCAK256 facts): unreachable, skipped;
+      * `unknown`: fail closed, since an undecided path could hide arbitrary gas;
+      * `sat`: the model's calldata must replay as a successful execution costing
+        exactly the path's gas (our interpreter, and revm when available), otherwise
+        refine with true hash facts or fail closed.
+    The first witnessed path is the exact worst case; all remaining paths are cheaper.
+    """
+    ok = sorted((o for o in outcomes if o.ok), key=lambda o: o.gas, reverse=True)
+    require(ok, '%s: no successful execution path' % label)
+    small = z3.ULE(shared.calldata.size32, z3.BitVecVal(4096, 32))
+    unreachable = 0
+    for o in ok:
+        formulas = axioms + list(o.path)
+        for _ in range(REFINE_ROUNDS + 1):
+            result, model, lifter = _decide_path(formulas, small)
+            if result == z3.unsat:
+                break
+            if result != z3.sat:
+                raise RatchetError('%s: feasibility of a successful path costing %d gas is undecided (%s); failing closed'
+                                   % (label, o.gas, o.reason))
+            calldata = _model_calldata(model, lifter, shared)
+            if calldata is not None:
+                ok_c, ret, gas, _ = S.run_concrete(code, calldata)
+                if ok_c and gas == o.gas:
+                    revm_gas = None
+                    if anvil is not None:
+                        measured = anvil.measure(code, calldata)
+                        require(measured[0] and measured[1] == ret and measured[2] == gas,
+                                '%s: revm disagrees with the worst-case witness (model gas %d, revm %s); not judged'
+                                % (label, gas, measured[2]))
+                        revm_gas = measured[2]
+                    return {'gas': o.gas, 'witness_calldata': calldata.hex(), 'revm_gas': revm_gas,
+                            'successful_paths': len(ok), 'unreachable_skipped': unreachable}
+            facts = _hash_instances(model, lifter, shared) if calldata is not None else []
+            require(facts, '%s: worst-case path model (%d gas) does not replay concretely; failing closed' % (label, o.gas))
+            formulas = formulas + facts
+        else:
+            raise RatchetError('%s: worst-case path (%d gas) not settled within %d KECCAK256 refinements; failing closed'
+                               % (label, o.gas, REFINE_ROUNDS))
+        unreachable += 1
+    raise RatchetError('%s: every successful path is unreachable' % label)
+
+
+# ----------------------------------------------------------------------------- gas
+
+
+def measure_gas(loaded, cand_code, anvil):
+    ref_code = loaded['reference']
+    vectors = [(True, cd) for cd in loaded['valid']] + [(False, cd) for cd in loaded['behavior']]
+    runs = []
+    for _ in range(2):
+        rows = []
+        for valid, cd in vectors:
+            rr, cc = anvil.measure(ref_code, cd), anvil.measure(cand_code, cd)
+            for label, code, revm in (('reference', ref_code, rr), ('candidate', cand_code, cc)):
+                ok, ret, gas, reason = S.run_concrete(code, cd)
+                require(revm[0] == ok and (not ok or revm[1] == ret), 'revm and the symbolic model disagree on %s outcome' % label)
+                if reason != 'INVALID' and not reason.startswith('stack') and reason != 'invalid jump destination':
+                    require(revm[2] == gas, 'revm gas %d differs from model gas %d on %s' % (revm[2], gas, label))
+            require(rr[0] or not valid, 'Reference rejects a valid metric corpus vector')
+            require(rr[0] == cc[0] and (not rr[0] or rr[1] == cc[1]), 'Candidate differs from reference on a corpus vector')
+            rows.append((rr[2], cc[2]))
+        runs.append(rows)
+    require(runs[0] == runs[1], 'revm gas is not deterministic across repeated runs')
+    count = len(loaded['valid'])
+    return max(r for r, _ in runs[0][:count]), max(c for _, c in runs[0][:count])
+
+
+# ----------------------------------------------------------------------------- entry point
+
+
+def parse_artifact(artifact):
+    exact_keys(artifact, {'format', 'target', 'bytecode'}, {'source'})
+    require(artifact['format'] == FORMAT, 'Unsupported EVM artifact format')
+    if 'source' in artifact:
+        require(isinstance(artifact['source'], str) and len(artifact['source']) <= 65536, 'Bounded source text required')
+    code = D.parse_hex(artifact['bytecode'])
+    D.disassemble(code)
+    return artifact['target'], code
+
+
+def verify_artifact(artifact, anvil):
+    target_id, cand_code = parse_artifact(artifact)
+    loaded = load_target(target_id)
+    require(anvil is not None, 'revm (anvil) is required for the gas metric')
+    corpus_precheck(loaded['reference'], cand_code, loaded['valid'] + loaded['behavior'], anvil)
+    proof = prove_equivalent(loaded['reference'], cand_code, anvil)
+    ref_corpus, cand_corpus = measure_gas(loaded, cand_code, anvil)
+    # The metric is the witnessed worst case over ALL feasible successful executions, not
+    # over the public corpus (see worst_case_gas), so input-specialised fast paths and
+    # corpus lookup tables cannot game it.
+    ref_gas, cand_gas = proof['reference_worst_gas'], proof['candidate_worst_gas']
+    require(proof['reference_worst_case']['revm_gas'] == ref_gas and proof['candidate_worst_case']['revm_gas'] == cand_gas,
+            'Worst-case witnesses were not confirmed on revm')
+    require(ref_corpus <= ref_gas and cand_corpus <= cand_gas, 'revm corpus gas exceeds the symbolic worst case')
+    require(ref_gas == loaded['target']['baseline_value'],
+            'Reference worst-case gas %d differs from the pinned baseline %d; not judged' % (ref_gas, loaded['target']['baseline_value']))
+    return {'checker': CHECKER, 'metric': METRIC, 'metric_value': cand_gas, 'baseline_value': ref_gas,
+            'reference_hash': reference_hash(loaded), 'target': target_id, 'bytecode_sha256': sha256_hex(cand_code),
+            'report': {**proof, 'anvil': anvil.version}}
+
+
+def verify_bytes(raw, anvil):
+    return verify_artifact(strict_json(raw, MAX_ARTIFACT), anvil)
