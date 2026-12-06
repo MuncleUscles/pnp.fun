@@ -38,7 +38,10 @@ export async function readTrackActivity(id, read) {
   }
   const points = await read('get_points', [config.verifier]);
   validatePoints(points, {deployment: {problem: id}});
-  return {ledger, count: String(count), points, earned: String(points.total_awarded),
+  // ResearchV6 ledgers return compact record headers; their pages validate under v6 rules.
+  const version = config.version === undefined ? 5 : Number(config.version);
+  if (version !== 5 && version !== 6) throw Error('Unknown ledger version for ' + id);
+  return {ledger, ...(version === 6 ? {protocolVersion: 6} : {}), count: String(count), points, earned: String(points.total_awarded),
     upstream: String(points.total_impact_points), checkedAt: new Date().toISOString()};
 }
 
@@ -55,7 +58,8 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
     throw Error('Ledger changed or returned an invalid contribution page');
   }
   const problem = options.problem ?? {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
-    contract: deployments[id].ledger, ...(deployments[id].priorPolicyHashes ? {protocolVersion: 6, priorPolicyHashes: deployments[id].priorPolicyHashes} : {})},
+    contract: deployments[id].ledger, ...(deployments[id].priorPolicyHashes || summary.protocolVersion === 6 ? {protocolVersion: 6} : {}),
+    ...(deployments[id].priorPolicyHashes ? {priorPolicyHashes: deployments[id].priorPolicyHashes} : {})},
     policyHash: deployments[id].policy};
   const reused = new Map(), records = [], impacts = [];
   const settled = row => row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'));

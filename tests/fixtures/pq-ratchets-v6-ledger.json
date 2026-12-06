@@ -1,0 +1,514 @@
+{
+ "source": "Finalized latest-final reads of the live pq-ratchets ResearchV6 ledger, captured 2026-12-06T17:02:14.429Z",
+ "contract": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
+ "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+ "config": {
+  "branch": "research",
+  "executor": "0xC39feB507D859Afce68BE44c5A792697174686bC",
+  "initial_code_hash": "5e3a83299f487c285d19cda552a043c84763c24dfbada4ec54ef63fdf6f245c0",
+  "legacy_ledgers": [],
+  "minimum_account_age_days": 30,
+  "objective": "Lower the exact, checker-measured cost of post-quantum Ethereum kernels without Lean: EVM bytecode for ETHFALCON (n = 64) and ML-DSA (n = 64) verification, a SPHINCS+-style FORS/WOTS/Merkle kernel and a WHIR KoalaBear^5 folding round (exact symbolic worst-case execution gas), and the 24-round Keccak-f[1600] circuit (AND gates). Every rung must be proven equivalent to the pinned reference by the pinned equivalence-ratchet checker and beat the live frontier by the enrolled minimum step; GenLayer judges the incremental value of the method.",
+  "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+  "problem": "pq-ratchets",
+  "ratchets": [
+   {
+    "baseline_value": 365268,
+    "checker": "evm-equivalence-v1",
+    "direction": "minimize",
+    "hard_bound": 12000,
+    "id": "ethfalcon-ntt64-norm-evm",
+    "metric": "exec_gas",
+    "min_step_delta": 3650,
+    "reference_hash": "6bc99c3c170f37e05f6669945814f8c67115bf7d039a2be6e304765cc5e7db0b"
+   },
+   {
+    "baseline_value": 231892,
+    "checker": "evm-equivalence-v1",
+    "direction": "minimize",
+    "hard_bound": 10000,
+    "id": "mldsa-ntt64-norm-evm",
+    "metric": "exec_gas",
+    "min_step_delta": 2300,
+    "reference_hash": "1aae809031db09aa3951f9f5ddc2fbad369d6f1cce1a1410cbcee3312e333797"
+   },
+   {
+    "baseline_value": 138223,
+    "checker": "evm-equivalence-v1",
+    "direction": "minimize",
+    "hard_bound": 8000,
+    "id": "sphincs-fors-wots-evm",
+    "metric": "exec_gas",
+    "min_step_delta": 1380,
+    "reference_hash": "399175f74fab92bb97e76883ba1108a1928dc94a85ecdd57a1063f09ebfc58f6"
+   },
+   {
+    "baseline_value": 127842,
+    "checker": "evm-equivalence-v1",
+    "direction": "minimize",
+    "hard_bound": 3000,
+    "id": "whir-pcs-fold-evm",
+    "metric": "exec_gas",
+    "min_step_delta": 1280,
+    "reference_hash": "fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2"
+   },
+   {
+    "baseline_value": 38400,
+    "checker": "keccak24-circuit-v1",
+    "direction": "minimize",
+    "hard_bound": 1600,
+    "id": "keccak24",
+    "metric": "and_gates",
+    "min_step_delta": 64,
+    "reference_hash": "7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e"
+   }
+  ],
+  "repository": "MuncleUscles/pq-ratchets",
+  "upgrader": "0xCf2497c49C2eb7702515757ED0B7aff97aCdcF51",
+  "verifier": "0xd056cEFFE247A72EF263371B14F8c5ffec4B4D76",
+  "version": 6,
+  "window": 300
+ },
+ "count": "4",
+ "points": {
+  "impact_points": "0",
+  "initial_points": "0",
+  "mode": "contribution points on this Intelligent Contract",
+  "note_points": "0",
+  "points": "0",
+  "problem": "pq-ratchets",
+  "returned_points": "0",
+  "total_award_budgets": "1900",
+  "total_awarded": "1900",
+  "total_impact_points": "0",
+  "total_initial_points": "1900",
+  "total_note_points": "0",
+  "total_reserved_points": "0",
+  "total_returned_points": "380",
+  "transferable": false
+ },
+ "records": [
+  {
+   "adjudication_finished_round": 0,
+   "adjudication_started_round": 0,
+   "award_budget": "600",
+   "challenge_reviews": [],
+   "challenges": [],
+   "credited_points": "600",
+   "deadline": 1796571676,
+   "digest": "cd58e1201c0572a1a771f213e711ebd607c55c535e3138f17ad8cf4d02bdfa9f",
+   "evidence": {
+    "artifact_hash": "b370e9575db9f432708445a981096ffd01d29756f6cdae36d81d5c9e70a2928b",
+    "artifact_path": "research/artifacts/mldsa-ntt64-register-block.json",
+    "base": "adb64624372fcea8300f0068934738a749900aed",
+    "branch": "research",
+    "bundle_hash": "6a7b0fee580564dd03e8006121b87ec2c73552f0040e1421de6af56b926b993f",
+    "claim_digest": "a0855e42f6b2c33d69c291b2f81f179146eb914e2b53dcffe266b412dca91b26",
+    "contract": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
+    "dependencies": [],
+    "evidence_kind": "ratchet",
+    "github_author_id": 94739453,
+    "head": "be4ba1b3297f774d78b3364457d995ba37a7f841",
+    "id": "pr-3-be4ba1b3297f-a0855e42f6b2",
+    "kind": "algorithm",
+    "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+    "pr": 3,
+    "problem": "pq-ratchets",
+    "proposition_hash": "284204397a8238badbdc1167be63e703a7966c2157ea46fc59eb76ec4567f9ae",
+    "protocol_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0",
+    "provenance": {
+     "mode": "extension",
+     "references": [
+      "https://github.com/MuncleUscles/pq-ratchets/blob/68343c1a0b27b6125fa615b39578bacf3a8032b1/baselines/mldsa-ntt64-norm-evm/Reference.sol",
+      "https://doi.org/10.6028/NIST.FIPS.204",
+      "https://github.com/fireblocks-labs/evm-ml-dsa-verifier/blob/cca262b537a5ac2ee55efb427e5c61de0308e566/src/Ntt.sol",
+      "https://github.com/ZKNoxHQ/ETHDILITHIUM/blob/f85ca80c446c2d59fcd68b5efe565275599bb1f9/DECISIONS.md"
+     ]
+    },
+    "ratchet": {
+     "checker": "evm-equivalence-v1",
+     "id": "mldsa-ntt64-norm-evm",
+     "metric": "exec_gas",
+     "metric_value": 59422,
+     "reference_hash": "1aae809031db09aa3951f9f5ddc2fbad369d6f1cce1a1410cbcee3312e333797"
+    },
+    "repository": "MuncleUscles/pq-ratchets",
+    "statement_hash": "69d00ecccddcec7cef569cacea8bc96fc0f630d4cf2b6382d96fbb41a915d522",
+    "submission_hash": "ce92fde9b0257c3c53f129764f0393228342d221bf30df43bb52368c548bc1e3",
+    "verification": "verified",
+    "verified_dependencies": [],
+    "verified_trunk_dependencies": [],
+    "wallet": "0xd5994dab72861D3258B98449a9444f35D5aEFEbE",
+    "worker_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0"
+   },
+   "evidence_digest": "cd58e1201c0572a1a771f213e711ebd607c55c535e3138f17ad8cf4d02bdfa9f",
+   "impact_reserve": "120",
+   "initial_paid": "480",
+   "merge_commit": "af2ca65947519a7af5f2e1a9bc760da3cccee8c7",
+   "prior_card": {
+    "artifact_hash": "b370e9575db9f432708445a981096ffd01d29756f6cdae36d81d5c9e70a2928b",
+    "claim": "The 64-point ML-DSA verification kernel uses at most 59,422 execution gas on successful Prague EVM calls, down from 231,892 in the reference. The pinned local equivalence checker establishes the maximum and reproduces it on a concrete revm witness. For every supported calldata string at zero call value, both runtimes return the same success flag and, on success, the same returndata. The strict centered response norm, canonical coefficient checks and all 64 transform-domain equations are preserved.",
+    "evidence_kind": "ratchet",
+    "formal_statement": "evm-equivalence-v1 artifact sha256:b370e9575db9f432708445a981096ffd01d29756f6cdae36d81d5c9e70a2928b is proven equivalent to the pinned reference 1aae809031db09aa3951f9f5ddc2fbad369d6f1cce1a1410cbcee3312e333797 of ratchet mldsa-ntt64-norm-evm, with exec_gas = 59422 (minimize).",
+    "id": "pr-3-be4ba1b3297f-a0855e42f6b2",
+    "ratchet": {
+     "checker": "evm-equivalence-v1",
+     "id": "mldsa-ntt64-norm-evm",
+     "metric": "exec_gas",
+     "metric_value": 59422,
+     "reference_hash": "1aae809031db09aa3951f9f5ddc2fbad369d6f1cce1a1410cbcee3312e333797"
+    },
+    "statement_hash": "69d00ecccddcec7cef569cacea8bc96fc0f630d4cf2b6382d96fbb41a915d522"
+   },
+   "reserve_returned": "120",
+   "reserve_settled": true,
+   "round": 0,
+   "status": "credited",
+   "verdict": {
+    "accept": true,
+    "award": "600",
+    "evidence_refs": [
+     "pr-3-be4ba1b3297f-a0855e42f6b2"
+    ],
+    "novelty": 2,
+    "reason_excerpt": "The submission provides a successfully verified and significantly optimized register-blocked implementation of the 64-point ML-DSA verification kernel. It reduces execution gas from 231,892 to 59,422, meeting all ratchet and equivalence criteria verified by the pinned evm-equivalence-v1 checker.",
+    "reason_hash": "a5538ce570bf32d9a994b3c3c577698b9dca51e53bbc9e85e3e49e51abdf1022",
+    "reusability": 2,
+    "significance": 2
+   }
+  },
+  {
+   "adjudication_finished_round": 0,
+   "adjudication_started_round": 0,
+   "challenge_reviews": [],
+   "challenges": [],
+   "credited_points": "0",
+   "deadline": 1796572114,
+   "digest": "66b8540254b695ed282c125d5f296d04271b6c06a9a1135783249730c49b5ad2",
+   "evidence": {
+    "artifact_hash": "2c6c234fc5e7040efcaefa4c5ca71af077515a01eb1a488c68ef72c796724580",
+    "artifact_path": "research/artifacts/whir-inplace-fold.json",
+    "base": "adb64624372fcea8300f0068934738a749900aed",
+    "branch": "research",
+    "bundle_hash": "1e1a0908132989ea648961ac75073fdb80b395bde78a4db0ca2671060449b2d5",
+    "claim_digest": "ab94f0725fa3ec9cec0560fbdae49c4f4031929c1aa8cc5523cfd80ffcecae68",
+    "contract": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
+    "dependencies": [],
+    "evidence_kind": "ratchet",
+    "github_author_id": 2372232,
+    "head": "db1c1324b70c3a8e1c107973eed5d61d86de1a8f",
+    "id": "pr-1-db1c1324b70c-ab94f0725fa3",
+    "kind": "algorithm",
+    "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+    "pr": 1,
+    "problem": "pq-ratchets",
+    "proposition_hash": "8691753d8d3008b643ae231fab8242e35c3e902f64cf507971b9eac5dce36022",
+    "protocol_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0",
+    "provenance": {
+     "mode": "discovery",
+     "references": [
+      "https://github.com/MuncleUscles/pnp.fun/blob/414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0/ratchet/targets/whir-pcs-fold-evm/Reference.sol",
+      "https://github.com/MuncleUscles/pnp.fun/blob/414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0/tests/fixtures/ratchet/launch/whir-pcs-fold-evm/mild.sol"
+     ]
+    },
+    "ratchet": {
+     "checker": "evm-equivalence-v1",
+     "id": "whir-pcs-fold-evm",
+     "metric": "exec_gas",
+     "metric_value": 23395,
+     "reference_hash": "fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2"
+    },
+    "repository": "MuncleUscles/pq-ratchets",
+    "statement_hash": "f52a322246d5e89e18bb6ecf8375606ee50675fa0cc647459fcc336ca9400ea7",
+    "submission_hash": "29d229ec2d93f797109999d33f55b468fda0434748fb963746e4e6bb3a4f64eb",
+    "verification": "verified",
+    "verified_dependencies": [],
+    "verified_trunk_dependencies": [],
+    "wallet": "0x8562799a4d8AC66F732fd47aF5c20018FF509f8F",
+    "worker_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0"
+   },
+   "evidence_digest": "66b8540254b695ed282c125d5f296d04271b6c06a9a1135783249730c49b5ad2",
+   "expiration_reason": "The unmerged PR closed or no longer matches its signed head, target branch, or canonical base. This decision and its statement reservation expire.",
+   "round": 0,
+   "status": "expired",
+   "verdict": {
+    "accept": true,
+    "award": "700",
+    "evidence_refs": [
+     "pr-1-db1c1324b70c-ab94f0725fa3",
+     "historical-ledger"
+    ],
+    "novelty": 2,
+    "reason_excerpt": "Accept as a first credited rung on whir-pcs-fold-evm. The pinned checker record reports exec_gas 23,395 versus the live baseline/frontier of 127,842, an improvement of 104,447 gas and well beyond the enrolled 1,280 minimum step, while remaining above the 3,000 hard bound. No prior credited contribution to this target appears in the provided prior or historical ledger, so this is incremental rather than a split installment. The method is a concrete EVM implementation advance: one mutable layer with fixed scratch regions, direct diagonal accumulation, descending high-degree reduction, explicit 4",
+    "reason_hash": "a1cd7c896ad58a6cc485c5d6499e48429331708e3f57caa8b1e4e347e0eabe3d",
+    "reusability": 2,
+    "significance": 3
+   }
+  },
+  {
+   "adjudication_finished_round": 0,
+   "adjudication_started_round": 0,
+   "award_budget": "700",
+   "challenge_reviews": [],
+   "challenges": [],
+   "credited_points": "700",
+   "deadline": 1796574352,
+   "digest": "7bc11ebd4cd3aa2f227f1f6d29b019cbc780462bb96c6ee00de7a523e55a7488",
+   "evidence": {
+    "artifact_hash": "2c6c234fc5e7040efcaefa4c5ca71af077515a01eb1a488c68ef72c796724580",
+    "artifact_path": "research/artifacts/whir-inplace-fold.json",
+    "base": "af2ca65947519a7af5f2e1a9bc760da3cccee8c7",
+    "branch": "research",
+    "bundle_hash": "e73f0aded4df506140c7b36a767916097a14ff1b94dd66c369bc4d03837bd4d8",
+    "claim_digest": "64868f6f00423581c834484ff8f9561e00cb14fddc0db0e1356655cb1276755a",
+    "contract": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
+    "dependencies": [],
+    "evidence_kind": "ratchet",
+    "github_author_id": 2372232,
+    "head": "65a1149e4c54339bbd5338231b10ae158852cf5d",
+    "id": "pr-1-65a1149e4c54-64868f6f0042",
+    "kind": "algorithm",
+    "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+    "pr": 1,
+    "problem": "pq-ratchets",
+    "proposition_hash": "8691753d8d3008b643ae231fab8242e35c3e902f64cf507971b9eac5dce36022",
+    "protocol_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0",
+    "provenance": {
+     "mode": "discovery",
+     "references": [
+      "https://github.com/MuncleUscles/pnp.fun/blob/414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0/ratchet/targets/whir-pcs-fold-evm/Reference.sol",
+      "https://github.com/MuncleUscles/pnp.fun/blob/414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0/tests/fixtures/ratchet/launch/whir-pcs-fold-evm/mild.sol"
+     ]
+    },
+    "ratchet": {
+     "checker": "evm-equivalence-v1",
+     "id": "whir-pcs-fold-evm",
+     "metric": "exec_gas",
+     "metric_value": 23395,
+     "reference_hash": "fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2"
+    },
+    "repository": "MuncleUscles/pq-ratchets",
+    "statement_hash": "f52a322246d5e89e18bb6ecf8375606ee50675fa0cc647459fcc336ca9400ea7",
+    "submission_hash": "29d229ec2d93f797109999d33f55b468fda0434748fb963746e4e6bb3a4f64eb",
+    "verification": "verified",
+    "verified_dependencies": [],
+    "verified_trunk_dependencies": [],
+    "wallet": "0x8562799a4d8AC66F732fd47aF5c20018FF509f8F",
+    "worker_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0"
+   },
+   "evidence_digest": "7bc11ebd4cd3aa2f227f1f6d29b019cbc780462bb96c6ee00de7a523e55a7488",
+   "impact_reserve": "140",
+   "initial_paid": "560",
+   "merge_commit": "cadbdabfdc5997be15439a93bffc0331653405cd",
+   "prior_card": {
+    "artifact_hash": "2c6c234fc5e7040efcaefa4c5ca71af077515a01eb1a488c68ef72c796724580",
+    "claim": "On the pinned whir-pcs-fold-evm target the 3,383-byte Prague runtime uses 23,395 worst-case execution gas on a successful call, down 104,447 gas (81.70%) from 127,842. The local equivalence checker compares success flags and successful return bytes, including the final Fiat–Shamir digest and the five folded field limbs. The maximum was replayed on Anvil 1.7.1.",
+    "evidence_kind": "ratchet",
+    "formal_statement": "evm-equivalence-v1 artifact sha256:2c6c234fc5e7040efcaefa4c5ca71af077515a01eb1a488c68ef72c796724580 is proven equivalent to the pinned reference fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2 of ratchet whir-pcs-fold-evm, with exec_gas = 23395 (minimize).",
+    "id": "pr-1-65a1149e4c54-64868f6f0042",
+    "ratchet": {
+     "checker": "evm-equivalence-v1",
+     "id": "whir-pcs-fold-evm",
+     "metric": "exec_gas",
+     "metric_value": 23395,
+     "reference_hash": "fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2"
+    },
+    "statement_hash": "f52a322246d5e89e18bb6ecf8375606ee50675fa0cc647459fcc336ca9400ea7"
+   },
+   "reserve_returned": "140",
+   "reserve_settled": true,
+   "round": 0,
+   "status": "credited",
+   "verdict": {
+    "accept": true,
+    "award": "700",
+    "evidence_refs": [
+     "pr-1-65a1149e4c54-64868f6f0042",
+     "pr-3-be4ba1b3297f-a0855e42f6b2"
+    ],
+    "novelty": 2,
+    "reason_excerpt": "The verified ratchet establishes equivalence to the pinned WHIR folding reference with a checker-measured cost of 23,395 execution gas. The substantive contribution is the integrated implementation: one in-place evaluation layer, shared scratch storage, direct schoolbook coefficient accumulation, descending polynomial reduction, and an explicit seven-pair schedule. These are standard arithmetic and implementation techniques, not new mathematical discoveries, but their application here provides substantial repository-level optimization beyond the acknowledged allocation-saving fixture. The cred",
+    "reason_hash": "076b12a4317911cddf4b3e3ee29c226cc9dd46607e612c902dbb20342c8a73ac",
+    "reusability": 2,
+    "significance": 3
+   }
+  },
+  {
+   "adjudication_finished_round": 0,
+   "adjudication_started_round": 0,
+   "award_budget": "600",
+   "challenge_reviews": [],
+   "challenges": [],
+   "credited_points": "600",
+   "deadline": 1796574986,
+   "digest": "3bf40c55ef6053126eeb16f9a3da215539cc9e6e590cfffa0c475afce50429e9",
+   "evidence": {
+    "artifact_hash": "889751272c0caa2b2c951968719b7dfa47bbcb3c73e065393cad34d5e1104bbe",
+    "artifact_path": "research/artifacts/sphincs-straight-line-term-matched.json",
+    "base": "cadbdabfdc5997be15439a93bffc0331653405cd",
+    "branch": "research",
+    "bundle_hash": "7deffb4bc8e0eaa4de0e3feb49e5884887252215ce2a35bc3ae5c71f17102b2a",
+    "claim_digest": "22af64aaabb861daff028151166c61fee7fdddd68e00599f65799df488cea2d9",
+    "contract": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
+    "dependencies": [],
+    "evidence_kind": "ratchet",
+    "github_author_id": 19184636,
+    "head": "d54923c964b2ad609b8962034f8c11ae7baf1eff",
+    "id": "pr-5-d54923c964b2-22af64aaabb8",
+    "kind": "algorithm",
+    "policy": "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+    "pr": 5,
+    "problem": "pq-ratchets",
+    "proposition_hash": "aa16cf6283a4d28fd1306d9fc9661b3bb49231dcef3ef8ac6d4efcfb5cc769d0",
+    "protocol_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0",
+    "provenance": {
+     "mode": "extension",
+     "references": [
+      "https://github.com/MuncleUscles/pq-ratchets/blob/68343c1a0b27b6125fa615b39578bacf3a8032b1/baselines/sphincs-fors-wots-evm/Reference.sol",
+      "https://github.com/MuncleUscles/pnp.fun/blob/414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0/ratchet/symbolic_evm.py",
+      "https://doi.org/10.6028/NIST.FIPS.205"
+     ]
+    },
+    "ratchet": {
+     "checker": "evm-equivalence-v1",
+     "id": "sphincs-fors-wots-evm",
+     "metric": "exec_gas",
+     "metric_value": 17037,
+     "reference_hash": "399175f74fab92bb97e76883ba1108a1928dc94a85ecdd57a1063f09ebfc58f6"
+    },
+    "repository": "MuncleUscles/pq-ratchets",
+    "statement_hash": "6c6be06d1d59e0a56e62e68e4b52b3d56ba4bd8e6958d753b5c4853a54dc572d",
+    "submission_hash": "3b6bfb28591fd513fc51176182029d2c32e331b908efe8531a7a0b35ed1defde",
+    "verification": "verified",
+    "verified_dependencies": [],
+    "verified_trunk_dependencies": [],
+    "wallet": "0x6785294BB5AFD6c0302272d6469365ccf8BB3563",
+    "worker_commit": "414524c6e334cacc0b1a6bb6d217f30c7dcdf7b0"
+   },
+   "evidence_digest": "3bf40c55ef6053126eeb16f9a3da215539cc9e6e590cfffa0c475afce50429e9",
+   "impact_reserve": "120",
+   "initial_paid": "480",
+   "merge_commit": "6d533ba0531cd6175646c9023da7e191eded9029",
+   "prior_card": {
+    "artifact_hash": "889751272c0caa2b2c951968719b7dfa47bbcb3c73e065393cad34d5e1104bbe",
+    "claim": "The sphincs-fors-wots-evm kernel uses at most 17,037 execution gas on successful Prague EVM calls, down from 138,223 in the reference, a reduction of 121,186 gas (87.67%). The pinned evm-equivalence-v1 checker, run locally, proves that for every calldata string at zero call value both runtimes return the same success flag and, on success, the same returndata, and it reproduces the maximum on a concrete revm witness. The candidate has two paths, one revert and one success, so 17,037 is the gas of every successful call. Of that, 6,750 gas is the KECCAK256 opcode cost of the 129 tweakable hashes ",
+    "evidence_kind": "ratchet",
+    "formal_statement": "evm-equivalence-v1 artifact sha256:889751272c0caa2b2c951968719b7dfa47bbcb3c73e065393cad34d5e1104bbe is proven equivalent to the pinned reference 399175f74fab92bb97e76883ba1108a1928dc94a85ecdd57a1063f09ebfc58f6 of ratchet sphincs-fors-wots-evm, with exec_gas = 17037 (minimize).",
+    "id": "pr-5-d54923c964b2-22af64aaabb8",
+    "ratchet": {
+     "checker": "evm-equivalence-v1",
+     "id": "sphincs-fors-wots-evm",
+     "metric": "exec_gas",
+     "metric_value": 17037,
+     "reference_hash": "399175f74fab92bb97e76883ba1108a1928dc94a85ecdd57a1063f09ebfc58f6"
+    },
+    "statement_hash": "6c6be06d1d59e0a56e62e68e4b52b3d56ba4bd8e6958d753b5c4853a54dc572d"
+   },
+   "reserve_returned": "120",
+   "reserve_settled": true,
+   "round": 0,
+   "status": "credited",
+   "verdict": {
+    "accept": true,
+    "award": "600",
+    "evidence_refs": [
+     "pr-5-d54923c964b2-22af64aaabb8",
+     "pr-3-be4ba1b3297f-a0855e42f6b2",
+     "pr-1-65a1149e4c54-64868f6f0042"
+    ],
+    "novelty": 2,
+    "reason_excerpt": "This is a ratchet submission on sphincs-fors-wots-evm, a ratchet with no earlier improvements (frontier best 138,223, minimum step 1,380). The claimed 17,037 gas is a reduction of 121,186, far beyond the minimum step. The contract enforces the step and the frontier, so I do not re-derive the metric. The artifact summary reports 2 candidate paths, 5 reference paths, 129 symbolic hashes and 3,999 Ackermann axioms. It reports the same candidate worst-case gas as the claim and an Anvil replay, which is consistent with a checker-verified equivalence.\n\nThe method is mostly standard EVM engineering: ",
+    "reason_hash": "268e08b9bbe6f4a02439fe9a21a470ce139768dad75f448051d40388831dc2d4",
+    "reusability": 2,
+    "significance": 2
+   }
+  }
+ ],
+ "impacts": [
+  {
+   "allocations": [],
+   "band_points": 40,
+   "budget": 120,
+   "challenge_reviews": [],
+   "challenges": [],
+   "deadline": 0,
+   "downstream": "pr-3-be4ba1b3297f-a0855e42f6b2",
+   "eligible": [],
+   "paid_points": "0",
+   "reason": "No verified direct dependency; the unused reserve returns to the result's contributor.",
+   "recipient_allocations": [],
+   "returned_points": "120",
+   "round": 0,
+   "route_commitments": [
+    {
+     "id": "pr-3-be4ba1b3297f-a0855e42f6b2",
+     "revision": 0,
+     "route_hash": "c760951a7322e95cd354084dabf373b789b2d7e73a05fc7081acba574efdb0c0"
+    }
+   ],
+   "route_commitments_hash": "c0e3cdd7fc8706279047f4308b62362228c638c23a384219d357b408c507e536",
+   "route_history": [],
+   "routing_revision": 0,
+   "source_digest": "cd58e1201c0572a1a771f213e711ebd607c55c535e3138f17ad8cf4d02bdfa9f",
+   "status": "settled"
+  },
+  {
+   "downstream": "pr-1-db1c1324b70c-ab94f0725fa3",
+   "status": "not-requested"
+  },
+  {
+   "allocations": [],
+   "band_points": 46,
+   "budget": 140,
+   "challenge_reviews": [],
+   "challenges": [],
+   "deadline": 0,
+   "downstream": "pr-1-65a1149e4c54-64868f6f0042",
+   "eligible": [],
+   "paid_points": "0",
+   "reason": "No verified direct dependency; the unused reserve returns to the result's contributor.",
+   "recipient_allocations": [],
+   "returned_points": "140",
+   "round": 0,
+   "route_commitments": [
+    {
+     "id": "pr-1-65a1149e4c54-64868f6f0042",
+     "revision": 0,
+     "route_hash": "c760951a7322e95cd354084dabf373b789b2d7e73a05fc7081acba574efdb0c0"
+    }
+   ],
+   "route_commitments_hash": "dedc1bc0c5873e047929364e2a555c92d421ca5fe2a216ca5501c51e997ebc36",
+   "route_history": [],
+   "routing_revision": 0,
+   "source_digest": "7bc11ebd4cd3aa2f227f1f6d29b019cbc780462bb96c6ee00de7a523e55a7488",
+   "status": "settled"
+  },
+  {
+   "allocations": [],
+   "band_points": 40,
+   "budget": 120,
+   "challenge_reviews": [],
+   "challenges": [],
+   "deadline": 0,
+   "downstream": "pr-5-d54923c964b2-22af64aaabb8",
+   "eligible": [],
+   "paid_points": "0",
+   "reason": "No verified direct dependency; the unused reserve returns to the result's contributor.",
+   "recipient_allocations": [],
+   "returned_points": "120",
+   "round": 0,
+   "route_commitments": [
+    {
+     "id": "pr-5-d54923c964b2-22af64aaabb8",
+     "revision": 0,
+     "route_hash": "c760951a7322e95cd354084dabf373b789b2d7e73a05fc7081acba574efdb0c0"
+    }
+   ],
+   "route_commitments_hash": "8aa7c9e55b62471dcd74a91a686d87db8fe04ac629748cc0786d1de1df88e62d",
+   "route_history": [],
+   "routing_revision": 0,
+   "source_digest": "3bf40c55ef6053126eeb16f9a3da215539cc9e6e590cfffa0c475afce50429e9",
+   "status": "settled"
+  }
+ ]
+}

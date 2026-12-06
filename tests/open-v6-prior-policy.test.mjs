@@ -66,7 +66,11 @@ test('a record credited under a listed prior policy validates as this ledger\'s 
  assert.deepEqual(validateOpenRecordOrigin(record,record.evidence.id,problem),{inherited:false});
  assert.deepEqual(await readOpenRecordInheritance(record,record.evidence.id,problem),{inherited:false});
  const impact={downstream:record.evidence.id,status:'not-requested'};
- assert.equal(validateSnapshotRecord(record,impact,record.evidence.id,problem),record);
+ // get(key) returns the compact v6 header plus the credited prior card, never the claim text itself.
+ const {claim,context,research_direction,formal_statement,...header}=record.evidence;
+ const compact={...record,evidence:header,prior_card:{id:header.id,claim,formal_statement,statement_hash:header.statement_hash,artifact_hash:header.artifact_hash,evidence_kind:'formal'}};
+ assert.equal(validateSnapshotRecord(compact,impact,record.evidence.id,problem),compact);
+ assert.throws(()=>validateSnapshotRecord(record,impact,record.evidence.id,problem),/not a compact header/);
  // Current-policy records still validate.
  const current={...record,evidence:{...record.evidence,policy:problem.policyHash}};
  assert.deepEqual(validateOpenRecordOrigin(current,current.evidence.id,problem),{inherited:false});
