@@ -952,9 +952,6 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .next-links { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 1.5rem 0 0; }
 .next-links .text-link { margin-top: 0; }
 .initiative-next + .initiative-agent { margin-top: clamp(3rem,7vw,5.5rem); }
-/* The research page carries the record in full under the brief. */
-.research-record { max-width: 68rem; }
-.research-record > section { margin-top: clamp(3rem,7vw,5rem); padding-top: clamp(1.5rem,3vw,2.2rem); border-top: 1px solid var(--rule); scroll-margin-top: 1.5rem; }
 /* With room, the statement sits beside what explains it. */
 @media (min-width: 900px) {
   .initiative-why, .initiative-next { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: clamp(2rem,5vw,5rem); }
@@ -981,9 +978,21 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
   .record-cuts { column-gap: 1.1rem; }
 }
 
-/* ethpq.org/research/: the technical brief. Plain editorial sections, ruled apart, tables kept quiet. */
+/* ethpq.org/research/: four ruled sections (checked, proved, open, fund), each made of parts.
+   Tables are kept quiet. */
 .research-brief { max-width: 68rem; }
-.research-head h1 { margin: .2em 0 .35em; font-size: clamp(2.4rem,5.5vw,4.25rem); }
+.research-head h1 { margin: 0 0 .35em; font-size: clamp(2.4rem,5.5vw,4.25rem); text-wrap: balance; }
+/* The way down the page: the four section names, in order. */
+.research-jump { display: flex; flex-wrap: wrap; gap: .5rem 1.8rem; margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--rule); font-size: .95rem; }
+.research-jump a { color: var(--paper); text-decoration-color: var(--rule); text-underline-offset: .25em; }
+.research-jump a:hover { text-decoration-color: currentColor; }
+.research-section, .research-part { scroll-margin-top: 1.5rem; }
+.research-part { margin-top: clamp(2.4rem,5vw,3.6rem); }
+.research-part > p:not(.fine) { max-width: 52rem; color: var(--muted); }
+.research-brief .research-part > .research-subhead, .research-brief .research-part.record-gap h3, .research-brief .research-part.settled-board > h3 { font-size: clamp(1.35rem,2.2vw,1.7rem); margin-top: 0; }
+.research-part .bounds-figure { max-width: 56rem; margin: 1.4rem 0 .6rem; }
+.research-part.record-gap .bounds-figure { margin: 0; }
+.research-brief .initiative-checks { margin-top: clamp(2.2rem,4.5vw,3.2rem); }
 .research-head .section-intro { max-width: 60rem; color: var(--cream); font-size: 1.04rem; }
 .research-brief code { font-size: .86em; overflow-wrap: anywhere; }
 .research-actions { display: flex; flex-wrap: wrap; gap: .75rem; list-style: none; margin: 1.6rem 0 0; padding: 0; }
@@ -1008,7 +1017,7 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .research-table tbody th span { display: block; font-size: .8rem; color: var(--muted); margin-top: .15rem; }
 .research-results { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0 clamp(1.5rem,4vw,3.5rem); list-style: none; margin: 1.2rem 0 0; padding: 0; border-bottom: 1px solid var(--rule); }
 .research-results li { border-top: 1px solid var(--rule); padding: 1.1rem 0 1.2rem; }
-.research-results h3 { font-size: clamp(1.15rem,1.8vw,1.4rem); margin: 0 0 .5rem; text-wrap: balance; overflow-wrap: anywhere; }
+.research-results h4 { font-size: clamp(1.15rem,1.8vw,1.4rem); margin: 0 0 .5rem; text-wrap: balance; overflow-wrap: anywhere; }
 .research-results p { font-size: .9rem; color: var(--muted); margin: 0 0 .5rem; }
 .research-results .result-tier { font-size: .72rem; font-weight: 600; letter-spacing: .15em; text-transform: uppercase; color: var(--light, var(--paper)); }
 .research-results .result-caveat { color: var(--cream); border-left: 2px solid var(--rust); padding-left: .75rem; }
@@ -1017,13 +1026,17 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .research-section.bounty { margin-inline: 0; }
 .research-section.bounty .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.4rem; }
 .research-section.bounty .actions .button { margin-top: 0; }
-.directory-list { list-style: none; margin: 0; padding: 0; border-bottom: 1px solid var(--rule); }
-.directory-row { padding: .95rem 0; border-top: 1px solid var(--rule); break-inside: avoid; }
-.directory-title { margin: 0; font-size: .92rem; line-height: 1.4; color: var(--cream); overflow-wrap: anywhere; }
-.directory-row .problem-why { font-size: .84rem; }
 .directory-links { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin: .55rem 0 0; font-size: .78rem; }
 .directory-links a { color: var(--light, var(--paper)); }
-@media (min-width: 1000px) { .directory-list { columns: 2; column-gap: clamp(2rem,4vw,3.5rem); } }
+/* The brief's open list is where a problem is read in full: its title is never cut short. */
+.research-brief .open-list .problem-title { display: block; overflow: visible; font-size: .92rem; }
+.research-brief .open-list .problem-why { font-size: .84rem; }
+.research-brief .blueprint-key { margin: .1rem 0 1rem; }
+@media (max-width: 600px) {
+  .research-brief .open-list .problem { grid-template-columns: minmax(0,1fr); gap: .55rem; }
+  .research-brief .open-list .problem-figure { flex-direction: row; align-items: center; gap: .8rem; }
+  .research-brief .open-list .problem-figure .blueprint-dag { max-width: 9rem; }
+}
 @media (max-width: 860px) { .research-tiers, .research-results { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 700px) {
   .research-actions li, .research-actions .button { width: 100%; }
@@ -1031,6 +1044,18 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 }
 .research-table tbody th { min-width: 13rem; }
 .research-table tbody th code { overflow-wrap: normal; white-space: nowrap; }
+.research-table td:last-child, .research-table td:nth-last-child(2) { white-space: nowrap; }
+.research-table td:last-child { padding-right: 0; }
+.research-table td a { font-weight: 400; }
+.research-actions { align-items: center; }
+/* The tracks, a line each: name, what it is after, where its code and guide are. */
+.track-lines { list-style: none; margin: 1.2rem 0 0; padding: 0; border-bottom: 1px solid var(--rule); }
+.track-lines li { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1.4fr) auto; gap: .2rem 1.5rem; align-items: baseline; padding: .8rem 0; border-top: 1px solid var(--rule); scroll-margin-top: 1.5rem; }
+.track-lines li > a, .track-lines li > strong { font: 500 1.08rem/1.35 var(--serif); color: var(--cream); text-decoration-color: var(--rule); text-underline-offset: .2em; }
+.track-lines li > span { font-size: .9rem; color: var(--muted); }
+.track-line-links { display: flex; gap: 1.2rem; white-space: nowrap; }
+.track-line-links a { color: var(--light, var(--paper)); }
+@media (max-width: 760px) { .track-lines li { grid-template-columns: minmax(0,1fr); } }
 
 /* Suggested order of impact: a quiet "#n" beside the ID, a small accent badge only where the data
    tags a problem (Recommended #1, Runner-up), and a one-line note under the list heading. */
@@ -1044,12 +1069,10 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 /* ethpq.org/research/: the #1 target, set above the directory with a rust rule like the tiers. */
 .research-spotlight { margin: 1.6rem 0 0; padding: 1.2rem 0 1.3rem; border-top: 2px solid var(--rust); border-bottom: 1px solid var(--rule); }
 .research-spotlight h3 { margin: .2rem 0 .35rem; font-size: clamp(1.3rem,2.3vw,1.75rem); text-wrap: balance; overflow-wrap: anywhere; }
-.research-spotlight .spotlight-title { margin: 0 0 .9rem; font-size: .88rem; color: var(--muted); }
 .research-spotlight .spotlight-label { margin: .9rem 0 .35rem; font-size: .72rem; font-weight: 600; letter-spacing: .15em; text-transform: uppercase; color: var(--light, var(--paper)); }
-.spotlight-why, .spotlight-criteria { max-width: 52rem; margin: 0; padding-left: 1.2rem; font-size: .9rem; line-height: 1.5; color: var(--muted); }
+.spotlight-why { max-width: 52rem; margin: 0; padding-left: 1.2rem; font-size: .9rem; line-height: 1.5; color: var(--muted); }
 .spotlight-why strong { color: var(--cream); font-weight: 600; }
-.spotlight-criteria { color: var(--cream); }
-.spotlight-why li + li, .spotlight-criteria li + li { margin-top: .3rem; }
+.spotlight-why li + li { margin-top: .3rem; }
 .spotlight-links { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.4rem; margin: 1.1rem 0 0; }
 .spotlight-links .button, .spotlight-links .text-link { margin-top: 0; }
 @media (max-width: 700px) { .spotlight-links .button { width: 100%; } }
