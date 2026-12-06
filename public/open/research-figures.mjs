@@ -116,14 +116,54 @@ function problemFigure(problem, blueprints, base) {
   return `<div class="problem-figure">${chain(['ready'])}<span>One proof</span></div>`;
 }
 
-// The open problems as one list, the largest allocation in bounties.json first (featured problems lead ties).
+// Researchers and maintainers answer through one GitHub issue form; a link names the problem it is about.
+export const reviewForm = 'https://github.com/MuncleUscles/pnp.fun/issues/new?template=researcher-review.yml';
+const reviewTitles = {review:'Researcher review', useful:'Useful to us', spec:'Spec review'};
+export const reviewUrl = (id, intent = 'review') => reviewForm
+  + (id ? '&title=' + encodeURIComponent('[' + (reviewTitles[intent] ?? reviewTitles.review) + '] ' + id) + '&target=' + encodeURIComponent(id) : '');
+
+// Why a problem matters, who it helps, and any maintainer who has said so. Each part is left out
+// when the data does not carry it; a signal links out only to an https page.
+const signalLabels = {useful:'Useful to', reviewed:'Reviewed by'};
+export function problemContext(problem) {
+  const why = typeof problem?.whyItMatters === 'string' && problem.whyItMatters.trim()
+    ? `<p class="problem-why">${escape(problem.whyItMatters.trim())}</p>` : '';
+  const pills = (Array.isArray(problem?.beneficiaries) ? problem.beneficiaries : []).filter(name => typeof name === 'string' && name.trim())
+    .map(name => `<li>${escape(name.trim())}</li>`);
+  const signals = (Array.isArray(problem?.signals) ? problem.signals : []).filter(signal => signalLabels[signal?.kind] && typeof signal.by === 'string' && signal.by.trim())
+    .map(signal => {
+      const text = `${signalLabels[signal.kind]} ${escape(signal.by.trim())}`;
+      const body = typeof signal.url === 'string' && /^https:\/\/[^\s"<>]+$/.test(signal.url) ? `<a href="${escape(signal.url)}">${text}</a>` : text;
+      return `<li class="problem-signal ${signal.kind}">${body}</li>`;
+    });
+  const tags = pills.length || signals.length ? `<ul class="problem-tags" aria-label="Who benefits">${signals.join('')}${pills.join('')}</ul>` : '';
+  const criteria = (Array.isArray(problem?.acceptanceCriteria) ? problem.acceptanceCriteria : []).filter(line => typeof line === 'string' && line.trim())
+    .map(line => `<li>${escape(line.trim())}</li>`);
+  const counts = criteria.length ? `<div class="problem-criteria"><p>What counts</p><ol>${criteria.join('')}</ol></div>` : '';
+  return why + counts + tags;
+}
+
+// Suggested order of impact: problems with a priorityRank lead, lowest first; the rest follow by
+// allocation, featured problems leading ties.
+const rankOf = problem => Number.isSafeInteger(problem?.priorityRank) ? problem.priorityRank : Infinity;
+export const byPriority = (a, b) => (rankOf(a) - rankOf(b)) || (Number(b.allocationUsd) || 0) - (Number(a.allocationUsd) || 0) || (Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
+export const isRanked = problem => Number.isFinite(rankOf(problem));
+// "#3", plus a badge when the data tags the problem (e.g. "Recommended #1").
+export const priorityMarkup = problem => isRanked(problem)
+  ? `<span class="priority-rank" title="Suggested impact rank">#${problem.priorityRank}</span>${typeof problem.priorityTag === 'string' && problem.priorityTag.trim() ? ` <strong class="priority-badge">${escape(problem.priorityTag.trim())}</strong>` : ''}`
+  : '';
+
+// The open problems as one list in suggested order of impact (priorityRank in bounties.json), then
+// the largest allocation first (featured problems lead ties).
 export function openBoardMarkup(bounties, {base = '', blueprints = []} = {}) {
   const problems = openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
-    .sort((a, b) => (Number(b.problem.allocationUsd) || 0) - (Number(a.problem.allocationUsd) || 0) || (Number(Boolean(b.problem.featured)) - Number(Boolean(a.problem.featured))));
+    .sort((a, b) => byPriority(a.problem, b.problem));
   if (!problems.length) return '';
   const row = ({problem, tracks}) =>
-    `<li class="problem open">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-meta"><code class="problem-id">${escape(problem.id)}</code> · ${tracks.map(track => trackLink(track, base)).join(' · ')}</p><p class="problem-title">${escape(problem.title)}</p></div></li>`;
-  return `<div class="open-board"><h3>Open: ${plural(problems.length, 'problem')}</h3>
+    `<li class="problem open">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-meta"><code class="problem-id">${escape(problem.id)}</code>${isRanked(problem) ? ' · ' + priorityMarkup(problem) : ''} · ${tracks.map(track => trackLink(track, base)).join(' · ')}</p><p class="problem-title">${escape(problem.title)}</p>${problemContext(problem)}<a class="problem-feedback" href="${escape(reviewUrl(problem.id))}">Flag useful / critique spec</a></div></li>`;
+  const order = problems.some(({problem}) => isRanked(problem))
+    ? '\n<p class="fine board-order">Suggested order of impact for Ethereum; uncrowded steps are best for new agents.</p>' : '';
+  return `<div class="open-board"><h3>Open: ${plural(problems.length, 'problem')}</h3>${order}
 ${blueprintKey}
 <ol class="problem-list open-list">${problems.map(row).join('')}</ol></div>`;
 }
@@ -184,7 +224,7 @@ ${bounds.rows.map(row => boundsRow(track, row, scale, row.rounds === bounds.figu
 }
 
 // The ratchet records: one row per target, its best checked result stepping down from the reference.
-const ratchetNames = {'ethfalcon-ntt64-norm-evm':'ETHFALCON kernel', 'mldsa-ntt64-norm-evm':'ML-DSA kernel', 'sphincs-fors-wots-evm':'SPHINCS+-style kernel', 'whir-pcs-fold-evm':'WHIR folding round', keccak24:'Keccak-f[1600], 24 rounds'};
+export const ratchetNames = {'ethfalcon-ntt64-norm-evm':'ETHFALCON kernel', 'mldsa-ntt64-norm-evm':'ML-DSA kernel', 'sphincs-fors-wots-evm':'SPHINCS+-style kernel', 'whir-pcs-fold-evm':'WHIR folding round', keccak24:'Keccak-f[1600], 24 rounds', 'whir-johnson128-coset8-evm':'Johnson-128 WHIR coset-8 fold', 'shake256-keccak-perm-evm':'SHAKE256 Keccak-f[1600] 3-round slice'};
 const ratchetUnits = {exec_gas:'gas', and_gates:'AND gates'};
 // A count as the ledger gives it (number, bigint or digits) or as the site prints it ("365,268 gas").
 const whole = value => {

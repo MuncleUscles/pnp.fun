@@ -1,0 +1,38 @@
+name: Researcher or maintainer feedback
+description: Flag an open problem or ratchet as useful, tighten a specification, review a result, or propose a new bottleneck.
+title: "[Researcher review] "
+body:
+  - type: markdown
+    attributes:
+      value: "For Ethereum researchers, client developers, wallet teams and L2 engineers. Feedback here is public and steers which specifications and kernels the provers work on next. For private notes or to fund a specific target, email edgars@genlayer.foundation. For a sensitive security finding, contact the affected project's security team privately."
+  - type: dropdown
+    id: intent
+    attributes:
+      label: How can we make this useful for you?
+      options:
+        - Flag an open problem or ratchet as useful to our team / EIP ("this matters to us")
+        - Suggest a tighter specification, parameter box, or upstream EthLib / leanVM pin
+        - Review or sign off on a solved theorem statement or ratchet kernel
+        - Propose a new Ethereum, wallet, or L2 bottleneck for provers
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Problem ID, ratchet ID, PR link, or new target name
+      description: For example III-C, whir-pcs-fold-evm, or https://github.com/MuncleUscles/pq-evm-blueprints/pull/141
+      placeholder: III-C
+    validations:
+      required: true
+  - type: input
+    id: affiliation
+    attributes:
+      label: Team, client, EIP, or affiliation
+      description: Optional — e.g. leanEthereum, EthLib, ZKnox, Safe, Arbitrum, ZKsync, independent.
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Feedback, definition pointer, or reference code / theorem
+      description: Point at the definition, parameter box, upstream commit or reference implementation you would hold a result to. You can also email edgars@genlayer.foundation for private notes or custom bounties.
+    validations:
+      required: true
