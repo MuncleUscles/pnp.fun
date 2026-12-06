@@ -38,6 +38,7 @@ import z3
 
 from . import evm_disasm as D
 from . import symbolic_evm as S
+from . import evm_corpora as C
 from . import keccak_ref as K
 from .common import Counterexample, RatchetError, canonical, exact_keys, require, sha256_hex, strict_json
 
@@ -45,10 +46,14 @@ CHECKER = 'evm-equivalence-v1'
 FORMAT = 'evm-equivalence-v1'
 METRIC = 'exec_gas'
 TARGETS = Path(__file__).resolve().parent / 'targets'
+# Directories searched for `<target_id>/target.json`. Production only enrolls ratchet/targets;
+# the test suite appends tests/fixtures/ratchet for its micro-targets.
+TARGET_ROOTS = [TARGETS]
 MAX_ARTIFACT = 256 * 1024
 EQ_BV_RLIMIT = 5_000_000
 EQ_INT_RLIMIT = 50_000_000
 MAX_REPLAY_CALLDATA = 1 << 20
+WITNESS_CALLDATA = 1 << 15
 TOOL_PINS = {'z3-solver': '5.5.0.0', 'foundry': 'v1.7.1 (4072e48705af9d93e3c0f6e29e93b5e9a40caed8)', 'hardfork': 'prague'}
 P_KOALA = 2130706433
 
@@ -98,16 +103,17 @@ def corpus_hash_chain(target):
     return valid, invalid
 
 
-GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain}
+GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS}
 
 
 # ----------------------------------------------------------------------------- targets
 
 
 def load_target(target_id):
-    require(isinstance(target_id, str) and target_id in {p.name for p in TARGETS.iterdir() if (p / 'target.json').is_file()},
-            'Unknown evm-equivalence-v1 target')
-    folder = TARGETS / target_id
+    folders = [root / target_id for root in TARGET_ROOTS if isinstance(target_id, str)
+               and target_id in {p.name for p in root.iterdir() if (p / 'target.json').is_file()}]
+    require(len(folders) == 1, 'Unknown evm-equivalence-v1 target')
+    folder = folders[0]
     raw = (folder / 'target.json').read_bytes()
     target = strict_json(raw, 65536)
     exact_keys(target, {'id', 'checker', 'metric', 'direction', 'abi', 'selector', 'hardfork', 'reference', 'corpus',
@@ -169,6 +175,8 @@ def mismatch(r, c):
             continue
         a = z3.BitVecVal(a, width) if isinstance(a, int) else a
         b = z3.BitVecVal(b, width) if isinstance(b, int) else b
+        if a.eq(b):
+            continue                      # the same term: equal in every model
         diffs.append(a != b)
     return z3.Or(diffs) if diffs else None
 
@@ -307,6 +315,29 @@ def _hash_instances(model, lifter, shared):
     return facts
 
 
+def _slices_unsat(conds, seeds, axioms):
+    """True only if a subset of `conds` (path conditions, no axioms) is unsat.
+
+    Any unsat subset proves the full pair formula (every path condition plus the
+    axioms and the mismatch) unsat. Tries the independence slice of each seed; the
+    whole set is only worth a separate query when the full formula also carries
+    Ackermann axioms (otherwise the quick check that follows is the same query).
+    """
+    tried = set()
+    for seed in seeds:
+        part = S.relevant(conds, seed)
+        key = tuple(sorted(f.get_id() for f in part))
+        if key in tried or (len(part) == len(conds) and not axioms) or S.wide_arith(part, 1):
+            continue
+        tried.add(key)
+        s = z3.SolverFor('QF_BV')
+        s.set('rlimit', QUICK_BV_RLIMIT)
+        s.add(*part)
+        if s.check() == z3.unsat:
+            return True
+    return False
+
+
 def corpus_precheck(ref_code, cand_code, vectors, anvil=None):
     """Fast, sound bug finding: any corpus discrepancy is a real counterexample."""
     for calldata in vectors:
@@ -333,27 +364,41 @@ def prove_equivalent(ref_code, cand_code, anvil=None):
                 continue
             paths = axioms + list(r.path) + list(c.path)
             formulas = paths + [mm]
-            # 1. cheap bit-vector attempt (most pairs are decided here)
-            s = z3.SolverFor('QF_BV')
-            s.set('rlimit', QUICK_BV_RLIMIT)
-            s.add(*formulas)
-            if s.check() == z3.unsat:
+            # 0. a conjunct subset that is unsat proves the pair unsat: try the independence
+            #    slices around each side's last branch condition (typically two contradictory
+            #    bound checks when one side reverts and the other succeeds)
+            conds = list(r.path) + list(c.path)
+            if _slices_unsat(conds, [p[-1] for p in (r.path, c.path) if p], bool(axioms)):
                 pairs['bv'] += 1
                 continue
+            # 1. cheap bit-vector attempt (most pairs are decided here); wide ADDMOD/MULMOD
+            #    arithmetic goes straight to the full decision, which lifts it first
+            if not S.wide_arith(formulas):
+                s = z3.SolverFor('QF_BV')
+                s.set('rlimit', QUICK_BV_RLIMIT)
+                s.add(*formulas)
+                if s.check() == z3.unsat:
+                    pairs['bv'] += 1
+                    continue
             pending.append((z3.is_true(mm), r, c, paths, formulas))
     # Pairs whose outcomes differ in ok-ness first: their mismatch is the path condition alone.
     pending.sort(key=lambda item: not item[0])
     tried = set()
     small = z3.ULE(shared.calldata.size32, z3.BitVecVal(4096, 32))
+    witness = z3.ULE(shared.calldata.size32, z3.BitVecVal(WITNESS_CALLDATA, 32))
     # 2. counterexample sampling over the light conjuncts of the two path conditions
-    #    (finds rare triggers fast; samples need not follow the path, every one is replayed)
+    #    (finds rare triggers fast; samples need not follow the path, every one is replayed).
+    #    Short calldata first; targets whose ABI needs more than 4096 bytes sample up to 32 KiB.
     for _, r, c, paths, formulas in pending:
         light = [f for f in paths if _size(f) <= LIGHT_CONJUNCT]
-        for seed in range(SAMPLES):
-            result, model, lifter = _sample(light + [small], seed, shared)
-            if result != z3.sat:
+        for bound in (small, witness):
+            for seed in range(SAMPLES):
+                result, model, lifter = _sample(light + [bound], seed, shared)
+                if result != z3.sat:
+                    break
+                _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 path sample')
+            if seed:
                 break
-            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 path sample')
     # 3. full decision: bit-vectors, then the exact Int lifting, with lazy KECCAK256
     #    instantiation (CEGAR): a model that does not replay contributes the true facts
     #    `bytes_i == c => k_i == keccak256(c)` for the hash inputs it chose, then re-solve.
@@ -376,10 +421,11 @@ def prove_equivalent(ref_code, cand_code, anvil=None):
             continue
         if result == z3.sat:
             _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample')
-            again = S.decide(formulas + [small], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
-            if again[0] == z3.sat:
-                _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample')
-            # A real difference may need 4097..MAX_REPLAY_CALLDATA bytes: retry within the replay bound.
+            for bound in (small, witness):
+                again = S.decide(formulas + [bound], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
+                if again[0] == z3.sat:
+                    _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample')
+            # A real difference may need up to MAX_REPLAY_CALLDATA bytes: retry within the replay bound.
             replayable = z3.ULE(shared.calldata.size32, z3.BitVecVal(MAX_REPLAY_CALLDATA, 32))
             again = S.decide(formulas + [replayable], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
             if again[0] == z3.sat:
@@ -409,6 +455,13 @@ def _decide_path(formulas, small):
     result, model, lifter = S.decide(formulas + [small], EQ_BV_RLIMIT, EQ_INT_RLIMIT)
     if result == z3.sat:
         return result, model, lifter
+    # Then short-but-larger and replayable lengths (targets with > 4096 bytes of calldata;
+    # revm rejects very large requests), then unbounded.
+    for bound in (WITNESS_CALLDATA, MAX_REPLAY_CALLDATA):
+        limit = z3.ULE(small.arg(0), z3.BitVecVal(bound, 32))
+        result, model, lifter = S.decide(formulas + [limit], EQ_BV_RLIMIT, EQ_INT_RLIMIT)
+        if result == z3.sat:
+            return result, model, lifter
     return S.decide(formulas, EQ_BV_RLIMIT, EQ_INT_RLIMIT)
 
 
@@ -430,7 +483,11 @@ def worst_case_gas(code, outcomes, axioms, shared, label, anvil=None):
     small = z3.ULE(shared.calldata.size32, z3.BitVecVal(4096, 32))
     unreachable = 0
     for o in ok:
-        formulas = axioms + list(o.path)
+        # A path condition that mentions no KECCAK256 digest variable is satisfiable with the
+        # Ackermann axioms iff without them (set every digest to the real hash of its
+        # inputs), and any witness is replayed concretely below either way.
+        hashed = any(name.startswith('keccak_') for f in o.path for name in S._vars(f))
+        formulas = (axioms if hashed else []) + list(o.path)
         for _ in range(REFINE_ROUNDS + 1):
             result, model, lifter = _decide_path(formulas, small)
             if result == z3.unsat:

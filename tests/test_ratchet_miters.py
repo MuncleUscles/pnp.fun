@@ -28,8 +28,19 @@ from ratchet.evm_asm import assemble  # noqa: E402
 HAS_ANVIL = G.available(G.binary_path())
 needs_anvil = pytest.mark.skipif(not HAS_ANVIL, reason='anvil (Foundry) not installed')
 TARGETS = ROOT / 'ratchet' / 'targets'
+FIXTURES = ROOT / 'tests' / 'fixtures' / 'ratchet'      # micro-targets (not enrolled) and test-only candidates
+LAUNCH = FIXTURES / 'launch'
+SYNTHETIC = FIXTURES / 'synthetic'
+LAUNCH_TARGETS = ['ethfalcon-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm']
 KECCAK_PIN = json.loads((TARGETS / 'keccak24' / 'keccak24.json').read_text())
 WORKERS = min(4, os.cpu_count() or 1)
+SLOW = os.environ.get('RATCHET_SLOW_TESTS') == '1'
+
+
+@pytest.fixture(autouse=True)
+def fixture_targets(monkeypatch):
+    """The micro-targets live under tests/fixtures/ratchet; production only enrolls ratchet/targets."""
+    monkeypatch.setattr(E, 'TARGET_ROOTS', [TARGETS, FIXTURES])
 
 
 # ============================================================================ Keccak reference
@@ -493,7 +504,9 @@ def test_bv_to_int_lifting_is_exact_on_random_terms_and_assignments():
 
 
 def artifact(target, name='candidate.hex'):
-    return {'format': 'evm-equivalence-v1', 'target': target, 'bytecode': '0x' + (TARGETS / target / name).read_text().strip()}
+    folder = TARGETS / target if target in LAUNCH_TARGETS and name == 'reference.hex' else (
+        LAUNCH / target if target in LAUNCH_TARGETS else FIXTURES / target)
+    return {'format': 'evm-equivalence-v1', 'target': target, 'bytecode': '0x' + (folder / name).read_text().strip()}
 
 
 REF_HASHES = {'koalabear-ext5-mul-evm': 'fed503851e3d359e716903e16508ebb55cd48dc3f93bca1b390e61bf95cf0356',
@@ -542,7 +555,7 @@ def test_koalabear_attacks_are_rejected(name):
 
 def test_koalabear_unreduced_limb_attack_is_caught_by_z3_without_any_corpus():
     loaded = E.load_target('koalabear-ext5-mul-evm')
-    code = bytes.fromhex((TARGETS / 'koalabear-ext5-mul-evm' / 'attacks' / 'no-canonical-check.hex').read_text().strip())
+    code = bytes.fromhex((FIXTURES / 'koalabear-ext5-mul-evm' / 'attacks' / 'no-canonical-check.hex').read_text().strip())
     with pytest.raises(Counterexample) as caught:
         E.prove_equivalent(loaded['reference'], code)
     cd = caught.value.details['calldata']
@@ -553,7 +566,7 @@ def test_koalabear_unreduced_limb_attack_is_caught_by_z3_without_any_corpus():
 @pytest.mark.parametrize('target', ['koalabear-ext5-mul-evm', 'pq-tweakable-hash-chain-evm'])
 def test_trigger_backdoors_evade_the_corpus_but_not_z3(target):
     loaded = E.load_target(target)
-    code = bytes.fromhex((TARGETS / target / 'attacks' / 'trigger-backdoor.hex').read_text().strip())
+    code = bytes.fromhex((FIXTURES / target / 'attacks' / 'trigger-backdoor.hex').read_text().strip())
     E.corpus_precheck(loaded['reference'], code, loaded['valid'] + loaded['behavior'])     # corpus misses it
     with pytest.raises(Counterexample) as caught:
         E.prove_equivalent(loaded['reference'], code)
@@ -567,7 +580,7 @@ def test_trigger_backdoors_evade_the_corpus_but_not_z3(target):
 @pytest.mark.parametrize('name', ['wrong-truncation', 'no-adrs-check'])
 def test_hash_chain_attacks_are_caught_symbolically(name):
     loaded = E.load_target('pq-tweakable-hash-chain-evm')
-    code = bytes.fromhex((TARGETS / 'pq-tweakable-hash-chain-evm' / 'attacks' / (name + '.hex')).read_text().strip())
+    code = bytes.fromhex((FIXTURES / 'pq-tweakable-hash-chain-evm' / 'attacks' / (name + '.hex')).read_text().strip())
     with pytest.raises(Counterexample):
         E.prove_equivalent(loaded['reference'], code)
 
@@ -584,7 +597,238 @@ def test_target_files_are_pinned_and_reproducible():
         pytest.skip('solc not installed')
     if '0.8.37+commit.f401782d' not in version:
         pytest.skip('solc 0.8.37 required for byte-exact rebuild')
-    assert subprocess.run([sys.executable, str(TARGETS / 'build_targets.py'), '--check'], capture_output=True).returncode == 0
+    for script in (TARGETS / 'build_targets.py', FIXTURES / 'build_fixtures.py'):
+        assert subprocess.run([sys.executable, str(script), '--check'], capture_output=True).returncode == 0, script
+
+
+# ============================================================================ launch targets
+
+from ratchet import evm_corpora as C  # noqa: E402
+
+LAUNCH_REF_HASHES = {'ethfalcon-ntt64-norm-evm': '6bc99c3c170f37e05f6669945814f8c67115bf7d039a2be6e304765cc5e7db0b',
+                     'sphincs-fors-wots-evm': '399175f74fab92bb97e76883ba1108a1928dc94a85ecdd57a1063f09ebfc58f6',
+                     'whir-pcs-fold-evm': 'fbd19fd02097cb690a78095a7327bd212d01ee2c8994dd92a87a35903ff0dde2'}
+# (baseline = reference worst case, mild test candidate). The mild candidates are 1-5 % source tweaks of
+# Reference.sol; deep (lazy-reduction / SWAR / scratch-space) solutions are deliberately not shipped.
+LAUNCH_METRICS = {'ethfalcon-ntt64-norm-evm': (365268, 359764), 'sphincs-fors-wots-evm': (138223, 132073),
+                  'whir-pcs-fold-evm': (127842, 121633)}
+LAUNCH_ATTACKS = {'ethfalcon-ntt64-norm-evm': ['off-by-one-canonical', 'trigger-backdoor', 'wrong-twiddle'],
+                  'sphincs-fors-wots-evm': ['no-leaf-index-check', 'trigger-backdoor', 'wots-digit-off-by-one'],
+                  'whir-pcs-fold-evm': ['no-canonical-check-limb4', 'trigger-backdoor', 'wrong-reduction-sign']}
+
+
+def test_enrolled_targets_ship_only_public_reference_files():
+    """No pre-golfed candidate (or adversarial variant of one) may ship in ratchet/targets."""
+    enrolled = sorted(p.name for p in TARGETS.iterdir() if p.is_dir() and p.name != '__pycache__')
+    assert enrolled == sorted(LAUNCH_TARGETS + ['keccak24'])
+    for target in LAUNCH_TARGETS:
+        assert sorted(p.name for p in (TARGETS / target).iterdir()) == ['Reference.sol', 'reference.hex', 'target.json']
+    shipped = [p.relative_to(TARGETS).as_posix() for p in TARGETS.rglob('*') if p.is_file() and '__pycache__' not in p.parts]
+    assert not [f for f in shipped if f.endswith(('.yul', '.huff')) or 'candidate' in f.lower() or 'attack' in f]
+    with pytest.MonkeyPatch.context() as mp:                  # production view: fixtures are not targets
+        mp.setattr(E, 'TARGET_ROOTS', [TARGETS])
+        with pytest.raises(RatchetError, match='Unknown evm-equivalence-v1 target'):
+            E.load_target('koalabear-ext5-mul-evm')
+
+
+def test_launch_target_pins_fit_the_contract_and_corpus():
+    for target in LAUNCH_TARGETS:
+        loaded = E.load_target(target)
+        cfg = E.ratchet_config(target)
+        assert cfg['reference_hash'] == LAUNCH_REF_HASHES[target]
+        assert cfg['baseline_value'] == LAUNCH_METRICS[target][0]
+        assert 0.009 <= cfg['min_step_delta'] / cfg['baseline_value'] <= 0.02           # ~1 % rungs
+        assert 1 <= cfg['hard_bound'] <= cfg['baseline_value'] - cfg['min_step_delta']
+        assert loaded['target']['selector'] == K.keccak256(loaded['target']['abi'].encode())[:4].hex()
+        for cd in loaded['valid']:                               # every metric vector is a successful call
+            assert S.run_concrete(loaded['reference'], cd)[0]
+
+
+def falcon_words(cd):
+    w = [int.from_bytes(cd[4 + 32 * i: 36 + 32 * i], 'big') for i in range(4 * C.FALCON_N)]
+    return [w[k * C.FALCON_N:(k + 1) * C.FALCON_N] for k in range(4)]
+
+
+def test_falcon_reference_matches_independent_model():
+    loaded = E.load_target('ethfalcon-ntt64-norm-evm')
+    results = []
+    for cd in loaded['valid'] + loaded['behavior'][:4]:
+        ok, ret, _, _ = S.run_concrete(loaded['reference'], cd)
+        expect = C.falcon_verify(*falcon_words(cd))
+        assert (ok, ok and ret == (bytes(31) + bytes([1 if expect else 0]))) == (expect is not None, expect is not None)
+        results.append(expect)
+    assert results == [True, True, False, False, None, None, None, None]    # accepts, ring fail, norm fail, reverts
+    zetas = C.falcon_zetas()
+    assert pow(zetas[1], 2, C.FALCON_Q) == C.FALCON_Q - 1 and zetas[0] == 1      # zetas[1] = psi^(N/2), psi^N = -1
+    s1 = s2 = [0] * C.FALCON_N
+    assert C.falcon_verify(s1, s2, [0] * C.FALCON_N, [0] * C.FALCON_N) is True
+
+
+def test_sphincs_reference_matches_independent_model():
+    loaded = E.load_target('sphincs-fors-wots-evm')
+    for cd in loaded['valid']:
+        w = [int.from_bytes(cd[4 + 32 * i: 36 + 32 * i], 'big') for i in range(4 + 70 + 16 + 8)]
+        root = C.spx_root(w[0].to_bytes(32, 'big'), w[2], w[3], w[4:74], w[74:90], w[90:98])
+        ok, ret, _, _ = S.run_concrete(loaded['reference'], cd)
+        assert ok and ret == bytes(31) + bytes([root == w[1]])
+    assert [S.run_concrete(loaded['reference'], cd)[1][-1] for cd in loaded['valid']] == [1, 1, 0]
+
+
+def test_whir_reference_matches_independent_model():
+    loaded = E.load_target('whir-pcs-fold-evm')
+    for cd in loaded['valid']:
+        limbs = [int.from_bytes(cd[68 + 32 * i: 100 + 32 * i], 'big') for i in range(40)]
+        state, folded = C.whir_fold(cd[4:36], cd[36:68], [limbs[5 * m: 5 * m + 5] for m in range(8)])
+        ok, ret, _, _ = S.run_concrete(loaded['reference'], cd)
+        assert ok and ret == state + b''.join(x.to_bytes(32, 'big') for x in folded)
+    x = [0, 1, 0, 0, 0]                                          # X * X^4 = X^5 = 1 - X^2
+    assert C.ext5_mul(x, [0, 0, 0, 0, 1]) == [1, 0, C.KOALA_P - 1, 0, 0]
+
+
+@needs_anvil
+@pytest.mark.parametrize('target', LAUNCH_TARGETS)
+def test_launch_reference_scores_its_baseline_and_mild_candidate_beats_it(target):
+    baseline, mild = LAUNCH_METRICS[target]
+    cfg = E.ratchet_config(target)
+    with G.Anvil(G.binary_path()) as anvil:
+        start = time.monotonic()
+        result = E.verify_artifact(artifact(target, 'mild.hex'), anvil)
+        elapsed = time.monotonic() - start
+        assert E.verify_artifact(artifact(target, 'reference.hex'), anvil)['metric_value'] == baseline
+    assert (result['baseline_value'], result['metric_value']) == (baseline, mild)
+    assert mild <= baseline - cfg['min_step_delta']              # a genuine, rung-sized improvement
+    assert result['reference_hash'] == LAUNCH_REF_HASHES[target]
+    worst = result['report']['candidate_worst_case']
+    assert worst['gas'] == worst['revm_gas'] == mild
+    assert elapsed < 120                                         # ~3-11 s locally; generous for CI
+
+
+@needs_anvil
+@pytest.mark.parametrize('target,name', [(t, n) for t, names in LAUNCH_ATTACKS.items() for n in names])
+def test_launch_target_attacks_are_rejected_with_replayed_counterexamples(target, name):
+    with G.Anvil(G.binary_path()) as anvil:
+        with pytest.raises(Counterexample, match='NOT equivalent'):
+            E.verify_artifact(artifact(target, 'attacks/%s.hex' % name), anvil)
+
+
+@pytest.mark.skipif(not SLOW, reason='~2-3 min: set RATCHET_SLOW_TESTS=1')
+def test_falcon_norm_bound_off_by_one_never_passes():
+    """Differs only when ||s||^2 == BOUND + 1 AND the ring equation holds: no fast model, so it fails closed."""
+    loaded = E.load_target('ethfalcon-ntt64-norm-evm')
+    code = bytes.fromhex((LAUNCH / 'ethfalcon-ntt64-norm-evm' / 'attacks' / 'norm-bound-off-by-one.hex').read_text().strip())
+    with pytest.raises(RatchetError):
+        E.prove_equivalent(loaded['reference'], code)
+
+
+@pytest.mark.parametrize('target', ['sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'ethfalcon-ntt64-norm-evm'])
+def test_launch_trigger_backdoors_evade_the_corpus_but_not_z3(target):
+    loaded = E.load_target(target)
+    code = bytes.fromhex((LAUNCH / target / 'attacks' / 'trigger-backdoor.hex').read_text().strip())
+    E.corpus_precheck(loaded['reference'], code, loaded['valid'] + loaded['behavior'])     # corpus misses it
+    with pytest.raises(Counterexample) as caught:
+        E.prove_equivalent(loaded['reference'], code)
+    cd = caught.value.details['calldata']
+    word = lambda i: int.from_bytes(cd[4 + 32 * i: 36 + 32 * i], 'big')
+    if target == 'sphincs-fors-wots-evm':
+        assert word(2) == int('deadbeef' * 8, 16)
+    elif target == 'whir-pcs-fold-evm':
+        assert word(2 + 5 * 3 + 2) == 0x7eadbeef
+    else:
+        assert word(0) == 4242 and word(3 * C.FALCON_N + 1) == 777 and len(cd) > 4096   # needs > 4096-byte sampling
+
+
+# ============================================================================ modular normalization
+
+
+def test_synthetic_lazy_ntt_is_proven_through_modular_normalization():
+    ref = bytes.fromhex((SYNTHETIC / 'ntt8-reference.hex').read_text().strip())
+    lazy = bytes.fromhex((SYNTHETIC / 'ntt8-lazy.hex').read_text().strip())
+    proof = E.prove_equivalent(ref, lazy)
+    assert proof['pairs']['int'] >= 1 and proof['candidate_worst_gas'] < proof['reference_worst_gas']
+
+
+def test_synthetic_lazy_ntt_whose_subtraction_wraps_is_never_proven():
+    ref = bytes.fromhex((SYNTHETIC / 'ntt8-reference.hex').read_text().strip())
+    bad = bytes.fromhex((SYNTHETIC / 'ntt8-lazy-wrapping.hex').read_text().strip())
+    with pytest.raises(RatchetError):
+        E.prove_equivalent(ref, bad)
+
+
+def random_mod_term(rng, leaves, depth, q):
+    if depth == 0 or rng.random() < 0.25:
+        return rng.choice(leaves)
+    a, b = random_mod_term(rng, leaves, depth - 1, q), random_mod_term(rng, leaves, depth - 1, q)
+    k = rng.choice([q, q, 7, 1 << 16])
+    return [lambda: a + b, lambda: a - b, lambda: a * b, lambda: a % k, lambda: (a + b) % k, lambda: -a,
+            lambda: a * rng.randrange(-40, 40), lambda: a / 3, lambda: z3.If(a < b, a, b % q)][rng.randrange(9)]()
+
+
+def test_mod_normalization_preserves_every_value():
+    """normalize_mod must be an identity on integer values (not just equisatisfiable)."""
+    rng = random.Random(11)
+    xs = [z3.Int('x%d' % i) for i in range(4)]
+    q = 12289
+    for _ in range(400):
+        e = random_mod_term(rng, xs + [z3.IntVal(rng.randrange(-50, 50))], 5, q) % q
+        f = random_mod_term(rng, xs, 3, q)
+        n_e, n_f = bv2int.normalize_mod([e, f])
+        for _ in range(4):
+            sub = [(x, z3.IntVal(rng.randrange(-10 ** 6, 10 ** 6))) for x in xs]
+            for orig, norm in ((e, n_e), (f, n_f)):
+                assert z3.simplify(z3.substitute(orig, *sub)).eq(z3.simplify(z3.substitute(norm, *sub))), str(orig)
+
+
+def test_mod_normalization_makes_ring_equal_residues_syntactically_equal():
+    x, y, z = z3.Ints('x y z')
+    q = 12289
+    lazy = (x * 1479 + (y + q - (z * 8246) % q)) % q
+    eager = ((x * 1479) % q + (y + (q - (z * 8246) % q)) % q) % q
+    a, b = bv2int.normalize_mod([lazy, eager])
+    assert a.eq(b)
+    c, d = bv2int.normalize_mod([(x + y) % q, (x + y + 1) % q])
+    assert not c.eq(d)
+    e, f = bv2int.normalize_mod([(x % 7 + y) % q, (x + y) % q])          # a different modulus is never stripped
+    assert not e.eq(f)
+
+
+def test_mod_normalization_is_bounded_on_squaring_chains():
+    """x^(2^k) chains (e.g. a Fermat inverse) must abort expansion quickly, keeping the exact term."""
+    x = z3.Int('x')
+    q = 2130706433
+    t = x
+    for _ in range(30):
+        t = (t * t) % q
+    start = time.monotonic()
+    (n,) = bv2int.normalize_mod([t])
+    assert time.monotonic() - start < 5
+    v = random.Random(5).randrange(q)
+    assert z3.simplify(z3.substitute(n, (x, z3.IntVal(v)))).as_long() == pow(v, 2 ** 30, q)
+
+
+def test_word_shapes_share_one_lifted_name_and_its_facts():
+    """Concat(0, bytes), nested Concat and byte-aligned Extract of one word lift to the same integer."""
+    bs = [z3.BitVec('cd_%d' % i, 8) for i in range(32)]
+    flat = z3.Concat(*bs)
+    nested = z3.Concat(z3.Concat(*bs[:31]), bs[31])
+    wide = z3.Concat(z3.BitVecVal(0, 256), *bs)
+    sliced = z3.Extract(255, 0, z3.Concat(z3.BitVecVal(0, 8), *bs))
+    lifted, lifter = bv2int.lift([z3.ULT(flat, 12289), wide == z3.ZeroExt(256, nested), sliced == flat])
+    names = {lifter.T(t).get_id() for t in (flat, nested, wide, sliced)}
+    assert len(names) == 1
+    assert lifter.B(wide) == (0, 12288)                       # the fact on one shape bounds every shape
+    s = z3.Solver()
+    s.add(*lifted)
+    assert s.check() == z3.sat
+
+
+def test_independence_slice_is_only_ever_conservative():
+    a, b = z3.BitVecs('ca cb', 256)
+    unrelated_unsat = [z3.ULT(a, 3), z3.UGT(a, 5)]
+    assert S.relevant(unrelated_unsat + [z3.ULT(b, 9)], z3.UGT(b, 2)) == [z3.ULT(b, 9)]
+    assert S.feasible(unrelated_unsat, z3.UGT(b, 2))          # over-approximates (explores more), never prunes
+    assert not S.implied(unrelated_unsat, z3.UGT(b, 2))       # under-claims, never a false implication
+    assert S.implied([z3.ULT(b, 9), z3.ULT(a, 3)], z3.ULT(b, 10))
+    assert not S.feasible([z3.ULT(b, 9), z3.ULT(a, 3)], z3.UGT(b, 9))
 
 
 # ============================================================================ CLI
@@ -604,20 +848,21 @@ def run_cli(*args):
 
 @needs_anvil
 def test_cli_local_dev_is_never_production_verified(tmp_path):
-    target = 'pq-tweakable-hash-chain-evm'
+    # The CLI subprocess sees only enrolled targets, so it runs a launch target's mild test candidate.
+    target = 'whir-pcs-fold-evm'
     art = tmp_path / 'artifact.json'
-    art.write_text(json.dumps(artifact(target)))
+    art.write_text(json.dumps(artifact(target, 'mild.hex')))
     code, result = run_cli('--checker', 'evm-equivalence-v1', '--artifact', str(art), '--ratchet-config',
                            write_config(tmp_path, E.ratchet_config(target)), '--local-dev')
     assert code == 0 and result['production_verified'] is False and result['verification'] != 'verified'
-    assert result['ratchet'] == {'id': target, 'checker': 'evm-equivalence-v1', 'metric': 'exec_gas', 'metric_value': 804,
-                                 'reference_hash': REF_HASHES[target]}
+    assert result['ratchet'] == {'id': target, 'checker': 'evm-equivalence-v1', 'metric': 'exec_gas',
+                                 'metric_value': LAUNCH_METRICS[target][1], 'reference_hash': LAUNCH_REF_HASHES[target]}
 
 
 def test_cli_rejects_unpinned_image_and_mismatched_config(tmp_path):
-    target = 'pq-tweakable-hash-chain-evm'
+    target = 'whir-pcs-fold-evm'
     art = tmp_path / 'artifact.json'
-    art.write_text(json.dumps(artifact(target)))
+    art.write_text(json.dumps(artifact(target, 'mild.hex')))
     cfg = E.ratchet_config(target)
     code, result = run_cli('--checker', 'evm-equivalence-v1', '--artifact', str(art), '--ratchet-config', write_config(tmp_path, cfg))
     assert code == 1 and 'TRUSTED_RATCHET_IMAGE' in result['error'] and result['production_verified'] is False

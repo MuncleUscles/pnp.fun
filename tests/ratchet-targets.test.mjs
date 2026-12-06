@@ -23,20 +23,39 @@ function contractAccepts(cfg) {
     : cfg.hard_bound >= cfg.baseline_value && cfg.hard_bound >= cfg.baseline_value + cfg.min_step_delta;
 }
 
-test('enrolled EVM targets pin their reference bytecode and fit the contract ratchet rules', () => {
+function checkPinnedTarget(folder, id) {
+  const target = JSON.parse(fs.readFileSync(path.join(folder, 'target.json'), 'utf8'));
+  assert.equal(target.id, id);
+  assert.equal(target.checker, 'evm-equivalence-v1');
+  assert.equal(target.metric, 'exec_gas');
+  const code = Buffer.from(fs.readFileSync(path.join(folder, target.reference.file), 'utf8').trim(), 'hex');
+  assert.equal(crypto.createHash('sha256').update(code).digest('hex'), target.reference.sha256);
+  assert.ok(code.length >= 1 && code.length <= 24576);
+  assert.ok(contractAccepts({id, metric: target.metric, direction: target.direction, baseline_value: target.baseline_value,
+    min_step_delta: target.min_step_delta, hard_bound: target.hard_bound, checker: target.checker, reference_hash: 'a'.repeat(64)}));
+  assert.ok(fs.existsSync(path.join(folder, 'Reference.sol')), 'Reference.sol');
+}
+const attackCount = folder => fs.readdirSync(path.join(folder, 'attacks')).filter(name => name.endsWith('.hex')).length;
+
+// The pq-ratchets launch targets are exactly the enrolled EVM folders under ratchet/targets.
+test('enrolled EVM launch targets pin their reference bytecode, fit the contract ratchet rules and have adversarial fixtures', () => {
+  const launch = ['ethfalcon-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm'];
+  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), launch);
+  for (const id of launch) {
+    checkPinnedTarget(path.join(targets, id), id);
+    const fixtures = path.join(root, 'tests/fixtures/ratchet/launch', id);
+    assert.ok(fs.existsSync(path.join(fixtures, 'mild.hex')), `${id} needs an improving candidate fixture`);
+    assert.ok(attackCount(fixtures) >= 3, `${id} needs adversarial fixtures`);
+  }
+});
+
+test('demoted micro-targets stay pinned as checker test fixtures, not enrolled targets', () => {
   for (const id of ['koalabear-ext5-mul-evm', 'pq-tweakable-hash-chain-evm']) {
-    const target = JSON.parse(fs.readFileSync(path.join(targets, id, 'target.json'), 'utf8'));
-    assert.equal(target.id, id);
-    assert.equal(target.checker, 'evm-equivalence-v1');
-    assert.equal(target.metric, 'exec_gas');
-    const code = Buffer.from(fs.readFileSync(path.join(targets, id, target.reference.file), 'utf8').trim(), 'hex');
-    assert.equal(crypto.createHash('sha256').update(code).digest('hex'), target.reference.sha256);
-    assert.ok(code.length >= 1 && code.length <= 24576);
-    assert.ok(contractAccepts({id, metric: target.metric, direction: target.direction, baseline_value: target.baseline_value,
-      min_step_delta: target.min_step_delta, hard_bound: target.hard_bound, checker: target.checker, reference_hash: 'a'.repeat(64)}));
-    for (const file of ['Reference.sol', 'Candidate.yul', 'candidate.hex']) assert.ok(fs.existsSync(path.join(targets, id, file)), file);
-    const attacks = fs.readdirSync(path.join(targets, id, 'attacks')).filter(name => name.endsWith('.hex'));
-    assert.ok(attacks.length >= 3, `${id} needs adversarial fixtures`);
+    const folder = path.join(root, 'tests/fixtures/ratchet', id);
+    checkPinnedTarget(folder, id);
+    assert.ok(!fs.existsSync(path.join(targets, id)), `${id} is no longer enrolled`);
+    for (const file of ['Candidate.yul', 'candidate.hex']) assert.ok(fs.existsSync(path.join(folder, file)), file);
+    assert.ok(attackCount(folder) >= 3, `${id} needs adversarial fixtures`);
   }
 });
 

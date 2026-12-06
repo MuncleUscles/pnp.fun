@@ -1,0 +1,24 @@
+{
+  "id": "whir-pcs-fold-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "fold(bytes32,bytes32,uint256[5][8])",
+  "selector": "c9bd4263",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "12f86043b00d43ada3b2cf0280ec81c1f12f71446b2cba88bfbbae3a44fa7b36",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "whir-koalabear5-fold-v1",
+    "valid": 4,
+    "behavior": 9
+  },
+  "baseline_value": 127842,
+  "min_step_delta": 1280,
+  "hard_bound": 3000,
+  "description": "One WHIR-style folding round over KoalaBear^5 = F_p[X]/(X^5 + X^2 - 1), p = 2^31 - 2^24 + 1 (the LeanPcs8288Verifier extension): 8 canonical evaluations (any limb >= p reverts), Fiat-Shamir challenges squeezed with keccak256 (five 48-bit chunks reduced mod p per round), 8 -> 4 -> 2 -> 1 multilinear fold (7 extension multiplications), transcript absorb; returns (state, folded)."
+}

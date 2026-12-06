@@ -336,19 +336,34 @@ class Halt(Exception):
         self.reason = reason
 
 
-def decide(formulas, bv_rlimit=None, int_rlimit=None):
-    """sat / unsat / unknown for a conjunction, via bit-vectors then the exact Int lifting.
+WIDE_ARITH = (z3.Z3_OP_BUREM, z3.Z3_OP_BUREM_I, z3.Z3_OP_BUDIV, z3.Z3_OP_BUDIV_I)
+WIDE_LIFT_FIRST = 64
 
-    Both encodings are exact, so either `unsat` is a proof. Returns (result, model, lifter).
+
+def wide_arith(formulas, threshold=WIDE_LIFT_FIRST):
+    """True iff the formulas contain >= `threshold` distinct > 256-bit DIV/REM terms.
+
+    Those are the ADDMOD/MULMOD encoding: bit-blasting many of them is hopeless while
+    the exact Int lifting decides them directly (a few are still faster bit-blasted).
+    This only chooses which of two exact encodings is tried first.
     """
+    seen, stack, count = set(), list(formulas), 0
+    while stack:
+        x = stack.pop()
+        key = x.get_id()
+        if key in seen:
+            continue
+        seen.add(key)
+        if z3.is_app(x) and x.decl().kind() in WIDE_ARITH and x.size() > 256:
+            count += 1
+            if count >= threshold:
+                return True
+        stack.extend(x.children())
+    return False
+
+
+def _lifted(formulas, int_rlimit):
     from .bv2int import lift
-    s = z3.SolverFor('QF_BV')
-    s.set('rlimit', bv_rlimit or BRANCH_RLIMIT)
-    s.set('timeout', WALL_BACKSTOP_MS)
-    s.add(*formulas)
-    result = s.check()
-    if result != z3.unknown:
-        return result, (s.model() if result == z3.sat else None), None
     lifted, lifter = lift(formulas)
     s = z3.Solver()
     s.set('rlimit', int_rlimit or LIFTED_RLIMIT)
@@ -356,6 +371,26 @@ def decide(formulas, bv_rlimit=None, int_rlimit=None):
     s.add(*lifted)
     result = s.check()
     return result, (s.model() if result == z3.sat else None), lifter
+
+
+def decide(formulas, bv_rlimit=None, int_rlimit=None):
+    """sat / unsat / unknown for a conjunction, via bit-vectors and the exact Int lifting.
+
+    Both encodings are exact, so either `unsat` is a proof. Formulas with wide
+    ADDMOD/MULMOD arithmetic try the lifting first. Returns (result, model, lifter).
+    """
+    if wide_arith(formulas):
+        result, model, lifter = _lifted(formulas, int_rlimit)
+        if result != z3.unknown:
+            return result, model, lifter
+    s = z3.SolverFor('QF_BV')
+    s.set('rlimit', bv_rlimit or BRANCH_RLIMIT)
+    s.set('timeout', WALL_BACKSTOP_MS)
+    s.add(*formulas)
+    result = s.check()
+    if result != z3.unknown or wide_arith(formulas):
+        return result, (s.model() if result == z3.sat else None), None
+    return _lifted(formulas, int_rlimit)
 
 
 def concretize(value, path, what):
@@ -375,12 +410,58 @@ def concretize(value, path, what):
     return v
 
 
+_VARS = {}
+
+
+def _vars(e):
+    """Names of the uninterpreted constants of `e` (cached by AST id)."""
+    key = e.get_id()
+    hit = _VARS.get(key)
+    if hit is not None and hit[0].eq(e):
+        return hit[1]
+    out, stack, seen = set(), [e], set()
+    while stack:
+        x = stack.pop()
+        if x.get_id() in seen:
+            continue
+        seen.add(x.get_id())
+        if z3.is_const(x) and x.decl().kind() == z3.Z3_OP_UNINTERPRETED:
+            out.add(x.decl().name())
+        else:
+            stack.extend(x.children())
+    out = frozenset(out)
+    _VARS[key] = (e, out)      # keep the AST alive so its id cannot be reused
+    return out
+
+
+def relevant(path, cond):
+    """The path conjuncts transitively sharing a variable with `cond` (independence slice).
+
+    Dropping conjuncts only weakens the query: an `unsat` slice proves the full
+    conjunction unsat, and a `sat` slice is treated as "maybe", so `feasible`
+    can only over-approximate (explore more) and `implied` can only under-claim.
+    Both directions are sound for path exploration.
+    """
+    items = [(f, _vars(f)) for f in path]
+    want = set(_vars(cond))
+    keep = [False] * len(items)
+    changed = True
+    while changed:
+        changed = False
+        for i, (f, vs) in enumerate(items):
+            if not keep[i] and (not vs or vs & want):
+                keep[i] = True
+                want |= vs
+                changed = True
+    return [f for (f, _), k in zip(items, keep) if k]
+
+
 def implied(path, cond):
-    return decide(list(path) + [z3.Not(cond)])[0] == z3.unsat
+    return decide(relevant(path, cond) + [z3.Not(cond)])[0] == z3.unsat
 
 
 def feasible(path, cond):
-    return decide(list(path) + [cond])[0] != z3.unsat     # unknown => explore (sound over-approximation)
+    return decide(relevant(path, cond) + [cond])[0] != z3.unsat     # unknown => explore (sound over-approximation)
 
 
 class Machine:
@@ -659,6 +740,7 @@ class Machine:
 
 
 def execute(code, shared, label):
+    _VARS.clear()          # a per-run performance cache only; keep a long-lived process bounded
     return Machine(code, shared, label).run()
 
 
