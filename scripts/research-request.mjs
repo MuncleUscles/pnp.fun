@@ -43,6 +43,7 @@ export async function sendResearchRequest(args,{problem,signerRoots}){
  const candidate=await readOpenClaimComment({comment:original,commentId,problem});
  const {claim,id}=candidate,pr=await github.pr(claim.pr);
  requireClaimAuthor(candidate,original,pr,d);
+ if(pr.draft===true)throw Error(`PR #${claim.pr} is marked as Draft; mark it ready for review (gh pr ready ${claim.pr}) before submitting to GenLayer Studio`);
  if(pr.state!=='open'||pr.merged!==false||pr.base.ref!==d.branch||pr.head.sha!==claim.head)throw Error('The signed PR is no longer current');
  const canonicalHead=await github.branchHead(d.branch);
  if(pr.base.sha!==claim.base||canonicalHead!==claim.base)throw Error(staleBaseMessage({claim,branch:d.branch,canonicalHead,prBase:pr.base.sha}));

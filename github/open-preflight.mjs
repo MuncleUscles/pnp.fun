@@ -85,6 +85,8 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  const pr=await github.pr(prNumber);
  if(pr.state!=='open'||pr.merged||pr.base?.ref!==d.branch||pr.base?.repo?.full_name!==d.repository)
   throw Error(`PR #${prNumber} must be an open pull request targeting ${d.repository}:${d.branch}`);
+ if(pr.draft===true)
+  throw Error(`PR #${prNumber} is marked as Draft; mark it ready for review (\`gh pr ready ${prNumber}\`) before running preflight or signing a claim`);
  if(commentUser){
   const isOwner=String(commentUser.login||'').toLowerCase()===repoOwner.toLowerCase();
   if(!isOwner&&commentUser.id!==pr.user?.id)

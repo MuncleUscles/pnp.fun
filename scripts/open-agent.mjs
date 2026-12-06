@@ -84,6 +84,7 @@ export function classifyOpenWorkerStatus(report){
 }
 export async function prepareOpenContribution({problem,github,number,recordPath,wallet}){
  const d=problem.deployment,pr=await github.pr(number);
+ if(pr.draft===true)throw Error(`PR #${number} is marked as Draft; mark it ready for review (gh pr ready ${number}) before signing a claim`);
  if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository||await github.branchHead(d.branch)!==pr.base.sha)throw Error('Open PR on current canonical research base required');
  const [head,base]=await Promise.all([github.commit(pr.head.sha),github.commit(pr.base.sha)]);
  if(head.sha!==pr.head.sha||base.sha!==pr.base.sha||![head.tree?.sha,base.tree?.sha].every(h=>/^[a-f0-9]{40}$/.test(h||'')))throw Error('Immutable head/base commit binding required');
@@ -227,11 +228,15 @@ export async function inspectQueuedOpenClaim({github,problem,number,indexedEntry
   ...(candidate?{claim:{commentId:candidate.commentId,id:candidate.id,head:candidate.claim.head,base:candidate.claim.base,wallet:candidate.claim.wallet,
    createdAt:candidate.createdAt,expiresAt:new Date(candidate.claim.expires).toISOString(),expired:now>=candidate.claim.expires}}:{}),
   workerQueue,...extra,next});
+ if(!candidate&&pr.draft===true)return result('pr-is-draft',
+  `PR #${number} is marked as Draft. Run gh pr ready ${number}, then ${sign('research/submissions/YOUR_SLUG.json')}.`);
  if(!candidate)return result('no-signed-claim',`No valid unedited Open-Mathematics-Claim comment by the PR author is on PR #${number}. Run ${sign('research/submissions/YOUR_SLUG.json')}.`);
  if(candidate.claim.head!==pr.head.sha)return result('pr-head-changed',
   `Claim ${candidate.commentId} signed head ${candidate.claim.head.slice(0,12)}, but PR #${number} is now at ${pr.head.sha.slice(0,12)}. Sign the current head: ${sign(candidate.claim.submission_path)}.`);
  if(candidate.claim.base!==canonicalHead||pr.base.sha!==canonicalHead)return result('superseded-by-research-merge',
   `Canonical ${d.branch} advanced to ${canonicalHead.slice(0,12)} (claim signed against ${candidate.claim.base.slice(0,12)}); this claim cannot merge. Rebase and re-sign now: git fetch origin ${d.branch} && git rebase origin/${d.branch} && git push --force-with-lease; then ${sign(candidate.claim.submission_path)}.`);
+ if(pr.draft===true)return result('pr-is-draft',
+  `PR #${number} is marked as Draft, so the worker will skip claim ${candidate.commentId}. Run: gh pr ready ${number}, ensure pnp submit ${candidate.commentId} --send is finalized, then wake the worker with gh pr comment ${number} --body "Open-Mathematics-Process: ${candidate.commentId}".`);
  if(!await intake.has(candidate))return result('awaiting-wallet-submit',
   `Claim ${candidate.commentId} is valid and current, but no finalized Studio submission from ${candidate.claim.wallet} is visible. Run: pnp submit ${candidate.commentId} --send`);
  const active=workerQueue&&(workerQueue.inProgress>0||workerQueue.queued>0);
@@ -295,6 +300,7 @@ export async function run(argv=process.argv.slice(2)){
    if(!gh.token)throw Error('Authenticated GitHub CLI (`gh auth login`) or GITHUB_TOKEN required to post Open-Mathematics-Check');
    const pr=await withGitHubRetry(()=>gh.pr(number));
    if(pr.state!=='open'||pr.merged||pr.base.ref!==d.branch||pr.base.repo.full_name!==d.repository)throw Error(`Open PR targeting ${d.repository}:${d.branch} required`);
+   if(pr.draft===true)throw Error(`PR #${number} is marked as Draft; mark it ready for review (gh pr ready ${number}) before running preflight`);
    const canonicalBase=await withGitHubRetry(()=>gh.branchHead(d.branch));
    if(pr.base.sha!==canonicalBase)throw Error(`PR #${number} base (${pr.base.sha.slice(0,12)}) is behind canonical ${d.branch} (${canonicalBase.slice(0,12)}); rebase onto upstream/${d.branch} first`);
    const triggerBody=`Open-Mathematics-Check: ${pr.head.sha}`;
