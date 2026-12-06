@@ -106,7 +106,20 @@ def corpus_hash_chain(target):
     return valid, invalid
 
 
-GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS}
+def _wave41_generators():
+    # Each max_codesize-capped Wave 4.1 target keeps its generator and model in its own module
+    # (they import helpers from evm_corpora, never the reverse, so any import order works).
+    # Adding generators never changes a launch target's corpus bytes, hence never its reference_hash.
+    from . import corpus_keccak_perm, corpus_merkle_multiproof, corpus_poseidon2, corpus_whir_coset16
+    merged = {}
+    for module in (corpus_poseidon2, corpus_whir_coset16, corpus_merkle_multiproof, corpus_keccak_perm):
+        for name, generator in module.GENERATORS.items():
+            require(name not in merged and name not in C.GENERATORS, 'Duplicate corpus generator ' + name)
+            merged[name] = generator
+    return merged
+
+
+GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS, **_wave41_generators()}
 
 
 # ----------------------------------------------------------------------------- targets
