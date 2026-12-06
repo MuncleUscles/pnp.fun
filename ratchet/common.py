@@ -51,6 +51,9 @@ def strict_json(raw, maximum):
         raise RatchetError('JSON nesting too deep') from error
     except json.JSONDecodeError as error:
         raise RatchetError('Malformed JSON: ' + str(error)[:200]) from error
+    except ValueError as error:
+        # e.g. an integer literal beyond Python's int-string conversion limit.
+        raise RatchetError('Malformed JSON value: ' + str(error)[:200]) from error
 
 
 def canonical(value):

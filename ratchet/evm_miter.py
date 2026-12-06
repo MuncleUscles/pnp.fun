@@ -379,6 +379,11 @@ def prove_equivalent(ref_code, cand_code, anvil=None):
             again = S.decide(formulas + [small], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
             if again[0] == z3.sat:
                 _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample')
+            # A real difference may need 4097..MAX_REPLAY_CALLDATA bytes: retry within the replay bound.
+            replayable = z3.ULE(shared.calldata.size32, z3.BitVecVal(MAX_REPLAY_CALLDATA, 32))
+            again = S.decide(formulas + [replayable], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
+            if again[0] == z3.sat:
+                _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample')
             failures.append('Z3 found a model that does not replay (uninterpreted KECCAK256 collision or model artefact) '
                             'for path pair (%s / %s); failing closed' % (r.reason, c.reason))
         else:

@@ -757,3 +757,19 @@ def test_hash_guarded_expensive_path_that_never_replays_fails_closed():
     outcomes = S.execute(code, shared, 'candidate')
     with pytest.raises(RatchetError, match='refinements|does not replay'):
         E.worst_case_gas(code, outcomes, shared.axioms(), shared, 'candidate')
+
+
+def test_redteam_difference_needing_more_than_4096_calldata_bytes_is_a_replayed_counterexample():
+    """Red-team F7: a backdoor reachable only with 4097..2^20 calldata bytes is judged (not 'not judged')."""
+    ret = ' PUSH0 MSTORE 0x20 PUSH0 RETURN'
+    ref = assemble('PUSH0 CALLDATALOAD 0x01 ADD' + ret)
+    cand = assemble('PUSH2 5000 CALLDATASIZE LT @ok JUMPI PUSH0 PUSH0 RETURN ok: JUMPDEST PUSH0 CALLDATALOAD 0x01 ADD' + ret)
+    with pytest.raises(Counterexample) as caught:
+        E.prove_equivalent(ref, cand)
+    assert 5000 < len(caught.value.details['calldata']) <= E.MAX_REPLAY_CALLDATA
+
+
+def test_redteam_oversized_json_integer_is_a_ratchet_error():
+    """Red-team (keccak, cosmetic): integers beyond the int-string limit fail as RatchetError, not ValueError."""
+    with pytest.raises(RatchetError, match='Malformed JSON value'):
+        strict_json(b'{"rounds": ' + b'9' * 5000 + b'}', 1 << 20)

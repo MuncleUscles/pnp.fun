@@ -144,6 +144,13 @@ def ten_band_split(amount: int, bands: list) -> list:
 # later consensus steps receive the exact registered bytes as a calldata witness
 # and check sha256(witness) == the stored digest before any nondeterminism.
 EXCERPT_CHARS = 600
+# Open (unsettled, unexpired) author claims per external author. Replaces v5's global
+# 512-claim pilot cap, which any wallet could fill with junk nonces forever.
+AUTHOR_CLAIM_LIVE_PER_SUBJECT = 32
+# A challenge round (record or impact) that never obtains a valid review is closed as
+# not upheld after this long, so an injected or unreviewable challenge cannot strand an
+# accepted record or a reserve. Retries (request_retry) remain possible until then.
+CHALLENGE_REVIEW_TIMEOUT = 7 * 86400
 PAGE_SIZE = 16
 MIGRATION_RECORD_LIMIT = 4096
 RATCHET_LIMIT = 32
@@ -968,7 +975,7 @@ class ResearchV6(gl.Contract):
         if not wallet(e["contract"]) or Address(e["contract"]) != gl.message.contract_address:
             fail("evidence must bind this contract")
         key = e["id"]
-        if not matches(key, r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}") or key in self.records or key == "historical-ledger" or key.startswith("challenge:"):
+        if not matches(key, r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}") or key in self.records or key in self.trunk_entries or key == "historical-ledger" or key.startswith("challenge:"):
             fail("duplicate or invalid contribution id")
         for field in ["head", "base", "protocol_commit", "worker_commit"]:
             if not commit(e[field]):
@@ -1233,10 +1240,39 @@ class ResearchV6(gl.Contract):
             fail("challenge window closed; native consensus appeals remain separate")
         if not 20 <= len(evidence) <= 4000:
             fail("bounded substantive evidence required")
-        r["challenges"].append({"wallet": str(gl.message.sender_address), "evidence": evidence})
+        r["challenges"].append({"wallet": str(gl.message.sender_address), "evidence": evidence, "at": now()})
         r["round"] += 1
         r["status"] = "challenged"
         self._save(key, r)
+
+    @gl.public.write
+    def expire_challenge(self, key: str, expected_round: int) -> dict:
+        """Close a challenge round that obtained no valid review within CHALLENGE_REVIEW_TIMEOUT
+        exactly as an unupheld challenge: the previous verdict, merit bands and content fences stay."""
+        if gl.message.sender_address != self.executor:
+            fail("consensus executor required")
+        if key in self.inherited_records:
+            fail("inherited adjudication cannot receive a new attempt")
+        r = self._load(key)
+        if type(expected_round) is not int or expected_round != r["round"] or r["status"] != "challenged" or r["verdict"] is None:
+            fail("no unreviewed challenge round")
+        if r["adjudication_started_round"] != expected_round or r["adjudication_finished_round"] == expected_round:
+            fail("persisted begin_adjudication required for this round")
+        if now() < r["challenges"][-1].get("at", 0) + CHALLENGE_REVIEW_TIMEOUT:
+            fail("challenge review window still open")
+        for content_key in self._content_keys(r["evidence"]):
+            state = json.loads(self.merit_content[content_key])
+            if state["owner"] != key or state["round"] != expected_round or not state["pending"]:
+                fail("persisted content fence required for this round")
+        review = {"round": expected_round, "challenge_upheld": False, "evidence_refs": [key, "challenge:" + str(len(r["challenges"]) - 1)], "timed_out": True}
+        compact_reason(review, "No valid challenge review was obtained before the challenge review timeout; the challenge is closed as not upheld.")
+        r["challenge_reviews"].append(review)
+        self._remember_merit(r["evidence"], r["verdict"])
+        r["adjudication_finished_round"] = expected_round
+        r["status"] = "provisional"
+        r["deadline"] = now() + int(self.window)
+        self._save(key, r)
+        return {"id": key, "round": expected_round, "status": "provisional", "challenge_upheld": False}
 
     @gl.public.write
     def finalize(self, key: str, expected_round: int) -> dict:
@@ -1607,11 +1643,34 @@ class ResearchV6(gl.Contract):
             fail("impact challenge window closed")
         if not 20 <= len(evidence) <= 4000:
             fail("bounded impact challenge required")
-        r["challenges"].append({"wallet": str(gl.message.sender_address), "evidence": evidence})
+        r["challenges"].append({"wallet": str(gl.message.sender_address), "evidence": evidence, "at": now()})
         r["round"] += 1
         r["status"] = "challenged"
         self.impacts[downstream] = canonical_json(r)
         self._touch_federation()
+
+    @gl.public.write
+    def expire_impact_challenge(self, downstream: str, expected_round: int) -> dict:
+        """Close an impact challenge with no valid review within CHALLENGE_REVIEW_TIMEOUT as not
+        upheld: previous allocations stay, and the reserve can settle after a fresh window."""
+        self._require_migrated()
+        if gl.message.sender_address != self.executor:
+            fail("consensus executor required")
+        if downstream not in self.impacts:
+            fail("unknown impact review")
+        r = self._load_impact(downstream)
+        if type(expected_round) is not int or expected_round != r["round"] or r["status"] != "challenged":
+            fail("no unreviewed impact challenge round")
+        if now() < r["challenges"][-1].get("at", 0) + CHALLENGE_REVIEW_TIMEOUT:
+            fail("impact challenge review window still open")
+        review = {"round": expected_round, "challenge_upheld": False, "evidence_refs": [downstream, "challenge:" + str(len(r["challenges"]) - 1)], "timed_out": True}
+        compact_reason(review, "No valid impact challenge review was obtained before the challenge review timeout; the challenge is closed as not upheld.")
+        r["challenge_reviews"].append(review)
+        r["status"] = "provisional"
+        r["deadline"] = now() + int(self.window)
+        self.impacts[downstream] = canonical_json(r)
+        self._touch_federation()
+        return {"downstream": downstream, "round": expected_round, "status": "provisional", "challenge_upheld": False}
 
     @gl.public.write
     def settle_impact(self, downstream: str, expected_round: int):
@@ -2325,8 +2384,10 @@ For apply=false both lists are empty. No wallet selection, new budget, revocatio
         nonce_key = subject + ":" + claimant.lower() + ":" + nonce
         if nonce_key in self.author_claim_nonces:
             fail("author claim nonce already used")
-        if len(self.author_claim_order) >= 512:
-            fail("pilot author claim capacity reached")
+        live_key = "author-claims-live:" + subject
+        live = [k for k in (json.loads(self.extra_state[live_key]) if live_key in self.extra_state else []) if self._author_claim_live(k)]
+        if len(live) >= AUTHOR_CLAIM_LIVE_PER_SUBJECT:
+            fail("open author claim capacity for this author reached; retry after open claims expire")
         domain = {"chain_id": 61999, "contract": str(gl.message.contract_address).lower(), "policy": self.policy,
                   "author": subject, "wallet": claimant.lower(), "nonce": nonce, "expiry": expiry}
         key = "author-claim-" + canonical_digest(domain)[:32]
@@ -2338,7 +2399,13 @@ For apply=false both lists are empty. No wallet selection, new budget, revocatio
         self._touch_federation()
         self.author_claim_nonces[nonce_key] = True
         self.author_claim_order.append(key)
+        live.append(key)
+        self.extra_state[live_key] = json.dumps(live)
         return key
+
+    def _author_claim_live(self, key: str) -> bool:
+        c = json.loads(self.author_claims[key])
+        return c["status"] != "settled" and now() < c["expiry"]
 
     @gl.public.view
     def get_author_claim(self, key: str) -> dict:
@@ -2475,7 +2542,7 @@ For apply=false both lists are empty. No wallet selection, new budget, revocatio
                 "unclaimed_points": str(self.external_unclaimed), "total_award_budgets": str(self.total_award_budgets),
                 "total_reserved_points": str(self.total_reserved_points), "total_initial_points": str(self.total_initial_points),
                 "total_impact_points": str(self.total_impact_points), "total_returned_points": str(self.total_returned_points),
-                "limits": {"external_results": 256, "sources_per_author": 32, "attribution_cases": 512, "author_claims": 512,
+                "limits": {"external_results": 256, "sources_per_author": 32, "attribution_cases": 512, "author_claims_live_per_subject": AUTHOR_CLAIM_LIVE_PER_SUBJECT,
                     "sources_per_case": 4, "challenge_rounds": 2, "allocation_bands": 10, "attribution_review_seconds": 3600, "maximum_identity_lifetime_seconds": 86400},
                 "capabilities": {"zero_award_source_registration": True, "initial_credit_corrections": True, "github_author_wallet_claims": True,
                     "explicit_future_impact_routes": True, "historical_impact_rewrite": False, "revocation": False, "transferable": False}}
