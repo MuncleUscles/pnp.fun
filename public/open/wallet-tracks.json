@@ -15,9 +15,16 @@
     "policy": "735cd5c67fbc660ca8dab7589222d409c8bc805662612eff10a0ab96309e6ed6"
   },
   "keccak-proving": {
-    "ledger": "0x62Ac110535aC79309DD82E7aFA2Ca8457a7a3760",
-    "intake": "0xBD4bFF8d5e2ff43B591c5CBE237d80b10bF7A190",
-    "policy": "2016e8845a707e5d6fe5c01ae59dd43fc9eb2e1cc675aaae92accdd8bb7f8722",
+    "ledger": "0x5c9f2B131E83bA4C9E55574289dD4bDCDDc61140",
+    "intake": "0xa14BcBC731D48537d4286E64241C1Bf352c3A2dC",
+    "policy": "17f7d25457629c32bb42468c3f573a492fb2d72f81e4b1fd6d9e46575bc386f5",
+    "pagedPredecessor": {
+      "chain_id": 61999,
+      "address": "0x62Ac110535aC79309DD82E7aFA2Ca8457a7a3760",
+      "count": 170,
+      "pages": 11,
+      "root": "8da5e0eea4a824cb7651d304742227f4e7ad13ceaec1961c9ce95af9d7e0b0c1"
+    },
     "origin": "https://pnp.fun"
   },
   "verified-ethereum": {
