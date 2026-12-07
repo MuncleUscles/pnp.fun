@@ -41,7 +41,22 @@ const attackCount = folder => fs.readdirSync(path.join(folder, 'attacks')).filte
 test('enrolled EVM launch targets pin their reference bytecode, fit the contract ratchet rules and have adversarial fixtures', () => {
   const launch = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm'];
   const wave41 = ['whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];   // appended, max_codesize-capped
-  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41].sort());
+  const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];   // upstream-pinned, require_source
+  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2].sort());
+  for (const id of epoch2) {
+    const folder = path.join(targets, id), target = JSON.parse(read(`ratchet/targets/${id}/target.json`));
+    checkPinnedTarget(folder, id);
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['Reference.sol', 'reference.hex', 'target.json'], id);
+    assert.equal(target.require_source, true, id);
+    assert.match(target.upstream.commit, /^[0-9a-f]{40}$/);
+    assert.equal(target.upstream.repository, 'ZKNoxHQ/ETHDILITHIUM');
+    assert.equal(target.upstream.license, 'MIT');
+    assert.match(read(`ratchet/targets/${id}/Reference.sol`), new RegExp(`Upstream: ZKNoxHQ/ETHDILITHIUM@${target.upstream.commit}`));
+    assert.match(target.reference.compiler, /^solc 0\.8\.37\+commit\.f401782d .*--via-ir --optimize --optimize-runs 1000000/);
+    const fixtures = path.join(root, 'tests/fixtures/ratchet/epoch2', id);
+    assert.ok(fs.existsSync(path.join(fixtures, 'artifact.json')), `${id} needs an improving source fixture`);
+    assert.ok(attackCount(fixtures) >= 2, `${id} needs adversarial fixtures`);
+  }
   for (const id of launch) assert.equal(Object.hasOwn(JSON.parse(read(`ratchet/targets/${id}/target.json`)), 'max_codesize'), false, id);
   for (const id of wave41) assert.equal(JSON.parse(read(`ratchet/targets/${id}/target.json`)).max_codesize, 2048, id);
   for (const id of [...launch, ...wave41]) {
@@ -77,6 +92,13 @@ test('ratchet image pins match the checker tool pins exactly', () => {
   assert.match(docker, /foundry_v1\.7\.1_linux_amd64\.tar\.gz/);
   assert.match(docker, /cf7e688ed0c4c48adffca788b496076e31060b67ac5afe1e43dbb5499c20c88b {2}\/tmp\/foundry\.tar\.gz' \| sha256sum --check/);
   assert.match(docker, /--require-hashes/);
+  // Epoch 2 require_source targets: exact solc static binary, hash-checked, at the path evm_miter.solc_path() uses.
+  assert.match(docker, /solc-linux-amd64-v0\.8\.37\+commit\.f401782d/);
+  assert.match(docker, /5de843c2c93563cc66425c99a4fb13fdbf32b4c4ae07469480faaf126e14404a {2}\/opt\/foundry\/bin\/solc' \| sha256sum --check/);
+  assert.match(docker, /chmod 0755 \/opt\/foundry\/bin\/solc/);
+  assert.match(docker, /\/opt\/foundry\/bin\/solc --version \| grep -q '0\.8\.37\+commit\.f401782d'/);
+  assert.match(docker, /RATCHET_SOLC=\/opt\/foundry\/bin\/solc/);
+  assert.match(read('ratchet/evm_miter.py'), /SOLC_PIN = '0\.8\.37\+commit\.f401782d'/);
   for (const pinned of ['z3-solver==5.5.0.0 --hash=sha256:', 'python-sat==1.9.dev25 --hash=sha256:', 'six==1.17.0 --hash=sha256:']) {
     assert.ok(docker.includes(pinned), pinned);
   }

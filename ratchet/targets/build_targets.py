@@ -7,6 +7,8 @@ bytes were produced; `--check` verifies the committed files are reproducible. La
 targets ship only Reference.sol, reference.hex and target.json; candidate solutions and
 adversarial fixtures live under tests/fixtures/ratchet/.
 """
+import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -15,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 SOLC_VERSION = '0.8.37+commit.f401782d'
 SOLC_FLAGS = ['--evm-version', 'prague', '--optimize', '--optimize-runs', '200',
               '--metadata-hash', 'none', '--no-cbor-metadata']
-TARGETS = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm']
+# Every enrolled EVM target: Epoch 1 (Wave 4 / 4.1) and Epoch 2 upstream-pinned (require_source).
+TARGETS = sorted(p.parent.name for p in HERE.glob('*/target.json'))
 
 
 def solc(args):
@@ -30,8 +33,17 @@ def runtime(output):
     raise SystemExit('no binary in solc output')
 
 
-def reference_hex(source):
-    return runtime(solc(SOLC_FLAGS + ['--bin-runtime', str(source)])) + '\n'
+def target_flags(folder):
+    """solc flags from target.json `reference.compiler` (e.g. Epoch 2 targets pin --via-ir --optimize-runs 1000000)."""
+    spec = json.loads((folder / 'target.json').read_text())
+    words = shlex.split(spec['reference']['compiler'])
+    if words[:2] != ['solc', SOLC_VERSION]:
+        raise SystemExit('%s: reference.compiler must start with "solc %s"' % (folder.name, SOLC_VERSION))
+    return words[2:]
+
+
+def reference_hex(source, flags=None):
+    return runtime(solc((SOLC_FLAGS if flags is None else flags) + ['--bin-runtime', str(source)])) + '\n'
 
 
 def main(folders=None, root=HERE):
@@ -42,7 +54,7 @@ def main(folders=None, root=HERE):
     ok = True
     for target in folders or TARGETS:
         path = root / target / 'reference.hex'
-        content = reference_hex(root / target / 'Reference.sol')
+        content = reference_hex(root / target / 'Reference.sol', target_flags(root / target))
         if check:
             same = path.exists() and path.read_text() == content
             print(('ok   ' if same else 'DIFF ') + str(path.relative_to(root)))

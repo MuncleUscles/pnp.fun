@@ -1,0 +1,32 @@
+{
+  "id": "mldsa-nttinv256-packed-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "nttInv(uint256[64])",
+  "selector": "b67233f5",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "4d417de576ce9bde9ea021ef57b0dd64bb9ff69e1848e502661892aeefde5523",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --via-ir --optimize --optimize-runs 1000000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "mldsa-nttinv256-packed-v1",
+    "valid": 8,
+    "behavior": 12
+  },
+  "baseline_value": 52828,
+  "min_step_delta": 530,
+  "hard_bound": 6000,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHDILITHIUM",
+    "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+    "path": "src/ZKNOX_NTT_dilithium_mont.sol",
+    "function": "nttInvMontPackedRawFused (+ _invTableMont)",
+    "license": "MIT"
+  },
+  "description": "Epoch 2, upstream-pinned: ZKNox ETHDILITHIUM (exp/packed-verifier) inverse NTT at full ML-DSA size, copied verbatim: n = 256, q = 8380417, upstream's packed 4 x 64-bit lane layout, three fused passes over raw matrix-vector accumulator lanes with unreduced intermediate sums, lane-local Montgomery reduction and the n^-1 scaling folded into the last layer; the inverse twiddle table is built by upstream's _invTableMont. The same body (nttInvMontPackedRawFusedTb) runs 4 times per ML-DSA-44 verify. Every input lane must be < 2^52 (inside upstream's documented domain, lanes < q * 2^30), else revert; returns the 64 packed canonical output words raw (2,048 bytes). Candidates must be reproducible Solidity/Yul source (require_source)."
+}

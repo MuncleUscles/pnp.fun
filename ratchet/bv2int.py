@@ -12,11 +12,17 @@ variable widths, operator semantics and *top-level conjunct facts* of the form
 that is a conjunct holds in every model of the conjunction, so every
 simplification it justifies preserves satisfiability exactly.
 
+Packed lanes (solc's `shl`/`shr`/mask idioms): constant shifts are multiplication /
+floor division by 2^c, a contiguous constant mask is `(x div 2^b) mod 2^n * 2^b`, and an
+or / xor / add whose operands are bit-disjoint by known-bit analysis (bitcanon.KnownBits,
+assignment-independent) is the plain integer sum, which then needs no wrap.
+
 Terms without an exact arithmetic rule are kept as `BV2Int(term)` (exact by
 definition), with each bit-vector variable linked to its integer twin.
 """
 import z3
 
+from .bitcanon import KnownBits, disjoint
 from .common import RatchetError
 
 
@@ -46,6 +52,7 @@ class Lifter:
         self.parts_memo = {}      # term id -> byte leaves (see byte_parts)
         self.words = {}           # byte-leaf key -> (int name, lo, hi)
         self.word_facts = {}      # byte-leaf key -> (lo, hi) from top-level conjunct facts
+        self.kb = KnownBits()     # assignment-independent known-zero/one bits (packed lanes)
 
     # -- facts
     def add_facts(self, formula):
@@ -233,7 +240,7 @@ class Lifter:
             return self.var(e), 0, mod - 1
         # Ring operations mod 2^w consume and produce congruent representatives; the
         # wrap is applied once, by T(), only where an exact value is needed.
-        if k == z3.Z3_OP_BADD:
+        if k == z3.Z3_OP_BADD and not disjoint([self.kb(c)[0] for c in ch], mod - 1):
             parts = [self.R(c) for c in ch]
             acc = parts[0][0]
             for t, _, _ in parts[1:]:
@@ -350,6 +357,13 @@ class Lifter:
                     if low & (low + 1) == 0:                   # clears the low j bits
                         t = self.T(x)
                         return t - t % (low + 1), 0, self.B(x)[1]
+                    if m:
+                        b = (m & -m).bit_length() - 1          # lowest set bit
+                        run = m >> b
+                        if run & (run + 1) == 0:               # one contiguous run of ones, bits [b, b+n)
+                            n = run.bit_length()
+                            t = self.T(x)
+                            return (t / (1 << b)) % (1 << n) * (1 << b), 0, m
         if k in (z3.Z3_OP_BAND, z3.Z3_OP_BOR, z3.Z3_OP_BXOR):
             flags = [self._bool01(c) for c in ch]
             if all(f is not None for f in flags):
@@ -361,6 +375,16 @@ class Lifter:
                     for f in flags[1:]:
                         cond = z3.Xor(cond, f)
                 return z3.If(cond, z3.IntVal(1, e.ctx), z3.IntVal(0, e.ctx)), 0, 1
+        if k in (z3.Z3_OP_BOR, z3.Z3_OP_BXOR, z3.Z3_OP_BADD) and disjoint([self.kb(c)[0] for c in ch], mod - 1):
+            # Packed lanes: no bit may be one in two operands, so or == xor == add, without carry
+            # or wrap (the sum equals the bitwise or, which is below 2^w).
+            acc, lo, hi = None, 0, 0
+            for c in ch:
+                t = self.T(c)
+                clo, chi = self.B(c)
+                acc = t if acc is None else acc + t
+                lo, hi = lo + clo, hi + chi
+            return acc, lo, min(hi, mod - 1)
         return self._fallback(e)
 
     def byte_parts(self, e):
