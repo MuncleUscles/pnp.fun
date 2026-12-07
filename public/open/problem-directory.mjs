@@ -62,6 +62,9 @@ export async function readTrackActivity(id, read) {
     upstream: String(points.total_impact_points), checkedAt: new Date().toISOString()};
 }
 
+// A record that can no longer change: rejected, or credited with nothing left in reserve.
+const settled = row => Boolean(row?.evidence) && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'));
+
 // Fetch a bounded page on its own finalized ledger. Record IDs and point totals
 // have meaning only within that ledger.
 export async function readTrackPage(id, read, summary, end = Number(summary.count), options = {}) {
@@ -84,7 +87,6 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
     ...(pagedPredecessor !== undefined && (deployments[id].priorPolicyHashes || summary.protocolVersion === 6) ? {pagedPredecessor} : {})},
     policyHash: deployments[id].policy};
   const reused = new Map(), records = [], impacts = [];
-  const settled = row => row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'));
   for (const key of items) {
     const row = options.previous?.get(key);
     if (settled(row)) reused.set(key,row);
@@ -117,6 +119,22 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
 export async function readTrackFeed(id, read, options = {}) {
   const summary = await readTrackActivity(id, read);
   return {...summary, ...await readTrackPage(id, read, summary, undefined, options)};
+}
+
+// A live read returns the newest page alone. The rows already held (the published copy, or an
+// earlier read) that it no longer covers are kept, so the feed still meets the archive below it
+// after the ledger gains a record. Only settled rows are kept: they cannot have changed since they
+// were read, so the joined feed is as current as the new page. Positions on a ledger never change,
+// so the rows both hold must be the same records. An open row that would be kept, a gap between
+// the two, or anything else leaves the new page as it is.
+export function extendTrackFeed(held, next) {
+  if (!held || held.ledger !== next.ledger || !Array.isArray(held.rows) || !Array.isArray(next.rows) ||
+      !Number.isSafeInteger(held.offset) || !Number.isSafeInteger(next.offset)) return next;
+  const heldEnd = held.offset + held.rows.length, kept = next.offset - held.offset;
+  if (kept <= 0 || next.offset > heldEnd || next.offset + next.rows.length < heldEnd) return next;
+  const shared = held.rows.slice(kept);
+  if (!held.rows.slice(0, kept).every(settled) || !shared.every((row, index) => row.id === next.rows[index].id)) return next;
+  return {...next, offset: held.offset, rows: [...held.rows.slice(0, kept), ...next.rows]};
 }
 
 export function combineTrackFeeds(activity) {

@@ -107,11 +107,13 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   publishInitiativePages(out, 'abc123', undefined, false, undefined, creditedRecords([{track:'verified-ethereum', id:'pr-9-x-y', status:'credited'}]));
   const home = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8'), html = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
-  for (const marks of [order(home, ['tracks', 'record', 'progress', 'next', 'agent']), order(html, ['trust', 'checks', 'record', 'measured', 'formal', 'sphincs', 'keccak-gap', 'solved', 'directory', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
+  for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['targets', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
-  // Someone with an agent gets a short page: under 700 words outside the prompt they copy.
-  const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 700, words + ' words on the home page');
+  // Someone with an agent gets a short page: under 850 words (700 before the external rewards and
+  // how to claim them were added) outside the prompt they copy, the map
+  // and the one worked example's formulas and Lean source.
+  const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+  assert.ok(words < 850, words + ' words on the home page');
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
   assert.ok(html.includes('href="../app/#/contributions/verified-ethereum/pr-9-x-y"'));
   assert.ok(html.includes('<details class="pin-details" id="pins">'));
@@ -333,23 +335,23 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   const wall = /<ul class="solved-wall">(.*?)<\/ul>/.exec(home)[1];
   assert.equal(wall.split('<svg class="wall-tick').length - 1, 43);
   assert.equal(wall.split('<li>').length - 1, 5);   // pq-ratchets now has one settled goal (keccak24 proved tight)
-  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 43 problems<\/h3>/.test(home) && home.includes('<ol class="record-cuts">'));
+  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 43 problems<\/h3>/.test(home) && home.includes('<ul class="record-panels">') && !home.includes('<ol class="record-cuts">'));
   const at = text => mark(html, text);
-  assert.ok(at('class="bounds-figure"') < at('class="goal-board"') && at('class="goal-board"') < at('class="problem-list open-list"') && !html.includes('class="open-board"'));
+  assert.ok(at('class="problem-list open-list"') < at('class="bounds-figure"') && at('class="bounds-figure"') < at('class="goal-board"') && at('class="goal-board"') < at('class="records-figure"') && !html.includes('class="open-board"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 43 problems<\/h3>/.test(html) && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(html.includes('<h3 class="research-subhead">Solved<span>43</span></h3>') && html.includes('<li><b>18</b>open</li><li><b>43</b>solved</li>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="problem-list open-list"'), html.indexOf('id="fund"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));
   // The rollup-randomness and hybrid-account problems draw their steps from the W3-D blueprint.
-  const row = id => { const i = openList.indexOf(`<code class="problem-id">${id}</code>`); assert.ok(i > 0, id); return openList.slice(openList.lastIndexOf('<li class="problem open">', i), i); };
+  const row = id => { const i = openList.indexOf(`<code class="problem-id">${id}</code>`); assert.ok(i > 0, id); return openList.slice(openList.lastIndexOf('<li class="problem open"', i), i); };
   for (const [id, caption] of [['IV-E', '5 steps, 3 open'], ['IV-F', '2 steps, 1 open']]) {
     assert.ok(row(id).includes('href="../blueprints/#pq-rollup-consensus-and-accounts"') && row(id).includes(`<span>${caption}</span>`), id);
   }
   // Points are credit, not money: the page does not call the split a royalty or a payout.
   assert.equal(/royalt|payout|management fee/i.test((home + html).replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
   // The settled list holds settled problems only; open ones are in the open list.
-  const settled = html.slice(html.indexOf('id="solved"'), html.indexOf('id="directory"'));
+  const settled = html.slice(html.indexOf('id="solved"'), html.indexOf('id="measured"'));
   assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 43);
   // No internal calendar words in the page's own copy; Season 0 is named only in the folded trust list and the archive link.
   const copy = html.replace(/<textarea[\s\S]*?<\/textarea>/g, '').replace(/href="[^"]*"/g, '').replace(/<option[\s\S]*?<\/option>/g, '');

@@ -29,9 +29,9 @@ export function withContributionHistory(activity, archive) {
   return result;
 }
 
-export async function publishedArchive(url) {
+export async function publishedArchive(url, timeout = 10000) {
   try {
-    const response = await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(10000)});
+    const response = await fetch(url,{cache:'no-cache',signal:AbortSignal.timeout(timeout)});
     if (response.ok) {
       const archive = await response.json();
       if (archive.version === 1 && archive.tracks) return archive;

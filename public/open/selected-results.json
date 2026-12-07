@@ -1,0 +1,112 @@
+{
+ "generated": "2026-12-07",
+ "results": [
+  {
+   "id": "ethlib-retirement",
+   "problem": "IV-B",
+   "tier": "Tier 2",
+   "target": "ethereum/EthLib@212d502f",
+   "title": "Code retirement across EthLib message execution",
+   "line": "Once an account’s code is retired it stays retired through nested calls, contract creation, rollback, SELFDESTRUCT and code deposit, proved directly over EthLib’s processMessage and processCreateMessage.",
+   "statements": [
+    {
+     "name": "EthLibRetirement.messageRetirement",
+     "repository": "pq-evm-blueprints",
+     "pr": 141,
+     "by": "dharmanan",
+     "lean": "theorem messageRetirement [LawfulGasMeter Meter] (cancun : fork ≥ .dencun) (watched : Address) :\n    (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)\n      (held : GasMeter.gasHeld meter ≤ message.gas) ended,\n      processMessage fork message state substate meter held = .ok ended →\n      Retired state watched → watched ∉ substate.accountsToDelete →\n      RetiredAndRejected watched ended.val) ∧\n    (∀ (message : Message fork) (state : TransactionState) (substate : Substate) (meter : Meter)\n      (held : GasMeter.gasHeld meter ≤ message.gas) ended,\n      processCreateMessage fork message state substate meter held = .ok ended →\n      message.currentTarget ≠ watched → Retired state watched →\n      watched ∉ substate.accountsToDelete → RetiredAndRejected watched ended.val)"
+    }
+   ],
+   "also": [
+    [
+     "pq-evm-blueprints",
+     198
+    ]
+   ],
+   "caveat": "Covers Cancun+ message execution in pinned EthLib. Draft EIP-8298 SETCODEFROM deferred commits lie outside pinned EthLib."
+  },
+  {
+   "id": "packing-width",
+   "problem": "I-C",
+   "tier": "Tier 3",
+   "target": "leanEthereum/leanVM#721",
+   "title": "Bounds on the 32-channel packing width",
+   "line": "An explicit packing of width 52 and a proof that no width below 51 exists. The exact optimum is still open (problem I-C).",
+   "statements": [
+    {
+     "name": "LinkedRange.result",
+     "repository": "keccak-proving",
+     "pr": 34,
+     "by": "MuncleUscles",
+     "lean": "theorem result : ∀ k : ℕ,30≤k → k≤64 → Packing k (2*k-12)"
+    },
+    {
+     "name": "WidthLadder.rate",
+     "repository": "keccak-proving",
+     "pr": 49,
+     "by": "MuncleUscles",
+     "lean": "theorem rate : (∀ k d, LinearPacking k d → 5*k≤3*d+8) ∧\n    (∀ d, LinearPacking 32 d → 51≤d) ∧ (∀ d, LinearPacking 64 d → 104≤d)"
+    }
+   ],
+   "also": [],
+   "caveat": "",
+   "definition": "def Packing (k d : ℕ) := ∃ (e : V k → Poly) (p : Poly → V k),\n    (∀ a b,e (a+b)=e a+e b) ∧ (∀ a b,p (a+b)=p a+p b) ∧\n    (∀ a n,d≤n → (e a).coeff n=0) ∧ ∀ a b i,p (e a*e b) i=a i*b i"
+  },
+  {
+   "id": "whir-round-binding",
+   "problem": "II-A",
+   "tier": "Tier 3 · Mathlib model",
+   "target": "EIP-8288",
+   "title": "Round binding in the reference WHIR verifier",
+   "line": "Final-polynomial multiproof binding below 2^−110 and sumcheck transcript rigidity on the reference WHIR schedule of LeanPcs8288Verifier.",
+   "statements": [
+    {
+     "name": "FinalCheck.final_check_binds_committed_table",
+     "repository": "pq-evm-blueprints",
+     "pr": 140,
+     "by": "PowerVANO",
+     "lean": "theorem final_check_binds_committed_table :\n    -- (1) Binding. The round root is the root of the tree over the hashes of the committed\n    -- leaf data `tab`. For distinct indices `idx` and ANY leaf data `dat` supplied in\n    -- calldata: if the multiproof accepts and every folded value passes the final test, then\n    -- every queried index is in range and the fold of the COMMITTED data at that index equals\n    -- the final polynomial there; or the node hash or the leaf hash has a collision.\n    (forall {α D R : Type} (H : α -> α -> α) (hl : D -> α) (fd : Nat -> D -> R) (ev : Nat -> R)\n        (tab : Nat -> D) (d : Nat) (idx : List Nat) (dat : List D) (sibs : List α),\n        idx.Nodup -> idx.length = dat.length ->\n        verify H (node H (fun i => hl (tab i)) d 0) d (idx.zip (dat.map hl)) sibs ->\n        (forall q, q ∈ idx.zip dat -> fd q.1 q.2 = ev q.1) ->\n        (forall i, i ∈ idx -> i < 2 ^ d /\\ fd i (tab i) = ev i)\n          \\/ Collision H \\/ Exists fun x => Exists fun y => Not (x = y) /\\ hl x = hl y)\n    -- (2) The count. If the committed table agrees with the final polynomial on `a` of the\n    -- `N` indices, then of the `N.choose Q` sets of `Q` distinct indices, `a.choose Q` lie in\n    -- the agreement set, a fraction of at most `(a / N) ^ Q`.\n    /\\ (forall a N Q : Nat, a <= N -> a.choose Q * N ^ Q <= a ^ Q * N.choose Q)\n    -- (3) The agreement set of a low-degree table. If the folded committed table is itself a\n    -- polynomial with 64 coefficients `g`, different from the final coefficients `c`, the two\n    -- agree at no more than 63 points.\n    /\\ (forall {F : Type} [Field F] [DecidableEq F] (g c : Nat -> F),\n        (Exists fun k => k < 64 /\\ Not (g k = c k)) -> forall S : Finset F,\n        (S.filter fun x => ∑ k ∈ range 64, g k * x ^ k = ∑ k ∈ range 64, c k * x ^ k).card\n          <= 63)\n    -- (4) The two 128-bit profiles: MCA-128 has 2^11 indices and 22 queries in round 2,\n    -- Johnson-128 has 2^12 indices and 37 queries. With `a <= 63` the fractions are below\n    -- 2^-110 and 2^-222.\n    /\\ (forall a : Nat, a <= 63 ->\n        a.choose 22 * 2 ^ 110 <= (2 ^ 11).choose 22 /\\ a.choose 37 * 2 ^ 222 <= (2 ^ 12).choose 37)"
+    }
+   ],
+   "also": [
+    [
+     "pq-evm-blueprints",
+     143
+    ],
+    [
+     "pq-evm-blueprints",
+     158
+    ]
+   ],
+   "caveat": "Disclosure: a sign error in the reference Solidity quintic reduction (it computed c2 − c5 − c7 − c8; mod X^5 + X^2 − 1 the correct term is r2 = c2 − c5 + c7 + c8) was caught by the Z3 miter when the fifth track was enrolled."
+  },
+  {
+   "id": "fors-quantum-bounds",
+   "problem": "III-B",
+   "tier": "Tier 3 · Mathlib unitary model",
+   "target": "",
+   "title": "Quantum bounds for FORS+C",
+   "line": "Multi-target FORS+C bounds against a quantum attacker and grinding optimality at TARGET_SUM = 106.",
+   "statements": [
+    {
+     "name": "Wave3.Qrom.forsPlusC_multiTarget_bound",
+     "repository": "pq-evm-blueprints",
+     "pr": 160,
+     "by": "hrishikeshio",
+     "lean": "theorem forsPlusC_multiTarget_bound\n    {X Y W : Type} [Fintype X] [DecidableEq X] [Fintype Y] [AddCommGroup Y] [Fintype W]\n    (U : ℕ → Matrix (Reg X Y W) (Reg X Y W) ℂ) (hU : Adv U) (a₀ : Reg X Y W) (q : ℕ) :\n    (∀ {m a z F r : ℕ}\n      (decode : Y → (Fin m → Fin (2 ^ a)) × Fin (2 ^ z))\n      (exposed : Fin m → Finset (Fin (2 ^ a))),\n      BalancedFiber decode F → (∀ j, (exposed j).card ≤ r) →\n      Nat.card {y : Y // ForsHit decode exposed y} ≤ F * r ^ m ∧\n      (1 ≤ F → Fintype.card Y = F * (2 ^ a) ^ m * 2 ^ z →\n        mass (ForsForgeEvent decode exposed) (run U a₀ q) ≤\n          8 * (q : ℝ) ^ 2 * (r : ℝ) ^ m / (2 : ℝ) ^ (m * a + z))) ∧\n    ((q ≤ 2 ^ 54 → 8 * (q : ℝ) ^ 2 / (2 : ℝ) ^ 240 ≤ 1 / (2 : ℝ) ^ 128) ∧\n     (q ≤ 2 ^ 31 → 8 * (q : ℝ) ^ 2 * (4 : ℝ) ^ 23 / (2 : ℝ) ^ 240 ≤ 1 / (2 : ℝ) ^ 128)) ∧\n    ((8 * (q : ℝ) ^ 2 / (2 : ℝ) ^ 128) * (2 : ℝ) ^ 16 = 8 * (q : ℝ) ^ 2 / (2 : ℝ) ^ 112)"
+    }
+   ],
+   "also": [
+    [
+     "pq-evm-blueprints",
+     168
+    ],
+    [
+     "pq-evm-blueprints",
+     175
+    ]
+   ],
+   "caveat": "A model, not yet bound to EthLib: end-to-end binding to EthLib’s leanSPHINCS and leanXMSS types remains open in III-A and III-B."
+  }
+ ]
+}

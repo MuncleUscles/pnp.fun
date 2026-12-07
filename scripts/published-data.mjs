@@ -99,6 +99,7 @@ export function loadPublishedData({directory, problem, githubAccounts, federatio
   if (!check('ethereum-pq/activity.json', () => initiativeTotals(initiativeActivity))) throw unavailable('ethereum-pq/activity.json is incomplete');
   const trackFederations = {};
   for (const id of Object.keys(trackProblems)) {
+    if (!trackProblems[id].federation) continue; // A ResearchV6 track publishes no attribution snapshot.
     const name = 'tracks/' + id + '/federation.json';
     trackFederations[id] = read(name);
     check(name, () => validators.federation(trackFederations[id], trackProblems[id]));

@@ -1,0 +1,24 @@
+{
+ "generated": "2026-12-07",
+ "note": "Which kinds of project each target and open problem is relevant to. A draft by the maintainers; named projects are examples of a kind and are not affiliated.",
+ "groups": [
+  {"id": "wallets", "name": "Wallets and accounts", "gives": "Post-quantum signatures cheap enough to verify on chain.", "examples": "Safe, ERC-4337 accounts, hardware signers"},
+  {"id": "rollups", "name": "Rollups", "gives": "Settlement proofs and blob data without elliptic curves.", "examples": "Arbitrum, ZKsync, OP Stack"},
+  {"id": "privacy", "name": "Privacy protocols", "gives": "Withdrawal proofs without pairings.", "examples": "Privacy Pools, RAILGUN"},
+  {"id": "validators", "name": "Validator and client teams", "gives": "Security proofs for the BLS replacement.", "examples": "Lean Ethereum clients"},
+  {"id": "provers", "name": "Prover teams", "gives": "Cheaper Keccak proving, soundness checked.", "examples": "leanVM, zkEVM provers"},
+  {"id": "bridges", "name": "Bridges", "gives": "On-chain proof checks at known gas.", "examples": "light clients, L1 verifiers"}
+ ],
+ "targets": {
+  "leanVM": ["validators", "provers"],
+  "SPHINCS- study": ["wallets"],
+  "EIP-8288": ["wallets", "rollups", "privacy", "bridges"],
+  "Keccak-256": ["provers"],
+  "EIP-8479": ["rollups", "validators"],
+  "XMSS · leanSig": ["validators"],
+  "EIP-8504": ["wallets"],
+  "EthLib": ["validators"],
+  "ML-DSA · Falcon": ["wallets"],
+  "EIP-8141 · 8298": ["wallets"]
+ }
+}

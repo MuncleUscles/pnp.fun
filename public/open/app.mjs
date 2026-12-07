@@ -1,8 +1,8 @@
 import {contributionPage, publishedArchive, withContributionHistory} from './contribution-pages.mjs';
 import {displayProfile,readProfileLabels,validProfileLabel} from './profile-labels.mjs';
-import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from './track-views.mjs';
+import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation,trackFeedStatus} from './track-views.mjs';
 import deployments from './wallet-tracks.json' with {type:'json'};
-import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,initiativeScope,submissionTracks,trackNames,otherTrackContracts} from './problem-directory.mjs';
+import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,extendTrackFeed,combineTrackFeeds,submissionsPath,submissionsScope,initiativeScope,submissionTracks,trackNames,otherTrackContracts} from './problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide} from './agent-guide.mjs';
 import {setAgentAppLinks} from './agent-apps.mjs';
 import {initWalletSubmission} from './wallet-submission.mjs';
@@ -11,7 +11,7 @@ import {showAppeal,leaveAppeal} from './appeals.mjs';
 import {initForecasts} from './forecasts.mjs';
 import researchTasks from './ethereum-pq.json' with {type:'json'};
 import researchGoals from './research-goals.json' with {type:'json'};
-import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark,ratchetSeries,ratchetFigureMarkup} from './research-figures.mjs';
+import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark,ratchetSeries,ratchetFigureMarkup,openProblems,byPriority,problemTargets} from './research-figures.mjs';
 import bounties from './bounties.json' with {type:'json'};
 let forecastDesk;
 import {createClient} from 'genlayer-js';
@@ -20,6 +20,11 @@ import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSn
 import {initiativeIds,isSeason0Calibration} from './initiative-activity.mjs';
 import {followInitiativeActivity} from './initiative-live.mjs';
 import {siteFile} from './initiative-origin.mjs';
+import {highlightLean} from './lean-highlight.mjs';
+import resultTargets from './result-targets.json' with {type:'json'};
+// The specification or codebase a result targets, where result-targets.json names one for its pull request.
+// Shown under the ethpq look only, so pnp.fun's own lists stay as they are.
+const targetOf = (track, pr) => { const name = document.documentElement.classList.contains('theme-ethpq') ? resultTargets.tracks[track]?.[String(pr)] : ''; return typeof name === 'string' && name ? name : ''; };
 import {createDashboardReaders} from '../../src/dashboard-read.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot,githubAccountsCoverage,githubAccountsSnapshotLabel,chooseGitHubAccountsView,GITHUB_ACCOUNTS_BYTE_LIMIT} from '../../src/github-accounts.mjs';
@@ -79,8 +84,10 @@ function renderIdentities(){renderVisibleTrackRanks();renderFeed();renderLeaderb
 let data,read,accountRead,currentView=null,accountView=null,federationView=null,nextEnd=0,busy=false,accountBusy=false,federationBusy=false,records=[],impacts=[],model=null;
 let trackReads;
 const activity = new Map();
-let contributionArchive = null, returnToFeed = null;
+let contributionArchive = null, archiveSettled = false, returnToFeed = null;
 const attempted = new Map();
+// Tracks whose feed was read from the ledger in this visit; the rest still show the published copy.
+const liveFeeds = new Set();
 const secondaryAttribution=new Map(), refreshingAttribution=new Set();
 for(const picker of document.querySelectorAll('[data-track-options]')){
  if(picker.id==='filter-track'||picker.id==='ranking-track')picker.add(new Option('Ethereum post-quantum initiative',initiativeScope));
@@ -103,7 +110,10 @@ function season1TrackSummary(track, rawValue = activity.get(track)) {
  const tailCrossedSeason0 = rawValue.rows.some(row => isSeason0Calibration(track, row.submittedAt));
  const season1Complete = noGap || tailCrossedSeason0;
  const archiveLoaded = Boolean(contributionArchive?.tracks?.[track]);
- if (!season1Complete && !archiveLoaded && track === 'post-quantum-signatures') return undefined;
+ // Before the archive arrives this track's totals would still count its Season 0 records. Its
+ // newest rows are Season 1 either way: they show at once, and totals and standings follow.
+ if (!season1Complete && !archiveLoaded && track === 'post-quantum-signatures')
+  return {...rawValue, rows: season1Rows, season0Rows, season0Count: '0', season1Complete: false, totalsPending: true};
  const unloadedSeason0 = tailCrossedSeason0 && BigInt(rawValue.count) > BigInt(allRows.length)
   ? BigInt(rawValue.count) - BigInt(allRows.length)
   : 0n;
@@ -193,14 +203,16 @@ function renderActivity(id, unavailable = false) {
  const raw = activity.get(id);
  const value = raw ? season1TrackSummary(id, raw) : undefined;
  const s0Count = BigInt(value?.season0Count ?? 0);
- const label = value
+ const label = value && !value.totalsPending
   ? activityLabel(value)
-  : data?.preview ? 'Local preview' : unavailable ? 'Activity unavailable' : 'Reading ledger…';
+  : data?.preview ? 'Local preview' : unavailable || (value && archiveSettled) ? 'Activity unavailable' : 'Reading ledger…';
  const nodes = [...document.querySelectorAll('[data-activity]')].filter(node => node.dataset.activity === id);
  if (location.hash === '#/problems/' + id && Object.hasOwn(trackNames,id)) {
   renderTrackProgress(id,value);
   if (value) {
-   const date = el('time','Ledger checked ' + new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+   const attempt = attempted.get(id);
+   const date = el('time',trackFeedStatus(new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}),
+    {live:liveFeeds.has(id), pending:attempt?.pending, failed:attempt?.failed}));
    date.dateTime=value.checkedAt;
    $('track-status').replaceChildren(date);
    // The one place a track page mentions its pre-launch records: last, in small print.
@@ -209,7 +221,7 @@ function renderActivity(id, unavailable = false) {
  }
  for (const node of nodes) {
   node.textContent = label;
-  if (value) {
+  if (value && !value.totalsPending) {
    const time = el('time', 'As of ' + new Date(value.checkedAt).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}));
    time.dateTime = value.checkedAt;
    node.append(time);
@@ -237,7 +249,7 @@ function renderTrackProgress(track, value) {
  const slot = $(track === 'p-vs-np' ? 'pnp-board-slot' : 'track-board-slot');
  if (slot !== $('track-board').parentElement) slot.append($('track-board'));
  $('recent-all').href=submissionsPath(track);
- const totals=$('track-totals'), metrics=trackParticipation(value);
+ const totals=$('track-totals'), metrics=value?.totalsPending ? [] : trackParticipation(value);
  const totalsParent = track === 'p-vs-np' ? $('track-board') : $('track-hero');
  if (totals.parentElement !== totalsParent) {
   if (track === 'p-vs-np') totalsParent.prepend(totals);
@@ -273,20 +285,26 @@ function renderTrackProgress(track, value) {
    meta.append(time);
   }
   meta.append(el('span',row.evidenceLabel));
+  if (targetOf(track,row.pr)) meta.append(el('span','Targets '+targetOf(track,row.pr)));
   item.append(meta,title,badge(row));
   recent.append(item);
  }
  if (!rows.length && value?.count === '0') recent.append(el('li','Be the first to submit a result for this track.','empty'));
 }
 function loadActivity(id, force = false) {
- const previous = attempted.get(id);
- renderActivity(id, previous?.failed);
- const lastRead = Math.max(previous?.at ?? 0, Date.parse(activity.get(id)?.checkedAt) || 0);
- if (!trackReads || data?.preview || previous?.pending || (!force && Date.now() - lastRead < 300000)) return;
+ const previous = attempted.get(id), held = activity.get(id);
+ const lastRead = Math.max(previous?.at ?? 0, Date.parse(held?.checkedAt) || 0);
+ if (!trackReads || data?.preview || previous?.pending || (!force && Date.now() - lastRead < 300000)) {
+  renderActivity(id, previous?.failed);
+  return;
+ }
  const attempt = {at: Date.now(), pending: true, failed: false};
  attempted.set(id, attempt);
- return readTrackFeed(id, trackReads[id])
-  .then(value => activity.set(id, value))
+ renderActivity(id);
+ // The page already shown is offered back: a newest page with nothing new or open costs its list
+ // alone, and the rows a new page no longer covers stay, so the feed still meets the archive.
+ return readTrackFeed(id, trackReads[id], {unchangedPage: held?.rows})
+  .then(value => { activity.set(id, extendTrackFeed(activity.get(id), value)); liveFeeds.add(id); })
   .catch(() => { attempt.failed = true; })
   .finally(() => { attempt.pending = false; renderActivity(id, attempt.failed); updateTrackViews(); });
 }
@@ -444,6 +462,7 @@ function route(){
  $('pnp-ledger-view').hidden = name!=='/problems/p-vs-np';
  if (track) {
   showProblemTrack(trackId, track);
+  renderTrackProblems(trackId);
   if (initiative) initiativeTrackPage();
   loadActivity(trackId);
  } else if (trackId === 'p-vs-np') {
@@ -476,6 +495,22 @@ document.addEventListener('keydown',event=>{
 });
 window.addEventListener('hashchange',()=>{closeMenu();route();window.scrollTo(0,0);});
 function badge(c){return el('span',c.stateLabel,'badge '+c.status);}
+// The open problems bounties.json files under this track's repository, in the short form of the
+// research page: an ID, a short title, one line on what it changes, and the targets it names.
+function renderTrackProblems(id){
+ const host=$('track-problems'),rows=initiativeIds.includes(id)?openProblems(bounties).filter(challenge=>challenge.tracks.includes(id)).flatMap(challenge=>challenge.problems).sort(byPriority):[];
+ host.hidden=!rows.length;host.replaceChildren();
+ if(!rows.length)return;
+ const list=el('ol',undefined,'track-problems');
+ for(const problem of rows){
+  const item=el('li'),title=el('p',undefined,'problem-title'),targets=problemTargets(problem);
+  title.append(el('code',problem.id,'problem-id'),document.createTextNode(problem.shortTitle||problem.title));item.append(title);
+  if(problem.shortLine)item.append(el('p',problem.shortLine,'problem-line'));
+  if(targets.length)item.append(el('p','Targets '+targets.join(' · '),'problem-targets'));
+  list.append(item);
+ }
+ host.append(el('h2','Open problems'),list,link('All open problems, ranked',(onEthpq?'../':'https://ethpq.org/')+'research/#directory','text-link'));
+}
 function recordRow(c){
  const prUrl = 'https://github.com/MuncleUscles/' + c.track + '/pull/' + c.pr;
  const archived = isSeason0Calibration(c.track, c.submittedAt);
@@ -484,7 +519,7 @@ function recordRow(c){
  if(archived)state.append(el('span','Season 0 archive','badge season0'));
  state.append(link(trackNames[c.track], '#/problems/' + c.track, 'record-type'));
  const title=el('h3');title.append(link(c.title,detailUrl(c.id,c.track)));body.append(title,el('p',c.claim.length>210?c.claim.slice(0,207)+'…':c.claim));
- const meta=el('div',undefined,'record-meta');meta.append(el('span',c.evidenceLabel),el('span',c.researchDirection),contributorLink(c.githubAuthorId));body.append(meta);
+ const meta=el('div',undefined,'record-meta');meta.append(el('span',c.evidenceLabel),el('span',c.researchDirection),contributorLink(c.githubAuthorId));if(targetOf(c.track,c.pr))meta.append(el('span','Targets '+targetOf(c.track,c.pr)));body.append(meta);
  points.append(el('strong',fmt(c.authorPoints)),el('span',archived?'Season 0 archive points':'original author points'),link('PR #'+c.pr,prUrl));
  if(archived)points.append(el('span','Preserved on chain · excluded from current standings','attribution-note'));
  else if(snapshotFor(c.track)&&c.status==='credited'){const a=currentAttribution(c.id,c.track),localAllocation=a?.initial_allocations.find(row=>row.subject==='contributor');points.append(el('span',a?`${fmt(localAllocation?.points||'0')} currently attributed to local contributor`:'Current attribution not loaded','attribution-note'));}
@@ -629,11 +664,11 @@ function renderDetail(id,track){
  const head=el('div',undefined,'detail-header');head.append(link(trackNames[track],'#/problems/'+track),badge(c));
  const archived = isSeason0Calibration(track, c.submittedAt);
  if(archived)head.append(el('span','Season 0 archive','badge season0'));
- head.append(contributorLink(c.githubAuthorId),el('span',c.evidenceLabel,'fine'),link('GitHub PR #'+c.pr,repository+'/pull/'+c.pr));
+ head.append(contributorLink(c.githubAuthorId),el('span',c.evidenceLabel,'fine'));if(targetOf(track,c.pr))head.append(el('span','Targets '+targetOf(track,c.pr),'fine'));head.append(link('GitHub PR #'+c.pr,repository+'/pull/'+c.pr));
  const columns=el('div',undefined,'detail-grid'),left=el('div'),right=el('aside');
  const decision=block('The decision',c.reason);left.append(decision);
  if(c.status==='expired'&&!hasVerdict)decision.append(el('p','Closed without an agreed merit verdict or points. Withdrawal does not turn an undetermined consensus outcome into rejection or acceptance. A finalized undetermined review can be retried from the original wallet while the signed claim is current.'));
- if(c.formalStatement){const statement=block('The exact submitted statement');statement.classList.add('statement-block');statement.append(el('pre',c.formalStatement),el('p',c.evidenceKind==='ratchet'?'The pinned equivalence checker proved this artifact equal to the reference and measured the metric shown. On chain this is a 600-character excerpt.':'Lean verification covers this statement and its definitions. Its scope is the statement shown here.'));left.append(statement);}
+ if(c.formalStatement){const statement=block('The exact submitted statement');statement.classList.add('statement-block');const source=el('pre',c.formalStatement);if(c.evidenceKind==='formal'){source.className='lean';source.innerHTML=highlightLean(c.formalStatement);}statement.append(source,el('p',c.evidenceKind==='ratchet'?'The pinned equivalence checker proved this artifact equal to the reference and measured the metric shown. On chain this is a 600-character excerpt.':'Lean verification covers this statement and its definitions. Its scope is the statement shown here.'));left.append(statement);}
  for(const [key,title] of [['novelty','Claimed novelty'],['attribution','Prior work & attribution'],['limitations','Stated limitations']])if(c.context[key])left.append(block(title,c.context[key]));
  const connections=block('Research connections');
  const edges=graph.edges.filter(edge=>edge.source===id||edge.target===id);
@@ -869,7 +904,8 @@ async function refreshFederation(){
 }
 async function refreshTrackAttribution(track, savedOnly=false){
  const problem=data?.trackProblems?.[track];
- if(!problem||refreshingAttribution.has(track))return;
+ // A track that publishes no attribution snapshot (a ResearchV6 ledger) has none to fetch or capture.
+ if(!problem||problem.federation!==true||refreshingAttribution.has(track))return;
  refreshingAttribution.add(track);
  try{
   const prior=secondaryAttribution.get(track);
@@ -1014,10 +1050,11 @@ try{
  if(data.githubAccounts){validateGitHubAccountsDeployment(data.githubAccounts,data);$('accounts-contract').href=`https://studio.genlayer.com/contracts?import-contract=${data.githubAccounts.contract}`;$('accounts-contract').hidden=false;}
  ({read,accountRead,trackReads}=createDashboardReaders({client:createClient({chain:studionet}),contract:d.contract,accountsContract:data.githubAccounts?.contract,trackContracts:otherTrackContracts}));
  if (!data.preview) {
-  void publishedArchive(siteFile('./contribution-archive.json')).then(archive => {
-   contributionArchive = archive;
-   renderFeed();
-   if(location.hash.startsWith('#/contributions/')) showDetailPath(location.hash.slice(1));
+  void publishedArchive(siteFile('./contribution-archive.json'), 30000).then(archive => {
+   contributionArchive = archive; archiveSettled = true;
+   // A track page drawn before the archive arrived is waiting on it for its totals and standings.
+   for (const id of Object.keys(otherTrackContracts)) renderActivity(id, attempted.get(id)?.failed);
+   updateTrackViews();
   });
   followInitiativeActivity(trackReads);
  }

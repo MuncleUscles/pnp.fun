@@ -1,7 +1,8 @@
 import test from 'node:test';
-import {submissionsPath,submissionsScope} from '../public/open/problem-directory.mjs';
+import fs from 'node:fs';
+import {submissionsPath,submissionsScope,extendTrackFeed} from '../public/open/problem-directory.mjs';
 import assert from 'node:assert/strict';
-import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from '../public/open/track-views.mjs';
+import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation,trackFeedStatus} from '../public/open/track-views.mjs';
 
 test('the same local ID in different ledgers has separate evidence routes and graph edges',()=>{
  for(const track of ['p-vs-np','yang-mills','post-quantum-signatures']){
@@ -58,4 +59,75 @@ test('track progress counts distinct submitter accounts and only credited formal
  assert.equal(trackParticipation({...value,rows:[...rows,{status:'submitted'}],count:'4'})[2].lowerBound,true);
  assert.deepEqual(trackParticipation({rows:[],count:'0',earned:'0'}),[{label:'submissions',value:'0'}]);
  assert.deepEqual(trackParticipation(undefined),[]);
+});
+
+const feedRows=(from,to,mark='')=>Array.from({length:to-from},(_,index)=>({id:'pr-'+(from+index),title:mark+(from+index),status:'credited',reservePoints:'0',evidence:{}}));
+const feed=(offset,count,mark)=>({ledger:'0xledger',count:String(count),checkedAt:'2026-12-07T10:00:00Z',offset,rows:feedRows(offset,count,mark)});
+test('a live page keeps the published rows it no longer covers, so the feed still meets the archive',()=>{
+ // The site published records 158–169. One record later the ledger's newest page is 159–170.
+ const merged=extendTrackFeed(feed(158,170,'published '),feed(159,171,'live '));
+ assert.equal(merged.offset,158);assert.equal(merged.count,'171');
+ assert.deepEqual(merged.rows.map(row=>row.id),feedRows(158,171).map(row=>row.id));
+ // The record only the published copy holds stays; every record the live page holds is the live one.
+ assert.deepEqual(merged.rows.map(row=>row.title.split(' ')[0]),['published',...Array(12).fill('live')]);
+ // Earlier pages already loaded stay too, and a page that starts where the held rows end joins them.
+ assert.equal(extendTrackFeed(feed(100,170),feed(159,171)).rows.length,71);
+ assert.equal(extendTrackFeed(feed(158,170),feed(170,182)).rows.length,24);
+});
+test('a live page stands alone when it cannot be joined to the rows already held',()=>{
+ const live=feed(170,182);
+ assert.equal(extendTrackFeed(undefined,live),live);
+ assert.equal(extendTrackFeed(feed(140,152),live),live,'a gap between the two');
+ assert.equal(extendTrackFeed({...feed(158,170),ledger:'0xother'},live),live,'another ledger');
+ const same=feed(158,170);
+ assert.equal(extendTrackFeed(feed(158,170),same),same,'nothing new');
+ const shorter=feed(150,162);
+ assert.equal(extendTrackFeed(feed(158,170),shorter),shorter,'a ledger that lost records is not joined');
+ const truncated=feed(160,168);
+ assert.equal(extendTrackFeed(feed(158,170),truncated),truncated,'a page that ends before the held rows do');
+ const renamed={...feed(159,171),rows:feedRows(159,171).map((row,index)=>index===0?{...row,id:'pr-other'}:row)};
+ assert.equal(extendTrackFeed(feed(158,170),renamed),renamed,'the rows both hold must be the same records');
+ assert.equal(extendTrackFeed({...feed(158,170),offset:undefined},live),live);
+ // A row that was still open when it was read may have changed since, so it is never carried under a new date.
+ const next=feed(160,172);
+ for(const open of [{status:'provisional'},{status:'submitted'},{status:'credited',reservePoints:'120'},{evidence:undefined}]){
+  const held=feed(158,170);
+  held.rows[1]={...held.rows[1],...open};
+  assert.equal(extendTrackFeed(held,next),next);
+  // The same open row is no obstacle once the new page covers it.
+  assert.equal(extendTrackFeed(held,feed(159,171)).rows.length,13);
+ }
+ const rejected=feed(158,170);rejected.rows[0]={...rejected.rows[0],status:'rejected',reservePoints:undefined};
+ assert.equal(extendTrackFeed(rejected,next).rows.length,14);
+});
+test('a track page says whether it shows the published copy or a live read, and whether a read is running',()=>{
+ const when='Dec 7, 2026, 10:13 AM';
+ assert.equal(trackFeedStatus(when),'Published view as of '+when);
+ assert.equal(trackFeedStatus(when,{pending:true}),'Published view as of '+when+' · reading the live ledger…');
+ assert.equal(trackFeedStatus(when,{failed:true}),'Published view as of '+when+' · live ledger unavailable');
+ assert.equal(trackFeedStatus(when,{live:true}),'Ledger checked '+when);
+ // A later refresh that fails or is still running does not undate a live read already shown.
+ assert.equal(trackFeedStatus(when,{live:true,pending:true}),'Ledger checked '+when);
+ assert.equal(trackFeedStatus(when,{live:true,failed:true}),'Ledger checked '+when);
+});
+
+// app.mjs runs against the page on import, so what it does with these is read from its source.
+test('a track page shows the published copy at once and is drawn again when the archive arrives',()=>{
+ const app=fs.readFileSync(new URL('../public/open/app.mjs',import.meta.url),'utf8');
+ const css=fs.readFileSync(new URL('../public/open/style.css',import.meta.url),'utf8');
+ const arrived=app.slice(app.indexOf("publishedArchive(siteFile('./contribution-archive.json')"));
+ const handler=arrived.slice(0,arrived.indexOf('followInitiativeActivity('));
+ assert.match(handler,/contributionArchive = archive; archiveSettled = true;/);
+ assert.match(handler,/for \(const id of Object\.keys\(otherTrackContracts\)\) renderActivity\(id, attempted\.get\(id\)\?\.failed\);\s*updateTrackViews\(\);/);
+ // No track waits for the archive with nothing on the page: the newest rows show under their date.
+ assert.ok(!/archiveLoaded && track === 'post-quantum-signatures'\) return undefined/.test(app));
+ assert.match(app,/totalsPending: true/);
+ // The live read offers the shown page back and keeps the rows the new page no longer covers.
+ assert.match(app,/readTrackFeed\(id, trackReads\[id\], \{unchangedPage: held\?\.rows\}\)/);
+ assert.match(app,/activity\.set\(id, extendTrackFeed\(activity\.get\(id\), value\)\); liveFeeds\.add\(id\);/);
+ assert.match(app,/trackFeedStatus\(/);
+ // A track without an attribution snapshot is neither fetched nor captured.
+ assert.match(app,/if\(!problem\|\|problem\.federation!==true\|\|refreshingAttribution\.has\(track\)\)return;/);
+ // With the totals hidden, the board keeps its distance from the hero.
+ assert.match(css,/#track-hero:has\(> \.track-totals\[hidden\]\) \{ margin-bottom: [^;]+; \}/);
 });

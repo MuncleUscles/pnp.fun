@@ -51,14 +51,15 @@ test('changing the instructions repoints every link', () => {
   setAgentAppLinks(null, tricky);
 });
 
-test('both agent cards show the row between the instructions and Copy', () => {
+test('both agent cards lead with the row, then Copy; the instructions are folded below', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-agent-apps-'));
   // The pnp.fun copy is a redirect once the page has moved; ask for the full page to check both.
   publishInitiativePages(out, 'abc123', undefined, true, undefined, undefined, {redirected:false});
   for (const file of ['ethereum-pq/index.html', 'ethpq/index.html']) {
     const html = fs.readFileSync(path.join(out, file), 'utf8');
     const text = html.indexOf('id="pq-agent-instructions"'), row = html.indexOf('class="open-in"'), copy = html.indexOf('id="pq-copy"');
-    assert.ok(text > 0 && text < row && row < copy, file);
+    assert.ok(row > 0 && row < copy && copy < text, file);
+    assert.ok(html.slice(copy, text).includes('<details class="fold agent-prompt">'), file);
     assert.ok(html.includes('href="claude://code/new?q=' + encodeURIComponent(initiativeAgentPrompt()) + '"'), file);
     assert.ok(html.includes('aria-labelledby="pq-open-in"'), file);
   }
