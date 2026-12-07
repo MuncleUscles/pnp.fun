@@ -100,7 +100,9 @@ if (mapFigure) {
 
   // How much of the map is drawn: the first `count` results in merge order.
   const day = minutes => new Date(Date.parse(results.first) + minutes * 60000).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
-  const draw = count => {
+  const draw = upTo => {
+    // Never outside the results there are: a frame can ask for a count just below zero.
+    const count = Math.max(0, Math.min(order.length, Math.round(Number(upTo) || 0)));
     const totals = new Map();
     for (let place = 0; place < count; place += 1) { const target = results.nodes[order[place]][2]; totals.set(target, (totals.get(target) ?? 0) + 1); }
     for (const view of views) {
@@ -119,7 +121,8 @@ if (mapFigure) {
     cancelAnimationFrame(frame);
     const total = order.length, started = performance.now(), length = 6500;
     const step = now => {
-      const part = Math.min(1, (now - started) / length);
+      // A frame's timestamp can be a little earlier than the click that started the replay.
+      const part = Math.min(1, Math.max(0, (now - started) / length));
       draw(Math.round(part * total));
       if (part < 1) frame = requestAnimationFrame(step);
     };
