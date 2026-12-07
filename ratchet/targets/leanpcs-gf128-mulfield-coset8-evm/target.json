@@ -1,0 +1,34 @@
+{
+  "id": "leanpcs-gf128-mulfield-coset8-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "foldCoset8(uint256[8],uint256[3],uint256)",
+  "selector": "ebfa1a74",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "57ab60769d92b10ccec9b1f154a64f8f4799da32e6e6489809b58109e5d52a86",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "leanpcs-gf128-coset8-v1",
+    "valid": 10,
+    "behavior": 12
+  },
+  "baseline_value": 161193,
+  "min_step_delta": 1600,
+  "hard_bound": 3000,
+  "max_codesize": 2048,
+  "require_source": true,
+  "upstream": {
+    "repository": "leanEthereum/leanPCS",
+    "commit": "38432076ad4b8154f427f4e0eb851e8f799d8dc3",
+    "path": "eip-draft-mulfield.md",
+    "function": "mulfield + foldCoset8 (GF(2^128) k=3 WHIR coset fold)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3C, upstream-pinned: leanEthereum/leanPCS (eip-draft-mulfield.md, leanPCS#13) plain-EVM binary-tower GF(2^128) = K[X]/(X^2 + YX + 1) over K = GF(2)[Y]/(Y^64 + Y^4 + Y^3 + Y + 1) MULFIELD benchmark inside one k = 3 WHIR coset folding round (8 -> 4 -> 2 -> 1, 7 GF(2^128) multiplications) plus the sumcheck consistency flag ok = (XOR_i coset[i] == sumcheckClaim). Elements are canonical 128-bit words a0 | (a1 << 64) (any nonzero top-128 bit in coset, challenges or sumcheckClaim reverts); round r folds pairs (e_2i, e_2i+1) -> e_2i+1 ^ mulfield(challenges[r], e_2i). Capped at max_codesize 2,048 bytes with SPDX-License-Identifier: MIT enforced."
+}

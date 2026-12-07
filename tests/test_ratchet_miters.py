@@ -34,6 +34,11 @@ SYNTHETIC = FIXTURES / 'synthetic'
 LAUNCH_TARGETS = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm']
 WAVE41_TARGETS = ['whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm']        # max_codesize-capped (Wave 4.1)
 EPOCH2_TARGETS = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm']   # upstream-pinned
+EPOCH3_TARGETS = [
+    'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm',
+    'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
+    'leanpcs-gf128-mulfield-coset8-evm',
+]
 KECCAK_PIN = json.loads((TARGETS / 'keccak24' / 'keccak24.json').read_text())
 WORKERS = min(4, os.cpu_count() or 1)
 SLOW = os.environ.get('RATCHET_SLOW_TESTS') == '1'
@@ -637,8 +642,8 @@ STAGED_TARGETS = ['keccak-f1600-24r-evm']
 def test_enrolled_targets_ship_only_public_reference_files():
     """No pre-golfed candidate (or adversarial variant of one) may ship in ratchet/targets."""
     enrolled = sorted(p.name for p in TARGETS.iterdir() if p.is_dir() and p.name != '__pycache__')
-    assert enrolled == sorted(LAUNCH_TARGETS + WAVE41_TARGETS + EPOCH2_TARGETS + STAGED_TARGETS + ['keccak24'])
-    for target in LAUNCH_TARGETS + WAVE41_TARGETS + EPOCH2_TARGETS:
+    assert enrolled == sorted(LAUNCH_TARGETS + WAVE41_TARGETS + EPOCH2_TARGETS + STAGED_TARGETS + EPOCH3_TARGETS + ['keccak24'])
+    for target in LAUNCH_TARGETS + WAVE41_TARGETS + EPOCH2_TARGETS + EPOCH3_TARGETS:
         assert sorted(p.name for p in (TARGETS / target).iterdir()) == ['Reference.sol', 'reference.hex', 'target.json']
     for target in STAGED_TARGETS:         # evm-staged-keccak-v1: verbatim upstream generator, its output and its cuts
         assert sorted(p.name for p in (TARGETS / target).iterdir() if p.name != '__pycache__') == [

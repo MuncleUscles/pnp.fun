@@ -68,6 +68,32 @@ test('pnp check refuses require_source artifacts without source or compiler, bef
  assert.equal(checkRequiredSource(CONFIG,bytes({}),verifierRoot({requireSource:false})),null);
 });
 
+test('pnp check and export-source enforce SPDX-License-Identifier when upstream.enforce_spdx is true',()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'epoch3-root-')),folder=path.join(root,'ratchet/targets',ID);
+ fs.mkdirSync(folder,{recursive:true});
+ fs.writeFileSync(path.join(folder,'Reference.sol'),SOURCE);
+ fs.writeFileSync(path.join(folder,'reference.hex'),'6001\n');
+ fs.writeFileSync(path.join(folder,'target.json'),JSON.stringify({id:ID,reference:{file:'reference.hex',source:'Reference.sol',
+  compiler:'solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata'},
+  require_source:true,upstream:{...UPSTREAM,enforce_spdx:true}}));
+ const noSolc=()=>({status:1,stdout:'',stderr:''});
+ const bytes=src=>Buffer.from(JSON.stringify({format:'evm-equivalence-v1',target:ID,bytecode:'0x6001',source:src,compiler:COMPILER}));
+ assert.equal(checkRequiredSource(CONFIG,bytes(SOURCE),root,{spawn:noSolc}).rebuild,'skipped');
+ assert.equal(checkRequiredSource(CONFIG,bytes('/* SPDX-License-Identifier: MIT */\ncontract V {}\n'),root,{spawn:noSolc}).rebuild,'skipped');
+ for(const bad of [
+  'pragma solidity ^0.8.0;\ncontract V {}\n',
+  '// SPDX-License-Identifier: Apache-2.0\ncontract V {}\n',
+  '// SPDX-License-Identifier: MIT\n// SPDX-License-Identifier: GPL-3.0\ncontract V {}\n',
+  'contract V { string constant S = "// SPDX-License-Identifier: MIT"; }\n',
+ ])assert.throws(()=>checkRequiredSource(CONFIG,bytes(bad),root,{spawn:noSolc}),/SPDX-License-Identifier: MIT/);
+ const worktree=fs.mkdtempSync(path.join(os.tmpdir(),'epoch3-work-'));
+ fs.mkdirSync(path.join(worktree,'research/artifacts'),{recursive:true});
+ fs.writeFileSync(path.join(worktree,'research/artifacts/ok.json'),bytes(SOURCE));
+ assert.equal(exportRatchetSource({worktree,file:'research/artifacts/ok.json',verifierRoot:root,spawn:noSolc}).epoch,3);
+ fs.writeFileSync(path.join(worktree,'research/artifacts/bad.json'),bytes('contract V {}\n'));
+ assert.throws(()=>exportRatchetSource({worktree,file:'research/artifacts/bad.json',verifierRoot:root,spawn:noSolc}),/SPDX-License-Identifier: MIT/);
+});
+
 test('real solc: rebuild matches, a stale bytecode is caught, and export-source emits the verified source',{skip:!HAS_SOLC&&`solc ${RATCHET_SOLC_PIN} not installed`},()=>{
  const root=verifierRoot(),worktree=fs.mkdtempSync(path.join(os.tmpdir(),'epoch2-work-'));
  const input=JSON.stringify(ratchetSolcInput(SOURCE,COMPILER));

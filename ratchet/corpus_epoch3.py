@@ -1,0 +1,303 @@
+"""Corpora for Epoch 3 upstream-pinned production targets (`require_source: true`, `enforce_spdx: true`, `max_codesize`).
+
+Families:
+  * Epoch 3A (`ZKNoxHQ/ETHFALCON@5d60fa17f98fc1ca5f1791d9145c5d81a18b6152`, n = 512, q = 12289):
+      - ethfalcon-nttfw512-v1:   nttFw(uint256[32])     -- 32 compact words (16 x 16-bit lanes, all uint16 lanes valid)
+      - ethfalcon-nttinv512-v1:  nttInv(uint256[32])    -- 32 compact words (every 16-bit lane < q, else revert)
+      - ethfalcon-normalize512-v1: normalize(uint256[32],uint256[32],uint256[32]) -- (cs1 < q, s2 arbitrary, ch < q)
+  * Epoch 3B (`ZKNoxHQ/ETHDILITHIUM@f9f4fe1d84e68304b425e054c273c276fe44ba11`, main, n = 256, q = 8380417):
+      - ethdilithium-nttfw256-v1:  nttFw(uint256[32])   -- 32 compact words (8 x 32-bit lanes, every lane < q)
+      - ethdilithium-nttinv256-v1: nttInv(uint256[32])  -- 32 compact words (8 x 32-bit lanes, every lane < q)
+      - ethdilithium-bitunpack-v1: bitUnpack18(bytes32[18]) -- 576-byte ML-DSA-44 z polynomial slice -> uint256[32]
+  * Epoch 3C (`leanEthereum/leanPCS@38432076ad4b8154f427f4e0eb851e8f799d8dc3`, eip-draft-mulfield.md, GF(2^128)):
+      - leanpcs-gf128-coset8-v1: foldCoset8(uint256[8],uint256[3],uint256) -- canonical < 2^128 words, k = 3 WHIR fold
+
+Adding these generators never alters any Epoch 1 or Epoch 2 target's corpus bytes or reference_hash.
+"""
+import hashlib
+
+Q_FALCON = 12289
+SIG_BOUND_FALCON = 34034726
+Q_DILITHIUM = 8380417
+G1_DILITHIUM = 1 << 17
+M64 = (1 << 64) - 1
+M128 = (1 << 128) - 1
+K_MOD = (1 << 64) | 0x1B
+
+
+def _stream(label, k, n):
+    seed = hashlib.sha256(label.encode() + b'/' + k.to_bytes(4, 'big')).digest()
+    out, i = b'', 0
+    while len(out) < n:
+        out += hashlib.sha256(seed + i.to_bytes(4, 'big')).digest()
+        i += 1
+    return out[:n]
+
+
+def _enc_words(sel, words):
+    return sel + b''.join(x.to_bytes(32, 'big') for x in words)
+
+
+def _pack16(coeffs):
+    assert len(coeffs) == 512
+    return [sum((coeffs[16 * w + j] & 0xffff) << (16 * j) for j in range(16)) for w in range(32)]
+
+
+def _pack32(coeffs):
+    assert len(coeffs) == 256
+    return [sum((coeffs[8 * w + j] & 0xffffffff) << (32 * j) for j in range(8)) for w in range(32)]
+
+
+# ----------------------------------------------------------------------------- GF(2^128) reference model (eip-draft-mulfield.md)
+
+
+def gf128_mul_k(a, b):
+    a &= M64
+    b &= M64
+    r = 0
+    for i in range(64):
+        if (b >> i) & 1:
+            r ^= a << i
+    for i in range(126, 63, -1):
+        if (r >> i) & 1:
+            r ^= K_MOD << (i - 64)
+    return r
+
+
+def gf128_mul(x, y):
+    a0, a1 = x & M64, (x >> 64) & M64
+    b0, b1 = y & M64, (y >> 64) & M64
+    t = gf128_mul_k(a1, b1)
+    c0 = gf128_mul_k(a0, b0) ^ t
+    c1 = gf128_mul_k(a0, b1) ^ gf128_mul_k(a1, b0) ^ gf128_mul_k(2, t)
+    return c0 | (c1 << 64)
+
+
+def gf128_fold_coset8(coset, challenges, sumcheck_claim):
+    if sumcheck_claim >> 128 or any(v >> 128 for v in coset) or any(c >> 128 for c in challenges):
+        return None
+    xor_sum = 0
+    for v in coset:
+        xor_sum ^= v
+    ok = xor_sum == sumcheck_claim
+    vals = list(coset)
+    for ch in challenges:
+        vals = [vals[2 * i + 1] ^ gf128_mul(ch, vals[2 * i]) for i in range(len(vals) // 2)]
+    return vals[0], ok
+
+
+# ----------------------------------------------------------------------------- Epoch 3A: ETHFALCON@main (n = 512)
+
+
+def corpus_ethfalcon_nttfw512(target):
+    sel = bytes.fromhex(target['selector'])
+    rnd_q = lambda k: [int.from_bytes(_stream('ethfalcon-nttfw512-evm/q', k, 1024)[2 * i: 2 * i + 2], 'big') % Q_FALCON
+                       for i in range(512)]
+    rnd_u16 = lambda k: [int.from_bytes(_stream('ethfalcon-nttfw512-evm/u16', k, 1024)[2 * i: 2 * i + 2], 'big')
+                         for i in range(512)]
+    valid = [
+        _enc_words(sel, _pack16([Q_FALCON - 1] * 512)),
+        _enc_words(sel, _pack16([0] * 512)),
+        _enc_words(sel, _pack16([0xffff] * 512)),                   # full uint16 lane range from _ZKNOX_NTT_Expand(s2)
+        _enc_words(sel, _pack16([(Q_FALCON - 1) if i % 2 else 0 for i in range(512)])),
+    ]
+    valid += [_enc_words(sel, _pack16(rnd_q(k))) for k in range(3)]
+    valid.append(_enc_words(sel, _pack16(rnd_u16(0))))
+    v = valid[4]
+    behavior = [v[:1027], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+def corpus_ethfalcon_nttinv512(target):
+    sel = bytes.fromhex(target['selector'])
+    rnd_q = lambda k: [int.from_bytes(_stream('ethfalcon-nttinv512-evm/q', k, 1024)[2 * i: 2 * i + 2], 'big') % Q_FALCON
+                       for i in range(512)]
+    valid = [
+        _enc_words(sel, _pack16([Q_FALCON - 1] * 512)),
+        _enc_words(sel, _pack16([0] * 512)),
+        _enc_words(sel, _pack16([(Q_FALCON - 1) if i % 2 else 0 for i in range(512)])),
+    ]
+    valid += [_enc_words(sel, _pack16(rnd_q(k))) for k in range(5)]
+    behavior = []
+    for k, bad in enumerate([Q_FALCON, Q_FALCON + 1, 0x3fff, 0x8000, 0xffff]):
+        c = rnd_q(100 + k)
+        c[(73 * k + 5) % 512] = bad
+        behavior.append(_enc_words(sel, _pack16(c)))
+    v = valid[3]
+    behavior += [v[:1027], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+def corpus_ethfalcon_normalize512(target):
+    sel = bytes.fromhex(target['selector'])
+    rnd_q = lambda tag, k: [int.from_bytes(_stream(tag, k, 1024)[2 * i: 2 * i + 2], 'big') % Q_FALCON for i in range(512)]
+    enc3 = lambda s1, s2, h: _enc_words(sel, _pack16(s1) + _pack16(s2) + _pack16(h))
+
+    # Exact L2 norm boundary: 512 * 182^2 + 4132^2 + 42^2 + 7^2 + 1^2 == 34,034,726 == sigBound
+    s1_zero = [0] * 512
+    h_bound = [182] * 512
+    s2_bound = [4132, 42, 7, 1] + [0] * 508
+    assert sum(x * x for x in h_bound) + sum(x * x for x in s2_bound) == SIG_BOUND_FALCON
+    s2_over = [4132, 42, 7, 1, 1] + [0] * 507
+    assert sum(x * x for x in h_bound) + sum(x * x for x in s2_over) == SIG_BOUND_FALCON + 1
+
+    base_h = rnd_q('ethfalcon-normalize512-evm/h', 0)
+    small_s1 = [(base_h[i] - (i % 41) + Q_FALCON) % Q_FALCON for i in range(512)]
+    small_s2 = [Q_FALCON - 1 - (i % 37) if i % 2 else (i % 37) for i in range(512)]
+    s2_oor_q = [0] * 512
+    s2_oor_q[271] = Q_FALCON
+    s2_oor_max = [0] * 512
+    s2_oor_max[511] = 0xffff
+
+    valid = [
+        enc3(base_h, [0] * 512, base_h),                            # norm == 0 -> true
+        enc3(small_s1, small_s2, base_h),                           # small centered norm -> true
+        enc3(s1_zero, s2_bound, h_bound),                           # exact norm == sigBound -> true
+        enc3(s1_zero, s2_over, h_bound),                            # exact norm == sigBound + 1 -> false
+        enc3([0] * 512, [6144] * 512, [6144] * 512),                # max norm -> false
+        enc3(base_h, s2_oor_q, base_h),                             # s2 lane == q -> false (not revert)
+        enc3(base_h, s2_oor_max, base_h),                           # s2 lane == 0xffff -> false (not revert)
+    ]
+    for k in range(3):
+        valid.append(enc3(rnd_q('ethfalcon-normalize512-evm/s1', k),
+                          rnd_q('ethfalcon-normalize512-evm/s2', k),
+                          rnd_q('ethfalcon-normalize512-evm/hh', k)))
+
+    behavior = []
+    for k, bad in enumerate([Q_FALCON, 0xffff]):
+        bad_s1 = list(base_h)
+        bad_s1[19 + 131 * k] = bad
+        behavior.append(enc3(bad_s1, [0] * 512, base_h))
+        bad_h = list(base_h)
+        bad_h[47 + 157 * k] = bad
+        behavior.append(enc3(base_h, [0] * 512, bad_h))
+    v = valid[1]
+    behavior += [v[:3075], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+# ----------------------------------------------------------------------------- Epoch 3B: ETHDILITHIUM@main (n = 256)
+
+
+def _dilithium_ntt_corpus(target, label):
+    sel = bytes.fromhex(target['selector'])
+    rnd_q = lambda k: [int.from_bytes(_stream(label, k, 1024)[4 * i: 4 * i + 4], 'big') % Q_DILITHIUM
+                       for i in range(256)]
+    valid = [
+        _enc_words(sel, _pack32([Q_DILITHIUM - 1] * 256)),
+        _enc_words(sel, _pack32([0] * 256)),
+        _enc_words(sel, _pack32([(Q_DILITHIUM - 1) if i % 2 else 0 for i in range(256)])),
+        _enc_words(sel, _pack32(list(range(256)))),                 # upstream test/NTT_dilithium.t.sol vector
+    ]
+    valid += [_enc_words(sel, _pack32(rnd_q(k))) for k in range(4)]
+    behavior = []
+    for k, bad in enumerate([Q_DILITHIUM, Q_DILITHIUM + 1, (1 << 23) - 1, 1 << 23, 1 << 31, (1 << 32) - 1]):
+        c = rnd_q(100 + k)
+        c[(41 * k + 7) % 256] = bad
+        behavior.append(_enc_words(sel, _pack32(c)))
+    v = valid[4]
+    behavior += [v[:1027], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+def corpus_ethdilithium_nttfw256(target):
+    return _dilithium_ntt_corpus(target, 'ethdilithium-nttfw256-evm/corpus')
+
+
+def corpus_ethdilithium_nttinv256(target):
+    return _dilithium_ntt_corpus(target, 'ethdilithium-nttinv256-evm/corpus')
+
+
+def _pack_18bit(fields):
+    assert len(fields) == 256
+    acc = 0
+    for i, f in enumerate(fields):
+        acc |= (f & 0x3ffff) << (18 * i)
+    return acc.to_bytes(576, 'little')
+
+
+def corpus_ethdilithium_bitunpack(target):
+    sel = bytes.fromhex(target['selector'])
+    valid = [
+        sel + bytes(576),
+        sel + b'\xff' * 576,
+        sel + (b'\xaa\x55' * 288),
+        sel + _pack_18bit([G1_DILITHIUM] * 256),
+    ]
+    for k in range(4):
+        valid.append(sel + _stream('ethdilithium-bitunpack-evm/corpus', k, 576))
+    v = valid[4]
+    behavior = [v[:579], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+# ----------------------------------------------------------------------------- Epoch 3C: leanPCS@main GF(2^128)
+
+
+def corpus_leanpcs_gf128_coset8(target):
+    sel = bytes.fromhex(target['selector'])
+    enc = lambda coset, chs, claim: _enc_words(sel, list(coset) + list(chs) + [claim])
+    xor_all = lambda vals: (0 if not vals else vals[0] ^ xor_all(vals[1:]))
+
+    # Operands from eip-draft-mulfield.md Test Cases
+    eip_coset = [
+        0,
+        1,
+        1 << 63,
+        1 << 64,
+        1 << 127,
+        0x0123456789ABCDEF1122334455667788,
+        0xFEDCBA98765432108877665544332211,
+        0x4E2D41E3694F04A51009195A7455A396,
+    ]
+    eip_chs = [(2 << 64) | 1, 0x6BFE016ED9BC44D6F9B43E74DDD05CD0, 0x80000000000000AFC00000000000005A]
+
+    rnd128 = lambda tag, k, cnt: [int.from_bytes(_stream(tag, k, 16 * cnt)[16 * i: 16 * i + 16], 'big')
+                                  for i in range(cnt)]
+
+    valid = [
+        enc(eip_coset, eip_chs, xor_all(eip_coset)),
+        enc([M128] * 8, [M128] * 3, 0),
+        enc([0] * 8, [0] * 3, 0),
+        enc([(1 << 127) | (1 << 63) if i % 2 else (1 << 127) | 1 for i in range(8)],
+            [1 << 127, 1 << 63, M128], 0 ^ (((1 << 127) | (1 << 63)) ^ ((1 << 127) | 1)) * 0),
+    ]
+    # Fix valid[3] sumcheckClaim explicitly to xor_all(coset) so ok == True
+    c3 = [(1 << 127) | (1 << 63) if i % 2 else (1 << 127) | 1 for i in range(8)]
+    valid[3] = enc(c3, [1 << 127, 1 << 63, M128], xor_all(c3))
+
+    for k in range(3):
+        vals = rnd128('leanpcs-gf128-coset8/ok', k, 11)
+        valid.append(enc(vals[:8], vals[8:], xor_all(vals[:8])))
+    for k, flip in enumerate([1, 1 << 64, 1 << 127]):
+        vals = rnd128('leanpcs-gf128-coset8/bad-claim', k, 11)
+        valid.append(enc(vals[:8], vals[8:], xor_all(vals[:8]) ^ flip))  # ok == False, must NOT revert
+
+    base = rnd128('leanpcs-gf128-coset8/beh', 0, 11)
+    base_claim = xor_all(base[:8])
+    behavior = []
+    # Nonzero top-128 bits must revert (eip-draft-mulfield.md canonical encoding rule)
+    dirty_cases = [
+        ([base[0] | (1 << 128)] + base[1:8], base[8:], base_claim),
+        (base[:7] + [base[7] | (1 << 255)], base[8:], base_claim),
+        (base[:8], [base[8] | (1 << 128), base[9], base[10]], base_claim),
+        (base[:8], [base[8], base[9], base[10] | (1 << 200)], base_claim),
+        (base[:8], base[8:], base_claim | (1 << 128)),
+        ([0xDEADBEEFCAFEBABE0123456789ABCDEF << 128 | 3] + base[1:8], base[8:], base_claim),
+    ]
+    for cs, chs, clm in dirty_cases:
+        behavior.append(enc(cs, chs, clm))
+    v = valid[0]
+    behavior += [v[:387], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+GENERATORS = {
+    'ethfalcon-nttfw512-v1': corpus_ethfalcon_nttfw512,
+    'ethfalcon-nttinv512-v1': corpus_ethfalcon_nttinv512,
+    'ethfalcon-normalize512-v1': corpus_ethfalcon_normalize512,
+    'ethdilithium-nttfw256-v1': corpus_ethdilithium_nttfw256,
+    'ethdilithium-nttinv256-v1': corpus_ethdilithium_nttinv256,
+    'ethdilithium-bitunpack-v1': corpus_ethdilithium_bitunpack,
+    'leanpcs-gf128-coset8-v1': corpus_leanpcs_gf128_coset8,
+}

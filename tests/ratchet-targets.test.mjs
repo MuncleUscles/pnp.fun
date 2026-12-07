@@ -43,7 +43,35 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
   const wave41 = ['whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];   // appended, max_codesize-capped
   const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];   // upstream-pinned, require_source
   const staged = ['keccak-f1600-24r-evm'];   // Epoch 2, evm-staged-keccak-v1 (checked in its own test below)
-  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged].sort());
+  const epoch3 = [
+    'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm',
+    'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
+    'leanpcs-gf128-mulfield-coset8-evm',
+  ];   // active-main upstream-pinned, require_source + enforce_spdx + max_codesize
+  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged, ...epoch3].sort());
+  const epoch3Pins = {
+    'ZKNoxHQ/ETHFALCON': '5d60fa17f98fc1ca5f1791d9145c5d81a18b6152',
+    'ZKNoxHQ/ETHDILITHIUM': 'f9f4fe1d84e68304b425e054c273c276fe44ba11',
+    'leanEthereum/leanPCS': '38432076ad4b8154f427f4e0eb851e8f799d8dc3',
+  };
+  for (const id of epoch3) {
+    const folder = path.join(targets, id), target = JSON.parse(read(`ratchet/targets/${id}/target.json`));
+    checkPinnedTarget(folder, id);
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['Reference.sol', 'reference.hex', 'target.json'], id);
+    assert.equal(target.require_source, true, id);
+    assert.equal(target.upstream.enforce_spdx, true, id);
+    assert.equal(target.upstream.license, 'MIT', id);
+    assert.equal(target.upstream.commit, epoch3Pins[target.upstream.repository], id);
+    const code = Buffer.from(read(`ratchet/targets/${id}/${target.reference.file}`).trim(), 'hex');
+    assert.ok(Number.isSafeInteger(target.max_codesize) && code.length <= target.max_codesize && target.max_codesize <= 24576, id);
+    const refSol = read(`ratchet/targets/${id}/Reference.sol`);
+    assert.match(refSol, /^\/\/ SPDX-License-Identifier: MIT$/m, id);
+    assert.match(refSol, new RegExp(`Upstream: ${target.upstream.repository}@${target.upstream.commit}`), id);
+    assert.match(target.reference.compiler, /^solc 0\.8\.37\+commit\.f401782d --evm-version prague --optimize --optimize-runs (?:200|10000) --metadata-hash none --no-cbor-metadata$/);
+    const fixtures = path.join(root, 'tests/fixtures/ratchet/epoch3', id);
+    assert.ok(fs.existsSync(path.join(fixtures, 'artifact.json')), `${id} needs an improving source fixture`);
+    assert.ok(attackCount(fixtures) >= 3, `${id} needs adversarial fixtures`);
+  }
   for (const id of epoch2) {
     const folder = path.join(targets, id), target = JSON.parse(read(`ratchet/targets/${id}/target.json`));
     checkPinnedTarget(folder, id);

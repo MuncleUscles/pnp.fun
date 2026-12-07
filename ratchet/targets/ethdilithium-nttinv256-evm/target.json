@@ -1,0 +1,34 @@
+{
+  "id": "ethdilithium-nttinv256-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "nttInv(uint256[32])",
+  "selector": "d477f5cb",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "88fcf4a8fe0ceaca4bae97988c31fb4f5ee91538721f903648d19506287944bb",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 10000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethdilithium-nttinv256-v1",
+    "valid": 8,
+    "behavior": 12
+  },
+  "baseline_value": 281604,
+  "min_step_delta": 2800,
+  "hard_bound": 6000,
+  "max_codesize": 2397,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHDILITHIUM",
+    "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+    "path": "src/ZKNOX_NTT_dilithium.sol",
+    "function": "nttInv (+ expand, compact)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3B, upstream-pinned: ZKNox ETHDILITHIUM (main, EIP-170-safe) full n = 256, q = 8380417 8-stage inverse NTT plus N^-1 = 8347681 scaling (nttInv in src/ZKNOX_NTT_dilithium.sol) over upstream's 32-word compact polynomial layout. Every input lane must be < q (matching vecSubMulMod outputs at nttInv's sole call site on main, ZKNOX_dilithium_core.sol:199), else revert; returns canonical lanes < q. Capped at max_codesize with SPDX-License-Identifier: MIT enforced."
+}

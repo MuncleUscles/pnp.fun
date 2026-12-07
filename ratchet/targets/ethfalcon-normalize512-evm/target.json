@@ -1,0 +1,34 @@
+{
+  "id": "ethfalcon-normalize512-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "normalize(uint256[32],uint256[32],uint256[32])",
+  "selector": "254db0af",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "ee5bf43e8be8b0cb35d748a9b9d5fe4d48fdf477afb30b81e9d52209a3d945ef",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 10000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethfalcon-normalize512-v1",
+    "valid": 10,
+    "behavior": 10
+  },
+  "baseline_value": 301812,
+  "min_step_delta": 3000,
+  "hard_bound": 4000,
+  "max_codesize": 989,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHFALCON",
+    "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+    "path": "src/ZKNOX_falcon_core.sol",
+    "function": "falcon_normalize (+ falcon_checkCompactRange, _ZKNOX_NTT_Expand)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3A, upstream-pinned: ZKNox ETHFALCON (main) full n = 512, q = 12289 branch-free centered L2 norm and s2 canonical-range verifier (falcon_normalize in src/ZKNOX_falcon_core.sol). Takes compacted s1 (< q, from _ZKNOX_NTTINV_vectorized), s2 (unvalidated 32-word signature vector; out-of-range lanes return false, never revert) and hashed (< q, from hashToPointEVM/NIST); reverts iff s1 or hashed has a lane >= q, and returns ||hashed - s1||^2 + ||s2||^2 <= 34,034,726. Capped at max_codesize with MIT SPDX enforced."
+}
