@@ -441,14 +441,16 @@ def verify(args):
                 # Single-pass host scan (cached per export): a realization container is spawned only
                 # when a downstream export names a declaration under B_<dep> absent from its own export.
                 own_names = names_of(own_path)
-                extra = any(in_bundle_namespace(name, prefix) and name not in own_names
-                            for path in downstream_exports for name in names_of(path))
+                # Only exports that name an extra B_<dep> declaration can contribute to realization;
+                # the dependency's own declarations are the closure of the seeds themselves.
+                sources = [path for path in downstream_exports
+                           if any(in_bundle_namespace(name, prefix) and name not in own_names for name in names_of(path))]
                 realized_path = None
-                if extra:
+                if sources:
                     realize_stage = directory / ('dependency-' + str(index) + '-realized'); realize_stage.mkdir(mode=0o755)
                     realized_path = realize_from_module(
                         [artifacts[k] for k in order if k in ancestors] + [item], prefix, plan['hosting'][key], plan, oleans,
-                        [own_path] + downstream_exports, image, realize_stage, deadline, max_total_export - export_bytes,
+                        sources, image, realize_stage, deadline, max_total_export - export_bytes,
                         policy_version=version,
                     )
                 filename = 'dependency-' + str(index) + '.ndjson'

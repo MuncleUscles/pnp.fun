@@ -1018,6 +1018,75 @@ class FullLeanV7StageModuleTests(unittest.TestCase):
         self.assertEqual(legacy['statement_hash'], v6['statement_hash'])
         self.assertEqual(legacy['formal_statement'], v6['formal_statement'])
 
+    def test_realization_runs_only_on_exports_naming_extra_dependency_declarations(self):
+        policy = {
+            'version': 7, 'problem': 'post-quantum-signatures', 'repository': 'MuncleUscles/post-quantum-signatures',
+            'branch': 'research', 'objective': 'Formal post-quantum signature security bounds over EthLib.',
+            'toolchain': 'lean4:4.36.0', 'allowed_axioms': ALLOWED_AXIOMS, 'admission': 'open',
+            'notes': 'Isolated serialized proof validation with pinned EthLib.',
+            'mathlib': {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
+            'libraries': copy.deepcopy(V7_LIBRARIES), 'checker': 'serialized-kernels-v1',
+        }
+        edges = {'pr-1-a': [], 'pr-2-b': []}
+        root, artifacts, order = self.load(edges, ['pr-1-a', 'pr-2-b'])
+        folder = Path(self.temp.name)
+        pol = folder / 'policy.json'; pol.write_text(json.dumps(policy, indent=2) + '\n')
+        root_file = folder / 'root.json'; root_file.write_bytes(root['bytes'])
+        manifest = folder / 'deps.json'
+        manifest.write_text(json.dumps({'version': 1, 'artifacts': [
+            {k: artifacts[key][k] for k in ('id', 'bundle_hash', 'artifact_hash', 'path')} for key in order]}, indent=2) + '\n')
+        prefix_a = 'B_' + artifacts['pr-1-a']['bundle_hash']
+
+        def export(names):
+            fx = Fixture(); ty, proof = fx.base()
+            for name in names: fx.thm(name, ty, proof)
+            return ''.join(json.dumps(r) + '\n' for r in fx.rows).encode()
+        own_a = export([prefix_a + '.Contribution.result'])
+        extra = prefix_a + '.Contribution.result.eq_1'
+        realized = []
+
+        def fake_run(directory, image, command, output, deadline, maximum=verifier.MAX_LOG, writable=False, trusted_code=False, policy_version=6):
+            if output.name == 'modules.frames':
+                with open(output, 'wb') as out:
+                    for line in (directory / 'run.sh').read_text().splitlines():
+                        if line.startswith('emit '):
+                            name = line.split()[1]
+                            data = b'olean' if name.endswith('.olean') else (own_a if name == f"dependency-{order.index('pr-1-a')}.ndjson" else export([]))
+                            out.write(name.encode() + b' ' + str(len(data)).encode() + b'\n' + data)
+            elif output.name == 'proof.ndjson':
+                output.write_bytes(export([prefix_a + '.Contribution.result', extra]))
+            elif output.name == 'realized.ndjson':
+                realized.append((sorted(p.name for p in directory.iterdir()), json.loads((directory / 'realize-plan.json').read_text())))
+                output.write_bytes(export([prefix_a + '.Contribution.result', extra]))
+            elif output.name == 'baseline.ndjson':
+                output.write_bytes(b'{}')
+            elif output.name == 'audit.json':
+                output.write_text(json.dumps({
+                    'formal_statement': 'theorem : True', 'statement_hash': '1' * 64, 'definition_closure_hash': '2' * 64,
+                    'canonical_semantics': {}, 'axioms': [], 'proof_body_uses': [], 'declaration_axioms': {},
+                    'export_closure_hash': '4' * 64, 'dependency_statement_hashes': {k: '5' * 64 for k in order},
+                    'dependency_export_closure_hashes': {k: '6' * 64 for k in order}}))
+        args = types.SimpleNamespace(policy=str(pol), policy_hash=sha(pol.read_bytes()), bundle=str(root_file),
+                                     dependencies=str(manifest), repository=policy['repository'], head='a' * 40,
+                                     base='b' * 40, protocol_commit='c' * 40, lean=None, syntax_only=False)
+        orig_run, orig_kernels, orig_env = verifier.run_container, verifier.verify_kernels, os.environ.get('TRUSTED_LEAN_IMAGE')
+        try:
+            verifier.run_container, verifier.verify_kernels = fake_run, lambda *a, **k: None
+            os.environ['TRUSTED_LEAN_IMAGE'] = 'sha256:' + 'e' * 64
+            verifier.verify(args)
+        finally:
+            verifier.run_container, verifier.verify_kernels = orig_run, orig_kernels
+            if orig_env is None: os.environ.pop('TRUSTED_LEAN_IMAGE', None)
+            else: os.environ['TRUSTED_LEAN_IMAGE'] = orig_env
+        # Exactly one realization (pr-1-a, whose eq_1 appears only in the candidate), on its own stage module,
+        # mounting only the candidate export: no own export, no sibling export, no root source.
+        self.assertEqual(len(realized), 1)
+        files, plan = realized[0]
+        self.assertEqual(files, ['modules', 'realize-plan.json', 'ref-0.ndjson'])
+        self.assertEqual(plan['prefix'], prefix_a)
+        self.assertEqual(plan['imports'], ['Dep_' + str(order.index('pr-1-a'))])
+        self.assertEqual(plan['search_paths'], ['/input/modules'])
+
     def test_v7_deadline_is_raised_only_for_policy_v7(self):
         self.assertEqual(verifier.TOTAL_TIMEOUT, 1100)
         self.assertEqual(verifier.V7_TOTAL_TIMEOUT, 2400)
