@@ -42,7 +42,8 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
   const launch = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm'];
   const wave41 = ['whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];   // appended, max_codesize-capped
   const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];   // upstream-pinned, require_source
-  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2].sort());
+  const staged = ['keccak-f1600-24r-evm'];   // Epoch 2, evm-staged-keccak-v1 (checked in its own test below)
+  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged].sort());
   for (const id of epoch2) {
     const folder = path.join(targets, id), target = JSON.parse(read(`ratchet/targets/${id}/target.json`));
     checkPinnedTarget(folder, id);
@@ -65,6 +66,31 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
     assert.ok(fs.existsSync(path.join(fixtures, 'mild.hex')), `${id} needs an improving candidate fixture`);
     assert.ok(attackCount(fixtures) >= 3, `${id} needs adversarial fixtures`);
   }
+});
+
+// Epoch 2 staged target: an upstream-pinned standalone Keccak-f[1600] helper proved by cut-point induction.
+test('keccak-f1600-24r-evm pins its upstream reference bytecode, cuts and Python3 generator source', () => {
+  const id = 'keccak-f1600-24r-evm', folder = path.join(targets, id), target = JSON.parse(read(`ratchet/targets/${id}/target.json`));
+  assert.equal(target.id, id);
+  assert.equal(target.checker, 'evm-staged-keccak-v1');
+  assert.equal(target.metric, 'exec_gas');
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['Reference.py', 'reference.hex', 'reference_cuts.json', 'target.json']);
+  const code = Buffer.from(fs.readFileSync(path.join(folder, target.reference.file), 'utf8').trim().replace(/^0x/, ''), 'hex');
+  assert.equal(crypto.createHash('sha256').update(code).digest('hex'), target.reference.sha256);
+  assert.ok(code.length >= 1 && code.length <= 24576);
+  const cutsRaw = fs.readFileSync(path.join(folder, target.reference.cuts));
+  assert.equal(crypto.createHash('sha256').update(cutsRaw).digest('hex'), target.reference.cuts_sha256);
+  const cuts = JSON.parse(cutsRaw);
+  assert.ok(cuts.length >= 2 && cuts.length <= 25);
+  assert.equal(cuts.slice(0, -1).reduce((n, c) => n + c.rounds, 0), 24);
+  assert.equal(Object.hasOwn(cuts.at(-1), 'rounds'), false);
+  assert.deepEqual(target.reference.compiler, {language: 'Python3'});
+  assert.equal(target.require_source, true);
+  assert.deepEqual(target.upstream, {repository: 'ZKNoxHQ/ETHFALCON', commit: '012e08074e8c1a2b79b046ac8eac740122ec3a73', path: 'test/f1600_zknox.hex',
+    function: target.upstream.function, license: 'MIT'});
+  assert.deepEqual([target.baseline_value, target.min_step_delta, target.hard_bound], [40948, 410, 12000]);
+  assert.ok(contractAccepts({id, metric: target.metric, direction: target.direction, baseline_value: target.baseline_value,
+    min_step_delta: target.min_step_delta, hard_bound: target.hard_bound, checker: target.checker, reference_hash: 'a'.repeat(64)}));
 });
 
 test('demoted micro-targets stay pinned as checker test fixtures, not enrolled targets', () => {

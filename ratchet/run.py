@@ -43,6 +43,19 @@ def check(checker, raw, require_pins):
                 raise RatchetError('anvil version differs from the pinned reference: ' + anvil.version)
             result = E.verify_bytes(raw, anvil)
         return {**result, 'tools': actual}
+    if checker == 'evm-staged-keccak-v1':
+        from ratchet import evm_gas, evm_staged_keccak as SK
+        actual = tool_report(checker, SK.TOOL_PINS)
+        if require_pins:
+            if any(SK.TOOL_PINS[k] != v for k, v in actual.items()):
+                raise RatchetError('Solver versions differ from the pinned reference: %s' % actual)
+            if '%d.%d' % sys.version_info[:2] != SK.TOOL_PINS['python3']:
+                raise RatchetError('python3 differs from the pinned %s' % SK.TOOL_PINS['python3'])
+        with evm_gas.Anvil(evm_gas.binary_path()) as anvil:
+            if require_pins and SK.TOOL_PINS['foundry'].split()[0].lstrip('v') not in anvil.version:
+                raise RatchetError('anvil version differs from the pinned reference: ' + anvil.version)
+            result = SK.verify_bytes(raw, anvil, workers=2)
+        return {**result, 'tools': actual}
     raise RatchetError('Unknown checker')
 
 

@@ -39,6 +39,8 @@ const ratchetReferences = [
   {id:'mldsa-nttfw256-packed-evm', what:'Upstream ZKNox ML-DSA forward NTT, n = 256, packed lanes (Epoch 2)', reference:48810, best:48810, unit:'gas'},
   {id:'mldsa-nttinv256-packed-evm', what:'Upstream ZKNox ML-DSA inverse NTT, n = 256, packed lanes (Epoch 2)', reference:52828, best:52828, unit:'gas'},
   {id:'mldsa-unpackz256-packed-evm', what:'Upstream ZKNox ML-DSA z decoder + norm flag (Epoch 2)', reference:76592, best:76592, unit:'gas'},
+  // Epoch 2, staged proof: upstream ZKNoxHQ/ETHFALCON@012e0807 24-round Keccak-f[1600] helper; no record yet.
+  {id:'keccak-f1600-24r-evm', what:'Upstream ZKNox 24-round Keccak-f[1600] STATICCALL helper, staged proof (Epoch 2)', reference:40948, best:40948, unit:'gas'},
 ];
 // Where a target has records in ratchet-history.json, its best is the latest of them.
 export const ratchetResults = ratchetReferences.map(row => {

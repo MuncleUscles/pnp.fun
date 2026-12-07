@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a quantitative ratchet artifact (`keccak24-circuit-v1` or `evm-equivalence-v1`).
+"""Verify a quantitative ratchet artifact (`keccak24-circuit-v1`, `evm-equivalence-v1` or `evm-staged-keccak-v1`).
 
 Production mode runs the trusted checker inside a fresh, pinned, isolated
 container (TRUSTED_RATCHET_IMAGE = name@sha256:..., --network=none, read-only
@@ -30,7 +30,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 from ratchet.common import RatchetError, strict_json  # noqa: E402
 
-CHECKERS = ('keccak24-circuit-v1', 'evm-equivalence-v1')
+CHECKERS = ('keccak24-circuit-v1', 'evm-equivalence-v1', 'evm-staged-keccak-v1')
 IMAGE = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}')
 SLUG = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 METRIC = re.compile(r'[a-z][a-z0-9_.-]{0,63}')
@@ -151,7 +151,7 @@ def verify(args):
     require(result['checker'] == args.checker and result['metric'] == cfg['metric'], 'Checker or metric differs from the contract pin')
     require(result['reference_hash'] == cfg['reference_hash'], 'Reference hash differs from the contract pin')
     require(type(result['metric_value']) is int, 'Integer metric required')
-    if args.checker == 'evm-equivalence-v1':
+    if args.checker in ('evm-equivalence-v1', 'evm-staged-keccak-v1'):
         require(result.get('target') == cfg['id'], 'EVM target differs from the ratchet id')
     ratchet = {'id': cfg['id'], 'checker': args.checker, 'metric': cfg['metric'],
                'metric_value': result['metric_value'], 'reference_hash': result['reference_hash']}

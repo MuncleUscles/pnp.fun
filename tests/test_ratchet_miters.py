@@ -631,12 +631,18 @@ LAUNCH_ATTACKS = {'ethfalcon-ntt64-norm-evm': ['off-by-one-canonical', 'trigger-
                   'whir-pcs-fold-evm': ['no-canonical-check-limb4', 'trigger-backdoor', 'wrong-reduction-sign']}
 
 
+STAGED_TARGETS = ['keccak-f1600-24r-evm']
+
+
 def test_enrolled_targets_ship_only_public_reference_files():
     """No pre-golfed candidate (or adversarial variant of one) may ship in ratchet/targets."""
     enrolled = sorted(p.name for p in TARGETS.iterdir() if p.is_dir() and p.name != '__pycache__')
-    assert enrolled == sorted(LAUNCH_TARGETS + WAVE41_TARGETS + EPOCH2_TARGETS + ['keccak24'])
+    assert enrolled == sorted(LAUNCH_TARGETS + WAVE41_TARGETS + EPOCH2_TARGETS + STAGED_TARGETS + ['keccak24'])
     for target in LAUNCH_TARGETS + WAVE41_TARGETS + EPOCH2_TARGETS:
         assert sorted(p.name for p in (TARGETS / target).iterdir()) == ['Reference.sol', 'reference.hex', 'target.json']
+    for target in STAGED_TARGETS:         # evm-staged-keccak-v1: verbatim upstream generator, its output and its cuts
+        assert sorted(p.name for p in (TARGETS / target).iterdir() if p.name != '__pycache__') == [
+            'Reference.py', 'reference.hex', 'reference_cuts.json', 'target.json']
     shipped = [p.relative_to(TARGETS).as_posix() for p in TARGETS.rglob('*') if p.is_file() and '__pycache__' not in p.parts]
     assert not [f for f in shipped if f.endswith(('.yul', '.huff')) or 'candidate' in f.lower() or 'attack' in f]
     with pytest.MonkeyPatch.context() as mp:                  # production view: fixtures are not targets

@@ -25,7 +25,11 @@ test('the published ratchet targets parse into one series each, at their referen
     ['mldsa-nttfw256-packed-evm', 48810, 490, 'gas', 48810, 0],
     ['mldsa-nttinv256-packed-evm', 52828, 530, 'gas', 52828, 0],
     ['mldsa-unpackz256-packed-evm', 76592, 770, 'gas', 76592, 0],
-  ]);
+    ['keccak-f1600-24r-evm', 40948, 410, 'gas', 40948, 0],
+  ]);   // keccak-f1600-24r-evm is enrolled on the live ledger, so it is drawn
+  assert.ok(track.ratchets.every(r => r.status !== 'enrollment-pending'));
+  // A published target marked enrollment-pending has no frontier yet and is skipped.
+  assert.deepEqual(ratchetSeries([{...track.ratchets[0], status:'enrollment-pending'}, track.ratchets[1]]).map(row => row.id), [track.ratchets[1].id]);
   assert.ok(Number.isFinite(opened));
   assert.equal(ratchetSeries([]), null);
   assert.equal(ratchetSeries([{...track.ratchets[0], baseline:'about 365k gas'}]), null);
@@ -37,8 +41,8 @@ test('before the ledger answers the figure shows references only and says why', 
     const html = ratchetFigureMarkup(series, {status, now:opened + dayMs, opened});
     assert.ok(html.includes(words), status);
     assert.ok(!html.includes('no record yet') && !html.includes('No record yet') && !html.includes('ratchet-axis'), status);
-    assert.equal(html.split('class="ratchet-row"').length - 1, track.ratchets.length);
-    assert.equal(track.ratchets.length, 10);
+    assert.equal(html.split('class="ratchet-row"').length - 1, track.ratchets.filter(r => r.status !== 'enrollment-pending').length);
+    assert.equal(track.ratchets.length, 11);
     assert.ok(html.includes('A first record needs 361,618 or less.') && html.includes('A first record needs 38,336 or less.'));
   }
   // Records handed over with a non-live status are not drawn.

@@ -12,6 +12,8 @@ import {siteLinks} from '../public/open/initiative-origin.mjs';
 
 const pools = bounties.challenges.flatMap(challenge => challenge.subPools);
 const targets = bounties.ratchets.targets;
+// Targets pinned in the checker whose ledger enrollment is pending have no ledger record row yet.
+const liveTargets = targets.filter(t => t.status !== 'enrollment-pending');
 const banned = /royalt|payout|management fee|Wave|Season|co-sponsor/i;
 
 const rendered = (options) => {
@@ -25,7 +27,7 @@ const rendered = (options) => {
 
 test('every open problem and live ratchet says why it matters and who it helps', () => {
   assert.equal(pools.length, 18);
-  assert.equal(targets.length, 10);   // 7 Epoch 1 + 3 Epoch 2 (upstream-pinned)
+  assert.equal(targets.length, 11);   // 7 Epoch 1 + 4 Epoch 2 (upstream-pinned; keccak-f1600-24r-evm staged proof), all enrolled
   // Every problem carries a unique suggested rank 1..18: I-D first, III-A runner-up.
   assert.deepEqual(pools.map(p => p.priorityRank).sort((a, b) => a - b), pools.map((_, i) => i + 1));
   const ranked = [...pools].sort((a, b) => a.priorityRank - b.priorityRank).map(p => p.id);
@@ -132,14 +134,14 @@ test('the page opens with a title, two sentences and the way down; then the targ
   for (const tier of ['Tier 1</span> Pinned bytecode and circuit equivalence', 'Tier 2</span> Upstream-anchored Lean 4.36', 'Tier 3</span> Self-contained formal models and notes']) assert.ok(html.includes(tier), tier);
   for (const pin of ['ethereum/EthLib@212d502f', 'VCVio@de1c84d6', 'QuantumFoundations@5ecbeec2', 'PolyFun@7f64d8b2', 'anvil 1.7.1', '.open-math/open-policy.json', 'con-ron', 'leanchecker-paranoid']) assert.ok(html.includes(pin), pin);
   // Measured results: reference, best, reduction and evidence per ratchet target.
-  assert.deepEqual(ratchetResults.map(r => r.id).sort(), targets.map(t => t.id).sort());
+  assert.deepEqual(ratchetResults.map(r => r.id).sort(), liveTargets.map(t => t.id).sort());
   for (const r of ratchetResults) {
     assert.equal(r.reference.toLocaleString('en-US') + ' ' + (r.unit === 'gas' ? 'gas' : 'AND gates'), targets.find(t => t.id === r.id).baseline, r.id);
     if (r.pr) assert.ok(html.includes(`href="https://github.com/MuncleUscles/pq-ratchets/pull/${r.pr}"`), r.id);
   }
   // Each ratchet is on the page once by its ID, as a table row with its minimum step and its records;
   // the charts above the table name the targets in words.
-  for (const t of targets) {
+  for (const t of liveTargets) {
     assert.equal(html.split(`<code>${t.id}</code>`).length - 1, 1, t.id);
     assert.ok(html.includes(`<td>${t.minStep}</td>`), t.id);
   }

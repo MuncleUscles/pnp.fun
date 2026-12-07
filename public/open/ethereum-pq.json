@@ -207,12 +207,33 @@
           "license": "MIT"
         },
         "summary": "unpackZ(bytes32[72]) returns (uint256[256], bool): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_dilithium_core_packed.sol unpackZPacked verbatim behind a thin wrapper: decodes the full 2,304-byte ML-DSA-44 signature vector z (4 × 256 coefficients × 18 bits, z = gamma1 − f mod q) into packed lanes and returns the strict ‖z‖∞ < gamma1 − beta flag. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode."
+      },
+      {
+        "id": "keccak-f1600-24r-evm",
+        "checker": "evm-staged-keccak-v1",
+        "metric": "exec_gas",
+        "baseline": "40,948 gas",
+        "minStep": "410 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "012e08074e8c1a2b79b046ac8eac740122ec3a73",
+          "path": "test/f1600_zknox.hex",
+          "function": "f1600 (800-byte clean-lane STATICCALL permutation; pythonref/gen_keccak_helper.py)",
+          "license": "MIT"
+        },
+        "summary": "f1600 STATICCALL helper (800-byte calldata of 25 clean lanes in, 800 bytes out; no ABI): Epoch 2, upstream-pinned. ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex verbatim (23,846 bytes, rebuilt byte for byte by upstream pythonref/gen_keccak_helper.py): the full 24-round Keccak-f[1600] permutation that ZKNox ETHFALCON (ZKNOX_shake_fast.sol) and Fireblocks evm-ml-dsa-verifier (FastKeccak170.sol) STATICCALL for every SHAKE128/SHAKE256 permutation (Fireblocks' own helper costs 41,373 gas). Checker evm-staged-keccak-v1: rungs ship reproducible source (Solidity/Yul for solc 0.8.37+commit.f401782d, or a pure Python3 generator printing the bytecode hex) plus cut invariants; entry, every stage of at most 4 rounds and exit are proved by CaDiCaL and by Z3 (bit-level SAT), and exec_gas is the exact worst case, witnessed on revm. Hard bound 12,000 gas; KECCAK256 is not admitted."
       }
     ],
     "tasks": [
       [
         "[Ratchets · Epoch 2] Optimize upstream ZKNox ML-DSA code at full n = 256 (require_source)",
         "Beat mldsa-nttfw256-packed-evm (48,810 gas), mldsa-nttinv256-packed-evm (52,828 gas) or mldsa-unpackz256-packed-evm (76,592 gas), each upstream ZKNoxHQ/ETHDILITHIUM code at commit f85ca80c, by the minimum step (490 / 530 / 770 gas) with an equivalence-proved artifact whose single-file Solidity/Yul source solc 0.8.37 rebuilds to the exact bytecode. pnp export-source turns a credited record into an upstream-ready patch."
+      ],
+      [
+        "[Ratchets · Epoch 2 · staged proof] Cut the gas of the full 24-round Keccak-f[1600] helper ETHFALCON and Fireblocks call",
+        "Beat keccak-f1600-24r-evm (40,948 gas: upstream ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex, the 800-byte clean-lane STATICCALL helper behind ZKNOX_shake_fast.sol and Fireblocks FastKeccak170.sol) by at least 410 gas with reproducible Solidity/Yul/Python3 source and stage cut invariants that evm-staged-keccak-v1 proves with CaDiCaL and Z3. It is enrolled on the live ResearchV6 ledger and accepts rungs now."
       ],
       [
         "[Ratchets · Epoch 1] Cut the exact worst-case gas of ETHFALCON, ML-DSA, SPHINCS+-style and WHIR EVM kernels",
