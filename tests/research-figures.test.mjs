@@ -48,7 +48,7 @@ test('the settled list has one row for each settled goal and leaves the open one
   const settled = goals.tracks.reduce((sum, track) => sum + goalTally(track.goals).settled, 0);
   const html = goalBoardMarkup(goals);
   assert.equal(html.split('<li class="problem ').length - 1, settled);
-  assert.equal(html.split('<li class="problem refuted"').length - 1, 2);
+  assert.equal(html.split('<li class="problem refuted"').length - 1, 3);   // + keccak24 proved tight (pq-ratchets#8)
   assert.ok(!html.includes('class="problem open"') && !html.includes('goal-cell'));
   assert.ok(html.includes('5 Dec 2026'));
 });
@@ -331,13 +331,13 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   assert.ok(mark(home, 'class="hero-title"') < mark(home, '<img src="https://pnp.fun/assets/ethpq-hero.webp"') && mark(home, '<img src=') < mark(home, 'class="hero-pitch"'));
   // The home page shows the solved problems as ticks, a row a track, and the records that beat their reference.
   const wall = /<ul class="solved-wall">(.*?)<\/ul>/.exec(home)[1];
-  assert.equal(wall.split('<svg class="wall-tick').length - 1, 42);
-  assert.equal(wall.split('<li>').length - 1, 4);
-  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 42 problems<\/h3>/.test(home) && home.includes('<ol class="record-cuts">'));
+  assert.equal(wall.split('<svg class="wall-tick').length - 1, 43);
+  assert.equal(wall.split('<li>').length - 1, 5);   // pq-ratchets now has one settled goal (keccak24 proved tight)
+  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 43 problems<\/h3>/.test(home) && home.includes('<ol class="record-cuts">'));
   const at = text => mark(html, text);
   assert.ok(at('class="bounds-figure"') < at('class="goal-board"') && at('class="goal-board"') < at('class="problem-list open-list"') && !html.includes('class="open-board"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 42 problems<\/h3>/.test(html) && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 43 problems<\/h3>/.test(html) && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="problem-list open-list"'), html.indexOf('id="fund"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));
@@ -350,7 +350,7 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   assert.equal(/royalt|payout|management fee/i.test((home + html).replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
   // The settled list holds settled problems only; open ones are in the open list.
   const settled = html.slice(html.indexOf('id="solved"'), html.indexOf('id="directory"'));
-  assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 42);
+  assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 43);
   // No internal calendar words in the page's own copy; Season 0 is named only in the folded trust list and the archive link.
   const copy = html.replace(/<textarea[\s\S]*?<\/textarea>/g, '').replace(/href="[^"]*"/g, '').replace(/<option[\s\S]*?<\/option>/g, '');
   assert.equal(/Wave \d|Season 1/.test(copy), false, /[^<>]{0,40}(Wave \d|Season 1)[^<>]{0,40}/.exec(copy)?.[0]);

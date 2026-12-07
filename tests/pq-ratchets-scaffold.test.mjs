@@ -19,10 +19,13 @@ const SPECS={
  'whir-pcs-fold-evm':{abi:'fold(bytes32,bytes32,uint256[5][8])',selector:'c9bd4263',baseline_value:127842,min_step_delta:1280,hard_bound:3000},
  'whir-johnson128-coset8-evm':{abi:'foldCoset8(bytes32,bytes32,uint256[8],uint256)',selector:'debe7441',baseline_value:62699,min_step_delta:630,hard_bound:1500,max_codesize:2048},
  'shake256-keccak-perm-evm':{abi:'permute(uint256[7],uint256)',selector:'99319c97',baseline_value:71420,min_step_delta:720,hard_bound:2000,max_codesize:2048},
+ 'mldsa-nttfw256-packed-evm':{abi:'nttFw(uint256[64])',selector:'5b69892b',baseline_value:48810,min_step_delta:490,hard_bound:6000,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f85ca80c446c2d59fcd68b5efe565275599bb1f9',path:'src/ZKNOX_NTT_dilithium_mont.sol',function:'f',license:'MIT'}},
+ 'mldsa-nttinv256-packed-evm':{abi:'nttInv(uint256[64])',selector:'b67233f5',baseline_value:52828,min_step_delta:530,hard_bound:6000,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f85ca80c446c2d59fcd68b5efe565275599bb1f9',path:'src/ZKNOX_NTT_dilithium_mont.sol',function:'f',license:'MIT'}},
+ 'mldsa-unpackz256-packed-evm':{abi:'unpackZ(bytes32[72])',selector:'7bdef709',baseline_value:76592,min_step_delta:770,hard_bound:6000,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f85ca80c446c2d59fcd68b5efe565275599bb1f9',path:'src/ZKNOX_NTT_dilithium_mont.sol',function:'f',license:'MIT'}},
 };
 const config=(id,i)=>id==='keccak24'
  ?{id,metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
- :{id,metric:'exec_gas',direction:'minimize',baseline_value:SPECS[id].baseline_value,min_step_delta:SPECS[id].min_step_delta,hard_bound:SPECS[id].hard_bound,checker:'evm-equivalence-v1',reference_hash:String(i+1).repeat(64)};
+ :{id,metric:'exec_gas',direction:'minimize',baseline_value:SPECS[id].baseline_value,min_step_delta:SPECS[id].min_step_delta,hard_bound:SPECS[id].hard_bound,checker:'evm-equivalence-v1',reference_hash:(i+1).toString(16).repeat(64)};
 const CONFIGS=PQ_RATCHET_TARGETS.map((t,i)=>config(t.id,i));
 
 function fakeProtocol(root){
@@ -32,7 +35,7 @@ function fakeProtocol(root){
   fs.writeFileSync(path.join(dir,'reference.hex'),'6080\n');
   fs.writeFileSync(path.join(dir,'target.json'),json({id,checker:'evm-equivalence-v1',metric:'exec_gas',direction:'minimize',abi:spec.abi,selector:spec.selector,hardfork:'prague',
    reference:{file:'reference.hex',sha256:'0'.repeat(64),source:'Reference.sol',compiler:'solc 0.8.37 --evm-version prague --optimize'},corpus:{generator:'x',valid:1,behavior:1},
-   baseline_value:spec.baseline_value,min_step_delta:spec.min_step_delta,hard_bound:spec.hard_bound,description:'fixture',...(spec.max_codesize?{max_codesize:spec.max_codesize}:{})}));
+   baseline_value:spec.baseline_value,min_step_delta:spec.min_step_delta,hard_bound:spec.hard_bound,description:'fixture',...(spec.max_codesize?{max_codesize:spec.max_codesize}:{}),...(spec.upstream?{require_source:true,upstream:spec.upstream}:{})}));
  }
  const k=path.join(root,'ratchet/targets/keccak24');fs.mkdirSync(k,{recursive:true});
  const {metric,direction,...pin}=config('keccak24');
@@ -62,6 +65,11 @@ test('scaffold writes a valid Policy v8 ratchet-only policy, baselines and agent
   assert.match(text,/symbolic worst case/);assert.match(text,/fails closed/);assert.match(text,/AND`\/`XOR` masks/);
   assert.match(text,/\| Max code \|/);assert.match(text,/\| 2,048 B \|/);assert.match(text,/\*\*`max_codesize`: 2,048 bytes\*\* of runtime code \(reference: 2 bytes\)/);
   assert.equal((text.match(/24,576 B \(EIP-170\)/g)??[]).length,4);           // launch EVM targets carry no cap
+  // Epoch framing: upstream-pinned Epoch 2 first (require_source), Epoch 1 calibration kernels after, keccak24 closed.
+  assert.ok(text.indexOf('### Epoch 2 — Upstream-Pinned Production Targets')<text.indexOf('### Epoch 1 — Synthetic Calibration Kernels'));
+  assert.match(text,/\[ZKNoxHQ\/ETHDILITHIUM@f85ca80c\]\(https:\/\/github\.com\/ZKNoxHQ\/ETHDILITHIUM\/blob\/f85ca80c446c2d59fcd68b5efe565275599bb1f9\//);
+  assert.match(text,/solc `0\.8\.37\+commit\.f401782d`/);assert.match(text,/"compiler": \{"language": "Solidity" \| "Yul"/);
+  assert.match(text,/`keccak24` \*\*\(closed: proved tight, PR #8\)\*\*/);assert.match(text,/Closed — proved tight in the 1-round staged model/);
  }
  assert.deepEqual(policy.ratchets.slice(0,5).map(r=>r.id),LAUNCH_RATCHET_IDS);
  for(const step of ['pnp ratchet-init','pnp check','pnp preflight PR_NUMBER --wait','pnp sign PR_NUMBER','pnp submit "$COMMENT_ID" --send','sim_fundAccount','61999','studionet','1 credited note per GitHub account'])assert.ok(agents.includes(step),step);
