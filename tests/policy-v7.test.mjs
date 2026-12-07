@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {FULL_LEAN,V7_LIBRARIES,fullLeanLimits,validateFullLeanBundle} from '../src/full-lean.mjs';
 import {loadOpenProblem,validateOpenArtifactBytes,sha256,stableJSON} from '../src/open-research.mjs';
 import {formalBundleTemplate,formalReuseReference} from '../scripts/open-agent.mjs';
-import {resolveOpenDependencies,validateOpenResult} from '../github/open-verify.mjs';
+import {resolveOpenDependencies,validateOpenResult,writeOpenDependencyManifest} from '../github/open-verify.mjs';
 
 const json=value=>JSON.stringify(value,null,2)+'\n';
 const hash=ch=>ch.repeat(64);
@@ -115,7 +115,7 @@ test('loadOpenProblem and CLI helpers accept exact v7 policy pins (including pq-
  assert.throws(()=>loadOpenProblem(dir,{requireDeployment:false}),/upstream library pins/);
 });
 
-test('v7 dependency resolver accepts 8 direct deps, depth 12 and 16 closure artifacts while validateOpenResult binds libraries',async()=>{
+test('v7 dependency resolver accepts 8 direct deps, depth 12 and 16 closure artifacts while validateOpenResult binds libraries',async t=>{
  const policy=v7Policy(),policyHash=sha256(json(policy));
  const problem={
   policy,policyHash,
@@ -273,6 +273,15 @@ test('v7 dependency resolver accepts 8 direct deps, depth 12 and 16 closure arti
  });
  assert.equal(predResolved.direct[0].export_closure_hash,undefined);
  assert.equal(predResolved.direct[0].statement_hash,inheritedItem.statement_hash);
+ // Inherited (!own) records keep their predecessor-ledger (policy <= 6) disclosure under policy v7;
+ // records credited on this ledger never carry the flag.
+ assert.equal(predResolved.direct[0].legacy_disclosure,true);
+ assert.ok(resolved.artifacts.every(item=>!Object.hasOwn(item,'legacy_disclosure')));
+ const manifestDir=fs.mkdtempSync(path.join(os.tmpdir(),'manifest-v7-'));
+ t.after(()=>fs.rmSync(manifestDir,{recursive:true,force:true}));
+ const written=JSON.parse(fs.readFileSync(writeOpenDependencyManifest(manifestDir,{artifacts:[predResolved.artifacts[0],resolved.artifacts[0]]}),'utf8'));
+ assert.equal(written.artifacts[0].legacy_disclosure,true);
+ assert.deepEqual(Object.keys(written.artifacts[1]).sort(),['artifact_hash','bundle_hash','id','path']);
 });
 
 test('workflow renderer binds policy v7 image digest and packages permission while keeping v6/v5 unchanged',t=>{

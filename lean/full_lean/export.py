@@ -260,6 +260,63 @@ class Export:
         return seen
 
 
+_NON_DECLARATION_KEYS = frozenset({
+    'ie', 'il', 'app', 'bvar', 'const', 'forallE', 'lam', 'letE', 'mdata', 'natVal', 'proj', 'sort',
+    'strVal', 'succ', 'max', 'imax', 'param',
+})
+_DECLARATION_KINDS = frozenset({'axiom', 'def', 'thm', 'opaque', 'quot'})
+
+
+def declaration_names(path, max_export=V7_MAX_EXPORT):
+    """Single bounded pass returning the set of declared constant names (tuples) in an export.
+
+    Data only: rows whose first key is an expression/universe key can never be a name
+    or declaration record (Export.item dispatches on those keys), so they are skipped
+    unparsed. Used only to decide whether a dependency realization stage is needed;
+    every export is still fully validated by Export.read in the trusted audit and the
+    candidate by all six kernels, so a malformed row here can only cause rejection.
+    """
+    path = Path(path)
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size <= max_export,
+            'Bounded regular serialized proof required')
+    names, result, size = {0: ()}, set(), 0
+    with path.open('rb') as stream:
+        for line in iter(lambda: stream.readline(MAX_LINE + 1), b''):
+            size += len(line)
+            require(size <= max_export and len(line) <= MAX_LINE, 'Serialized proof exceeds size bound')
+            if line.startswith(b'{"'):
+                end = line.find(b'"', 2)
+                if end > 2 and line[2:end].decode('ascii', 'replace') in _NON_DECLARATION_KEYS:
+                    continue
+            row = json.loads(line.decode('utf-8'), object_pairs_hook=unique)
+            require(isinstance(row, dict), 'Serialized proof object required')
+            if 'meta' in row and len(row) == 1:
+                continue
+            if 'in' in row:
+                require(len(row) == 2, 'Invalid name record')
+                kind = next(k for k in row if k != 'in'); data = row[kind]
+                require(isinstance(data, dict) and nat(data.get('pre')) in names, 'Unknown serialized proof reference')
+                if kind == 'str':
+                    require(isinstance(data.get('str'), str), 'Bounded name required')
+                    names[nat(row['in'])] = names[data['pre']] + (data['str'],)
+                else:
+                    require(kind == 'num', 'Unknown name constructor')
+                    names[nat(row['in'])] = names[data['pre']] + (nat(data.get('i')),)
+                continue
+            require(len(row) == 1, 'Exactly one declaration per record')
+            kind, data = next(iter(row.items()))
+            if kind == 'inductive':
+                require(isinstance(data, dict), 'Inductive group required')
+                declared = [entry for group in ('types', 'ctors', 'recs') for entry in data.get(group, [])]
+            else:
+                require(kind in _DECLARATION_KINDS, 'Unknown declaration kind')
+                declared = [data]
+            for entry in declared:
+                require(isinstance(entry, dict) and nat(entry.get('name')) in names, 'Unknown serialized proof reference')
+                result.add(names[entry['name']])
+    return result
+
+
 def in_bundle_namespace(name, prefix):
     if len(name) >= 2 and isinstance(name[0], str) and name[0] == prefix:
         return True

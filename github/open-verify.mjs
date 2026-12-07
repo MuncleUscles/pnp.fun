@@ -197,9 +197,13 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
     }
    }
   }
+  // Policy v7: a record inherited from a predecessor ledger was credited there under policy <= 6.
+  // The trusted manifest (never the bundle) tells the checker to keep that record's v6 disclosure.
+  const legacy_disclosure=problem.policy.version>=7&&!own;
   return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,
    ...(statement_hash?{statement_hash}:{}),
    ...(export_closure_hash?{export_closure_hash}:{}),
+   ...(legacy_disclosure?{legacy_disclosure:true}:{}),
    bytes,dependencies:bundle.dependencies,theorem:fullLeanTheorem(bundle,e.bundle_hash)};
  }
  return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,bytes,dependencies:[]};
@@ -246,7 +250,8 @@ export function writeOpenDependencyManifest(directory,dependencies){
  const artifacts=dependencies.artifacts.map((item,index)=>{
   const file=path.resolve(directory,`dependency-${index}.json`);
   fs.writeFileSync(file,item.bytes,{mode:0o600,flag:'wx'});
-  return {id:item.id,bundle_hash:item.bundle_hash,artifact_hash:item.artifact_hash,path:file};
+  return {id:item.id,bundle_hash:item.bundle_hash,artifact_hash:item.artifact_hash,path:file,
+   ...(item.legacy_disclosure===true?{legacy_disclosure:true}:{})};
  });
  const manifest=path.resolve(directory,'dependencies.json');
  fs.writeFileSync(manifest,JSON.stringify({version:1,artifacts},null,2)+'\n',{mode:0o600,flag:'wx'});
@@ -456,7 +461,7 @@ function runFormal({problem,claim,artifactBytes,artifactText,submission,dependen
   const args=['scripts/verify_open.py',candidate,'--policy',path.join(problem.root,problem.descriptor.policy.path),
    '--policy-hash',problem.policyHash,'--dependencies',manifest,'--head',claim.head,'--base',claim.base,
    '--protocol-commit',claim.protocol_commit,'--repository',claim.repository];
-  const run=spawnSync('python3',args,{cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:problem.policy.version>=6?1200000:90000,maxBuffer:MAX_VERIFIER_OUTPUT,
+  const run=spawnSync('python3',args,{cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:problem.policy.version>=7?2460000:problem.policy.version>=6?1200000:90000,maxBuffer:MAX_VERIFIER_OUTPUT,
    env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:image}});
   if(run.status!==0)throw Error('Isolated verifier rejected: '+openVerifierFailure(run));
   const result=validateOpenResult(JSON.parse(run.stdout),{
