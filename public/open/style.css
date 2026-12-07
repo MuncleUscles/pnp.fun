@@ -921,6 +921,27 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .initiative-why { margin-top: clamp(2.5rem,6vw,4.5rem); scroll-margin-top: 1.5rem; }
 .initiative-page .initiative-why > h2 { max-width: 21ch; margin: 0 0 1.1rem; text-wrap: balance; }
 .initiative-why > p { max-width: 44rem; margin: 0; color: var(--cream); font-size: clamp(1.05rem,1.5vw,1.2rem); line-height: 1.5; }
+/* Beside the heading: three claims in the track strip's type, each on its own rule with a gold tick. */
+.why-points { max-width: 44rem; margin: 0; padding: 0; list-style: none; }
+.why-points > li { display: grid; grid-template-columns: 2.25rem minmax(0,1fr); padding: .95rem 0 1.05rem; border-top: 1px solid var(--rule); }
+.why-points > li::before { content: ''; grid-row: 1 / span 2; width: 1rem; height: 2px; margin-top: .78rem; background: var(--gold); }
+.initiative-page .why-points h3 { grid-column: 2; margin: 0 0 .3rem; font: 600 1.3rem/1.25 var(--serif); letter-spacing: -.005em; color: var(--cream); text-wrap: balance; }
+.why-points p { grid-column: 2; max-width: 48ch; margin: 0; font-size: .95rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.why-points a { color: var(--cream); text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.why-points a:hover { text-decoration-color: currentColor; }
+/* The strip of tracks below gets its own plain title. */
+.initiative-page .strip-title { margin: clamp(2rem,4.5vw,3.5rem) 0 0; font: 500 clamp(1.3rem,2.2vw,1.7rem)/1.15 var(--serif); letter-spacing: -.015em; color: var(--cream); }
+.strip-title + .track-strip { margin-top: 1rem; }
+/* Under the heading: the size of a signature today and of a hash-based one, one dot per byte. */
+.size-figure { max-width: 30rem; margin: clamp(1.4rem,3vw,2rem) 0 clamp(1.6rem,3vw,2rem); }
+.size-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .45rem; font-size: .875rem; line-height: 1.3; color: var(--muted); }
+.size-row b { font-weight: 500; color: var(--cream); font-variant-numeric: tabular-nums; }
+.size-figure svg { display: block; width: 100%; height: auto; margin-bottom: 1.05rem; }
+.size-figure .bytes-now { color: var(--cream); }
+.size-figure .bytes-hash { color: var(--gold); margin-bottom: .75rem; }
+.size-figure figcaption { font-size: .8125rem; line-height: 1.45; color: var(--muted); }
+.size-figure a { color: inherit; text-decoration-color: currentColor; text-underline-offset: 3px; }
+.size-figure a:hover { color: var(--cream); }
 .initiative-proof { margin-top: clamp(3.5rem,8vw,6.5rem); scroll-margin-top: 1.5rem; }
 .initiative-proof > h2 { margin-bottom: clamp(1.4rem,3vw,2.2rem); }
 .initiative-proof h3 { font: 500 clamp(1.3rem,2.2vw,1.7rem)/1.15 var(--serif); letter-spacing: -.015em; margin: 0 0 .35rem; }
@@ -962,6 +983,12 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
   .initiative-why { align-items: end; }
   .initiative-page .initiative-why > h2 { margin-bottom: 0; }
   .initiative-why > p { padding-bottom: .35rem; }
+  .initiative-why:has(> .why-points) { align-items: start; grid-template-rows: auto 1fr auto auto; }
+  .initiative-why > .strip-title { grid-column: 1 / -1; grid-row: 3; }
+  .initiative-why:has(> .why-points) > h2 { grid-column: 1; grid-row: 1; }
+  .initiative-why > .size-figure { grid-column: 1; grid-row: 2; align-self: end; margin-bottom: 0; }
+  .initiative-why > .why-points { grid-column: 2; grid-row: 1 / span 2; margin-top: .55rem; }
+  .initiative-why:has(> .why-points) > .track-strip { grid-row: 4; }
   .initiative-why > .track-strip, .initiative-next > .next-label { grid-column: 1 / -1; }
   .initiative-next { grid-template-rows: auto auto 1fr; }
   .initiative-page .initiative-next > h2 { grid-column: 1; grid-row: 2 / span 2; margin-bottom: 0; }
@@ -1433,3 +1460,17 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .reward-steps li::marker { color: var(--muted); font-variant-numeric: lining-nums; }
 .reward-steps a, .agent-needs a { color: inherit; text-underline-offset: 3px; }
 @media (max-width: 760px) { .reward { grid-template-columns: minmax(0,1fr); } }
+
+/* Common questions: each one opens in place. */
+.initiative-questions { scroll-margin-top: 1.5rem; }
+.initiative-page .initiative-questions > h2 { margin: 0 0 1.1rem; }
+.initiative-questions details { max-width: 52rem; border-top: 1px solid var(--rule); }
+.initiative-questions details:last-of-type { border-bottom: 1px solid var(--rule); }
+.initiative-questions summary { display: flex; justify-content: space-between; align-items: baseline; gap: 1.5rem; padding: .95rem 0; cursor: pointer; list-style: none; font: 500 clamp(1.02rem,1.4vw,1.15rem)/1.35 var(--sans); color: var(--cream); }
+.initiative-questions summary::-webkit-details-marker { display: none; }
+.initiative-questions summary::after { content: '+'; flex: none; font: 400 1.3rem/1 var(--sans); color: var(--muted); }
+.initiative-questions details[open] > summary::after { content: '\2212'; }
+.initiative-questions summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.initiative-questions details > p { margin: 0 0 1.1rem; max-width: 44rem; color: var(--cream); font-size: 1rem; line-height: 1.55; }
+.initiative-questions details > p a { display: inline-block; margin-left: .15rem; color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.initiative-questions details > p a:hover { text-decoration-color: currentColor; }

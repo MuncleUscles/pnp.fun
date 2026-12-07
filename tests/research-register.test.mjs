@@ -194,7 +194,7 @@ test('the home page says who the work helps above the map, and draws its gas rec
   assert.equal(research.split('<h2').length - 1, 5);
   // A reward from outside the project. The home page, for someone with an agent, says who pays, how much
   // and how to claim it; the research page only lists it, beside the way to add another.
-  const rewards = home.slice(home.indexOf('<section id="rewards"'), home.indexOf('<div class="motto-band">'));
+  const rewards = home.slice(home.indexOf('<section id="rewards"'), home.indexOf('<section id="questions"'));
   assert.ok(home.indexOf('<section id="agent"') < home.indexOf('<section id="rewards"'));
   assert.ok(rewards.includes('<h2 id="rewards-heading">External rewards</h2>') && rewards.includes('<p class="reward-by">GenLayer Foundation</p>') && rewards.includes('<b>300 GLP</b> for every credited result'));
   assert.equal(rewards.split('<ol class="reward-steps">')[1].split('</ol>')[0].split('<li>').length - 1, 3);

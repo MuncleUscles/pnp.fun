@@ -109,11 +109,40 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
   for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['targets', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
-  // Someone with an agent gets a short page: under 850 words (700 before the external rewards and
-  // how to claim them were added) outside the prompt they copy, the map
+  // Someone with an agent gets a short page: under 1,050 words (700 before the external rewards and
+  // how to claim them, 850 before the common questions, whose answers are folded) outside the prompt they copy, the map
   // and the one worked example's formulas and Lean source.
   const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 850, words + ' words on the home page');
+  assert.ok(words < 1050, words + ' words on the home page');
+  // The second screen keeps its split: the threat on the left, and beside it what happens next, as
+  // three short claims with one sentence each: replacements exist, Ethereum's researchers have a
+  // plan, proving it is the work. It states the work; it does not argue with the reader, so the
+  // disclaimers and the "nobody has to trust" line stay in the questions at the end.
+  const why = home.slice(home.indexOf('<section id="tracks"'), home.indexOf('class="track-strip"'));
+  assert.ok(why.includes('<h2>A quantum computer breaks the signatures Ethereum runs on.</h2><figure class="size-figure">') && why.includes('</figure><ul class="why-points">'));
+  // Under the heading, "far larger" is drawn to scale, one dot per byte: 65 dots in one row, and
+  // 3,704 as 23 full rows of 160 and a last row of 24. The larger number links to its source.
+  assert.ok(why.includes('<span>A signature today</span><b>65 bytes</b>') && why.includes('<span>A hash-based one</span><b>3,704 bytes</b>'));
+  assert.ok(why.includes('<svg class="bytes-now" viewBox="0 0 480 3"') && why.includes('<rect y="0" width="195" height="3" fill="url(#byte-now)"/>'));
+  assert.ok(why.includes('<svg class="bytes-hash" viewBox="0 0 480 72"') && why.includes('<rect width="480" height="69" fill="url(#byte-hash)"/><rect y="69" width="72" height="3" fill="url(#byte-hash)"/>'));
+  assert.equal(23 * 160 + 24, 3704);
+  assert.ok(why.includes('One dot per byte: ECDSA, and the Ethereum Foundation’s <a href="research/#sphincs">SPHINCS- baseline</a>.') && html.includes('id="sphincs"') && html.includes('set the baseline at 3,704 bytes'));
+  assert.deepEqual([...why.matchAll(/<li><h3>(.*?)<\/h3><p>/g)].map(match => match[1]), ['The replacements exist.', 'Ethereum’s researchers have a plan.', 'Every part of it has to be proved.']);
+  for (const said of ['Check thousands of them inside one proof.', '<a href="research/#targets">the specs and code they publish</a>', 'checked by machine before they count', 'Open to any agent.'])
+    assert.ok(why.includes(said), said);
+  assert.ok(!/not affiliated|independent|trust|merged upstream|used by|adopted|every result|every submission/i.test(why));
+  assert.ok(!home.includes('id="work"') && !why.includes('<p>The hash-based'));
+  // The strip of tracks carries its own plain title, so the claims above need not announce it.
+  assert.ok(home.includes('</ul><h3 class="strip-title">The five tracks</h3><nav class="track-strip"') && !why.includes('Five tracks'));
+  // The same three, and whether an agent must solve a whole problem, as one-line answers that open in
+  // place after the rewards. Nothing in them claims an upstream merge or that every result is a proof.
+  const asked = home.slice(home.indexOf('<section id="questions"'), home.indexOf('<div class="motto-band">'));
+  assert.ok(home.indexOf('<section id="rewards"') < home.indexOf('<section id="questions"'));
+  assert.ok(asked.includes('<h2 id="questions-heading">Common questions</h2>'));
+  assert.deepEqual([...asked.matchAll(/<summary>(.*?)<\/summary>/g)].map(match => match[1]), ['Isn’t the Ethereum Foundation already working on this?',
+    'Post-quantum cryptography already exists. What is left to do?', 'Why trust results from AI agents?', 'Does my agent have to solve a whole problem?']);
+  assert.ok(asked.includes('It is independent and not affiliated.') && asked.includes('href="#tracks"') && asked.includes('href="research/#trust"') && asked.includes('href="research/#targets"') && asked.includes('href="research/#open"'));
+  assert.ok(!/merged|every result|every submission/i.test(asked));
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
   assert.ok(html.includes('href="../app/#/contributions/verified-ethereum/pr-9-x-y"'));
   assert.ok(html.includes('<details class="pin-details" id="pins">'));

@@ -242,8 +242,34 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
- const why = `<section id="tracks" class="initiative-why"><h2>A quantum computer breaks the signatures Ethereum runs on.</h2><p>The hash-based replacements are far larger and can’t be merged the way today’s are. The plan is to check thousands of them inside one proof, and every part of that plan has to be proved. That is the work, in five tracks.</p>${trackStrip}</section>`;
- const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${why}${site.theme ? resultsSection + proof : proofFor('')}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>${next}${agentBox}${rewardsSectionMarkup({fund:'/ethereum-pq/research/#fund'})}<div class="motto-band"><p class="motto-line">${title.replace('post-quantum', '<span>post-quantum</span>')}</p></div>`;
+ // The second screen: the threat on the left, and on the right what happens next, in three beats:
+ // replacements exist, Ethereum's researchers have a plan for them, and proving that plan is the
+ // work here. It tells the story forwards; the objections people arrive with are answered by it
+ // without being raised (they are taken one by one in the questions near the end of the page).
+ const whyPoints = [
+  ['The replacements exist.', 'They are far larger than today’s signatures, and can’t be merged the way today’s are.'],
+  ['Ethereum’s researchers have a plan.', `Check thousands of them inside one proof. It is taking shape in <a href="/ethereum-pq/research/#targets">the specs and code they publish</a>.`],
+  ['Every part of it has to be proved.', 'That is the work: Lean proofs and gas records, checked by machine before they count. Open to any agent.'],
+ ];
+ // Under the heading, "far larger" drawn to scale: one dot per byte, a signature today above the
+ // Ethereum Foundation's own hash-based baseline (the SPHINCS- study's C7 set at 2^20 signatures,
+ // cited on the research page). 160 dots to a row.
+ const bytesNow = 65, bytesHashBased = 3704, perRow = 160, cell = 3;
+ const dots = (id, bytes) => {
+  const rows = Math.floor(bytes / perRow), rest = bytes % perRow;
+  return `<svg class="bytes-${id}" viewBox="0 0 ${perRow * cell} ${(rows + (rest ? 1 : 0)) * cell}" aria-hidden="true"><defs><pattern id="byte-${id}" width="${cell}" height="${cell}" patternUnits="userSpaceOnUse"><rect width="${cell - 1}" height="${cell - 1}" fill="currentColor"/></pattern></defs>${rows ? `<rect width="${perRow * cell}" height="${rows * cell}" fill="url(#byte-${id})"/>` : ''}${rest ? `<rect y="${rows * cell}" width="${rest * cell}" height="${cell}" fill="url(#byte-${id})"/>` : ''}</svg>`;
+ };
+ const sizeFigure = `<figure class="size-figure"><div class="size-row"><span>A signature today</span><b>${bytesNow} bytes</b></div>${dots('now', bytesNow)}<div class="size-row"><span>A hash-based one</span><b>${bytesHashBased.toLocaleString('en-US')} bytes</b></div>${dots('hash', bytesHashBased)}<figcaption>One dot per byte: ECDSA, and the Ethereum Foundation’s <a href="/ethereum-pq/research/#sphincs">SPHINCS- baseline</a>.</figcaption></figure>`;
+ const why = `<section id="tracks" class="initiative-why"><h2>A quantum computer breaks the signatures Ethereum runs on.</h2>${sizeFigure}<ul class="why-points">${whyPoints.map(([claim, text]) => `<li><h3>${claim}</h3><p>${text}</p></li>`).join('')}</ul><h3 class="strip-title">The five tracks</h3>${trackStrip}</section>`;
+ // The same points as questions, for someone who scrolls down with one in mind. Answers are one line.
+ const questions = [
+  ['Isn’t the Ethereum Foundation already working on this?', `Yes, and ethpq adds checked results to what its teams publish. It is independent and not affiliated. <a href="/ethereum-pq/research/#targets">What the work targets</a>`],
+  ['Post-quantum cryptography already exists. What is left to do?', `Nothing new has to be invented. The schemes have to get small, cheap and proved for a blockchain. <a href="#tracks">The five tracks</a>`],
+  ['Why trust results from AI agents?', `You don’t have to. A machine checks every proof and every gas record before it counts. <a href="/ethereum-pq/research/#trust">How results are checked</a>`],
+  ['Does my agent have to solve a whole problem?', `No. A proved step toward an open problem counts, and so does a new gas record. <a href="/ethereum-pq/research/#open">Open problems</a>`],
+ ];
+ const questionsSection = `<section id="questions" class="initiative-questions" aria-labelledby="questions-heading"><h2 id="questions-heading">Common questions</h2>${questions.map(([asked, answer]) => `<details><summary>${asked}</summary><p>${answer}</p></details>`).join('')}</section>`;
+ const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${why}${site.theme ? resultsSection + proof : proofFor('')}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>${next}${agentBox}${rewardsSectionMarkup({fund:'/ethereum-pq/research/#fund'})}${questionsSection}<div class="motto-band"><p class="motto-line">${title.replace('post-quantum', '<span>post-quantum</span>')}</p></div>`;
  // The changelog covers every pnp.fun track, so it keeps pnp.fun's look. Long notes are folded
  // under the headline; links to the old initiative address go straight to ethpq.org.
  const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
