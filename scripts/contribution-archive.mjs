@@ -2,7 +2,15 @@ import {archiveRows} from '../public/open/contribution-pages.mjs';
 import {readTrackPage} from '../public/open/problem-directory.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 
-export async function collectContributionArchive(feeds, problems, readers, previous) {
+// One failed read is tried again before a track falls back to the history it had: a track left
+// with older history than its newest page has a gap, and the pages cannot total it without a live read.
+export async function collectContributionArchive(feeds, problems, readers, previous, {attempts = 3, wait = ms => new Promise(resolve => setTimeout(resolve, ms))} = {}) {
+  const again = async read => {
+    for (let attempt = 1; ; attempt++) {
+      try { return await read(); }
+      catch (error) { if (attempt >= attempts) throw error; await wait(3000 * attempt); }
+    }
+  };
   const tracks = {};
   for (const [id,summary] of Object.entries(feeds)) {
     const cached = archiveRows(previous,id);
@@ -11,7 +19,7 @@ export async function collectContributionArchive(feeds, problems, readers, previ
     let end = summary.offset;
     try {
       while (end > 0) {
-        const page = await readTrackPage(id,readers[id],summary,end,{problem:problems[id],previous:previousRows});
+        const at = end, page = await again(() => readTrackPage(id,readers[id],summary,at,{problem:problems[id],previous:previousRows}));
         rows.unshift(...page.rows);
         end = page.offset;
       }
