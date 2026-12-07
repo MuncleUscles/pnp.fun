@@ -16,12 +16,12 @@ import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
 const epoch1 = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];
 const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];
-// Pinned in the checker, enrollment on the live ledger pending (new policy hash at enrollment).
+// Epoch 2 staged-proof target, enrolled on the live ledger under policy 9095f65e….
 const staged = ['keccak-f1600-24r-evm'];
 const ids = [...epoch1, ...epoch2, ...staged];
 const live = tracks.find(t => t.id === 'pq-ratchets');
-const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0x56e080e110d4b4B2707A45aD04aaC0bCE96e4EE5';
-const POLICY = 'd9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335', WAVE41_POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
+const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0xc388De0D5e7129c866588762C42B0C698Ec3ed42';
+const POLICY = '9095f65ec00530c6d08c2f22b9685f9884abf278b786f5b80be8f823080fe4e2', EPOCH2_POLICY = 'd9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335', WAVE41_POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
 // The launch changelog entry is historical: it keeps the launch intake and 5-target policy.
 const LAUNCH_INTAKE = '0xA1c823F8c7746b9297a177dbE616C914bc02D721', LAUNCH_POLICY = '7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880';
 
@@ -32,7 +32,7 @@ test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize
   assert.deepEqual(live.ratchets.map(r => r.id), ids);
   for (const r of live.ratchets) assert.ok(!Object.hasOwn(r, 'hardBound') && !/[0-9a-f]{64}/.test(JSON.stringify(r)) && !r.baseline.startsWith('~'), r.id);
   assert.doesNotMatch(JSON.stringify(live), /[Ll]aunch pending|not yet deployed/);
-  assert.deepEqual(deployments['pq-ratchets'], {ledger: LEDGER, intake: INTAKE, policy: POLICY, priorPolicyHashes: [LAUNCH_POLICY, WAVE41_POLICY], origin: 'https://pnp.fun'});
+  assert.deepEqual(deployments['pq-ratchets'], {ledger: LEDGER, intake: INTAKE, policy: POLICY, priorPolicyHashes: [LAUNCH_POLICY, WAVE41_POLICY, EPOCH2_POLICY], origin: 'https://pnp.fun'});
   const listed = goals.tracks.find(t => t.id === 'pq-ratchets');
   assert.equal(Object.hasOwn(listed, 'status'), false);
   assert.deepEqual(listed.goals.map(g => g.id), ids);
@@ -53,12 +53,13 @@ test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize
     assert.deepEqual(Object.keys(r.upstream), ['repository', 'commit', 'path', 'function', 'license']);
     assert.equal(r.upstream.repository, 'ZKNoxHQ/ETHFALCON'); assert.equal(r.upstream.commit, '012e08074e8c1a2b79b046ac8eac740122ec3a73');
     assert.equal(r.baseline, '40,948 gas'); assert.equal(r.minStep, '410 gas');
-    // Honesty: not enrolled on the live ledger yet, so nothing may say it accepts rungs.
-    for (const item of [r, b]) { assert.equal(item.status, 'enrollment-pending'); assert.match(item.statusNote, /enrollment pending/i); }
-    assert.match(g.plain, /^Epoch 2 \(upstream-pinned.*ledger enrollment pending/);
-    for (const text of [JSON.stringify(r), JSON.stringify(b), g.plain]) assert.doesNotMatch(text, /accepts? rungs now/);
+    // Enrolled on the live ledger: no pending status anywhere.
+    for (const item of [r, b]) { assert.equal(Object.hasOwn(item, 'status'), false); assert.equal(Object.hasOwn(item, 'statusNote'), false); }
+    assert.match(g.plain, /^Epoch 2 \(upstream-pinned.*live on the ledger/);
+    for (const text of [JSON.stringify(r), JSON.stringify(b), g.plain]) assert.doesNotMatch(text, /enrollment pending|enrollment is pending/i);
   }
-  assert.match(bounties.ratchets.note, /keccak-f1600-24r-evm.*enrollment is pending/);
+  assert.match(bounties.ratchets.note, /keccak-f1600-24r-evm.*accepts rungs now/);
+  assert.doesNotMatch(bounties.ratchets.note, /pending/);
   for (const id of epoch1) assert.equal(live.ratchets.find(x => x.id === id).epoch, 1);
   assert.equal(live.ratchets.find(r => r.id === 'keccak24').status, 'closed');
   assert.equal(live.ratchets.find(r => r.id === 'keccak24').minStep, '64 AND gates');

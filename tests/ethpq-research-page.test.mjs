@@ -26,7 +26,7 @@ const rendered = (options) => {
 
 test('every open problem and live ratchet says why it matters and who it helps', () => {
   assert.equal(pools.length, 18);
-  assert.equal(targets.length, 11);   // 7 Epoch 1 + 4 Epoch 2 (upstream-pinned; keccak-f1600-24r-evm enrollment pending)
+  assert.equal(targets.length, 11);   // 7 Epoch 1 + 4 Epoch 2 (upstream-pinned; keccak-f1600-24r-evm staged proof), all enrolled
   // Every problem carries a unique suggested rank 1..18: I-D first, III-A runner-up.
   assert.deepEqual(pools.map(p => p.priorityRank).sort((a, b) => a - b), pools.map((_, i) => i + 1));
   const ranked = [...pools].sort((a, b) => a.priorityRank - b.priorityRank).map(p => p.id);

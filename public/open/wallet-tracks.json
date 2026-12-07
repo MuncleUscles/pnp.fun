@@ -34,9 +34,9 @@
   },
   "pq-ratchets": {
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0x56e080e110d4b4B2707A45aD04aaC0bCE96e4EE5",
-    "policy": "d9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335",
-    "priorPolicyHashes": ["7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880", "50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70"],
+    "intake": "0xc388De0D5e7129c866588762C42B0C698Ec3ed42",
+    "policy": "9095f65ec00530c6d08c2f22b9685f9884abf278b786f5b80be8f823080fe4e2",
+    "priorPolicyHashes": ["7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880", "50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70", "d9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335"],
     "origin": "https://pnp.fun"
   }
 }
