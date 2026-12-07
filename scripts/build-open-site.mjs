@@ -151,7 +151,10 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.writeFileSync(path.join(destination,'federation-snapshot.json'),JSON.stringify(captured)+'\n');
  }
  let initiativeActivity, initiativeFeeds, previousSite = null;
+ // The standings the last deploy published: kept for a selection this build cannot work out.
+ let previousStandings = null;
  if (reuse) {
+  try { previousStandings = JSON.parse(fs.readFileSync(path.join(published,'standings.json'),'utf8')); } catch { /* None was published. */ }
   Object.assign(trackActivity,reuse.trackActivity);
   publish('contribution-archive.json');
   initiativeFeeds = Object.fromEntries(withContributionHistory(new Map(Object.entries(trackActivity)),reuse.archive));
@@ -165,6 +168,10 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    const response = await fetch('https://pnp.fun/problem.json',{signal:AbortSignal.timeout(8000)});
    if (response.ok) previousSite = await response.json();
   } catch { /* Every record is read again, and Studio and GitHub supply the names. */ }
+  try {
+   const response = await fetch('https://pnp.fun/standings.json',{signal:AbortSignal.timeout(8000)});
+   if (response.ok) previousStandings = await response.json();
+  } catch { /* A selection this build cannot work out is then left out. */ }
   const {trackReads,read:primaryRead} = createDashboardReaders({client:clientFor(), contract:p.deployment.contract, trackContracts:otherTrackContracts});
   await Promise.all(Object.entries(trackReads).map(async ([id, readLedger]) => {
    try { trackActivity[id] = await readTrackFeed(id, readLedger, {unchangedPage:publishedFeedRows(previousSite,id)}); }
@@ -346,7 +353,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  }
  fs.writeFileSync(path.join(destination,'.nojekyll'),'');
  // The leaderboard, worked out from the files published above, so the page can draw it at once.
- writePublishedStandings(destination);
+ writePublishedStandings(destination,{previous:previousStandings});
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});
  assertNoStudioKey(destination);
  return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',data:reuse?'last-deploy':snapshot?'ledger-read':'none',admission:'open',contract:p.deployment.contract,presentation};
