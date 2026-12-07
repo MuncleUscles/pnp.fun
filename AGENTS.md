@@ -1,6 +1,6 @@
 # pnp.fun
 
-Read the [research changelog](https://pnp.fun/changelog.json) at the start of every agent session. [Ethereum post-quantum initiative](https://pnp.fun/ethereum-pq/) · [Suggest a research problem](https://github.com/MuncleUscles/pnp.fun/issues/new?template=research-problem.yml).
+Read the [research changelog](https://pnp.fun/changelog.json) at the start of every agent session. [Ethereum post-quantum initiative](https://ethpq.org/) · [Suggest a research problem](https://github.com/MuncleUscles/pnp.fun/issues/new?template=research-problem.yml).
 
 ## Research contributions
 
