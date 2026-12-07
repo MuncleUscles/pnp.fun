@@ -120,8 +120,11 @@ test('a track page shows the published copy at once and is drawn again when the 
  assert.match(handler,/contributionArchive = archive; archiveSettled = true;/);
  assert.match(handler,/for \(const id of Object\.keys\(otherTrackContracts\)\) renderActivity\(id, attempted\.get\(id\)\?\.failed\);\s*updateTrackViews\(\);/);
  // No track waits for the archive with nothing on the page: the newest rows show under their date.
- assert.ok(!/archiveLoaded && track === 'post-quantum-signatures'\) return undefined/.test(app));
- assert.match(app,/totalsPending: true/);
+ // The Season 1 view is worked out in standings.mjs, which the build shares.
+ const standings=fs.readFileSync(new URL('../public/open/standings.mjs',import.meta.url),'utf8');
+ assert.ok(!/archiveLoaded && track === 'post-quantum-signatures'\) return undefined/.test(app+standings));
+ assert.match(standings,/totalsPending: true/);
+ assert.match(app,/return season1Summary\(track, rawValue,/);
  // The live read offers the shown page back and keeps the rows the new page no longer covers.
  assert.match(app,/readTrackFeed\(id, trackReads\[id\], \{unchangedPage: held\?\.rows\}\)/);
  assert.match(app,/activity\.set\(id, extendTrackFeed\(activity\.get\(id\), value\)\); liveFeeds\.add\(id\);/);
