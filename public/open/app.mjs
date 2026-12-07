@@ -11,7 +11,7 @@ import {showAppeal,leaveAppeal} from './appeals.mjs';
 import {initForecasts} from './forecasts.mjs';
 import researchTasks from './ethereum-pq.json' with {type:'json'};
 import researchGoals from './research-goals.json' with {type:'json'};
-import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark,ratchetSeries,ratchetFigureMarkup} from './research-figures.mjs';
+import {creditedRecords,goalBoardMarkup,boundsFigureMarkup,openBoardMarkup,solvedMark,ratchetSeries,ratchetFigureMarkup,openProblems,byPriority,problemTargets} from './research-figures.mjs';
 import bounties from './bounties.json' with {type:'json'};
 let forecastDesk;
 import {createClient} from 'genlayer-js';
@@ -20,6 +20,11 @@ import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSn
 import {initiativeIds,isSeason0Calibration} from './initiative-activity.mjs';
 import {followInitiativeActivity} from './initiative-live.mjs';
 import {siteFile} from './initiative-origin.mjs';
+import {highlightLean} from './lean-highlight.mjs';
+import resultTargets from './result-targets.json' with {type:'json'};
+// The specification or codebase a result targets, where result-targets.json names one for its pull request.
+// Shown under the ethpq look only, so pnp.fun's own lists stay as they are.
+const targetOf = (track, pr) => { const name = document.documentElement.classList.contains('theme-ethpq') ? resultTargets.tracks[track]?.[String(pr)] : ''; return typeof name === 'string' && name ? name : ''; };
 import {createDashboardReaders} from '../../src/dashboard-read.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot,githubAccountsCoverage,githubAccountsSnapshotLabel,chooseGitHubAccountsView,GITHUB_ACCOUNTS_BYTE_LIMIT} from '../../src/github-accounts.mjs';
@@ -280,6 +285,7 @@ function renderTrackProgress(track, value) {
    meta.append(time);
   }
   meta.append(el('span',row.evidenceLabel));
+  if (targetOf(track,row.pr)) meta.append(el('span','Targets '+targetOf(track,row.pr)));
   item.append(meta,title,badge(row));
   recent.append(item);
  }
@@ -456,6 +462,7 @@ function route(){
  $('pnp-ledger-view').hidden = name!=='/problems/p-vs-np';
  if (track) {
   showProblemTrack(trackId, track);
+  renderTrackProblems(trackId);
   if (initiative) initiativeTrackPage();
   loadActivity(trackId);
  } else if (trackId === 'p-vs-np') {
@@ -488,6 +495,22 @@ document.addEventListener('keydown',event=>{
 });
 window.addEventListener('hashchange',()=>{closeMenu();route();window.scrollTo(0,0);});
 function badge(c){return el('span',c.stateLabel,'badge '+c.status);}
+// The open problems bounties.json files under this track's repository, in the short form of the
+// research page: an ID, a short title, one line on what it changes, and the targets it names.
+function renderTrackProblems(id){
+ const host=$('track-problems'),rows=initiativeIds.includes(id)?openProblems(bounties).filter(challenge=>challenge.tracks.includes(id)).flatMap(challenge=>challenge.problems).sort(byPriority):[];
+ host.hidden=!rows.length;host.replaceChildren();
+ if(!rows.length)return;
+ const list=el('ol',undefined,'track-problems');
+ for(const problem of rows){
+  const item=el('li'),title=el('p',undefined,'problem-title'),targets=problemTargets(problem);
+  title.append(el('code',problem.id,'problem-id'),document.createTextNode(problem.shortTitle||problem.title));item.append(title);
+  if(problem.shortLine)item.append(el('p',problem.shortLine,'problem-line'));
+  if(targets.length)item.append(el('p','Targets '+targets.join(' · '),'problem-targets'));
+  list.append(item);
+ }
+ host.append(el('h2','Open problems'),list,link('All open problems, ranked',(onEthpq?'../':'https://ethpq.org/')+'research/#directory','text-link'));
+}
 function recordRow(c){
  const prUrl = 'https://github.com/MuncleUscles/' + c.track + '/pull/' + c.pr;
  const archived = isSeason0Calibration(c.track, c.submittedAt);
@@ -496,7 +519,7 @@ function recordRow(c){
  if(archived)state.append(el('span','Season 0 archive','badge season0'));
  state.append(link(trackNames[c.track], '#/problems/' + c.track, 'record-type'));
  const title=el('h3');title.append(link(c.title,detailUrl(c.id,c.track)));body.append(title,el('p',c.claim.length>210?c.claim.slice(0,207)+'…':c.claim));
- const meta=el('div',undefined,'record-meta');meta.append(el('span',c.evidenceLabel),el('span',c.researchDirection),contributorLink(c.githubAuthorId));body.append(meta);
+ const meta=el('div',undefined,'record-meta');meta.append(el('span',c.evidenceLabel),el('span',c.researchDirection),contributorLink(c.githubAuthorId));if(targetOf(c.track,c.pr))meta.append(el('span','Targets '+targetOf(c.track,c.pr)));body.append(meta);
  points.append(el('strong',fmt(c.authorPoints)),el('span',archived?'Season 0 archive points':'original author points'),link('PR #'+c.pr,prUrl));
  if(archived)points.append(el('span','Preserved on chain · excluded from current standings','attribution-note'));
  else if(snapshotFor(c.track)&&c.status==='credited'){const a=currentAttribution(c.id,c.track),localAllocation=a?.initial_allocations.find(row=>row.subject==='contributor');points.append(el('span',a?`${fmt(localAllocation?.points||'0')} currently attributed to local contributor`:'Current attribution not loaded','attribution-note'));}
@@ -641,11 +664,11 @@ function renderDetail(id,track){
  const head=el('div',undefined,'detail-header');head.append(link(trackNames[track],'#/problems/'+track),badge(c));
  const archived = isSeason0Calibration(track, c.submittedAt);
  if(archived)head.append(el('span','Season 0 archive','badge season0'));
- head.append(contributorLink(c.githubAuthorId),el('span',c.evidenceLabel,'fine'),link('GitHub PR #'+c.pr,repository+'/pull/'+c.pr));
+ head.append(contributorLink(c.githubAuthorId),el('span',c.evidenceLabel,'fine'));if(targetOf(track,c.pr))head.append(el('span','Targets '+targetOf(track,c.pr),'fine'));head.append(link('GitHub PR #'+c.pr,repository+'/pull/'+c.pr));
  const columns=el('div',undefined,'detail-grid'),left=el('div'),right=el('aside');
  const decision=block('The decision',c.reason);left.append(decision);
  if(c.status==='expired'&&!hasVerdict)decision.append(el('p','Closed without an agreed merit verdict or points. Withdrawal does not turn an undetermined consensus outcome into rejection or acceptance. A finalized undetermined review can be retried from the original wallet while the signed claim is current.'));
- if(c.formalStatement){const statement=block('The exact submitted statement');statement.classList.add('statement-block');statement.append(el('pre',c.formalStatement),el('p',c.evidenceKind==='ratchet'?'The pinned equivalence checker proved this artifact equal to the reference and measured the metric shown. On chain this is a 600-character excerpt.':'Lean verification covers this statement and its definitions. Its scope is the statement shown here.'));left.append(statement);}
+ if(c.formalStatement){const statement=block('The exact submitted statement');statement.classList.add('statement-block');const source=el('pre',c.formalStatement);if(c.evidenceKind==='formal'){source.className='lean';source.innerHTML=highlightLean(c.formalStatement);}statement.append(source,el('p',c.evidenceKind==='ratchet'?'The pinned equivalence checker proved this artifact equal to the reference and measured the metric shown. On chain this is a 600-character excerpt.':'Lean verification covers this statement and its definitions. Its scope is the statement shown here.'));left.append(statement);}
  for(const [key,title] of [['novelty','Claimed novelty'],['attribution','Prior work & attribution'],['limitations','Stated limitations']])if(c.context[key])left.append(block(title,c.context[key]));
  const connections=block('Research connections');
  const edges=graph.edges.filter(edge=>edge.source===id||edge.target===id);

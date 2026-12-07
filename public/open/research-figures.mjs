@@ -42,19 +42,19 @@ export const solvedMark = '<svg class="solved-mark" viewBox="0 0 64 64" aria-hid
 
 // One solved problem: a tick, what was shown in
 // plain words, then where its proof is.
-function settledRow(track, goal, lookup, base) {
+function settledRow(track, goal, lookup, base, attrs) {
   const link = evidence(track.id, goal.pr, lookup, base);
   // A result that has been taken upstream names where: an https link to the pull request or issue there.
   const upstream = typeof goal.upstream === 'string' && /^https:\/\/[^\s"<>]+$/.test(goal.upstream)
     ? ` · <a href="${escape(goal.upstream)}">Upstream</a>` : '';
-  return `<li class="problem ${goal.state}"><i class="settled-dot ${goal.state}" aria-hidden="true"></i><div class="problem-text"><p class="problem-title">${escape(goal.plain)}</p><p class="problem-meta">${goal.state === 'refuted' ? 'Refuted · ' : '<span class="visually-hidden">Proved · </span>'}${trackLink(track.id, base)} · <a href="${escape(link.href)}">${link.onLedger ? 'Proof and review' : 'Pull request ' + goal.pr}</a>${upstream}</p></div></li>`;
+  return `<li class="problem ${goal.state}"${attrs ? attrs(track, goal) : ''}><i class="settled-dot ${goal.state}" aria-hidden="true"></i><div class="problem-text"><p class="problem-title">${escape(goal.plain)}</p><p class="problem-meta">${goal.state === 'refuted' ? 'Refuted · ' : '<span class="visually-hidden">Proved · </span>'}${trackLink(track.id, base)} · <a href="${escape(link.href)}">${link.onLedger ? 'Proof and review' : 'Pull request ' + goal.pr}</a>${upstream}</p></div></li>`;
 }
 
 // The settled problems as one list. Goals nobody has settled are left out: what is open is the
 // other list, from openBoardMarkup.
-export function goalBoardMarkup(data, {lookup, base = ''} = {}) {
+export function goalBoardMarkup(data, {lookup, base = '', attrs} = {}) {
   const rows = (Array.isArray(data?.tracks) ? data.tracks : []).flatMap(track =>
-    track.goals.filter(goal => goal.state !== 'open').map(goal => settledRow(track, goal, lookup, base)));
+    track.goals.filter(goal => goal.state !== 'open').map(goal => settledRow(track, goal, lookup, base, attrs)));
   if (!rows.length) return '';
   const as = new Date(data.transcribed + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
   return `<div class="goal-board"><ol class="problem-list settled-list">${rows.join('')}</ol>
@@ -185,6 +185,20 @@ const ranked = bounties => openProblems(bounties).flatMap(challenge => challenge
   .sort((a, b) => byPriority(a.problem, b.problem));
 const feedbackLink = problem => `<a class="problem-feedback" href="${escape(reviewUrl(problem.id))}">Flag useful / critique spec</a>`;
 
+// The specifications and codebases an open problem is written against, as bounties.json names them.
+export const noTarget = 'No named target';
+export const problemTargets = problem => (Array.isArray(problem?.targets) ? problem.targets : [])
+  .filter(name => typeof name === 'string' && name.trim()).map(name => name.trim());
+// How many open problems name each target; a problem that names none counts under noTarget.
+export function targetCounts(bounties) {
+  const counts = {};
+  for (const {problem} of ranked(bounties)) {
+    const names = problemTargets(problem);
+    for (const name of names.length ? names : [noTarget]) counts[name] = (counts[name] ?? 0) + 1;
+  }
+  return counts;
+}
+
 // The list itself: the key to the dots, then one row per problem with its drawing, where it ranks,
 // what it would change and who it helps. `links` writes the review links a row ends with.
 export function openListMarkup(bounties, {base = '', blueprints = [], links = feedbackLink} = {}) {
@@ -192,6 +206,25 @@ export function openListMarkup(bounties, {base = '', blueprints = [], links = fe
   if (!problems.length) return '';
   const row = ({problem, tracks}) =>
     `<li class="problem open">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-meta"><code class="problem-id">${escape(problem.id)}</code>${isRanked(problem) ? ' · ' + priorityMarkup(problem) : ''} · ${tracks.map(track => trackLink(track, base)).join(' · ')}</p><p class="problem-title">${escape(problem.title)}</p>${problemContext(problem)}${links(problem)}</div></li>`;
+  return `${blueprintKey}
+<ol class="problem-list open-list">${problems.map(row).join('')}</ol>`;
+}
+
+// The research page's list: the key to the dots, then one short row per problem: its drawing, a
+// short title, one line on what it changes, and the targets it names. The full title, why it
+// matters, what counts and who it helps are folded under the row.
+export function openBriefMarkup(bounties, {base = '', blueprints = [], links = feedbackLink, audiences = [], proved} = {}) {
+  const problems = ranked(bounties);
+  if (!problems.length) return '';
+  const text = value => typeof value === 'string' && value.trim() ? value.trim() : '';
+  const row = ({problem, tracks}) => {
+    const targets = problemTargets(problem), short = text(problem.shortTitle), line = text(problem.shortLine);
+    const names = Object.fromEntries(audiences.map(group => [group.id, group.name]));
+    const helps = (Array.isArray(problem.audiences) ? problem.audiences : []).filter(id => names[id]);
+    const forLine = helps.length ? `<p class="problem-targets problem-for"><span>Relevant to</span>${helps.map(id => `<button type="button" class="target-chip" data-for="${escape(id)}">${escape(names[id])}</button>`).join('')}</p>` : '';
+    const chips = targets.length ? targets.map(name => `<button type="button" class="target-chip" data-target="${escape(name)}">${escape(name)}</button>`).join('') : '<span>none named</span>';
+    return `<li class="problem open" data-targets="${escape((targets.length ? targets : [noTarget]).join('|'))}" data-for="${escape(helps.join('|'))}">${problemFigure(problem, blueprints, base)}<div class="problem-text"><p class="problem-title"><code class="problem-id">${escape(problem.id)}</code>${escape(short || problem.title)}${text(problem.priorityTag) ? ` <strong class="priority-badge">${escape(text(problem.priorityTag))}</strong>` : ''}</p>${line ? `<p class="problem-line">${escape(line)}</p>` : ''}${forLine}<p class="problem-targets"><span>Targets</span>${chips}</p>${proved?.(problem) ?? ''}<details class="fold problem-more"><summary>Details</summary>${short ? `<p class="problem-full">${escape(problem.title)}</p>` : ''}<p class="problem-meta">${isRanked(problem) ? `<span class="priority-rank" title="Suggested impact rank">#${problem.priorityRank}</span> · ` : ''}${tracks.map(track => trackLink(track, base)).join(' · ')}</p>${problemContext(problem)}${links(problem)}</details></div></li>`;
+  };
   return `${blueprintKey}
 <ol class="problem-list open-list">${problems.map(row).join('')}</ol>`;
 }

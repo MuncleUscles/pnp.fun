@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import bounties from '../public/open/bounties.json' with {type:'json'};
+import resultsMap from '../public/open/results-map.json' with {type:'json'};
 import {openBoardMarkup, openProblems, problemContext, reviewUrl, reviewForm} from '../public/open/research-figures.mjs';
-import {researchBriefMarkup, ratchetResults, bountyMail} from '../public/open/research-brief.mjs';
+import {researchBriefMarkup, ratchetResults, recordCount, bountyMail} from '../public/open/research-brief.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
 
@@ -96,32 +97,38 @@ test('ethpq.org/research/ is an ethpq page: its header, links on ethpq.org, no c
   const {research} = rendered();
   assert.ok(research.includes('<html lang="en" class="theme-ethpq">'));
   assert.ok(research.includes('<link rel="canonical" href="https://ethpq.org/research/">'));
-  assert.match(research, /<title>The results, and how to check them · ethpq — runs on pnp\.fun<\/title>/);
+  assert.match(research, /<title>Research · ethpq — runs on pnp\.fun<\/title>/);
   for (const href of ['../#tracks', '../app/#/contributions?track=ethereum-pq', '../app/#/leaderboard?track=ethereum-pq', '../app/#/how-it-works?track=ethereum-pq', '../#agent', '../research/'])
     assert.ok(research.includes('href="' + href + '"'), href);
   assert.ok(!/href="(https:\/\/pnp\.fun)?\/#\//.test(research), 'no link into the app on pnp.fun');
   assert.equal(/(href|src)="\/(?!\/)/.test(research), false, 'no root path left for the wrong site');
   assert.ok(research.includes('href="../blueprints/"') && research.includes('href="../app/#/problems/pq-ratchets"'));
   // Each open problem is on the page once, in the brief's list, with its step drawing.
-  assert.equal(research.split('<li class="problem open">').length - 1, pools.length);
+  assert.equal(research.split('<li class="problem open"').length - 1, pools.length);
   assert.ok(!research.includes('class="open-board"') && research.includes('class="problem-figure problem-steps" href="../blueprints/#'));
   for (const {id} of pools) assert.equal(research.split(`<code class="problem-id">${id}</code>`).length - 1, 1, id);
   assert.doesNotMatch(research, /Wave|Season/);
   assert.doesNotMatch(research, /royalt|payout|co-sponsor/i);
 });
 
-test('the page opens with a title, two sentences and the way down; then the tiers, the records table and the formal digest', () => {
+test('the page opens with a title, two sentences and the way down; then the targets, the problems with what is proved toward them, the records and the tiers', () => {
   const html = researchBriefMarkup(bounties);
-  // The head asks for nothing: the title, the disclaimer and the four sections by name, in page order.
+  // The head asks for nothing: the title, the disclaimer and the sections by name, in page order.
   const head = /<header class="research-head">([\s\S]*?)<\/header>/.exec(html)[1];
-  assert.ok(head.startsWith('<h1>The results, and how to check them</h1>') && !head.includes('class="eyebrow"') && !head.includes('class="button'));
+  assert.ok(head.startsWith('<h1>Research</h1>') && !head.includes('class="eyebrow"') && !head.includes('class="button'));
   const jump = [...head.matchAll(/<a href="#([a-z]+)">([^<]+)<\/a>/g)].map(m => [m[1], m[2]]);
-  assert.deepEqual(jump, [['trust', 'How results are checked'], ['record', 'Proved so far'], ['directory', 'Open problems'], ['fund', 'Steer or fund a target']]);
+  assert.deepEqual(jump, [['targets', 'Upstream targets'], ['directory', 'Problems'], ['trust', 'How results are checked'], ['fund', 'Steer or fund a target']]);
   for (const [id, label] of jump) assert.match(html, new RegExp(`<section id="${id}"[^>]*><(?:div class="bounty-lead"><)?h2 id="${id}-heading">${label}</h2>`), id);
   assert.deepEqual(jump.map(([id]) => html.indexOf(`<section id="${id}"`)), jump.map(([id]) => html.indexOf(`<section id="${id}"`)).sort((a, b) => a - b));
-  // One label above a heading is left: the recommended target's.
-  assert.equal(html.split('class="eyebrow"').length - 1, 1);
-  assert.ok(html.includes('not affiliated with the Ethereum Foundation') && html.includes('no token') && html.includes('More than 90'));
+  // No label sits above a heading, and no heading is a sentence with a comma in it.
+  assert.equal(html.split('class="eyebrow"').length - 1, 0);
+  for (const [, heading] of html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)) assert.ok(!heading.includes(','), heading);
+  assert.ok(html.includes('not affiliated with the Ethereum Foundation') && html.includes('no token'));
+  // Upstream targets: one row for each target of the results map, with the open problems that name it.
+  const targetsPart = html.slice(html.indexOf('id="targets"'), html.indexOf('id="directory"'));
+  assert.equal(targetsPart.split('<tr><th scope="row">').length - 1, resultsMap.targets.length);
+  for (const target of resultsMap.targets) assert.ok(targetsPart.includes(`<a href="#directory" data-target="${target.name}">${target.name}</a>`), target.name);
+  assert.ok(targetsPart.includes('>leanVM</a><code>leanEthereum/leanVM</code></th>') && !/landed|adopted|used by/i.test(targetsPart));
   for (const tier of ['Tier 1</span> Pinned bytecode and circuit equivalence', 'Tier 2</span> Upstream-anchored Lean 4.36', 'Tier 3</span> Self-contained formal models and notes']) assert.ok(html.includes(tier), tier);
   for (const pin of ['ethereum/EthLib@212d502f', 'VCVio@de1c84d6', 'QuantumFoundations@5ecbeec2', 'PolyFun@7f64d8b2', 'anvil 1.7.1', '.open-math/open-policy.json', 'con-ron', 'leanchecker-paranoid']) assert.ok(html.includes(pin), pin);
   // Measured results: reference, best, reduction and evidence per ratchet target.
@@ -130,34 +137,45 @@ test('the page opens with a title, two sentences and the way down; then the tier
     assert.equal(r.reference.toLocaleString('en-US') + ' ' + (r.unit === 'gas' ? 'gas' : 'AND gates'), targets.find(t => t.id === r.id).baseline, r.id);
     if (r.pr) assert.ok(html.includes(`href="https://github.com/MuncleUscles/pq-ratchets/pull/${r.pr}"`), r.id);
   }
-  // The two code-size-capped targets have no record yet, so they say so instead of claiming a tight bound.
-  // Each ratchet is on the page once, as a row: its minimum step and one review link are in the row.
+  // Each ratchet is on the page once by its ID, as a table row with its minimum step and its records;
+  // the charts above the table name the targets in words.
   for (const t of targets) {
     assert.equal(html.split(`<code>${t.id}</code>`).length - 1, 1, t.id);
-    assert.ok(html.includes(`<span>Minimum step ${t.minStep}</span>`), t.id);
-    assert.ok(html.includes(reviewUrl(t.id).replaceAll('&', '&amp;') + '">Flag or review</a>'), t.id);
+    assert.ok(html.includes(`<td>${t.minStep}</td>`), t.id);
   }
+  assert.ok(html.includes('<th scope="col">Reduction</th><th scope="col">Minimum step</th><th scope="col">Records</th></tr>') && !html.includes('Flag or review'));
   assert.ok(!html.includes('Live ratchets (') && !html.includes('class="directory-row"'));
-  for (const text of ['62,699 gas</td><td>62,699 gas</td><td>No record yet', '71,420 gas</td><td>71,420 gas</td><td>No record yet'])
+  for (const text of ['52,828 gas</td><td>52,828 gas</td><td>A record with no exact figure', '62,699 gas</td><td>6,634 gas</td><td>9.5× cut'])
     assert.ok(html.includes(text), text);
-  for (const text of ['127,842 gas</td><td>5,235 gas</td><td>24.4× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>26,181 gas</td><td>8.9× cut', '365,268 gas</td><td>44,171 gas</td><td>8.3× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
+  for (const text of ['127,842 gas</td><td>5,235 gas</td><td>24.4× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>17,600 gas</td><td>13.2× cut', '365,268 gas</td><td>27,206 gas</td><td>13.4× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
     assert.ok(html.includes(text), text);
   assert.ok(html.includes('24 × 1,600 independent quadratic χ outputs'));
-  // Formal digest: the curated items, their PRs and the candid caveats; no bootstrap lemma.
+  // What is proved sits under the open problem it bears on: the statement as checked, its PRs and the candid caveats.
+  const formal = html.slice(html.indexOf('id="open"'), html.indexOf('id="measured"'));
+  assert.ok(html.indexOf('id="open"') < html.indexOf('id="measured"') && !html.includes('>Selected results</h3>') && !html.includes('id="record"'));
+  assert.equal(formal.split('<div class="selected-result"').length - 1, 4);
+  for (const [problem, result] of [['I-C', 'packing-width'], ['II-A', 'whir-round-binding'], ['III-B', 'fors-quantum-bounds'], ['IV-B', 'ethlib-retirement']]) {
+    const row = formal.slice(formal.indexOf(`<code class="problem-id">${problem}</code>`));
+    assert.ok(row.indexOf(`id="result-${result}"`) > 0 && row.indexOf(`id="result-${result}"`) < row.indexOf('<details class="fold problem-more">'), problem);
+  }
+  assert.equal(formal.split('<summary>Proved so far<span>').length - 1, 6);
+  assert.ok(formal.split('<pre class="lean"><code>').length - 1 >= 4 && formal.includes('<span class="kw">theorem</span> <span class="dn">result</span>'));
+  assert.ok(formal.includes('<details class="fold"><summary>Lean statement, ') && formal.includes('<summary>Scope and caveats</summary>'));
   for (const [repo, pr] of [['pq-evm-blueprints', 141], ['keccak-proving', 34], ['keccak-proving', 49], ['pq-evm-blueprints', 140], ['pq-evm-blueprints', 143], ['pq-evm-blueprints', 158], ['pq-evm-blueprints', 160], ['pq-evm-blueprints', 168], ['pq-evm-blueprints', 175], ['post-quantum-signatures', 132], ['post-quantum-signatures', 134], ['post-quantum-signatures', 137]])
     assert.ok(html.includes(`https://github.com/MuncleUscles/${repo}/pull/${pr}`), repo + '#' + pr);
   assert.ok(html.includes('https://github.com/leanEthereum/leanVM/issues/721'));
   assert.ok(html.includes('r2 = c2 − c5 + c7 + c8') && html.includes('caught by the Z3 miter'));
   assert.doesNotMatch(html, /KoalaBear is prime/i);
   // The SPHINCS- question is told once: three lines, no table of its own, and the one caveat the figure does not carry.
-  const sphincs = html.slice(html.indexOf('id="sphincs"'), html.indexOf('id="directory"'));
+  const sphincs = html.slice(html.indexOf('id="sphincs"'), html.indexOf('<details class="fold problem-more">', html.indexOf('id="sphincs"')));
+  assert.ok(html.lastIndexOf('<code class="problem-id">III-C</code>', html.indexOf('id="sphincs"')) > html.lastIndexOf('<li class="problem open"', html.indexOf('id="sphincs"')), 'the SPHINCS- figure is in the row of III-C');
   for (const bytes of ['3,704 bytes', '3,688', '3,096', '3,012 bytes', '2,920', '3,204 bytes', '2,804']) assert.ok(sphincs.includes(bytes), bytes);
   assert.ok(sphincs.includes('about 124.8 bits') && sphincs.includes('https://sig.golf') && !sphincs.includes('<table'));
   // The digest items are headed a level below the part they sit in.
   assert.equal(html.split('<h4>').length - 1, 4);
   // The rendered page draws the figure, whose caption names the box and whose table view has the rows.
   const {research} = rendered();
-  const drawn = research.slice(research.indexOf('id="sphincs"'), research.indexOf('id="keccak-gap"'));
+  const drawn = research.slice(research.indexOf('id="sphincs"'), research.indexOf('<details class="fold problem-more">', research.indexOf('id="sphincs"')));
   assert.ok(drawn.includes('class="bounds-figure"') && drawn.includes('SECURITY-ANALYSIS.md') && drawn.split('<table').length - 1 === 1);
   assert.ok(drawn.includes('<summary>Notes and table</summary><p>') && drawn.replace(/<details[\s\S]*?<\/details>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).length < 450, 'the SPHINCS- part stays short');
 });
@@ -182,8 +200,28 @@ test('the page ends with the ask: steer or fund a target, released only when the
 test('the open list has every open problem once, with prefilled review links, and points at the ratchet rows', () => {
   const html = researchBriefMarkup(bounties);
   const directory = html.slice(html.indexOf('id="directory"'), html.indexOf('id="fund"'));
-  assert.equal(directory.split('<li class="problem open">').length - 1, pools.length);
-  assert.ok(directory.includes(`${pools.length} problems, in suggested order of impact`) && directory.includes(`The ${targets.length} live ratchets are rows of <a href="#measured">the records table</a>.`));
+  assert.equal(directory.split('<li class="problem open"').length - 1, pools.length);
+  assert.ok(directory.includes(`<h3 class="research-subhead">Open<span>${pools.length}</span></h3>`) && directory.includes('In suggested order of impact'));
+  // The count by state leads the section: what is open, what is solved (when the build hands the goals in) and the records.
+  assert.ok(directory.includes(`<ul class="status-counts"><li><b>${pools.length}</b>open</li><li><b>${recordCount}</b>records</li></ul>`));
+  // A row is short: an ID, a short title, one line, the targets it names. The rest is folded under it.
+  for (const pool of pools) {
+    assert.ok(pool.shortTitle.length < 60 && pool.shortLine.length < 170 && Array.isArray(pool.targets), pool.id);
+    for (const name of pool.targets) assert.ok(resultsMap.targets.some(target => target.name === name), pool.id + ' targets ' + name);
+    assert.ok(directory.includes(`<code class="problem-id">${pool.id}</code>${pool.shortTitle}`) && directory.includes(`<p class="problem-line">${pool.shortLine}</p>`), pool.id);
+  }
+  assert.equal(directory.split('<details class="fold problem-more"><summary>Details</summary><p class="problem-full">').length - 1, pools.length);
+  assert.ok(directory.includes('<li class="problem open" data-targets="leanVM|Keccak-256" data-for="provers|validators">') && directory.includes('<li class="problem open" data-targets="No named target" data-for="privacy">'));
+  // The filter names each target some problem names, with its count; it stays hidden until the page's script runs.
+  const filter = /<div class="target-filter" data-filter="target" role="group" aria-label="Filter by upstream target" hidden>(.*?)<\/div>/.exec(directory)[1];
+  assert.ok(filter.startsWith(`<span class="filter-label">Target</span><button type="button" class="target-chip" data-target="" aria-pressed="true">Any<span>${pools.length}</span></button>`));
+  // A second filter is by who a problem is relevant to: a project type, never a named project.
+  const helps = /<div class="target-filter" data-filter="for" role="group" aria-label="Filter by who it is relevant to" hidden>(.*?)<\/div>/.exec(directory)[1];
+  assert.equal(helps.split('<button ').length - 1, 7);
+  assert.ok(helps.includes('id="for-wallets" data-for="wallets"') && helps.includes('>Wallets and accounts<span>7</span></button>') && helps.includes('>Privacy protocols<span>1</span></button>'));
+  for (const pool of pools) assert.ok(pool.audiences.length && pool.audiences.every(id => helps.includes(`data-for="${id}"`)), pool.id);
+  assert.doesNotMatch(directory.replace(/data-examples="[^"]*"/g, ''), /used by|adopted|partner/i);
+  assert.ok(filter.includes('data-target="leanVM" aria-pressed="false">leanVM<span>7</span>') && !filter.includes('ML-DSA'));
   // One key to the dots, and a drawing in every problem row.
   assert.equal(directory.split('class="blueprint-key"').length - 1, 1);
   assert.equal(directory.split('class="problem-figure').length - 1, pools.length);
@@ -195,32 +233,26 @@ test('the open list has every open problem once, with prefilled review links, an
   assert.equal(directory.split('<p class="problem-why">').length - 1, pools.length);
   // Problems run #1..#18 in suggested order of impact.
   const problemsPart = directory.slice(directory.indexOf('class="problem-list open-list"'));
-  const ids = [...problemsPart.matchAll(/<li class="problem open">[\s\S]*?<code class="problem-id">([^<]+)<\/code>/g)].map(m => m[1]);
+  const ids = [...problemsPart.matchAll(/<li class="problem open"[^>]*>[\s\S]*?<code class="problem-id">([^<]+)<\/code>/g)].map(m => m[1]);
   assert.ok(!problemsPart.includes('class="problem-feedback"') && !directory.includes('href="#record"'));
   assert.deepEqual(ids.map(id => pools.find(p => p.id === id).priorityRank), pools.map((_, i) => i + 1));
   assert.deepEqual(ids.slice(0, 2), ['I-D', 'III-A']);
   // Missing data does not break the page.
-  assert.ok(researchBriefMarkup({}).includes('0 problems, in suggested order') && !researchBriefMarkup({}).includes('live ratchet'));
+  assert.ok(researchBriefMarkup({}).includes('<h3 class="research-subhead">Open<span>0</span></h3>') && !researchBriefMarkup({}).includes('target-filter'));
 });
 
-test('the page spotlights I-D above the open list: why it leads and a review link for leanVM; what counts is in its row', () => {
+test('the recommended problem I-D leads the open list as its first row, with no panel of its own; what counts is in its row', () => {
   const html = researchBriefMarkup(bounties);
-  const card = /<aside id="recommended" class="research-spotlight"[^>]*>([\s\S]*?)<\/aside>/.exec(html)?.[1];
-  assert.ok(card, 'spotlight present');
-  assert.ok(html.indexOf('id="directory"') < html.indexOf('id="recommended"') && html.indexOf('id="recommended"') < html.indexOf('class="problem-list open-list"'));
-  assert.ok(card.includes('Recommended #1 target for provers &amp; spec review') && card.includes('<code>I-D</code> — <code>leanVM</code> Annex C Keccak-to-KoalaBear^5 GKR/sumcheck soundness'));
-  for (const text of ['Consensus-critical', 'Original and unreviewed', 'Lean 4.36 without QROM', '<code>III-A</code>', '<code>leanXMSS</code>']) assert.ok(card.includes(text), text);
-  // The three acceptance criteria are on the page once, in the row under the card.
-  assert.ok(!card.includes('spotlight-criteria') && !card.includes('What counts'));
+  assert.ok(!html.includes('research-spotlight') && !html.includes('id="recommended"'));
+  const list = html.slice(html.indexOf('class="problem-list open-list"'));
+  const first = list.split('<li class="problem open"')[1];
+  assert.ok(first.includes('<code class="problem-id">I-D</code>') && first.includes('<strong class="priority-badge">Recommended #1</strong>'));
+  // Its three acceptance criteria are on the page once, folded under the row, with the spec-review link.
+  assert.ok(first.includes('What counts') && first.includes(reviewUrl('I-D', 'spec').replaceAll('&', '&amp;')));
   assert.equal(html.split(pools.find(p => p.id === 'I-D').acceptanceCriteria[0].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')).length - 1, 1);
-  assert.equal(card.split('<a ').length - 1, 2);
-  assert.ok(card.includes(reviewUrl('I-D', 'spec').replaceAll('&', '&amp;')) && card.includes('review or pin the exact Annex C statement'));
-  assert.ok(card.includes('https://github.com/leanEthereum/leanVM/tree/d3228718029c792de015f75f469624ba2ac8f080'));
-  // No rank-1 problem, no card.
-  assert.ok(!researchBriefMarkup({}).includes('research-spotlight'));
-  // The rendered page keeps it, and still says nothing about calendars.
+  // The rendered page says nothing about calendars.
   const {research} = rendered();
-  assert.ok(research.includes('id="recommended"') && research.includes('max_codesize ≤ 2,048 B'));
+  assert.ok(research.includes('max_codesize ≤ 2,048 B'));
   assert.doesNotMatch(research, /Wave|Season/);
 });
 
