@@ -122,6 +122,22 @@ export function buildResearchView({records, impacts, count, points}) {
         recipientWallet: prior ? wallet(prior.evidence.wallet) : null, settledPoints: '0', proposedPoints: '0'};
       dependencyEdges.set(id, edge); edges.push(edge);
     }
+    if (Array.isArray(e.verified_trunk_dependencies)) {
+      for (const use of e.verified_trunk_dependencies) {
+        need(object(use) && validId(use.id) && use.id !== e.id && !verified.has(use.id) && use.proof_body_use === true && reuse, 'invalid verified trunk dependency');
+        verified.set(use.id, use);
+        if (!dependencyEdges.has(use.id)) {
+          const prior = byId.get(use.id);
+          if (!prior) {
+            unresolved.add(use.id);
+            if (!nodes.has(use.id)) nodes.set(use.id, {id: use.id, title: use.id, status: 'unloaded', wallet: null, loaded: false, eligibleDependency: false});
+          }
+          const edge = {source: e.id, target: use.id, kind: 'verified', loaded: Boolean(prior),
+            recipientWallet: prior ? wallet(prior.evidence.wallet) : null, settledPoints: '0', proposedPoints: '0'};
+          dependencyEdges.set(use.id, edge); edges.push(edge);
+        }
+      }
+    }
     const authorPoints = amount(record.credited_points, 'author points');
     need(credited || authorPoints === 0n, 'uncredited contribution has points');
     let budget = 0n, reserve = 0n, returned = 0n, outstanding = 0n, settledImpact = 0n;
@@ -177,6 +193,8 @@ export function buildResearchView({records, impacts, count, points}) {
       wallet: wallet(e.wallet), githubAuthorId: authors.get(e.id), pr: String(e.pr), head: e.head, claim: plain(displayText(record, 'claim')),
       formalStatement: plain(displayText(record, 'formal_statement')), researchDirection: plain(e.research_direction, 160),
       ...(object(e.ratchet) ? {ratchet: {id: e.ratchet.id, metric: e.ratchet.metric, metricValue: String(e.ratchet.metric_value), checker: e.ratchet.checker}} : {}),
+      ...(typeof record.milestone_id === 'string' && record.milestone_bonus !== undefined
+        ? {milestoneId: record.milestone_id, milestoneBonus: String(amount(record.milestone_bonus, 'milestone bonus'))} : {}),
       reason: plain(record.status === 'expired' ? record.expiration_reason :
         record.verdict?.reason ?? record.verdict?.settlement_reason ?? record.verdict?.reason_excerpt) ||
         (record.status === 'expired' ? 'Closed without a merit verdict or points.' : 'No agreed merit verdict is recorded yet.'),

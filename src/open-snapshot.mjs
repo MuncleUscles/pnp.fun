@@ -1,5 +1,6 @@
 // A bounded, dated read model. This module never signs or authorizes a mutation.
 import {sha256, stringToBytes} from 'viem';
+import {MILESTONE_BONUS_MIN, MILESTONE_BONUS_MAX, policyMilestones, validateMilestones} from './open-policy-v7.mjs';
 export const SNAPSHOT_RECORD_LIMIT = 12;
 // Four page-level reads and at most three reads per inherited record.
 export const SNAPSHOT_READ_LIMIT = 40;
@@ -120,15 +121,21 @@ export function validateSnapshotConfig(config, problem) {
     objective: problem.policy.objective, legacy_ledgers: d.legacyLedgers};
   // ResearchV6 constructor (mirrors openNativeConfiguration, kept here because this module also runs in the browser).
   const ratchets = problem.policy?.version === 8 && Array.isArray(problem.policy.ratchets) ? problem.policy.ratchets : [];
+  const milestones = policyMilestones(problem.policy);
   const expected = d.protocolVersion === 6
     ? {version: 6, ...shared, upgrader: d.upgrader, ...(ratchets.length ? {ratchets} : {}),
+      ...(milestones.length ? {milestones} : {}),
       ...(d.pagedPredecessor === undefined ? {} : {paged_predecessor: d.pagedPredecessor}),
       ...(d.initialCodeHash === undefined ? {} : {initial_code_hash: d.initialCodeHash}),
       ...(d.freezeOnDeploy === undefined ? {} : {freeze_on_deploy: d.freezeOnDeploy})}
     : {version: 5, ...shared, ...(d.predecessor === undefined ? {} : {predecessor: validateOpenPredecessor(d.predecessor, d)})};
-  // Native address casing is immaterial; all other constructor fields must match.
+  // Native address casing is immaterial; live milestone claim markers (claimed_by/merge_commit) are validated then normalized to policy specs.
+  if (d.protocolVersion === 6 && object(config) && Object.hasOwn(config, 'milestones')) {
+    validateMilestones(config.milestones, {allowString: true, allowClaimState: true});
+  }
   const addresses = value => ({...value, verifier: value?.verifier?.toLowerCase(), executor: value?.executor?.toLowerCase(),
     ...(value?.upgrader === undefined ? {} : {upgrader: value.upgrader.toLowerCase()}),
+    ...(Array.isArray(value?.milestones) ? {milestones: validateMilestones(value.milestones, {allowString: true, allowClaimState: true})} : {}),
     ...(value?.paged_predecessor === undefined ? {} : {paged_predecessor: {...value.paged_predecessor, address: value.paged_predecessor.address?.toLowerCase()}}),
     legacy_ledgers: value?.legacy_ledgers?.map(item => ({...item, address: item.address?.toLowerCase()})),
     ...(value?.predecessor === undefined ? {} : {predecessor: {...value.predecessor, address: value.predecessor.address?.toLowerCase()}})});
@@ -186,10 +193,21 @@ export function validateSnapshotRecord(record, impact, contributionId, problem, 
   need(Array.isArray(e.dependencies) && e.dependencies.length <= 8 && e.dependencies.every(id) && new Set(e.dependencies).size === e.dependencies.length, 'invalid dependencies');
   need(Array.isArray(e.verified_dependencies) && e.verified_dependencies.length <= 8 && e.verified_dependencies.every(use => object(use) && e.dependencies.includes(use.id) && use.proof_body_use === true && hash(use.artifact_hash)), 'invalid direct proof use');
   for (const key of ['award_budget', 'initial_paid', 'impact_reserve', 'reserve_returned']) if (record[key] !== undefined) need(integer(record[key]), 'invalid record points');
+  const hasMilestoneId = record.milestone_id !== undefined, hasMilestoneBonus = record.milestone_bonus !== undefined;
+  need(hasMilestoneId === hasMilestoneBonus, 'milestone record fields must appear together');
+  if (hasMilestoneId) {
+    need(d.protocolVersion === 6 && record.status === 'credited' && e.evidence_kind === 'formal' &&
+      typeof record.milestone_id === 'string' && /^[a-z][a-z0-9_-]{0,63}$/.test(record.milestone_id) &&
+      integer(record.milestone_bonus) && BigInt(record.milestone_bonus) >= BigInt(MILESTONE_BONUS_MIN) &&
+      BigInt(record.milestone_bonus) <= BigInt(MILESTONE_BONUS_MAX), 'invalid milestone award');
+  }
   need(object(impact) && impact.downstream === contributionId && ['not-requested', 'provisional', 'challenged', 'settled'].includes(impact.status), 'impact scope mismatch');
   if (impact.status !== 'not-requested') {
-    need(Array.isArray(impact.allocations) && impact.allocations.length <= 8 && impact.allocations.every(allocation => object(allocation) && id(allocation.id) && integer(allocation.points) && text(allocation.reason, 4000)), 'invalid impact allocations');
-    need(text(impact.reason, 4000), 'invalid impact reason');
+    const validAllocationReason = allocation => text(allocation.reason, 4000) ||
+      (d.protocolVersion === 6 && text(allocation.reason_excerpt, COMPACT_EXCERPT) && hash(allocation.reason_hash));
+    need(Array.isArray(impact.allocations) && impact.allocations.length <= (d.protocolVersion === 6 ? 24 : 8) &&
+      impact.allocations.every(allocation => object(allocation) && id(allocation.id) && integer(allocation.points) && validAllocationReason(allocation)), 'invalid impact allocations');
+    need(text(impact.reason, 4000) || (d.protocolVersion === 6 && text(impact.reason_excerpt, COMPACT_EXCERPT) && hash(impact.reason_hash)), 'invalid impact reason');
     for (const key of ['budget', 'paid_points', 'returned_points']) if (impact[key] !== undefined) need(integer(impact[key]), 'invalid impact points');
   }
   return record;

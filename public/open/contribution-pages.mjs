@@ -11,7 +11,8 @@ export function contributionPage(rows, requested) {
 
 export function archiveRows(archive, id) {
   const track = archive?.tracks?.[id];
-  if (archive?.version !== 1 || track?.ledger !== deployments[id].ledger || track.policy !== deployments[id].policy ||
+  const policies = [deployments[id]?.policy, ...(deployments[id]?.priorPolicyHashes ?? [])];
+  if (archive?.version !== 1 || track?.ledger !== deployments[id]?.ledger || !policies.includes(track.policy) ||
       !Array.isArray(track.rows) || !Number.isFinite(Date.parse(track.checkedAt))) return [];
   return track.rows;
 }

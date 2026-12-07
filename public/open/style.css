@@ -691,6 +691,10 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .initiative-log .pin-details p { overflow-wrap: anywhere; }
 .log-tracks { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .5rem; }
 .log-tracks li { font-size: .8rem; line-height: 1.4; padding: .2rem .6rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--paper); }
+.log-tracks a, .log-days h2 a { color: inherit; text-decoration: none; }
+.log-tracks a:hover, .log-days h2 a:hover { text-decoration: underline; }
+.initiative-log article h3 a.log-anchor { font: 500 .85em/1 var(--sans); color: var(--muted); text-decoration: none; margin-inline-start: .25rem; opacity: .75; }
+.initiative-log article h3 a.log-anchor:hover { color: currentColor; opacity: 1; }
 
 /* Blueprint index: each card leads with a drawing of its steps. Dots: filled accent = open,
    outlined = waiting on earlier steps, filled ivory = proved. */

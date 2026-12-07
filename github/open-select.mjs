@@ -59,7 +59,7 @@ export function loadWorkflowOpenProblem(environment){
  return problem;
 }
 
-export async function readOpenClaimComment({comment,problem,commentId}){
+export async function readOpenClaimComment({comment,problem,commentId,allowPriorPolicies=false}){
  if(!positiveId(commentId)||comment?.id!==commentId||
     typeof comment.created_at!=='string'||comment.created_at!==comment.updated_at||
     !Number.isFinite(Date.parse(comment.created_at))||typeof comment.body!=='string'||comment.body.length>20000)
@@ -70,7 +70,7 @@ export async function readOpenClaimComment({comment,problem,commentId}){
  if(!envelope||Object.keys(envelope).length!==2||!Object.hasOwn(envelope,'claim')||
   !Object.hasOwn(envelope,'signature'))throw Error('Exact signed claim envelope required');
  const {claim,signature}=envelope,d=problem.deployment;
- validateOpenClaim(claim,problem,{now:Date.parse(comment.created_at)});
+ validateOpenClaim(claim,problem,{now:Date.parse(comment.created_at),allowPriorPolicies});
  const claimDigest=digest(claim);
  if(claimDigest!==match[1]||!/^0x[0-9a-fA-F]{130}$/.test(signature)||
     comment.issue_url!==`https://api.github.com/repos/${d.repository}/issues/${claim.pr}`||!positiveId(comment.user?.id))
@@ -106,7 +106,7 @@ export async function readOpenRecoveryClaim({report,problem,commentId}){
  if(!envelope||typeof envelope!=='object'||Object.keys(envelope).length!==2||
   !Object.hasOwn(envelope,'claim')||!Object.hasOwn(envelope,'signature'))throw Error('Saved exact signed envelope required');
  const {claim,signature}=envelope;
- validateOpenClaim(claim,problem,{now:Date.parse(report.commentCreatedAt)});
+ validateOpenClaim(claim,problem,{now:Date.parse(report.commentCreatedAt),allowPriorPolicies:Boolean(report?.transactions?.register)});
  if(typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature)||
   (await recoverMessageAddress({message:message(claim),signature})).toLowerCase()!==claim.wallet.toLowerCase())
   throw Error('Invalid saved wallet claim');
@@ -224,12 +224,20 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
 
  async function candidate(comment,pr,{commentId=comment?.id,requireSaved=false,explicit=false}={}){
   if(excluded?.has(commentId))return null;
-  let item;
+  let item,report;
   try{
    item=await readOpenClaimComment({comment,problem,commentId});
    requireClaimAuthor(item,comment,pr,d);
-  }catch{return null;}
-  const report=await readEvidence(`reports/${item.id}.json`);
+  }catch{
+   try{
+    const prior=await readOpenClaimComment({comment,problem,commentId,allowPriorPolicies:true});
+    requireClaimAuthor(prior,comment,pr,d);
+    const saved=await readEvidence(`reports/${prior.id}.json`);
+    if(!saved?.transactions?.register)return null;
+    item=prior;report=saved;
+   }catch{return null;}
+  }
+  if(!report)report=await readEvidence(`reports/${item.id}.json`);
   if(requireSaved&&!report)return null;
   const open=pr.state==='open'&&pr.merged===false&&pr.head?.sha===item.claim.head&&pr.base?.ref===d.branch;
   const baseEligible=open&&await baseCurrent(item.claim,pr);
@@ -296,7 +304,14 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   if(!/^[1-9][0-9]*$/.test(suffix)||!positiveId(Number(suffix)))return null;
   const pr=await github.pr(Number(suffix));
   try{requireClaimAuthor(await readOpenClaimComment({comment,problem,commentId}),comment,pr,d);}
-  catch{return recover();}
+  catch{
+   try{
+    const prior=await readOpenClaimComment({comment,problem,commentId,allowPriorPolicies:true});
+    requireClaimAuthor(prior,comment,pr,d);
+    const saved=await readEvidence(`reports/${prior.id}.json`);
+    if(!saved?.transactions?.register)return recover();
+   }catch{return recover();}
+  }
   return candidate(comment,pr,{commentId,...options});
  }
 

@@ -841,7 +841,16 @@ async function main(){
  let comment,candidate;
  try{comment=await serviceStep('GitHub claim lookup',()=>github.request(`/issues/comments/${commentId}`));}
  catch(error){if(error.message!=='GitHub 404')throw error;}
- if(comment){try{candidate=await readOpenClaimComment({comment,problem,commentId});}catch{}}
+ if(comment){
+  try{candidate=await readOpenClaimComment({comment,problem,commentId});}
+  catch{
+   try{
+    const prior=await readOpenClaimComment({comment,problem,commentId,allowPriorPolicies:true});
+    const saved=(await getFile(`reports/${prior.id}.json`))?.data;
+    if(saved?.transactions?.register)candidate=prior;
+   }catch{}
+  }
+ }
  if(!candidate)candidate=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence:async file=>(await getFile(file))?.data});
  if(!candidate)throw Error('Original signed comment unavailable; no safely bound stale registration can be cleaned up');
  const {id,claim,createdAt,envelope}=candidate;
@@ -1050,7 +1059,7 @@ async function main(){
     const registry=new Map([[id,{mode:'live',evidenceJSON:report.evidenceJSON,evidenceDigest:digest(report.evidenceJSON),
      adjudicationTx:adjudicated.hash,round:current.round}]]);
     const chain=new StudioAuthorityV6({client:executor,contract:d.contract,chainId:d.chainId,
-     policy:problem.policyHash,registry,github,appId:d.appId,verifierAppId:d.verifierAppId,branch:d.branch});
+     policy:problem.policyHash,priorPolicies:d.priorPolicyHashes??[],registry,github,appId:d.appId,verifierAppId:d.verifierAppId,branch:d.branch});
     chain.confirmMerge=async(_,head,merge)=>tx('merge',executor,'confirm_merge',[id,head,merge],current.status==='credited');
     return executeDecision({id,chain,github,evidenceCheck:'open-mathematics/evidence',journal:{
      finalizedCheck:async check=>{finalizedCheck=check;report.finalizedCheck=check;await save();},

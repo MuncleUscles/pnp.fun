@@ -258,14 +258,15 @@ def v5_six_tx(c5, vm, verifier, executor, contributor, key, scores=(1, 1, 2)):
     return data
 
 
-@pytest.mark.parametrize("scores", [(1, 1, 1), (1, 1, 2), (2, 3, 3), (3, 3, 3)])
-def test_three_tx_happy_path_matches_v5_six_tx_points_and_impact_exactly(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie, scores):
+CONVEX_CURVE = {3: 150, 4: 225, 5: 325, 6: 475, 7: 650, 8: 900, 9: 1200}
+
+
+@pytest.mark.parametrize("scores", [(1, 1, 1), (1, 1, 2), (2, 2, 1), (2, 2, 2), (2, 2, 3), (2, 3, 3), (3, 3, 3)])
+def test_three_tx_happy_path_awards_convex_merit_curve_and_settles_zero_dep_impact(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie, scores):
     c5 = fresh(direct_vm, direct_deploy, V5, config5(direct_alice, direct_bob))
     v5_six_tx(c5, direct_vm, direct_alice, direct_bob, direct_owner, "first", scores)
     v5_six_tx(c5, direct_vm, direct_alice, direct_bob, direct_charlie, "second", scores)
-    expected = {w: c5.get_points(address(w)) for w in [direct_owner, direct_charlie, direct_alice]}
     expected_impact = c5.get_impact("second")
-    expected_accounts = c5.get_account_attribution("1")
 
     c6 = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
     transactions = []
@@ -278,14 +279,21 @@ def test_three_tx_happy_path_matches_v5_six_tx_points_and_impact_exactly(direct_
         merge6(c6, direct_vm, direct_bob, data)
         transactions.append("confirm_merge")
     assert transactions == ["register", "adjudicate", "confirm_merge"] * 2
-    for wallet, points in expected.items():
-        assert c6.get_points(address(wallet)) == points
+    budget = CONVEX_CURVE[sum(scores)]
+    reserve = budget // 5
+    for wallet, earned in [(direct_owner, budget), (direct_charlie, budget), (direct_alice, 0)]:
+        pts = c6.get_points(address(wallet))
+        assert pts["points"] == pts["initial_points"] == str(earned)
+        assert pts["returned_points"] == (str(reserve) if earned else "0")
+        assert pts["total_awarded"] == pts["total_award_budgets"] == pts["total_initial_points"] == str(2 * budget)
+        assert pts["total_returned_points"] == str(2 * reserve) and pts["total_reserved_points"] == "0"
     impact = c6.get_impact("second")
-    assert {k: v for k, v in impact.items() if k != "source_digest"} == {k: v for k, v in expected_impact.items() if k != "source_digest"}
+    scaled_expected = {**expected_impact, "budget": reserve, "band_points": reserve // 3, "returned_points": str(reserve)}
+    assert {k: v for k, v in impact.items() if k != "source_digest"} == {k: v for k, v in scaled_expected.items() if k != "source_digest"}
     assert impact["source_digest"] == c6.get("second")["digest"] and impact["status"] == "settled"
-    assert c6.get_account_attribution("1") == expected_accounts
+    assert c6.get_account_attribution("1") == {"github_author_id": "1", "initial_points": str(2 * budget), "impact_points": "0", "points": str(2 * budget), "unclaimed_points": "0"}
     record = c6.get("second")
-    assert record["reserve_settled"] is True and record["credited_points"] == record["award_budget"]
+    assert record["reserve_settled"] is True and record["credited_points"] == record["award_budget"] == str(budget)
 
 
 def test_v6_six_tx_compatible_path_and_replays_are_idempotent(v6, direct_vm, direct_alice, direct_bob, direct_owner):
@@ -313,8 +321,8 @@ def test_v6_six_tx_compatible_path_and_replays_are_idempotent(v6, direct_vm, dir
         v6.review_impact(data["id"], 0, raw(data))
     v6.settle_impact(data["id"], 0)
     assert v6.get_points(address(direct_owner)) == before
-    assert before["points"] == before["total_awarded"] == before["total_award_budgets"] == "400"
-    assert before["returned_points"] == "80" and before["total_reserved_points"] == "0"
+    assert before["points"] == before["total_awarded"] == before["total_award_budgets"] == "225"
+    assert before["returned_points"] == "45" and before["total_reserved_points"] == "0"
     route = v6.get_impact(data["id"])
     assert route["route_commitments"] == [{"id": data["id"], "revision": 0, "route_hash": v6.get_attribution(data["id"])["route_hash"]}]
 
@@ -496,7 +504,7 @@ def test_parallel_sybil_rung_defense_pays_each_rung_once_without_deadlock(v6, di
     history = v6.get_ratchet_history("keccak24", 0, 10)["items"]
     assert [(h["record"], h["previous_best"], h["metric_value"]) for h in history] == [("pr1", 38400, 38000), ("pr3", 38000, 37800)]
     totals = v6.get_points(address(direct_owner))
-    assert totals["points"] == "800" and totals["total_award_budgets"] == "800" and totals["total_reserved_points"] == "0"
+    assert totals["points"] == "450" and totals["total_award_budgets"] == "450" and totals["total_reserved_points"] == "0"
 
 
 def test_ratchet_with_verified_upstream_dependency_splits_80_20_and_routes_impact(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
@@ -506,9 +514,9 @@ def test_ratchet_with_verified_upstream_dependency_splits_80_20_and_routes_impac
     judge6(v6, direct_vm, direct_bob, data, scores=(2, 2, 1))
     after_deadline(v6, direct_vm, "ratchet-down")
     result = merge6(v6, direct_vm, direct_bob, data)
-    assert (result["award_budget"], result["initial_paid"], result["impact_reserve"], result["reserve_settled"]) == ("500", "400", "100", False)
-    assert v6.get_points(address(direct_charlie))["points"] == "400"
-    assert v6.get_points(address(direct_owner))["total_reserved_points"] == "100"
+    assert (result["award_budget"], result["initial_paid"], result["impact_reserve"], result["reserve_settled"]) == ("325", "260", "65", False)
+    assert v6.get_points(address(direct_charlie))["points"] == "260"
+    assert v6.get_points(address(direct_owner))["total_reserved_points"] == "65"
     direct_vm.sender = direct_bob
     direct_vm.clear_mocks()
     direct_vm.mock_llm(".*", json.dumps({"allocations": [{"id": "upstream-formal", "band": 1, "reason": "The ratchet circuit reuses the exact upstream lemma in its equivalence argument."}],
@@ -516,13 +524,13 @@ def test_ratchet_with_verified_upstream_dependency_splits_80_20_and_routes_impac
     review = v6.review_impact("ratchet-down", 0, raw(data))
     assert review["eligible"][0]["evidence"] == {"id": "upstream-formal", "wallet": address(direct_owner), "artifact_hash": upstream["artifact_hash"],
                                                  "statement_hash": upstream["statement_hash"], "claim": upstream["claim"][:600], "evidence_kind": "formal"}
-    assert review["allocations"][0]["points"] == "33" and "reason" not in review["allocations"][0]
+    assert review["allocations"][0]["points"] == "21" and "reason" not in review["allocations"][0]
     direct_vm.warp(datetime.fromtimestamp(review["deadline"] + 1, timezone.utc).isoformat())
     v6.settle_impact("ratchet-down", 0)
-    assert v6.get_points(address(direct_owner))["impact_points"] == "33"
-    assert v6.get_points(address(direct_charlie))["points"] == "467"
+    assert v6.get_points(address(direct_owner))["impact_points"] == "21"
+    assert v6.get_points(address(direct_charlie))["points"] == "304"
     final = v6.get_points(address(direct_owner))
-    assert final["total_awarded"] == final["total_award_budgets"] == "900" and final["total_reserved_points"] == "0"
+    assert final["total_awarded"] == final["total_award_budgets"] == "550" and final["total_reserved_points"] == "0"
 
 
 def test_ratchet_duplicate_artifact_is_still_fenced(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
@@ -575,12 +583,12 @@ def test_challenge_round_requires_begin_and_cannot_raise_accepted_bands(v6, dire
         v6.adjudicate(data["id"], 1, raw(data))
     initial_review(direct_vm, data["id"], upheld=True, scores=(1, 1, 1))
     verdict = v6.adjudicate(data["id"], 1, raw(data))
-    assert verdict["award"] == "300" and verdict["round_reason"].startswith("Useful known")
+    assert verdict["award"] == "150" and verdict["round_reason"].startswith("Useful known")
     review = v6.get(data["id"])["challenge_reviews"][0]
     assert review["challenge_upheld"] is True and "reason" not in review and len(review["reason_hash"]) == 64
     after_deadline(v6, direct_vm, data["id"])
-    assert merge6(v6, direct_vm, direct_bob, data)["award_budget"] == "300"
-    assert v6.get_points(address(direct_owner))["points"] == "300"
+    assert merge6(v6, direct_vm, direct_bob, data)["award_budget"] == "150"
+    assert v6.get_points(address(direct_owner))["points"] == "150"
 
 
 def test_one_credited_note_per_account_and_notes_have_no_reserve(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
@@ -647,8 +655,8 @@ def test_attribution_review_requires_exact_witness(v6, direct_vm, direct_alice, 
     assert verdict["apply"] is True
     direct_vm.warp(datetime.fromtimestamp(v6.get_attribution_case(case_id)["deadline"] + 1, timezone.utc).isoformat())
     v6.settle_attribution(case_id, 0, case["attestation_hash"])
-    assert v6.get_points(address(direct_owner))["points"] == "200"
-    assert v6.get_external_author("github:777")["unclaimed_points"] == "200"
+    assert v6.get_points(address(direct_owner))["points"] == "113"
+    assert v6.get_external_author("github:777")["unclaimed_points"] == "112"
 
 
 def test_trunk_checkpoint_royalty_routes_reserve_to_compacted_author(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
@@ -669,9 +677,9 @@ def test_trunk_checkpoint_royalty_routes_reserve_to_compacted_author(v6, direct_
     review = v6.review_impact("pr-300", 0, raw(data))
     direct_vm.warp(datetime.fromtimestamp(review["deadline"] + 1, timezone.utc).isoformat())
     v6.settle_impact("pr-300", 0)
-    assert v6.get_points(address(direct_owner))["impact_points"] == "99"
-    assert v6.get_points(address(direct_charlie))["points"] == "401"
-    assert v6.get_account_attribution("777")["impact_points"] == "99"
+    assert v6.get_points(address(direct_owner))["impact_points"] == "63"
+    assert v6.get_points(address(direct_charlie))["points"] == "262"
+    assert v6.get_account_attribution("777")["impact_points"] == "63"
 
 
 # ---------------------------------------------------------------- paged migration
@@ -1564,3 +1572,219 @@ def test_enroll_ratchets_fills_up_to_the_limit_and_can_run_again_under_a_third_p
     assert v6.get("rung")["evidence"]["policy"] == POLICY and v6.get_config()["policy"] == "f" * 64
     with direct_vm.expect_revert("bounded ratchet list"):
         v6.enroll_ratchets("0" * 64, json.dumps([{**WAVE41[0], "id": "w-extra"}]))
+
+
+# ---------------------------------------------------------------- convex curve, rubric & statement_hash milestones
+
+MILESTONE_A = {
+    "id": "ethlib-cl-a1",
+    "title": "EthLib PQ Gasper block transition soundness",
+    "statement_hash": digest("statement:ethlib-cl-a1"),
+    "bonus_points": 1000,
+    "reserve_bps": 3333,  # bonus_reserve = 333 (intentionally not divisible by 3)
+}
+MILESTONE_B = {
+    "id": "ethlib-el-a1",
+    "title": "EthLib EIP-8141 PROOF frame isolation",
+    "statement_hash": digest("statement:ethlib-el-a1"),
+    "bonus_points": 5000,
+    "reserve_bps": 4000,  # 40% = 2000 routed into impact_reserve
+}
+
+
+def test_merit_band_curve_notes_cap_and_calibrated_significance_rubric(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, monkeypatch):
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+    # Verify diagnostic notes stay capped at 10/20/30 while formal/ratchet follow MERIT_BAND_CURVE.
+    for idx, (scores, expected_note) in enumerate([((1, 1, 1), "30"), ((1, 1, 2), "30")], start=1):
+        c_note = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+        note_ev = evidence(direct_vm, direct_owner, f"note-{idx}", note=True, github_author_id=idx)
+        direct_vm.sender = direct_alice
+        c_note.register(raw(note_ev))
+        verdict = judge6(c_note, direct_vm, direct_bob, note_ev, scores=scores)
+        assert verdict["award"] == expected_note
+    # Capture adjudication prompt and check significance rubric calibration text.
+    prompts = []
+    original = direct_vm._match_llm_mock
+
+    def capture(prompt):
+        prompts.append(prompt)
+        return original(prompt)
+
+    data = submit6(c, direct_vm, direct_alice, direct_owner, "rubric-check")
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "rubric-check", scores=(2, 3, 2))
+    monkeypatch.setattr(direct_vm, "_match_llm_mock", capture)
+    verdict = c.adjudicate("rubric-check", 0, raw(data))
+    assert verdict["award"] == "650"
+    assert "significance = 1 applies to standalone helper or side lemmas" in prompts[0]
+    assert "significance = 2 or 3 requires directly advancing or closing an explicit track frontier goal" in prompts[0]
+
+
+@pytest.mark.parametrize("bad_milestones,error", [
+    ("not-a-list", "bounded milestone list"),
+    ([{**MILESTONE_A, "id": f"m{i}", "statement_hash": digest(f"s{i}")} for i in range(65)], "bounded milestone list"),
+    ([{**MILESTONE_A, "extra": 1}], "exact milestone fields"),
+    ([{k: v for k, v in MILESTONE_A.items() if k != "reserve_bps"}], "exact milestone fields"),
+    ([{**MILESTONE_A, "id": "BadSlug"}], "unique milestone slug"),
+    ([MILESTONE_A, {**MILESTONE_B, "id": MILESTONE_A["id"]}], "unique milestone slug"),
+    ([{**MILESTONE_A, "title": "short"}], "bounded milestone title"),
+    ([{**MILESTONE_A, "title": "   short   "}], "bounded milestone title"),
+    ([{**MILESTONE_A, "title": "x" * 201}], "bounded milestone title"),
+    ([{**MILESTONE_A, "statement_hash": "A" * 64}], "unique milestone statement hash"),
+    ([MILESTONE_A, {**MILESTONE_B, "statement_hash": MILESTONE_A["statement_hash"]}], "unique milestone statement hash"),
+    ([{**MILESTONE_A, "bonus_points": 99}], "100..10000"),
+    ([{**MILESTONE_A, "bonus_points": 10001}], "100..10000"),
+    ([{**MILESTONE_A, "bonus_points": True}], "100..10000"),
+    ([{**MILESTONE_A, "reserve_bps": -1}], "0..8000"),
+    ([{**MILESTONE_A, "reserve_bps": 8001}], "0..8000"),
+    ([{**MILESTONE_A, "reserve_bps": False}], "0..8000"),
+    ([{**MILESTONE_A, "statement_hash": "c" * 64}], "already reserved credited or historical"),
+])
+def test_milestone_validation_in_constructor_and_enroll_milestones(direct_vm, direct_deploy, direct_alice, direct_bob, bad_milestones, error):
+    with direct_vm.expect_revert(error):
+        fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=bad_milestones))
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+    upgrader(direct_vm)
+    with direct_vm.expect_revert(error):
+        c.enroll_milestones(NEW_POLICY, json.dumps(bad_milestones))
+
+
+def test_confirm_merge_milestone_zero_deps_non_divisible_reserve_and_single_claim(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=[MILESTONE_A]))
+    assert c.get_milestones() == [{**MILESTONE_A, "claimed": False, "claimed_by": None, "merge_commit": None}]
+    # Scores (2, 3, 2) -> bands = 7 -> base_budget = 650, base_reserve = 130.
+    # MILESTONE_A: bonus = 1000, reserve_bps = 3333 -> bonus_reserve = 333 -> budget = 1650, reserve = 463 (463 % 3 == 1).
+    win = submit6(c, direct_vm, direct_alice, direct_owner, "pr-10-cl-a1", statement_hash=MILESTONE_A["statement_hash"])
+    judge6(c, direct_vm, direct_bob, win, scores=(2, 3, 2))
+    after_deadline(c, direct_vm, "pr-10-cl-a1")
+    merge_sha = digest("merge:pr-10-cl-a1")[:40]
+    direct_vm.sender = direct_bob
+    merged = c.confirm_merge("pr-10-cl-a1", win["head"], merge_sha)
+    assert merged == {
+        "id": "pr-10-cl-a1", "status": "credited", "award_budget": "1650", "initial_paid": "1187",
+        "impact_reserve": "463", "reserve_returned": "463", "reserve_settled": True,
+        "merge_commit": merge_sha, "milestone_id": "ethlib-cl-a1", "milestone_bonus": "1000",
+    }
+    # Idempotent replay returns exact same milestone result.
+    assert c.confirm_merge("pr-10-cl-a1", win["head"], merge_sha) == merged
+    rec = c.get("pr-10-cl-a1")
+    assert rec["verdict"]["award"] == "650"
+    assert rec["milestone_id"] == "ethlib-cl-a1" and rec["milestone_bonus"] == "1000"
+    assert rec["credited_points"] == "1650" and rec["reserve_returned"] == "463"
+    imp = c.get_impact("pr-10-cl-a1")
+    assert imp["status"] == "settled" and imp["budget"] == 463 and imp["band_points"] == 154
+    assert imp["paid_points"] == "0" and imp["returned_points"] == "463"
+    pts = c.get_points(address(direct_owner))
+    assert pts["points"] == pts["initial_points"] == pts["total_awarded"] == pts["total_award_budgets"] == "1650"
+    assert pts["returned_points"] == "463" and pts["total_reserved_points"] == "0"
+    assert c.get_milestones() == [{**MILESTONE_A, "claimed": True, "claimed_by": "pr-10-cl-a1", "merge_commit": merge_sha}]
+
+    # Extending milestones via full prefix [MILESTONE_A, MILESTONE_B] preserves MILESTONE_A's claimed state!
+    upgrader(direct_vm)
+    assert c.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A, MILESTONE_B])) == {"policy": NEW_POLICY, "milestone_count": "2"}
+    assert c.get("pr-10-cl-a1")["evidence"]["policy"] == POLICY
+    live_ms = c.get_milestones()
+    assert live_ms[0] == {**MILESTONE_A, "claimed": True, "claimed_by": "pr-10-cl-a1", "merge_commit": merge_sha}
+    assert live_ms[1] == {**MILESTONE_B, "claimed": False, "claimed_by": None, "merge_commit": None}
+    # Enrolling an already-credited statement_hash as a new milestone is rejected.
+    other = credited6(c, direct_vm, direct_alice, direct_bob, direct_charlie, "pr-11-already", github_author_id=2, policy=NEW_POLICY)
+    upgrader(direct_vm)
+    with direct_vm.expect_revert("already reserved credited or historical"):
+        c.enroll_milestones("f" * 64, json.dumps([{**MILESTONE_B, "id": "late-dup", "statement_hash": other["statement_hash"]}]))
+
+
+def test_confirm_merge_milestone_routes_impact_reserve_down_dag_and_conserves_points(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    author3 = b"\x33" * 20
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=[MILESTONE_B]))
+    # Two upstream foundational lemmas (scores (1,1,1) -> 150 each).
+    dep1 = credited6(c, direct_vm, direct_alice, direct_bob, direct_owner, "dep-lemma-1", scores=(1, 1, 1), github_author_id=1)
+    dep2 = credited6(c, direct_vm, direct_alice, direct_bob, direct_charlie, "dep-lemma-2", scores=(1, 1, 1), github_author_id=2)
+    # Downstream milestone proof citing dep1 and dep2: scores (3, 3, 3) -> base = 1200, base_reserve = 240.
+    # MILESTONE_B: bonus = 5000, reserve_bps = 4000 -> bonus_reserve = 2000 -> total budget = 6200, total reserve = 2240, initial_paid = 3960.
+    # band_points = 2240 // 3 = 746.
+    ms = submit6(c, direct_vm, direct_alice, author3, "pr-20-el-a1", github_author_id=3,
+                 statement_hash=MILESTONE_B["statement_hash"],
+                 dependencies=["dep-lemma-1", "dep-lemma-2"],
+                 verified_dependencies=[use(dep1), use(dep2)])
+    judge6(c, direct_vm, direct_bob, ms, scores=(3, 3, 3))
+    after_deadline(c, direct_vm, "pr-20-el-a1")
+    merged = merge6(c, direct_vm, direct_bob, ms)
+    assert merged["award_budget"] == "6200" and merged["initial_paid"] == "3960"
+    assert merged["impact_reserve"] == "2240" and merged["reserve_settled"] is False
+    assert merged["milestone_id"] == "ethlib-el-a1" and merged["milestone_bonus"] == "5000"
+    assert c.get_points(address(author3))["total_reserved_points"] == "2240"
+
+    direct_vm.sender = direct_bob
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({
+        "allocations": [
+            {"id": "dep-lemma-1", "band": 2, "reason": "Core frame-isolation invariant directly enables the milestone theorem."},
+            {"id": "dep-lemma-2", "band": 1, "reason": "Auxiliary gas accounting lemma substantively reused in the proof body."},
+        ],
+        "reason": "Both verified dependencies provide direct structural reuse for the milestone proof.",
+        "evidence_refs": ["pr-20-el-a1", "dep-lemma-1", "dep-lemma-2"],
+    }))
+    review = c.review_impact("pr-20-el-a1", 0, raw(ms))
+    assert review["budget"] == 2240 and review["band_points"] == 746
+    assert [(a["id"], a["points"]) for a in review["allocations"]] == [("dep-lemma-1", "1492"), ("dep-lemma-2", "746")]
+    direct_vm.warp(datetime.fromtimestamp(review["deadline"] + 1, timezone.utc).isoformat())
+    c.settle_impact("pr-20-el-a1", 0)
+
+    settled = c.get_impact("pr-20-el-a1")
+    assert settled["status"] == "settled" and settled["paid_points"] == "2238" and settled["returned_points"] == "2"
+    rec = c.get("pr-20-el-a1")
+    # 3960 initial + 2 returned = 3962 author points; 1492 + 746 = 2238 impact points; 3962 + 2238 == 6200!
+    assert rec["credited_points"] == "3962" and rec["reserve_returned"] == "2" and rec["reserve_settled"] is True
+    assert c.get_points(address(direct_owner))["impact_points"] == "1492"
+    assert c.get_points(address(direct_owner))["points"] == str(150 + 1492)
+    assert c.get_points(address(direct_charlie))["impact_points"] == "746"
+    assert c.get_points(address(direct_charlie))["points"] == str(150 + 746)
+    p3 = c.get_points(address(author3))
+    assert p3["points"] == "3962" and p3["returned_points"] == "2"
+    assert p3["total_awarded"] == p3["total_award_budgets"] == str(150 + 150 + 6200)
+    assert p3["total_initial_points"] == str(150 + 150 + 3962) and p3["total_impact_points"] == "2238"
+    assert p3["total_reserved_points"] == "0"
+
+
+def test_in_place_upgrade_from_live_v6_then_enroll_milestones_and_predecessor_credit_compat(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c, _credited, _formal, pending = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
+    in_flight_formal = submit6(c, direct_vm, direct_alice, direct_charlie, "pr-7-inflight-formal", github_author_id=7)
+    judge6(c, direct_vm, direct_bob, in_flight_formal, scores=(1, 2, 1))  # judged on old code (award "400")
+
+    v6 = upgrade_live_to_current(direct_vm, c)
+    assert v6.get_milestones() == []
+    # Access control on enroll_milestones: non-upgrader rejected.
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("cold upgrader required"):
+        v6.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A]))
+    upgrader(direct_vm)
+    assert v6.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A])) == {"policy": NEW_POLICY, "milestone_count": "1"}
+    # Both pre-upgrade in-flight records kept POLICY and still merge cleanly!
+    after_deadline(v6, direct_vm, "pr-6-keccak", "pr-7-inflight-formal")
+    assert merge6(v6, direct_vm, direct_bob, pending)["status"] == "credited"
+    assert merge6(v6, direct_vm, direct_bob, in_flight_formal)["award_budget"] == "400"
+    assert v6.get("pr-7-inflight-formal")["evidence"]["policy"] == POLICY
+
+    # New formal proof under NEW_POLICY claims MILESTONE_A on the upgraded contract!
+    claim_ms = submit6(v6, direct_vm, direct_alice, direct_owner, "pr-8-milestone", github_author_id=8,
+                       policy=NEW_POLICY, statement_hash=MILESTONE_A["statement_hash"])
+    judge6(v6, direct_vm, direct_bob, claim_ms, scores=(2, 2, 2))  # convex 6 -> 475
+    after_deadline(v6, direct_vm, "pr-8-milestone")
+    res = merge6(v6, direct_vm, direct_bob, claim_ms)
+    assert res["award_budget"] == "1475" and res["milestone_id"] == "ethlib-cl-a1" and res["milestone_bonus"] == "1000"
+    assert v6.get_milestones()[0]["claimed_by"] == "pr-8-milestone"
+
+    # Verify _checked_predecessor_credit accepts linear V5 (400), convex V6 (475), and milestone-credited records (1475).
+    inst = store(v6)
+    full_ev = dict(claim_ms)
+    ms_rec = {
+        **{k: v6.get("pr-8-milestone")[k] for k in ["digest", "status", "round", "challenges", "challenge_reviews", "deadline",
+                                                     "credited_points", "adjudication_started_round", "adjudication_finished_round",
+                                                     "award_budget", "initial_paid", "impact_reserve", "reserve_returned",
+                                                     "reserve_settled", "merge_commit", "milestone_id", "milestone_bonus"]},
+        "evidence": full_ev,
+        "verdict": {**v6.get("pr-8-milestone")["verdict"], "reason": "Substantive frontier theorem."},
+    }
+    ms_imp = v6.get_impact("pr-8-milestone")
+    checked = inst._checked_predecessor_credit(ms_rec, ms_imp, full_ev, ms_rec["verdict"], [])
+    assert checked["budget"] == 1475 and checked["reserve"] == (475 // 5 + 333) and checked["returned"] == checked["reserve"]

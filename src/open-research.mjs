@@ -6,11 +6,13 @@ import {isAddress} from 'viem';
 import {validateClaim} from './security.mjs';
 import {validateProvenance} from './submission.mjs';
 import {readProblemFile,parseProblemJSON,sha256,stableJSON,isHash,isCommit} from './problem.mjs';
-import {validateOpenPredecessor} from './open-snapshot.mjs';
+import {validateOpenPredecessor,openLedgerPolicies} from './open-snapshot.mjs';
 import {FULL_LEAN,isReviewedV7Libraries,policyEthlibLint,policyNoSelfDefsInStatement,validateFullLeanBundle} from './full-lean.mjs';
 import {assertEthlibContributingCompliance} from './ethlib-lint.mjs';
 export {policyEthlibLint,policyNoSelfDefsInStatement};
 import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
+import {MILESTONE_LIMIT,milestoneAdditions,policyMilestones,validateMilestoneConfig,validateMilestones,validatePolicyMilestones} from './open-policy-v7.mjs';
+export {MILESTONE_LIMIT,milestoneAdditions,policyMilestones,validateMilestoneConfig,validateMilestones};
 import {migrationSeed} from './open-v6-migration.mjs';
 import {NOTE_ALLOWED_KINDS} from './note-cap.mjs';
 export {readProblemFile,parseProblemJSON,sha256,stableJSON};
@@ -42,7 +44,7 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  const policyBytes=readProblemFile(root,descriptor.policy.path),policyHash=sha256(policyBytes),policy=parseProblemJSON(policyBytes);
  need(policyHash===descriptor.policy.sha256,'evaluation policy bytes changed');
  const v6=policy.version===6,v7=policy.version===7,v8=policy.version===8,modern=v6||v7||v8,libraries=v7||v8;
- const hasImage=libraries&&Object.hasOwn(policy,'image'),hasRatchets=v8&&Object.hasOwn(policy,'ratchets');
+ const hasImage=libraries&&Object.hasOwn(policy,'image'),hasRatchets=v8&&Object.hasOwn(policy,'ratchets'),hasMilestones=libraries&&Object.hasOwn(policy,'milestones');
  const hasNoSelfCamel=libraries&&Object.hasOwn(policy,'noSelfDefsInStatement');
  const hasNoSelfSnake=libraries&&Object.hasOwn(policy,'no_self_defs_in_statement');
  need(!(hasNoSelfCamel&&hasNoSelfSnake),'specify at most one of noSelfDefsInStatement or no_self_defs_in_statement');
@@ -51,7 +53,7 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  const hasEthlibSnake=libraries&&Object.hasOwn(policy,'ethlib_lint');
  need(!(hasEthlibCamel&&hasEthlibSnake),'specify at most one of ethlibLint or ethlib_lint');
  const ethlibKey=hasEthlibCamel?'ethlibLint':hasEthlibSnake?'ethlib_lint':null;
- need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(noSelfKey?[noSelfKey]:[]),...(ethlibKey?[ethlibKey]:[]),...(hasRatchets?['ratchets']:[])])&&(modern||policy.version===5),'exact open policy required');
+ need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(noSelfKey?[noSelfKey]:[]),...(ethlibKey?[ethlibKey]:[]),...(hasRatchets?['ratchets']:[]),...(hasMilestones?['milestones']:[])])&&(modern||policy.version===5),'exact open policy required');
  if(noSelfKey)need(typeof policy[noSelfKey]==='boolean',`${noSelfKey} must be a boolean`);
  if(ethlibKey)need(typeof policy[ethlibKey]==='boolean',`${ethlibKey} must be a boolean`);
  need(policy.problem===descriptor.id&&policy.repository===descriptor.repository&&policy.branch===descriptor.branch&&policy.admission==='open','policy identity or admission mismatch');
@@ -59,6 +61,10 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  if(modern)need(exact(policy.mathlib,['repository','commit'])&&policy.mathlib.repository==='leanprover-community/mathlib4'&&policy.mathlib.commit===FULL_LEAN.mathlibCommit&&(v8||policy.checker===FULL_LEAN.checker),'reviewed Mathlib and serialized proof checker pins required');
  // Policy v8 keeps the v7 Lean pins and may enroll quantitative ratchets.
  if(v8)validatePolicyV8Ratchets(policy);
+ if(hasMilestones){
+  const milestones=validatePolicyMilestones(policy);
+  if(v8&&milestones.length)need(policyEvidenceKinds(policy).includes('formal'),'a ratchet-only v8 policy cannot enroll formal statement milestones');
+ }
  if(libraries)need(isReviewedV7Libraries(policy.libraries),'reviewed v7 upstream library pins required');
  if(hasImage)need(typeof policy.image==='string'&&/^(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/.test(policy.image),'pinned v7 Docker image digest required');
  let deployment=null;
@@ -68,6 +74,7 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
   need([5,6].includes(d.protocolVersion)&&d.problem===descriptor.id&&d.repository===descriptor.repository&&d.branch===descriptor.branch&&d.policyHash===policyHash&&d.chainId===61999,'deployment identity mismatch');
   need(wallet(d.contract)&&isHash(d.codeHash)&&wallet(d.verifier)&&wallet(d.executor)&&d.verifier.toLowerCase()!==d.executor.toLowerCase(),'separate live service roles required');
   need(!v8||d.protocolVersion===6,'policy v8 requires a ResearchV6 deployment (protocolVersion 6)');
+  need(!policyMilestones(policy).length||d.protocolVersion===6,'policy milestones require a ResearchV6 deployment (protocolVersion 6)');
   if(d.protocolVersion===6){
    // The upgrader is a cold key: hot CI keys (verifier, executor) can never rewrite contract code.
    need(wallet(d.upgrader)&&![d.verifier,d.executor].some(role=>role.toLowerCase()===d.upgrader.toLowerCase()),'cold upgrader distinct from verifier and executor required');
@@ -131,13 +138,13 @@ export function acceptedOpenProtocolCommits(problem){
  return [problem.descriptor.protocol.commit,...(problem.descriptor.protocol.previousCommits||[])];
 }
 
-export function validateOpenClaim(claim,problem,{now=Date.now()}={}){
+export function validateOpenClaim(claim,problem,{now=Date.now(),allowPriorPolicies=false}={}){
  const fields=['version','domain','chainId','problem','repository','pr','head','base','branch','contract','policy','submission_path','submission_hash','wallet','nonce','expires'];
  need(exact(claim,[...fields,'protocol_commit'])&&claim.version===4,'exact v4 open signed claim required');
- const d=problem.deployment;
- need(claim.repository===d.repository&&claim.policy===problem.policyHash&&acceptedOpenProtocolCommits(problem).includes(claim.protocol_commit),'wrong repository, rules or worker pin');
+ const d=problem.deployment,policies=allowPriorPolicies?openLedgerPolicies(problem):[problem.policyHash];
+ need(claim.repository===d.repository&&policies.includes(claim.policy)&&acceptedOpenProtocolCommits(problem).includes(claim.protocol_commit),'wrong repository, rules or worker pin');
  const legacy=Object.fromEntries(fields.map(k=>[k,claim[k]]));legacy.version=2;
- validateClaim(legacy,{domain:d.origin,chainId:d.chainId,contract:d.contract,policy:problem.policyHash,branch:d.branch,problem:d.problem,now});
+ validateClaim(legacy,{domain:d.origin,chainId:d.chainId,contract:d.contract,policy:claim.policy,branch:d.branch,problem:d.problem,now});
  need(recordPath.test(claim.submission_path)&&isCommit(claim.head)&&isCommit(claim.base),'exact immutable contribution binding required');
  return claim;
 }
@@ -145,10 +152,10 @@ export function validateOpenClaim(claim,problem,{now=Date.now()}={}){
 export function openNativeConfiguration(problem){
  const d=problem.deployment;
  if(d.protocolVersion===6){
-  const ratchets=policyRatchets(problem.policy);
+  const ratchets=policyRatchets(problem.policy),milestones=policyMilestones(problem.policy);
   return {version:6,problem:d.problem,repository:d.repository,branch:d.branch,verifier:d.verifier,executor:d.executor,upgrader:d.upgrader,
    window:d.windowSeconds,minimum_account_age_days:d.minimumGitHubAccountAgeDays,policy:problem.policyHash,objective:problem.policy.objective,
-   legacy_ledgers:d.legacyLedgers,...(ratchets.length?{ratchets}:{}),...(d.pagedPredecessor===undefined?{}:{paged_predecessor:d.pagedPredecessor}),
+   legacy_ledgers:d.legacyLedgers,...(ratchets.length?{ratchets}:{}),...(milestones.length?{milestones}:{}),...(d.pagedPredecessor===undefined?{}:{paged_predecessor:d.pagedPredecessor}),
    ...(d.initialCodeHash===undefined?{}:{initial_code_hash:d.initialCodeHash}),...(d.freezeOnDeploy===undefined?{}:{freeze_on_deploy:d.freezeOnDeploy})};
  }
  return {version:5,problem:d.problem,repository:d.repository,branch:d.branch,verifier:d.verifier,executor:d.executor,window:d.windowSeconds,minimum_account_age_days:d.minimumGitHubAccountAgeDays,policy:problem.policyHash,objective:problem.policy.objective,legacy_ledgers:d.legacyLedgers,...(d.predecessor===undefined?{}:{predecessor:validateOpenPredecessor(d.predecessor,d)})};
@@ -170,15 +177,20 @@ export function validateOpenConstructor(c){
  need(Buffer.byteLength(JSON.stringify(c))<=32768,'constructor exceeds 32,768 UTF-8 bytes');return c;
 }
 
-const V6_OPTIONAL=['ratchets','paged_predecessor','initial_code_hash','freeze_on_deploy'];
+const V6_OPTIONAL=['ratchets','milestones','paged_predecessor','initial_code_hash','freeze_on_deploy'];
 
 function validateOpenConstructorV6(c){
  const base=['version','problem','repository','branch','verifier','executor','upgrader','window','minimum_account_age_days','policy','objective','legacy_ledgers'];
  need(exact(c,[...base,...V6_OPTIONAL.filter(k=>Object.hasOwn(c,k))])&&c.version===6,'exact v6 constructor required');
- const {upgrader,ratchets,paged_predecessor,initial_code_hash,freeze_on_deploy,...rest}=c;
+ const {upgrader,ratchets,milestones,paged_predecessor,initial_code_hash,freeze_on_deploy,...rest}=c;
  validateOpenConstructor({...rest,version:5});
  need(wallet(upgrader)&&![c.verifier,c.executor].some(role=>role.toLowerCase()===upgrader.toLowerCase()),'cold upgrader distinct from verifier and executor required');
  if(ratchets!==undefined)validateRatchets(ratchets);
+ if(milestones!==undefined){
+  const checked=validateMilestones(milestones);
+  const historical=new Set(c.legacy_ledgers.flatMap(l=>l.reserved_statement_hashes));
+  need(!checked.some(m=>historical.has(m.statement_hash)),'milestone statement already reserved credited or historical');
+ }
  if(paged_predecessor!==undefined)validatePagedPredecessor(paged_predecessor,c);
  need(initial_code_hash===undefined||isHash(initial_code_hash),'initial code hash must be a sha256 digest');
  need(freeze_on_deploy===undefined||typeof freeze_on_deploy==='boolean','freeze_on_deploy must be a boolean');
@@ -208,6 +220,7 @@ function assertOpenConfigurationV6(actual,expected){
   verifier:lower(actual.verifier),executor:lower(actual.executor),upgrader:lower(actual.upgrader),
   legacy_ledgers:actual.legacy_ledgers.map(l=>{need(l&&typeof l==='object'&&typeof l.address==='string','historical ledger mismatch');return {...l,chain_id:integer(l.chain_id),address:l.address.toLowerCase()};})};
  if(Object.hasOwn(actual,'ratchets')){need(Array.isArray(actual.ratchets),'native ratchet mismatch');normalized.ratchets=actual.ratchets.map(r=>validateRatchetConfig(r,{allowString:true}));}
+ if(Object.hasOwn(actual,'milestones')){need(Array.isArray(actual.milestones),'native milestone mismatch');normalized.milestones=validateMilestones(actual.milestones,{allowString:true,allowClaimState:true});}
  if(Object.hasOwn(actual,'paged_predecessor')){const p=actual.paged_predecessor;need(p&&typeof p==='object'&&typeof p.address==='string','native predecessor mismatch');
   normalized.paged_predecessor={...p,chain_id:integer(p.chain_id),count:integer(p.count),pages:integer(p.pages),address:p.address.toLowerCase()};}
  const wanted={...expected,verifier:expected.verifier.toLowerCase(),executor:expected.executor.toLowerCase(),upgrader:expected.upgrader.toLowerCase(),
