@@ -11,6 +11,7 @@ import {FULL_LEAN,isReviewedV7Libraries,policyNoSelfDefsInStatement,validateFull
 export {policyNoSelfDefsInStatement};
 import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
 import {migrationSeed} from './open-v6-migration.mjs';
+import {NOTE_ALLOWED_KINDS} from './note-cap.mjs';
 export {readProblemFile,parseProblemJSON,sha256,stableJSON};
 export {openMigrationHash,validateOpenPredecessor,validateOpenRecordOrigin,readOpenRecordInheritance,openLedgerPolicies} from './open-snapshot.mjs';
 const need=(ok,msg)=>{if(!ok)throw Error('Open research: '+msg);};
@@ -262,6 +263,7 @@ export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np'}={}){
  const m=typeof e.artifact_path==='string'&&e.artifact_path.match(artifactPath);
  need(m&&(e.kind==='research-note'?m[1]==='notes'&&m[3]==='md':m[1]==='artifacts'&&m[3]==='json'),'contained artifact path for evidence kind required');
  need(s.kind!=='research-note'||e.kind==='research-note','research notes cannot claim formal verification');
+ if(e.kind==='research-note')need(NOTE_ALLOWED_KINDS.includes(s.kind),'research-note evidence requires kind counterexample, failed-approach or research-note; submit positive lemmas, algorithms and constructions as machine-checked formal or ratchet artifacts');
  if(ratchet){
   need(RATCHET_RESEARCH_KINDS.includes(s.kind)&&typeof e.ratchet==='string'&&/^[a-z][a-z0-9_-]{0,63}$/.test(e.ratchet),'ratchet evidence needs an algorithm, construction or infrastructure kind and an enrolled ratchet id'+` (ratchet id 1..64 chars [a-z][a-z0-9_-]*, got ${typeof e.ratchet==='string'?e.ratchet.length:'non-string'})`);
  }
