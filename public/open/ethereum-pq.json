@@ -95,7 +95,9 @@
         "baseline": "365,268 gas",
         "minStep": "3,650 gas",
         "summary": "verify(uint256[64],uint256[64],uint256[64],uint256[64]) returns (bool): FALCON/ETHFALCON q = 12289 verification kernel at n = 64 over s1, s2, c, h_ntt. Non-canonical inputs (>= q) revert; accepts iff NTT(s1 − c) + NTT(s2) ∘ h_ntt == 0 and ‖s1‖² + ‖s2‖² ≤ ⌊34034726 · 64 / 512⌋. n = 64 because n = 512 symbolic exploration exceeds the checker budget.",
-        "epoch": 1
+        "epoch": 1,
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
       },
       {
         "id": "mldsa-ntt64-norm-evm",
@@ -104,7 +106,9 @@
         "baseline": "231,892 gas",
         "minStep": "2,300 gas",
         "summary": "verify(uint256[64] z, uint256[64] cNtt, uint256[64] t1Ntt, uint256[64] wApproxNtt) returns (bool): ML-DSA (NIST FIPS-204) q = 8380417 = 2^23 − 2^13 + 1 verification kernel at n = 64 over Z_q[X]/(X^64 + 1). Entries >= q revert; accepts iff the centered norm check ‖z‖∞ < γ1 − β = 130,994 (ML-DSA-44) passes and ntt(z)[i] ≡ wApproxNtt[i] + cNtt[i] · (t1Ntt[i] · 2^13 mod q) (mod q) for all 64 i (one forward negacyclic NTT, ζ = 1753, A = identity). Integer-only, so it fits hardware wallets and Secure Elements without FPUs; its Ethereum bottleneck is onchain verification gas. n = 64 because n = 256 exceeds the checker budget.",
-        "epoch": 1
+        "epoch": 1,
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
       },
       {
         "id": "sphincs-fors-wots-evm",
@@ -113,7 +117,9 @@
         "baseline": "138,223 gas",
         "minStep": "1,380 gas",
         "summary": "verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8]) returns (bool): fixed-shape SPHINCS+-style kernel over Keccak (FORS K = 10, A = 6; WOTS w = 4, L = 16; Merkle H = 8; 129 tweakable Keccaks). Reduced parameters, not a secure set.",
-        "epoch": 1
+        "epoch": 1,
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
       },
       {
         "id": "whir-pcs-fold-evm",
@@ -122,7 +128,9 @@
         "baseline": "127,842 gas",
         "minStep": "1,280 gas",
         "summary": "fold(bytes32,bytes32,uint256[5][8]): WHIR-style folding round over KoalaBear^5 (X^5 + X^2 − 1) with keccak Fiat-Shamir, folding 8 → 4 → 2 → 1.",
-        "epoch": 1
+        "epoch": 1,
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
       },
       {
         "id": "keccak24",
@@ -172,7 +180,9 @@
           "function": "nttFwMontPackedFused (+ _fwTableMont)",
           "license": "MIT"
         },
-        "summary": "nttFw(uint256[64]) returns (uint256[64]): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_NTT_dilithium_mont.sol nttFwMontPackedFused (+ _fwTableMont) verbatim behind a thin wrapper: the full n = 256 ML-DSA-44 forward NTT on 64 words of four 64-bit lanes (three fused radix-8 Montgomery passes); canonical lanes in, upstream's lazy packed lanes out, bit for bit. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode."
+        "summary": "nttFw(uint256[64]) returns (uint256[64]): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_NTT_dilithium_mont.sol nttFwMontPackedFused (+ _fwTableMont) verbatim behind a thin wrapper: the full n = 256 ML-DSA-44 forward NTT on 64 words of four 64-bit lanes (three fused radix-8 Montgomery passes); canonical lanes in, upstream's lazy packed lanes out, bit for bit. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode.",
+        "status": "closed",
+        "statusNote": "Retired: targeted dormant exp/packed-verifier without max_codesize (17–21 KB unrolled outputs exceed upstream's 193 B EIP-170 headroom); superseded by EIP-170-capped active-main Epoch 3B targets (ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm, ethdilithium-bitunpack-evm)."
       },
       {
         "id": "mldsa-nttinv256-packed-evm",
@@ -189,7 +199,9 @@
           "function": "nttInvMontPackedRawFused (+ _invTableMont)",
           "license": "MIT"
         },
-        "summary": "nttInv(uint256[64]) returns (uint256[64]): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_NTT_dilithium_mont.sol nttInvMontPackedRawFused (+ _invTableMont) verbatim behind a thin wrapper: the full n = 256 ML-DSA-44 inverse NTT on the same packed layout, inputs < 2^52 per lane, canonical lanes out. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode."
+        "summary": "nttInv(uint256[64]) returns (uint256[64]): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_NTT_dilithium_mont.sol nttInvMontPackedRawFused (+ _invTableMont) verbatim behind a thin wrapper: the full n = 256 ML-DSA-44 inverse NTT on the same packed layout, inputs < 2^52 per lane, canonical lanes out. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode.",
+        "status": "closed",
+        "statusNote": "Retired: targeted dormant exp/packed-verifier without max_codesize (17–21 KB unrolled outputs exceed upstream's 193 B EIP-170 headroom); superseded by EIP-170-capped active-main Epoch 3B targets (ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm, ethdilithium-bitunpack-evm)."
       },
       {
         "id": "mldsa-unpackz256-packed-evm",
@@ -206,7 +218,9 @@
           "function": "unpackZPacked",
           "license": "MIT"
         },
-        "summary": "unpackZ(bytes32[72]) returns (uint256[256], bool): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_dilithium_core_packed.sol unpackZPacked verbatim behind a thin wrapper: decodes the full 2,304-byte ML-DSA-44 signature vector z (4 × 256 coefficients × 18 bits, z = gamma1 − f mod q) into packed lanes and returns the strict ‖z‖∞ < gamma1 − beta flag. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode."
+        "summary": "unpackZ(bytes32[72]) returns (uint256[256], bool): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_dilithium_core_packed.sol unpackZPacked verbatim behind a thin wrapper: decodes the full 2,304-byte ML-DSA-44 signature vector z (4 × 256 coefficients × 18 bits, z = gamma1 − f mod q) into packed lanes and returns the strict ‖z‖∞ < gamma1 − beta flag. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode.",
+        "status": "closed",
+        "statusNote": "Retired: targeted dormant exp/packed-verifier without max_codesize (17–21 KB unrolled outputs exceed upstream's 193 B EIP-170 headroom); superseded by EIP-170-capped active-main Epoch 3B targets (ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm, ethdilithium-bitunpack-evm)."
       },
       {
         "id": "keccak-f1600-24r-evm",
@@ -224,28 +238,157 @@
           "license": "MIT"
         },
         "summary": "f1600 STATICCALL helper (800-byte calldata of 25 clean lanes in, 800 bytes out; no ABI): Epoch 2, upstream-pinned. ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex verbatim (23,846 bytes, rebuilt byte for byte by upstream pythonref/gen_keccak_helper.py): the full 24-round Keccak-f[1600] permutation that ZKNox ETHFALCON (ZKNOX_shake_fast.sol) and Fireblocks evm-ml-dsa-verifier (FastKeccak170.sol) STATICCALL for every SHAKE128/SHAKE256 permutation (Fireblocks' own helper costs 41,373 gas). Checker evm-staged-keccak-v1: rungs ship reproducible source (Solidity/Yul for solc 0.8.37+commit.f401782d, or a pure Python3 generator printing the bytecode hex) plus cut invariants; entry, every stage of at most 4 rounds and exit are proved by CaDiCaL and by Z3 (bit-level SAT), and exec_gas is the exact worst case, witnessed on revm. Hard bound 12,000 gas; KECCAK256 is not admitted."
+      },
+      {
+        "id": "ethfalcon-nttfw512-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "555,221 gas",
+        "minStep": "5,550 gas",
+        "maxCodesize": 2145,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_NTT_falcon.sol",
+          "function": "_ZKNOX_NTTFW_vectorized (+ _ZKNOX_NTT_Expand / _ZKNOX_NTT_Compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "nttFw(uint256[32]) returns (uint256[32]): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHFALCON@5d60fa17 src/ZKNOX_NTT_falcon.sol _ZKNOX_NTTFW_vectorized). Full 9-stage n = 512, q = 12,289 forward NTT over ETHFALCON's compacted 32-word layout (16 × 16-bit lanes per uint256), capped at max_codesize <= 2,145 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "ethfalcon-nttinv512-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "590,382 gas",
+        "minStep": "5,900 gas",
+        "maxCodesize": 2378,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_NTT_falcon.sol",
+          "function": "_ZKNOX_NTTINV_vectorized (+ falcon_checkCompactRange)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "nttInv(uint256[32]) returns (uint256[32]): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHFALCON@5d60fa17 src/ZKNOX_NTT_falcon.sol _ZKNOX_NTTINV_vectorized). Full 9-stage n = 512, q = 12,289 inverse NTT + n^-1 = 12265 scaling over compacted 32-word polynomials (all 16-bit lanes < q, else revert), capped at max_codesize <= 2,378 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "ethfalcon-normalize512-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "301,812 gas",
+        "minStep": "3,000 gas",
+        "maxCodesize": 989,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_falcon_core.sol",
+          "function": "falcon_normalize",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "normalize(uint256[32],uint256[32],uint256[32]) returns (bool): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHFALCON@5d60fa17 src/ZKNOX_falcon_core.sol falcon_normalize). Full n = 512 branch-free centered L2 norm + s2 range verifier (reverts iff s1 or hashed has lane >= q; returns false on out-of-range s2), capped at max_codesize <= 989 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "ethdilithium-nttfw256-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "265,723 gas",
+        "minStep": "2,650 gas",
+        "maxCodesize": 2353,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+          "path": "src/ZKNOX_NTT_dilithium.sol",
+          "function": "nttFw (+ expand / compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "nttFw(uint256[32]) returns (uint256[32]): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d src/ZKNOX_NTT_dilithium.sol nttFw). Full 8-stage n = 256, q = 8,380,417 ML-DSA-44 forward NTT over main's 32-word compact layout (8 × 32-bit lanes < q, else revert), capped at max_codesize <= 2,353 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "ethdilithium-nttinv256-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "281,604 gas",
+        "minStep": "2,800 gas",
+        "maxCodesize": 2397,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+          "path": "src/ZKNOX_NTT_dilithium.sol",
+          "function": "nttInv (+ expand / compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "nttInv(uint256[32]) returns (uint256[32]): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d src/ZKNOX_NTT_dilithium.sol nttInv). Full 8-stage n = 256, q = 8,380,417 ML-DSA-44 inverse NTT + N^-1 = 8,347,681 scaling over main's 32-word compact layout (lanes < q, else revert), capped at max_codesize <= 2,397 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "ethdilithium-bitunpack-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "142,586 gas",
+        "minStep": "1,450 gas",
+        "maxCodesize": 1153,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+          "path": "src/ZKNOX_dilithium_utils.sol",
+          "function": "bitUnpackAtOffset (576 B -> 256 × 18-bit compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "bitUnpack18(bytes32[18]) returns (uint256[32]): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d src/ZKNOX_dilithium_utils.sol bitUnpackAtOffset). Unpacks one 576-byte ML-DSA-44 z polynomial (256 × 18-bit coefficients) into main's 32-word compact layout, capped at max_codesize <= 1,153 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "leanpcs-gf128-mulfield-coset8-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "161,193 gas",
+        "minStep": "1,600 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "leanEthereum/leanPCS",
+          "commit": "38432076ad4b8154f427f4e0eb851e8f799d8dc3",
+          "path": "eip-draft-mulfield.md",
+          "function": "mulfield + k=3 WHIR coset8 fold (whir.rs::fold_row)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "foldCoset8(uint256[8],uint256[3],uint256) returns (uint256,bool): Epoch 3, active-main upstream-pinned (leanEthereum/leanPCS@38432076 eip-draft-mulfield.md + leanVM whir.rs::fold_row). Binary-tower GF(2^128) (E = K[X]/(X^2 + YX + 1), K = GF(2)[Y]/(Y^64 + Y^4 + Y^3 + Y + 1)) k = 3 WHIR coset fold (7 multiplications) + XOR sumcheck flag in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
       }
     ],
     "tasks": [
       [
-        "[Ratchets · Epoch 2] Optimize upstream ZKNox ML-DSA code at full n = 256 (require_source)",
-        "Beat mldsa-nttfw256-packed-evm (48,810 gas), mldsa-nttinv256-packed-evm (52,828 gas) or mldsa-unpackz256-packed-evm (76,592 gas), each upstream ZKNoxHQ/ETHDILITHIUM code at commit f85ca80c, by the minimum step (490 / 530 / 770 gas) with an equivalence-proved artifact whose single-file Solidity/Yul source solc 0.8.37 rebuilds to the exact bytecode. pnp export-source turns a credited record into an upstream-ready patch."
+        "[Ratchets · Epoch 3A/3B/3C] Active-main ZKNox ETHFALCON, ZKNox ETHDILITHIUM & leanPCS GF(2^128) MULFIELD (SPDX MIT + max_codesize)",
+        "Beat active-main ETHFALCON@5d60fa17 (ethfalcon-nttfw512-evm 555,221 gas, ethfalcon-nttinv512-evm 590,382 gas, ethfalcon-normalize512-evm 301,812 gas), active-main ETHDILITHIUM@f9f4fe1d (ethdilithium-nttfw256-evm 265,723 gas, ethdilithium-nttinv256-evm 281,604 gas, ethdilithium-bitunpack-evm 142,586 gas), or leanPCS@38432076 (leanpcs-gf128-mulfield-coset8-evm 161,193 gas, max_codesize <= 2,048 B answering leanPCS#13) with SPDX-License-Identifier: MIT source rebuilt byte-for-byte by solc 0.8.37 within each target's EIP-170-safe max_codesize cap."
       ],
       [
-        "[Ratchets · Epoch 2 · staged proof] Cut the gas of the full 24-round Keccak-f[1600] helper ETHFALCON and Fireblocks call",
-        "Beat keccak-f1600-24r-evm (40,948 gas: upstream ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex, the 800-byte clean-lane STATICCALL helper behind ZKNOX_shake_fast.sol and Fireblocks FastKeccak170.sol) by at least 410 gas with reproducible Solidity/Yul/Python3 source and stage cut invariants that evm-staged-keccak-v1 proves with CaDiCaL and Z3. It is enrolled on the live ResearchV6 ledger and accepts rungs now."
+        "[Ratchets · Epoch 2 · staged proof] Cut the gas of the full 24-round Keccak-f[1600] helper ETHFALCON and Fireblocks call (live best: 31,233 gas)",
+        "Beat keccak-f1600-24r-evm (baseline 40,948 gas, current best 31,233 gas in PR #58: upstream ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex) by at least 410 gas with reproducible Solidity/Yul/Python3 source and stage cut invariants proved by CaDiCaL and Z3."
       ],
       [
-        "[Ratchets · Epoch 1] Cut the exact worst-case gas of ETHFALCON, ML-DSA, SPHINCS+-style and WHIR EVM kernels",
-        "Write Yul, Huff or Solidity for ethfalcon-ntt64-norm-evm (365,268 gas), mldsa-ntt64-norm-evm (231,892 gas), sphincs-fors-wots-evm (138,223 gas) or whir-pcs-fold-evm (127,842 gas) that the pinned evm-equivalence-v1 checker proves equivalent to the reference on every calldata, and whose exact symbolic worst-case execution gas (not average or corpus gas) beats the live best by at least the minimum step (~1%)."
+        "[Ratchets · Wave 4.1] Packed-word kernels for post-BN254 hash-SNARK and SHAKE256 verification (max_codesize <= 2,048 B)",
+        "Beat whir-johnson128-coset8-evm (baseline 62,699 gas, live best 6,634 gas) or shake256-keccak-perm-evm (baseline 71,420 gas, live best 5,489 gas) by the minimum step (630 / 720 gas) in at most 2,048 bytes of runtime code."
       ],
       [
-        "[Ratchets · Epoch 1 · Wave 4.1] Packed-word kernels for post-BN254 hash-SNARK and SHAKE256 verification (max_codesize <= 2,048 B)",
-        "Beat whir-johnson128-coset8-evm (62,699 gas: unconditional Johnson-128 WHIR coset fold + sumcheck over packed KoalaBear^5) or shake256-keccak-perm-evm (71,420 gas: raw 3-round Keccak-f[1600] SHAKE256 slice) by the minimum step (630 / 720 gas) in at most 2,048 bytes of runtime code. Both feed the open pq-evm-blueprints goal GoalW41_PostBn254PrivacyPool (<= 600,000 L1 gas per single withdrawal proof)."
-      ],
-      [
-        "[Ratchets · Closed] keccak24: 38,400 AND gates proved tight",
-        "Closed: the merged research note PR #8 shows 1,600 ANDs per round are necessary in the 1-round staged format, so 38,400 is optimal there. The ratchet stays enrolled for history; do not spend compute on it."
+        "[Ratchets · Retired / Closed] keccak24 (proved tight, PR #8), synthetic n = 64 Epoch 1 targets, and uncapped exp/packed-verifier Epoch 2 targets",
+        "Closed for new work: keccak24 is proved tight at 38,400 AND gates (PR #8); synthetic n = 64 Epoch 1 kernels and uncapped exp/packed-verifier Epoch 2 targets stay on-chain for history and are superseded by EIP-170-capped active-main Epoch 3 targets."
       ]
     ]
   }

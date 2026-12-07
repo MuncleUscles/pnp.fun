@@ -26,7 +26,14 @@ test('the published ratchet targets parse into one series each, at their referen
     ['mldsa-nttinv256-packed-evm', 52828, 530, 'gas', 52828, 0],
     ['mldsa-unpackz256-packed-evm', 76592, 770, 'gas', 76592, 0],
     ['keccak-f1600-24r-evm', 40948, 410, 'gas', 40948, 0],
-  ]);   // keccak-f1600-24r-evm is enrolled on the live ledger, so it is drawn
+    ['ethfalcon-nttfw512-evm', 555221, 5550, 'gas', 555221, 0],
+    ['ethfalcon-nttinv512-evm', 590382, 5900, 'gas', 590382, 0],
+    ['ethfalcon-normalize512-evm', 301812, 3000, 'gas', 301812, 0],
+    ['ethdilithium-nttfw256-evm', 265723, 2650, 'gas', 265723, 0],
+    ['ethdilithium-nttinv256-evm', 281604, 2800, 'gas', 281604, 0],
+    ['ethdilithium-bitunpack-evm', 142586, 1450, 'gas', 142586, 0],
+    ['leanpcs-gf128-mulfield-coset8-evm', 161193, 1600, 'gas', 161193, 0],
+  ]);   // keccak-f1600-24r-evm and all 7 Epoch 3 targets are enrolled on the live ledger, so they are drawn
   assert.ok(track.ratchets.every(r => r.status !== 'enrollment-pending'));
   // A published target marked enrollment-pending has no frontier yet and is skipped.
   assert.deepEqual(ratchetSeries([{...track.ratchets[0], status:'enrollment-pending'}, track.ratchets[1]]).map(row => row.id), [track.ratchets[1].id]);
@@ -42,7 +49,7 @@ test('before the ledger answers the figure shows references only and says why', 
     assert.ok(html.includes(words), status);
     assert.ok(!html.includes('no record yet') && !html.includes('No record yet') && !html.includes('ratchet-axis'), status);
     assert.equal(html.split('class="ratchet-row"').length - 1, track.ratchets.filter(r => r.status !== 'enrollment-pending').length);
-    assert.equal(track.ratchets.length, 11);
+    assert.equal(track.ratchets.length, 18);
     assert.ok(html.includes('A first record needs 361,618 or less.') && html.includes('A first record needs 38,336 or less.'));
   }
   // Records handed over with a non-live status are not drawn.

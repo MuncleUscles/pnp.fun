@@ -106,7 +106,7 @@
   ],
   "ratchets": {
     "status": "live",
-    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Baselines and minimum steps are the pinned checker values. The two Wave 4.1 targets (whir-johnson128-coset8-evm, shake256-keccak-perm-evm) also cap runtime bytecode at max_codesize 2,048 B and accept rungs on the live ledger. Epoch 2 (upstream-pinned, require_source: true): mldsa-nttfw256-packed-evm, mldsa-nttinv256-packed-evm and mldsa-unpackz256-packed-evm pin ZKNox ETHDILITHIUM code at commit f85ca80c at full n = 256; every rung ships Solidity/Yul source that solc 0.8.37 rebuilds byte for byte, so records are upstream-ready patches. They are enrolled on the live ledger and accept rungs now. A fourth Epoch 2 target, keccak-f1600-24r-evm (checker evm-staged-keccak-v1), pins the standalone EIP-170 Keccak-f[1600] helper that ZKNox ETHFALCON and Fireblocks evm-ml-dsa-verifier STATICCALL for SHAKE (ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex, 40,948 gas; min step 410): every rung ships reproducible Solidity/Yul/Python3 source plus stage cut invariants proved by CaDiCaL and Z3, with gas witnessed on revm. It is enrolled on the live ledger (policy 9095f65e…, 11 ratchets) and accepts rungs now. The seven earlier targets are Epoch 1 synthetic calibration kernels; keccak24 is closed (proved tight, PR #8).",
+    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Epoch 3 (active-main upstream-pinned, require_source: true, enforce_spdx: MIT, max_codesize): ethfalcon-nttfw512-evm, ethfalcon-nttinv512-evm and ethfalcon-normalize512-evm (ZKNoxHQ/ETHFALCON@5d60fa17), ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm and ethdilithium-bitunpack-evm (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d on active main), and leanpcs-gf128-mulfield-coset8-evm (leanEthereum/leanPCS@38432076 answering leanPCS#13) accept rungs now alongside Epoch 2 staged keccak-f1600-24r-evm (current best 31,233 gas, PR #58) and Wave 4.1 max_codesize <= 2,048 B kernels (whir-johnson128-coset8-evm, shake256-keccak-perm-evm). Earlier n = 64 synthetic Epoch 1 targets and uncapped exp/packed-verifier Epoch 2 targets are retired (closed); keccak24 is closed (proved tight, PR #8).",
     "track": "pq-ratchets",
     "repository": "MuncleUscles/pq-ratchets",
     "policy": "v8",
@@ -115,19 +115,375 @@
     "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
     "chainId": 61999,
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0xc388De0D5e7129c866588762C42B0C698Ec3ed42",
+    "intake": "0xcD4F591600FB7D34544Ffe5141ef84679616628b",
     "targets": [
-      { "id": "ethfalcon-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "365,268 gas", "minStep": "3,650 gas", "whyItMatters": "ETHFALCON is the EVM-friendly Falcon variant proposed by ZKnox for post-quantum accounts, and its NTT and norm check are most of its verification gas. Every cut here is saved on each post-quantum wallet transaction.", "beneficiaries": ["ZKnox (ETHFALCON)","Smart & hardware wallets","EIP-7702 accounts"] },
-      { "id": "mldsa-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "231,892 gas", "minStep": "2,300 gas", "whyItMatters": "ML-DSA (FIPS 204) is NIST’s standard lattice signature and the likely choice for institutions and hardware. Its NTT and norm kernel dominates on-chain verification, so cheaper bytecode makes NIST-standard signatures practical in smart accounts.", "beneficiaries": ["NIST ML-DSA (FIPS 204)","Safe & ERC-4337 wallets","Custody & institutional signers"] },
-      { "id": "sphincs-fors-wots-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "138,223 gas", "minStep": "1,380 gas", "whyItMatters": "Hash-based signatures rest on Keccak alone, the most conservative post-quantum assumption. This kernel is the FORS, WOTS and Merkle hashing a SPHINCS-style verifier spends its gas on.", "beneficiaries": ["SPHINCS- verifiers","EIP-8504 leanSPHINCS","Smart & hardware wallets"] },
-      { "id": "whir-pcs-fold-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "127,842 gas", "minStep": "1,280 gas", "whyItMatters": "One WHIR folding round is the inner loop of the on-chain post-quantum proof verifier, repeated many times per proof. Cheaper folding lowers the cost of every aggregated proof L1 checks.", "beneficiaries": ["EIP-8288 aggregation","EF leanVM / WHIR","Rollup settlement contracts"] },
-      { "id": "keccak24", "status": "closed", "statusNote": "Closed: proved tight in the 1-round staged model (merged research note PR #8). χ needs 1,600 ANDs per round in this format, so 38,400 is optimal and the 64-gate step cannot be met without a format change. Kept enrolled for history; do not spend compute on it.", "checker": "keccak24-circuit-v1", "metric": "and_gates", "baseline": "38,400 AND gates", "minStep": "64 AND gates", "whyItMatters": "AND gates are what make Keccak expensive in binary-circuit and MPC-in-the-head provers. A cheaper, equivalence-checked 24-round circuit lowers proving cost for Ethereum state and for hash-based signatures.", "beneficiaries": ["EF leanVM","MPC-in-the-head signatures","Real-time L1 zkEVM provers"] },
-      { "id": "whir-johnson128-coset8-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "62,699 gas", "minStep": "630 gas", "maxCodesize": 2048, "wave": "4.1", "whyItMatters": "One coset-8 WHIR fold and sumcheck round under the proven Johnson bound, capped at 2,048 bytes of code. It is the inner loop of any hash-based SNARK verified on today’s EVM without a conjecture, including the single-withdrawal privacy pool in II-D.", "beneficiaries": ["Post-BN254 privacy pools","Hash-based SNARK verifiers","L2 proof wrappers"] },
-      { "id": "shake256-keccak-perm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "71,420 gas", "minStep": "720 gas", "maxCodesize": 2048, "wave": "4.1", "whyItMatters": "A raw 3-round Keccak-f[1600] slice on packed words, capped at 2,048 bytes of code. SHAKE256 Fiat–Shamir and SPHINCS-style hashing on the EVM pay for this permutation, which the KECCAK256 opcode does not expose.", "beneficiaries": ["SPHINCS- / SLH-DSA verifiers","STARK Fiat–Shamir transcripts","Post-BN254 privacy pools"] },
-      { "id": "mldsa-nttfw256-packed-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "48,810 gas", "minStep": "490 gas", "epoch": 2, "requireSource": true, "upstream": {"repository": "ZKNoxHQ/ETHDILITHIUM", "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9", "path": "src/ZKNOX_NTT_dilithium_mont.sol", "function": "nttFwMontPackedFused (+ _fwTableMont)", "license": "MIT"}, "whyItMatters": "ZKNox’s packed ML-DSA verifier runs this forward NTT five times per signature. A cheaper, equivalence-proved version with reproducible source is a drop-in patch to ETHDILITHIUM itself, not a lookalike.", "beneficiaries": ["ZKNox (ETHDILITHIUM)", "ML-DSA / FIPS-204 smart accounts", "Hardware-wallet signers"] },
-      { "id": "mldsa-nttinv256-packed-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "52,828 gas", "minStep": "530 gas", "epoch": 2, "requireSource": true, "upstream": {"repository": "ZKNoxHQ/ETHDILITHIUM", "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9", "path": "src/ZKNOX_NTT_dilithium_mont.sol", "function": "nttInvMontPackedRawFused (+ _invTableMont)", "license": "MIT"}, "whyItMatters": "The verifier runs the inverse NTT four times per signature; with the forward NTT, the nine transforms are about a third of ETHDILITHIUM’s verification gas.", "beneficiaries": ["ZKNox (ETHDILITHIUM)", "ML-DSA / FIPS-204 smart accounts", "Hardware-wallet signers"] },
-      { "id": "mldsa-unpackz256-packed-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "76,592 gas", "minStep": "770 gas", "epoch": 2, "requireSource": true, "upstream": {"repository": "ZKNoxHQ/ETHDILITHIUM", "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9", "path": "src/ZKNOX_dilithium_core_packed.sol", "function": "unpackZPacked", "license": "MIT"}, "whyItMatters": "Signature decoding is paid on every ML-DSA verification, and the strict norm flag is the FIPS-204 check that keeps signatures non-malleable.", "beneficiaries": ["ZKNox (ETHDILITHIUM)", "ML-DSA / FIPS-204 smart accounts", "Hardware-wallet signers"] },
-      {"id": "keccak-f1600-24r-evm", "checker": "evm-staged-keccak-v1", "metric": "exec_gas", "baseline": "40,948 gas", "minStep": "410 gas", "epoch": 2, "requireSource": true, "upstream": {"repository": "ZKNoxHQ/ETHFALCON", "commit": "012e08074e8c1a2b79b046ac8eac740122ec3a73", "path": "test/f1600_zknox.hex", "function": "f1600 (800-byte clean-lane STATICCALL permutation; pythonref/gen_keccak_helper.py)", "license": "MIT"}, "whyItMatters": "Every SHAKE128/SHAKE256 call in ZKNox ETHFALCON (ZKNOX_shake_fast.sol) and Fireblocks evm-ml-dsa-verifier (FastKeccak170.sol) STATICCALLs this full 24-round Keccak-f[1600] helper, because KECCAK256 hardcodes Ethereum padding. A cheaper, proved-equivalent helper with reproducible source is a drop-in replacement for both verifiers.", "beneficiaries": ["ZKNox (ETHFALCON)", "Fireblocks (evm-ml-dsa-verifier)", "FALCON / ML-DSA smart accounts"]}
+      {
+        "id": "ethfalcon-ntt64-norm-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "365,268 gas",
+        "minStep": "3,650 gas",
+        "whyItMatters": "ETHFALCON is the EVM-friendly Falcon variant proposed by ZKnox for post-quantum accounts, and its NTT and norm check are most of its verification gas. Every cut here is saved on each post-quantum wallet transaction.",
+        "beneficiaries": [
+          "ZKnox (ETHFALCON)",
+          "Smart & hardware wallets",
+          "EIP-7702 accounts"
+        ],
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
+      },
+      {
+        "id": "mldsa-ntt64-norm-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "231,892 gas",
+        "minStep": "2,300 gas",
+        "whyItMatters": "ML-DSA (FIPS 204) is NIST’s standard lattice signature and the likely choice for institutions and hardware. Its NTT and norm kernel dominates on-chain verification, so cheaper bytecode makes NIST-standard signatures practical in smart accounts.",
+        "beneficiaries": [
+          "NIST ML-DSA (FIPS 204)",
+          "Safe & ERC-4337 wallets",
+          "Custody & institutional signers"
+        ],
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
+      },
+      {
+        "id": "sphincs-fors-wots-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "138,223 gas",
+        "minStep": "1,380 gas",
+        "whyItMatters": "Hash-based signatures rest on Keccak alone, the most conservative post-quantum assumption. This kernel is the FORS, WOTS and Merkle hashing a SPHINCS-style verifier spends its gas on.",
+        "beneficiaries": [
+          "SPHINCS- verifiers",
+          "EIP-8504 leanSPHINCS",
+          "Smart & hardware wallets"
+        ],
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
+      },
+      {
+        "id": "whir-pcs-fold-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "127,842 gas",
+        "minStep": "1,280 gas",
+        "whyItMatters": "One WHIR folding round is the inner loop of the on-chain post-quantum proof verifier, repeated many times per proof. Cheaper folding lowers the cost of every aggregated proof L1 checks.",
+        "beneficiaries": [
+          "EIP-8288 aggregation",
+          "EF leanVM / WHIR",
+          "Rollup settlement contracts"
+        ],
+        "status": "closed",
+        "statusNote": "Retired: reduced n = 64 / synthetic calibration kernel without max_codesize (~90% optimized and non-mergeable upstream); superseded by active-main Epoch 3 targets."
+      },
+      {
+        "id": "keccak24",
+        "status": "closed",
+        "statusNote": "Closed: proved tight in the 1-round staged model (merged research note PR #8). χ needs 1,600 ANDs per round in this format, so 38,400 is optimal and the 64-gate step cannot be met without a format change. Kept enrolled for history; do not spend compute on it.",
+        "checker": "keccak24-circuit-v1",
+        "metric": "and_gates",
+        "baseline": "38,400 AND gates",
+        "minStep": "64 AND gates",
+        "whyItMatters": "AND gates are what make Keccak expensive in binary-circuit and MPC-in-the-head provers. A cheaper, equivalence-checked 24-round circuit lowers proving cost for Ethereum state and for hash-based signatures.",
+        "beneficiaries": [
+          "EF leanVM",
+          "MPC-in-the-head signatures",
+          "Real-time L1 zkEVM provers"
+        ]
+      },
+      {
+        "id": "whir-johnson128-coset8-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "62,699 gas",
+        "minStep": "630 gas",
+        "maxCodesize": 2048,
+        "wave": "4.1",
+        "whyItMatters": "One coset-8 WHIR fold and sumcheck round under the proven Johnson bound, capped at 2,048 bytes of code. It is the inner loop of any hash-based SNARK verified on today’s EVM without a conjecture, including the single-withdrawal privacy pool in II-D.",
+        "beneficiaries": [
+          "Post-BN254 privacy pools",
+          "Hash-based SNARK verifiers",
+          "L2 proof wrappers"
+        ]
+      },
+      {
+        "id": "shake256-keccak-perm-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "71,420 gas",
+        "minStep": "720 gas",
+        "maxCodesize": 2048,
+        "wave": "4.1",
+        "whyItMatters": "A raw 3-round Keccak-f[1600] slice on packed words, capped at 2,048 bytes of code. SHAKE256 Fiat–Shamir and SPHINCS-style hashing on the EVM pay for this permutation, which the KECCAK256 opcode does not expose.",
+        "beneficiaries": [
+          "SPHINCS- / SLH-DSA verifiers",
+          "STARK Fiat–Shamir transcripts",
+          "Post-BN254 privacy pools"
+        ]
+      },
+      {
+        "id": "mldsa-nttfw256-packed-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "48,810 gas",
+        "minStep": "490 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+          "path": "src/ZKNOX_NTT_dilithium_mont.sol",
+          "function": "nttFwMontPackedFused (+ _fwTableMont)",
+          "license": "MIT"
+        },
+        "whyItMatters": "ZKNox’s packed ML-DSA verifier runs this forward NTT five times per signature. A cheaper, equivalence-proved version with reproducible source is a drop-in patch to ETHDILITHIUM itself, not a lookalike.",
+        "beneficiaries": [
+          "ZKNox (ETHDILITHIUM)",
+          "ML-DSA / FIPS-204 smart accounts",
+          "Hardware-wallet signers"
+        ],
+        "status": "closed",
+        "statusNote": "Retired: targeted dormant exp/packed-verifier without max_codesize (17–21 KB unrolled outputs exceed upstream's 193 B EIP-170 headroom); superseded by EIP-170-capped active-main Epoch 3B targets (ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm, ethdilithium-bitunpack-evm)."
+      },
+      {
+        "id": "mldsa-nttinv256-packed-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "52,828 gas",
+        "minStep": "530 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+          "path": "src/ZKNOX_NTT_dilithium_mont.sol",
+          "function": "nttInvMontPackedRawFused (+ _invTableMont)",
+          "license": "MIT"
+        },
+        "whyItMatters": "The verifier runs the inverse NTT four times per signature; with the forward NTT, the nine transforms are about a third of ETHDILITHIUM’s verification gas.",
+        "beneficiaries": [
+          "ZKNox (ETHDILITHIUM)",
+          "ML-DSA / FIPS-204 smart accounts",
+          "Hardware-wallet signers"
+        ],
+        "status": "closed",
+        "statusNote": "Retired: targeted dormant exp/packed-verifier without max_codesize (17–21 KB unrolled outputs exceed upstream's 193 B EIP-170 headroom); superseded by EIP-170-capped active-main Epoch 3B targets (ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm, ethdilithium-bitunpack-evm)."
+      },
+      {
+        "id": "mldsa-unpackz256-packed-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "76,592 gas",
+        "minStep": "770 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+          "path": "src/ZKNOX_dilithium_core_packed.sol",
+          "function": "unpackZPacked",
+          "license": "MIT"
+        },
+        "whyItMatters": "Signature decoding is paid on every ML-DSA verification, and the strict norm flag is the FIPS-204 check that keeps signatures non-malleable.",
+        "beneficiaries": [
+          "ZKNox (ETHDILITHIUM)",
+          "ML-DSA / FIPS-204 smart accounts",
+          "Hardware-wallet signers"
+        ],
+        "status": "closed",
+        "statusNote": "Retired: targeted dormant exp/packed-verifier without max_codesize (17–21 KB unrolled outputs exceed upstream's 193 B EIP-170 headroom); superseded by EIP-170-capped active-main Epoch 3B targets (ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm, ethdilithium-bitunpack-evm)."
+      },
+      {
+        "id": "keccak-f1600-24r-evm",
+        "checker": "evm-staged-keccak-v1",
+        "metric": "exec_gas",
+        "baseline": "40,948 gas",
+        "minStep": "410 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "012e08074e8c1a2b79b046ac8eac740122ec3a73",
+          "path": "test/f1600_zknox.hex",
+          "function": "f1600 (800-byte clean-lane STATICCALL permutation; pythonref/gen_keccak_helper.py)",
+          "license": "MIT"
+        },
+        "whyItMatters": "Every SHAKE128/SHAKE256 call in ZKNox ETHFALCON (ZKNOX_shake_fast.sol) and Fireblocks evm-ml-dsa-verifier (FastKeccak170.sol) STATICCALLs this full 24-round Keccak-f[1600] helper, because KECCAK256 hardcodes Ethereum padding. A cheaper, proved-equivalent helper with reproducible source is a drop-in replacement for both verifiers.",
+        "beneficiaries": [
+          "ZKNox (ETHFALCON)",
+          "Fireblocks (evm-ml-dsa-verifier)",
+          "FALCON / ML-DSA smart accounts"
+        ]
+      },
+      {
+        "id": "ethfalcon-nttfw512-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "555,221 gas",
+        "minStep": "5,550 gas",
+        "maxCodesize": 2145,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_NTT_falcon.sol",
+          "function": "_ZKNOX_NTTFW_vectorized (+ _ZKNOX_NTT_Expand / _ZKNOX_NTT_Compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Full n = 512, q = 12,289 forward NTT from ZKNox ETHFALCON active main, capped at upstream's 2,145-byte runtime budget with SPDX MIT enforced so every record is an EIP-170-safe drop-in upstream patch.",
+        "beneficiaries": [
+          "ZKNox (ETHFALCON)",
+          "Smart & hardware wallets",
+          "EIP-7702 / EIP-8141 accounts"
+        ]
+      },
+      {
+        "id": "ethfalcon-nttinv512-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "590,382 gas",
+        "minStep": "5,900 gas",
+        "maxCodesize": 2378,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_NTT_falcon.sol",
+          "function": "_ZKNOX_NTTINV_vectorized (+ falcon_checkCompactRange)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Full n = 512, q = 12,289 inverse NTT + n^-1 scaling from ZKNox ETHFALCON active main, capped at 2,378 B with SPDX MIT enforced so every record shrinks and speeds up production ETHFALCON verification.",
+        "beneficiaries": [
+          "ZKNox (ETHFALCON)",
+          "Smart & hardware wallets",
+          "EIP-7702 / EIP-8141 accounts"
+        ]
+      },
+      {
+        "id": "ethfalcon-normalize512-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "301,812 gas",
+        "minStep": "3,000 gas",
+        "maxCodesize": 989,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_falcon_core.sol",
+          "function": "falcon_normalize",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "ETHFALCON's branch-free centered L2 signature norm and s2 range check at full n = 512 (~302k gas on active main), capped at 989 B with SPDX MIT enforced.",
+        "beneficiaries": [
+          "ZKNox (ETHFALCON)",
+          "Smart & hardware wallets",
+          "EIP-7702 / EIP-8141 accounts"
+        ]
+      },
+      {
+        "id": "ethdilithium-nttfw256-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "265,723 gas",
+        "minStep": "2,650 gas",
+        "maxCodesize": 2353,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+          "path": "src/ZKNOX_NTT_dilithium.sol",
+          "function": "nttFw (+ expand / compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Active-main ZKNox ETHDILITHIUM forward NTT (n = 256, q = 8,380,417) capped at 2,353 B so in-place replacement shrinks the EIP-170-tight ML-DSA-44 verifier instead of overflowing 24,576 B.",
+        "beneficiaries": [
+          "ZKNox (ETHDILITHIUM)",
+          "NIST ML-DSA (FIPS-204) smart accounts",
+          "Hardware-wallet signers"
+        ]
+      },
+      {
+        "id": "ethdilithium-nttinv256-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "281,604 gas",
+        "minStep": "2,800 gas",
+        "maxCodesize": 2397,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+          "path": "src/ZKNOX_NTT_dilithium.sol",
+          "function": "nttInv (+ expand / compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Active-main ZKNox ETHDILITHIUM inverse NTT + N^-1 scaling (n = 256, q = 8,380,417) over exact caller lane bounds (< q), capped at 2,397 B with SPDX MIT enforced.",
+        "beneficiaries": [
+          "ZKNox (ETHDILITHIUM)",
+          "NIST ML-DSA (FIPS-204) smart accounts",
+          "Hardware-wallet signers"
+        ]
+      },
+      {
+        "id": "ethdilithium-bitunpack-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "142,586 gas",
+        "minStep": "1,450 gas",
+        "maxCodesize": 1153,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+          "path": "src/ZKNOX_dilithium_utils.sol",
+          "function": "bitUnpackAtOffset (576 B -> 256 × 18-bit compact)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Active-main ZKNox ETHDILITHIUM 18-bit z-polynomial unpacker (called 4 times per ML-DSA-44 signature = ~570k gas total), capped at 1,153 B so optimizing it cuts ~150k+ gas per verification while shrinking contract size.",
+        "beneficiaries": [
+          "ZKNox (ETHDILITHIUM)",
+          "NIST ML-DSA (FIPS-204) smart accounts",
+          "Hardware-wallet signers"
+        ]
+      },
+      {
+        "id": "leanpcs-gf128-mulfield-coset8-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "161,193 gas",
+        "minStep": "1,600 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "leanEthereum/leanPCS",
+          "commit": "38432076ad4b8154f427f4e0eb851e8f799d8dc3",
+          "path": "eip-draft-mulfield.md",
+          "function": "mulfield + k=3 WHIR coset8 fold (whir.rs::fold_row)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Directly answers leanEthereum/leanPCS#13: measures the exact worst-case plain-EVM gas floor for binary-tower GF(2^128) MULFIELD (0x1f) + k = 3 WHIR coset folding within <= 2,048 B of runtime code.",
+        "beneficiaries": [
+          "EF leanPCS (#13)",
+          "EIP-MULFIELD (0x1f) evaluation",
+          "Binary-tower WHIR verifiers"
+        ]
+      }
     ]
   },
   "challenges": [
@@ -159,11 +515,21 @@
           "title": "24-Round Keccak-f[1600] Multiplicative Complexity Upper-Bound Ladder (Goal10_KeccakUpper)",
           "shortTitle": "Fewer AND gates for 24-round Keccak",
           "shortLine": "AND gates are what make a hash expensive to prove.",
-          "targets": ["Keccak-256","leanVM"],
-          "audiences": ["provers", "validators"],
-          "priorityRank": 16,
+          "targets": [
+            "Keccak-256",
+            "leanVM"
+          ],
+          "audiences": [
+            "provers",
+            "validators"
+          ],
+          "priorityRank": 17,
           "whyItMatters": "Every Ethereum block, state proof and hash-based signature leans on Keccak, and AND gates are what make a hash expensive to prove. A full 24-round circuit with fewer gates means cheaper real-time proving of L1 blocks and of the signatures that replace ECDSA.",
-          "beneficiaries": ["EF leanVM","Real-time L1 zkEVM provers","MPC-in-the-head signatures"],
+          "beneficiaries": [
+            "EF leanVM",
+            "Real-time L1 zkEVM provers",
+            "MPC-in-the-head signatures"
+          ],
           "payoutModel": "threshold-plus-bounded-frontier-curve",
           "allocationUsd": 40000,
           "metric": "and_gates",
@@ -179,11 +545,20 @@
           "title": "Multi-Round (>= 3 Rounds & 24-Round) Super-1,606 AND Lower-Bound Ladder",
           "shortTitle": "Lower bound on Keccak’s AND gates",
           "shortLine": "A proven floor tells prover teams when to stop looking for a cheaper circuit.",
-          "targets": ["Keccak-256","leanVM"],
-          "audiences": ["provers"],
-          "priorityRank": 17,
+          "targets": [
+            "Keccak-256",
+            "leanVM"
+          ],
+          "audiences": [
+            "provers"
+          ],
+          "priorityRank": 18,
           "whyItMatters": "A proven floor tells prover teams when to stop hunting for a cheaper Keccak circuit and change strategy instead. For three rounds or more the proven floor sits barely above one round, so nobody knows how much headroom is left.",
-          "beneficiaries": ["EF leanVM","GKR / STARK provers","Circuit-complexity research"],
+          "beneficiaries": [
+            "EF leanVM",
+            "GKR / STARK provers",
+            "Circuit-complexity research"
+          ],
           "payoutModel": "discrete-rung-ladder",
           "allocationUsd": 30000,
           "metric": "and_gates_lower_bound",
@@ -191,10 +566,22 @@
           "baselineValue": 1606,
           "antiCheeseNote": "Must introduce genuine algebraic rank, degree, or linear-invariance techniques; mechanical finite-subspace enlargement earns 0.",
           "rungs": [
-            { "thresholdGates": 1650, "payoutUsd": 6000 },
-            { "thresholdGates": 1800, "payoutUsd": 8000 },
-            { "thresholdGates": 2400, "payoutUsd": 8000 },
-            { "thresholdGates": 3200, "payoutUsd": 8000 }
+            {
+              "thresholdGates": 1650,
+              "payoutUsd": 6000
+            },
+            {
+              "thresholdGates": 1800,
+              "payoutUsd": 8000
+            },
+            {
+              "thresholdGates": 2400,
+              "payoutUsd": 8000
+            },
+            {
+              "thresholdGates": 3200,
+              "payoutUsd": 8000
+            }
           ]
         },
         {
@@ -202,11 +589,19 @@
           "title": "Exact Optimal Width d*(32) in {51, 52} for 32-Channel Binary Polynomial RMFE (leanVM#721)",
           "shortTitle": "Optimal 32-channel packing width",
           "shortLine": "Settles whether the best width is 51 or 52, the question open in leanVM#721.",
-          "targets": ["leanVM"],
-          "audiences": ["provers"],
-          "priorityRank": 12,
+          "targets": [
+            "leanVM"
+          ],
+          "audiences": [
+            "provers"
+          ],
+          "priorityRank": 14,
           "whyItMatters": "leanVM packs many small binary Keccak values into one larger field element, and the packing width sets how much prover work each hash costs. Pinning d*(32) to 51 or 52 settles the question open in leanVM#721 and fixes the best possible 32-lane packing.",
-          "beneficiaries": ["EF leanVM (#721)","Binary-field provers","GKR / sumcheck provers"],
+          "beneficiaries": [
+            "EF leanVM (#721)",
+            "Binary-field provers",
+            "GKR / sumcheck provers"
+          ],
           "payoutModel": "bounded-interval-closure",
           "allocationUsd": 15000,
           "metric": "poly_rmfe_32_width_gap",
@@ -219,18 +614,54 @@
           "title": "Soundness-Backed 24-Round Keccak-f[1600] & pad10*1 keccak256 -> KoalaBear^5 GKR/Sumcheck Reduction",
           "shortTitle": "Soundness of leanVM’s Keccak reduction",
           "shortLine": "Every proof that aggregates validator signatures runs through it, and its error bound has not been independently verified.",
-          "targets": ["leanVM","Keccak-256"],
-          "audiences": ["provers", "validators"],
+          "targets": [
+            "leanVM",
+            "Keccak-256"
+          ],
+          "audiences": [
+            "provers",
+            "validators"
+          ],
           "priorityRank": 1,
           "priorityTag": "Recommended #1",
           "plainTitle": "Check the math inside Ethereum’s post-quantum proofs.",
           "plainLine": "Every proof that merges validator signatures runs through one new reduction in leanVM. Its soundness bound still needs an independent check.",
           "whyItMatters": "Every consensus proof that aggregates thousands of post-quantum validator signatures runs through leanVM Annex C’s Keccak-to-KoalaBear^5 packing and GKR/sumcheck reduction. That derivation is original, and its concrete soundness bound is flagged by the leanVM team for independent verification: confirming or correcting the Annex C constant goes straight into the spec.",
-          "beneficiaries": ["EF leanVM","KoalaBear STARK provers","EIP-8288 aggregation"],
-          "acceptanceCriteria": ["Cover all 24 rounds, pad10*1 padding and the packing step, and prove or refute a concrete soundness error bound (not abstract soundness on a simplified model).","Transcribe and bind the real verifier constants from pinned leanEthereum/leanVM@d3228718 with exact file/line citations.","Mirror the Annex C definitions closely enough for leanVM maintainer sign-off."],
+          "beneficiaries": [
+            "EF leanVM",
+            "KoalaBear STARK provers",
+            "EIP-8288 aggregation"
+          ],
+          "acceptanceCriteria": [
+            "Cover all 24 rounds, pad10*1 padding and the packing step, and prove or refute a concrete soundness error bound (not abstract soundness on a simplified model).",
+            "Transcribe and bind the real verifier constants from pinned leanEthereum/leanVM@d3228718 with exact file/line citations.",
+            "Mirror the Annex C definitions closely enough for leanVM maintainer sign-off."
+          ],
           "payoutModel": "blueprint-milestone",
           "allocationUsd": 15000,
           "minimumSoundnessBits": 128.0
+        },
+        {
+          "id": "I-E",
+          "title": "Pinned 0-Self-Def k = 64 Binary RMFE Packing Bounds Over GaloisField 2 m (m < 115 Upper / m > 104 Lower)",
+          "shortTitle": "64-channel binary RMFE packing width",
+          "shortLine": "Narrows 64-lane GF(2) multiplication packing below 115 or above 104 over Mathlib GaloisField 2 m.",
+          "targets": [
+            "leanVM"
+          ],
+          "audiences": [
+            "provers"
+          ],
+          "priorityRank": 13,
+          "whyItMatters": "Extends leanVM#721 binary RMFE packing from k = 32 to full 64-bit lane width k = 64 directly over Mathlib.FieldTheory.Finite.GaloisField with zero contributor-defined types in the theorem statement.",
+          "beneficiaries": [
+            "EF leanVM",
+            "Binary-field GKR / sumcheck provers"
+          ],
+          "payoutModel": "open-goal-unfunded",
+          "funding": "Open research goal; no allocation is attached.",
+          "goalId": "GoalRmfe64_Upper114",
+          "track": "keccak-proving"
         }
       ]
     },
@@ -245,7 +676,11 @@
       "verifiedBaselines": {
         "mca128": {
           "soundnessBits": 128.22,
-          "queries": [36, 27, 22],
+          "queries": [
+            36,
+            27,
+            22
+          ],
           "powBits": 22,
           "proofBytes": 53298,
           "abiCalldataBytes": 53444,
@@ -258,7 +693,11 @@
         },
         "johnson128": {
           "soundnessBits": 128.61,
-          "queries": [56, 45, 37],
+          "queries": [
+            56,
+            45,
+            37
+          ],
           "powBits": 22,
           "proofBytes": 86994,
           "abiCalldataBytes": 87172,
@@ -276,20 +715,48 @@
           "title": "LeanPcs8288Verifier 128-Bit WHIR Soundness, Bytecode Refinement, & LEANSTARK (0x11) Batching",
           "shortTitle": "128-bit soundness of the on-chain WHIR verifier",
           "shortLine": "Proves the L1 verifier contract is sound and that its bytecode does what its specification says.",
-          "targets": ["EIP-8288","leanVM"],
-          "audiences": ["rollups", "bridges"],
+          "targets": [
+            "EIP-8288",
+            "leanVM"
+          ],
+          "audiences": [
+            "rollups",
+            "bridges"
+          ],
           "priorityRank": 3,
           "whyItMatters": "Ethereum needs a post-quantum proof verifier that runs as an L1 contract. This proves the WHIR verifier is 128-bit sound and that its bytecode does what its specification says, so a contract can accept aggregated post-quantum signatures.",
-          "beneficiaries": ["EIP-8288 (LEANSTARK 0x11)","EF leanVM / WHIR","Rollup settlement contracts"],
+          "beneficiaries": [
+            "EIP-8288 (LEANSTARK 0x11)",
+            "EF leanVM / WHIR",
+            "Rollup settlement contracts"
+          ],
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 45000,
           "nodes": [
-            { "nodeId": "W3B.KoalaBearQuinticIrred", "payoutUsd": 5000 },
-            { "nodeId": "W3B.PackedU256ExtArith", "payoutUsd": 8000 },
-            { "nodeId": "W3B.WhirFoldSoundness", "payoutUsd": 10000 },
-            { "nodeId": "W3B.FiatShamirGrinding", "payoutUsd": 6000 },
-            { "nodeId": "W3B.VerifierBytecodeRefinement", "payoutUsd": 10000 },
-            { "nodeId": "W3B.LeanStark8288RollupClaim", "payoutUsd": 6000 }
+            {
+              "nodeId": "W3B.KoalaBearQuinticIrred",
+              "payoutUsd": 5000
+            },
+            {
+              "nodeId": "W3B.PackedU256ExtArith",
+              "payoutUsd": 8000
+            },
+            {
+              "nodeId": "W3B.WhirFoldSoundness",
+              "payoutUsd": 10000
+            },
+            {
+              "nodeId": "W3B.FiatShamirGrinding",
+              "payoutUsd": 6000
+            },
+            {
+              "nodeId": "W3B.VerifierBytecodeRefinement",
+              "payoutUsd": 10000
+            },
+            {
+              "nodeId": "W3B.LeanStark8288RollupClaim",
+              "payoutUsd": 6000
+            }
           ]
         },
         {
@@ -297,11 +764,20 @@
           "title": "Conjectured-Proximity (>= 128.0-Bit MCA) EVM Block-Gas Reduction Ladder",
           "shortTitle": "On-chain verification gas under conjectured bounds",
           "shortLine": "Brings checking one aggregated proof from 6.6M gas toward 1M.",
-          "targets": ["EIP-8288"],
-          "audiences": ["wallets", "rollups"],
-          "priorityRank": 7,
+          "targets": [
+            "EIP-8288"
+          ],
+          "audiences": [
+            "wallets",
+            "rollups"
+          ],
+          "priorityRank": 8,
           "whyItMatters": "At 6.6M gas, checking one aggregated post-quantum proof only pays off for very large batches. At 1.5M gas the cost per signature drops below 25k gas at batches of about 64, the scale real wallets and rollups produce.",
-          "beneficiaries": ["EIP-8288 aggregation","Smart & ERC-4337 wallets","Arbitrum / ZKsync / OP Stack settlement"],
+          "beneficiaries": [
+            "EIP-8288 aggregation",
+            "Smart & ERC-4337 wallets",
+            "Arbitrum / ZKsync / OP Stack settlement"
+          ],
           "payoutModel": "bounded-frontier-curve-with-rungs",
           "allocationUsd": 85000,
           "metric": "evm_gas",
@@ -312,10 +788,27 @@
           "baselineSub25kCrossover": 266,
           "minRelativeReductionPct": 10.0,
           "rungs": [
-            { "maxTotalBlockGas": 4500000, "sub25kCrossoverBatchSize": 180, "payoutUsd": 15000 },
-            { "maxTotalBlockGas": 3000000, "sub25kCrossoverBatchSize": 120, "payoutUsd": 20000 },
-            { "maxTotalBlockGas": 1500000, "sub25kCrossoverBatchSize": 60, "payoutUsd": 30000, "flagshipTargetBLe64": true },
-            { "maxTotalBlockGas": 1000000, "sub25kCrossoverBatchSize": 40, "payoutUsd": 20000 }
+            {
+              "maxTotalBlockGas": 4500000,
+              "sub25kCrossoverBatchSize": 180,
+              "payoutUsd": 15000
+            },
+            {
+              "maxTotalBlockGas": 3000000,
+              "sub25kCrossoverBatchSize": 120,
+              "payoutUsd": 20000
+            },
+            {
+              "maxTotalBlockGas": 1500000,
+              "sub25kCrossoverBatchSize": 60,
+              "payoutUsd": 30000,
+              "flagshipTargetBLe64": true
+            },
+            {
+              "maxTotalBlockGas": 1000000,
+              "sub25kCrossoverBatchSize": 40,
+              "payoutUsd": 20000
+            }
           ]
         },
         {
@@ -323,11 +816,21 @@
           "title": "Unconditional (>= 128.0-Bit Proven List-Decoding / Zero-Conjecture) EVM Block-Gas Ladder",
           "shortTitle": "On-chain verification gas under proven bounds",
           "shortLine": "The same ladder with soundness resting only on proven list-decoding bounds.",
-          "targets": ["EIP-8288","leanVM"],
-          "audiences": ["rollups", "bridges"],
-          "priorityRank": 8,
+          "targets": [
+            "EIP-8288",
+            "leanVM"
+          ],
+          "audiences": [
+            "rollups",
+            "bridges"
+          ],
+          "priorityRank": 9,
           "whyItMatters": "The same gas ladder, but with soundness resting only on proven list-decoding bounds rather than conjectures about Reed–Solomon codes. This is the configuration a conservative L1 or bridge deployment would pick.",
-          "beneficiaries": ["EIP-8288 aggregation","EF leanVM / WHIR","Bridge & L1 verifiers"],
+          "beneficiaries": [
+            "EIP-8288 aggregation",
+            "EF leanVM / WHIR",
+            "Bridge & L1 verifiers"
+          ],
           "payoutModel": "bounded-frontier-curve-with-rungs",
           "allocationUsd": 45000,
           "metric": "evm_gas",
@@ -338,9 +841,22 @@
           "baselineSub25kCrossover": 431,
           "minRelativeReductionPct": 10.0,
           "rungs": [
-            { "maxTotalBlockGas": 6000000, "sub25kCrossoverBatchSize": 240, "payoutUsd": 12000 },
-            { "maxTotalBlockGas": 3000000, "sub25kCrossoverBatchSize": 120, "payoutUsd": 15000 },
-            { "maxTotalBlockGas": 1500000, "sub25kCrossoverBatchSize": 60, "payoutUsd": 18000, "flagshipTargetBLe64": true }
+            {
+              "maxTotalBlockGas": 6000000,
+              "sub25kCrossoverBatchSize": 240,
+              "payoutUsd": 12000
+            },
+            {
+              "maxTotalBlockGas": 3000000,
+              "sub25kCrossoverBatchSize": 120,
+              "payoutUsd": 15000
+            },
+            {
+              "maxTotalBlockGas": 1500000,
+              "sub25kCrossoverBatchSize": 60,
+              "payoutUsd": 18000,
+              "flagshipTargetBLe64": true
+            }
           ]
         },
         {
@@ -349,10 +865,16 @@
           "shortTitle": "Post-quantum privacy pool withdrawal",
           "shortLine": "One hash-based withdrawal proof verified on today’s EVM for at most 600,000 gas.",
           "targets": [],
-          "audiences": ["privacy"],
-          "priorityRank": 9,
+          "audiences": [
+            "privacy"
+          ],
+          "priorityRank": 10,
           "whyItMatters": "Privacy pools and BN254-wrapped rollups verify Groth16 over BN254, which a quantum computer breaks. One hash-based withdrawal proof verified on today’s EVM for at most 600,000 gas lets them migrate before any post-quantum precompile or hardfork ships.",
-          "beneficiaries": ["Privacy Pools","RAILGUN","BN254-wrapped rollups"],
+          "beneficiaries": [
+            "Privacy Pools",
+            "RAILGUN",
+            "BN254-wrapped rollups"
+          ],
           "payoutModel": "open-goal-unfunded",
           "funding": "Open research goal; no allocation is attached.",
           "goalId": "GoalW41_PostBn254PrivacyPool",
@@ -368,7 +890,10 @@
           "baselineTotalBlockGas": 10759524,
           "why": "Upgradeable L1 privacy pools (RAILGUN via its governance upgrade path, Privacy Pools) and BN254-wrapped rollups verify Groth16 over BN254, which a quantum adversary breaks. Migrating before an L1 leanPCS hardfork ships needs one hash-based withdrawal proof verified on today's EVM within a normal transaction budget, not a 10.76M-gas batch amortized over hundreds of claims.",
           "deliverable": "A Lean-verified (Policy v7, all six checkers) hash-based SNARK/STARK verifier and pool withdrawal path (nullifier + Merkle membership + value conservation) whose single-proof revm execution plus calldata gas is <= 600,000 at B = 1, with >= 128-bit soundness under the Johnson bound and no precompile calls.",
-          "complements": ["pq-ratchets:whir-johnson128-coset8-evm", "pq-ratchets:shake256-keccak-perm-evm"]
+          "complements": [
+            "pq-ratchets:whir-johnson128-coset8-evm",
+            "pq-ratchets:shake256-keccak-perm-evm"
+          ]
         }
       ]
     },
@@ -397,23 +922,128 @@
         "pr134PorsFpSigBytes": 2920,
         "pr134PorsFpVerifierHashes": 369,
         "pr134Ref": "MuncleUscles/post-quantum-signatures#134",
-        "tupleFields": ["sig_bytes", "verifier_hashes", "eip7623_total_gas", "signing_hashes", "q_s"],
+        "tupleFields": [
+          "sig_bytes",
+          "verifier_hashes",
+          "eip7623_total_gas",
+          "signing_hashes",
+          "q_s"
+        ],
         "eip7623TotalGasFormula": "max(16 * B + round(36117.58 + 194.204 * H), 40 * B)",
         "eip7623GasSource": "nconsigny/EVM-SPHINCs-Parameters@00d42449 costs.sage:110-165",
         "costsSageKeccaksPerSec": 5000000,
         "costsSageKeccaksPerSecSource": "nconsigny/EVM-SPHINCs-Parameters@00d42449 costs.sage:67 (DEFAULT_KECCAKS_PER_SEC)",
         "trackBenchmarkBox": "This track's extended model / benchmark box, not costs.sage constants: verifier_hashes <= 450 (C7's verifier hash count), signing_hashes <= 10,000,000 (2.0s at costs.sage:67's 5M Keccaks/s), full-word chain length w^l >= 2^128 (l = ceil(128 / log2 w), vs costs.sage's floor 128 // log2 w), and general integer radices w >= 2 (vs costs.sage's {16, 32, 256} wots_swn table)",
         "forsCPredicateAttribution": "nconsigny/EVM-SPHINCs-Parameters@00d42449 (costs.sage L784-786) applies the plain k-tree FORS predicate to W+C_F+C, whereas nconsigny/SPHINCs-@213a5539 (docs/SECURITY-ANALYSIS.md section 3, C13-X-f1) writes the compressed (k - 1)-tree * 2^-z FORS+C predicate. pr-111, pr-119, pr-132 and pr-135 FORS+C numbers hold under SECURITY-ANALYSIS.md's compressed (k - 1)-tree predicate unless noted otherwise. Under the plain costs.sage predicate, pr-132's 3,204 B h = 13 single-tree tuple fails (not riskOK, proved in #132 itself; ~124.8 bits float), and #132's h = 14 companion, which passes the plain predicate, needs 10,381,045 signing hashes, just above the 10,000,000 cap.",
-        "c7Tuple": {"sigBytes": 3704, "verifierHashes": 450, "eip7623Gas": 182773, "signingHashes": 3940352, "costsSageSigningHashes": 4341828, "signingHashesNote": "3,940,352 under the track Lean integer-ceiling signer model; 4,341,828 under costs.sage compute_signing_time", "parameters": "h=24, d=2, a=16, k=8, w=8, l=43, T=151 (called C13 in June ethresear.ch post, C7 in nconsigny/SPHINCs-)", "qs": ["2^16", "2^20"]},
-        "pr111Tuple": {"sigBytes": 3288, "verifierHashes": 436, "eip7623Gas": 173399, "signingHashes": 2164736, "qs": ["2^16"]},
-        "pr119Tuple": {"sigBytes": 3272, "verifierHashes": 385, "eip7623Gas": 163238, "qs": ["2^16"], "caveat": "T = 660 sits at w^l / nu ~ 1.6e13 WOTS+C grinding attempts under costs.sage compute_nu; not the clean FORS+C bound"},
-        "pr132Tuple": {"sigBytes": 3204, "verifierHashes": 316, "eip7623Gas": 148750, "signingHashes": 6170357, "qs": ["2^16"], "variant": "FORS+C single-tree d = 1 (h = 13)", "predicate": "SECURITY-ANALYSIS.md compressed (k - 1)-tree * 2^-z FORS+C predicate; fails costs.sage's plain k-tree predicate. #132's h = 14 plain-predicate companion needs 10,381,045 signing hashes, slightly above the 10M cap."},
+        "c7Tuple": {
+          "sigBytes": 3704,
+          "verifierHashes": 450,
+          "eip7623Gas": 182773,
+          "signingHashes": 3940352,
+          "costsSageSigningHashes": 4341828,
+          "signingHashesNote": "3,940,352 under the track Lean integer-ceiling signer model; 4,341,828 under costs.sage compute_signing_time",
+          "parameters": "h=24, d=2, a=16, k=8, w=8, l=43, T=151 (called C13 in June ethresear.ch post, C7 in nconsigny/SPHINCs-)",
+          "qs": [
+            "2^16",
+            "2^20"
+          ]
+        },
+        "pr111Tuple": {
+          "sigBytes": 3288,
+          "verifierHashes": 436,
+          "eip7623Gas": 173399,
+          "signingHashes": 2164736,
+          "qs": [
+            "2^16"
+          ]
+        },
+        "pr119Tuple": {
+          "sigBytes": 3272,
+          "verifierHashes": 385,
+          "eip7623Gas": 163238,
+          "qs": [
+            "2^16"
+          ],
+          "caveat": "T = 660 sits at w^l / nu ~ 1.6e13 WOTS+C grinding attempts under costs.sage compute_nu; not the clean FORS+C bound"
+        },
+        "pr132Tuple": {
+          "sigBytes": 3204,
+          "verifierHashes": 316,
+          "eip7623Gas": 148750,
+          "signingHashes": 6170357,
+          "qs": [
+            "2^16"
+          ],
+          "variant": "FORS+C single-tree d = 1 (h = 13)",
+          "predicate": "SECURITY-ANALYSIS.md compressed (k - 1)-tree * 2^-z FORS+C predicate; fails costs.sage's plain k-tree predicate. #132's h = 14 plain-predicate companion needs 10,381,045 signing hashes, slightly above the 10M cap."
+        },
         "pr132Ref": "MuncleUscles/post-quantum-signatures#132",
-        "pr134TupleQs16": {"sigBytes": 2920, "verifierHashes": 369, "eip7623Gas": 154499, "signingHashes": 9352009, "qs": ["2^16"], "variant": "PORS+FP"},
-        "pr134TupleQs20": {"sigBytes": 3096, "verifierHashes": 384, "eip7623Gas": 160228, "signingHashes": 9470293, "qs": ["2^20"], "variant": "PORS+FP"},
-        "pr135GasSweepTargets": {"qs16": {"eip7623Gas": 136356, "sigBytes": 3364, "verifierHashes": 239}, "qs20": {"eip7623Gas": 155364, "sigBytes": 3848}, "status": "open to formally certify and lower-bound", "evidence": "Unverified Python float parameter-sweep research note (no Lean stage; sweep code unpublished) under SECURITY-ANALYSIS.md's compressed FORS+C predicate. Its 3,092 B point uses 417 verifier hashes, not 436."},
-        "pr137HostedSingleTreePorsFpFloors": {"qs16": {"sigBytes": 2804}, "qs20": {"sigBytes": 3012}, "variant": "PORS+FP single-tree d = 1", "model": "All integer radices w >= 2, exact-rational security, signing_hashes <= 10,000,000, w^l >= 2^128, unbounded verifier hashes", "status": "merged and CI-checked on the track", "ref": "MuncleUscles/post-quantum-signatures#137"},
-        "pr137ExternalForkCandidate": {"qs16": {"sigBytes": 2792, "verifierHashes": 449, "eip7623Gas": 167987, "signingHashes": 9698479, "radix": 24, "variant": "PORS+FP"}, "qs20": {"sigBytes": 3000, "verifierHashes": 450, "eip7623Gas": 171509, "signingHashes": 9903881, "radix": 22, "variant": "PORS+FP"}, "claim": "Global d >= 1 IsLeast (verifier_hashes <= 450, signing_hashes <= 10M, w^l >= 2^128)", "status": "In the contributor's external fork; not yet replayed or hosted by the track's CI checkers", "ref": "https://github.com/hrishikeshio/post-quantum-signatures/tree/e82a5546"}
+        "pr134TupleQs16": {
+          "sigBytes": 2920,
+          "verifierHashes": 369,
+          "eip7623Gas": 154499,
+          "signingHashes": 9352009,
+          "qs": [
+            "2^16"
+          ],
+          "variant": "PORS+FP"
+        },
+        "pr134TupleQs20": {
+          "sigBytes": 3096,
+          "verifierHashes": 384,
+          "eip7623Gas": 160228,
+          "signingHashes": 9470293,
+          "qs": [
+            "2^20"
+          ],
+          "variant": "PORS+FP"
+        },
+        "pr135GasSweepTargets": {
+          "qs16": {
+            "eip7623Gas": 136356,
+            "sigBytes": 3364,
+            "verifierHashes": 239
+          },
+          "qs20": {
+            "eip7623Gas": 155364,
+            "sigBytes": 3848
+          },
+          "status": "open to formally certify and lower-bound",
+          "evidence": "Unverified Python float parameter-sweep research note (no Lean stage; sweep code unpublished) under SECURITY-ANALYSIS.md's compressed FORS+C predicate. Its 3,092 B point uses 417 verifier hashes, not 436."
+        },
+        "pr137HostedSingleTreePorsFpFloors": {
+          "qs16": {
+            "sigBytes": 2804
+          },
+          "qs20": {
+            "sigBytes": 3012
+          },
+          "variant": "PORS+FP single-tree d = 1",
+          "model": "All integer radices w >= 2, exact-rational security, signing_hashes <= 10,000,000, w^l >= 2^128, unbounded verifier hashes",
+          "status": "merged and CI-checked on the track",
+          "ref": "MuncleUscles/post-quantum-signatures#137"
+        },
+        "pr137ExternalForkCandidate": {
+          "qs16": {
+            "sigBytes": 2792,
+            "verifierHashes": 449,
+            "eip7623Gas": 167987,
+            "signingHashes": 9698479,
+            "radix": 24,
+            "variant": "PORS+FP"
+          },
+          "qs20": {
+            "sigBytes": 3000,
+            "verifierHashes": 450,
+            "eip7623Gas": 171509,
+            "signingHashes": 9903881,
+            "radix": 22,
+            "variant": "PORS+FP"
+          },
+          "claim": "Global d >= 1 IsLeast (verifier_hashes <= 450, signing_hashes <= 10M, w^l >= 2^128)",
+          "status": "In the contributor's external fork; not yet replayed or hosted by the track's CI checkers",
+          "ref": "https://github.com/hrishikeshio/post-quantum-signatures/tree/e82a5546"
+        }
       },
       "subPools": [
         {
@@ -421,12 +1051,21 @@
           "title": "Compressed-Oracle QROM Multi-Key SUF-CMA Proof for EthLib leanXMSS (4, 58, 106)",
           "shortTitle": "Quantum security proof for leanXMSS",
           "shortLine": "The existing EthLib proof covers classical attackers only.",
-          "targets": ["EthLib","XMSS · leanSig"],
-          "audiences": ["validators"],
+          "targets": [
+            "EthLib",
+            "XMSS · leanSig"
+          ],
+          "audiences": [
+            "validators"
+          ],
           "priorityRank": 2,
           "priorityTag": "Runner-up",
           "whyItMatters": "leanXMSS is the hash-based signature planned for Ethereum validators. Its EthLib security proof covers classical attackers only; this extends it to quantum attackers who query the hash in superposition (QROM), across many keys at once.",
-          "beneficiaries": ["ethereum/EthLib leanXMSS","leanEthereum consensus","Validator clients"],
+          "beneficiaries": [
+            "ethereum/EthLib leanXMSS",
+            "leanEthereum consensus",
+            "Validator clients"
+          ],
           "payoutModel": "blueprint-milestone",
           "allocationUsd": 35000,
           "requiredLibraries": [
@@ -441,11 +1080,21 @@
           "title": "QROM EUF-CMA & Quantum Grinding Extractability for EthLib leanSPHINCS and SPHINCS- (FORS+C)",
           "shortTitle": "Quantum security proof for leanSPHINCS and SPHINCS-",
           "shortLine": "Their grinding steps have no proof against a quantum attacker yet.",
-          "targets": ["EthLib","SPHINCS- study"],
-          "audiences": ["wallets", "validators"],
-          "priorityRank": 4,
+          "targets": [
+            "EthLib",
+            "SPHINCS- study"
+          ],
+          "audiences": [
+            "wallets",
+            "validators"
+          ],
+          "priorityRank": 5,
           "whyItMatters": "leanSPHINCS and SPHINCS- are the stateless hash-based signatures proposed for post-quantum accounts. Their grinding steps (WOTS+C, FORS+C) have no proof against a quantum attacker yet; this closes that gap before wallets depend on them.",
-          "beneficiaries": ["ethereum/EthLib leanSPHINCS","SPHINCS- (ethresear.ch/t/25165)","Smart & hardware wallets"],
+          "beneficiaries": [
+            "ethereum/EthLib leanSPHINCS",
+            "SPHINCS- (ethresear.ch/t/25165)",
+            "Smart & hardware wallets"
+          ],
           "payoutModel": "blueprint-milestone",
           "allocationUsd": 40000,
           "requiredLibraries": [
@@ -461,29 +1110,79 @@
           "title": "Featured: Exact Proven SPHINCS- EIP-7623 Gas Floor G* and Global d >= 1 / Power-of-Two / Pure FORS+C Byte Floors at q_s = 2^16 and 2^20 (Following PR #137's Hosted 2,804 / 3,012 B Single-Tree PORS+FP Floors; 2,792 / 3,000 B d >= 1 Fork Certificate Awaiting Hosted Replay, ethresear.ch/t/25165)",
           "shortTitle": "Smallest possible SPHINCS- signature",
           "shortLine": "The proven minimum size and gas tell EIP authors which parameter set to standardise.",
-          "targets": ["SPHINCS- study","EIP-8504"],
-          "audiences": ["wallets"],
-          "priorityRank": 5,
+          "targets": [
+            "SPHINCS- study",
+            "EIP-8504"
+          ],
+          "audiences": [
+            "wallets"
+          ],
+          "priorityRank": 6,
           "whyItMatters": "Under EIP-7623 calldata pricing, signature bytes are what users pay for. Proving the exact minimum size and gas for SPHINCS- tells wallet and EIP authors which parameter set to standardise, and ends the search once the floor is known.",
-          "beneficiaries": ["nconsigny/EVM-SPHINCs-Parameters","EIP-8504 leanSPHINCS frames","Smart wallets"],
+          "beneficiaries": [
+            "nconsigny/EVM-SPHINCs-Parameters",
+            "EIP-8504 leanSPHINCS frames",
+            "Smart wallets"
+          ],
           "payoutModel": "pareto-frontier-or-impossibility-floor",
           "allocationUsd": 40000,
           "metric": "sig_bytes",
-          "coTargetMetrics": ["eip7623_total_gas", "sig_bytes"],
-          "queryBudgets": ["2^16", "2^20"],
-          "requiredTuple": ["sig_bytes", "verifier_hashes", "eip7623_total_gas", "signing_hashes", "q_s"],
-          "benchmarkBox": {"maxSigningHashes": 10000000, "maxVerifierHashes": 450, "minChainSpace": "w^l >= 2^128 (l = ceil(128 / log2 w))", "radices": "all integers w >= 2", "note": "This track's extended model / benchmark box, not costs.sage constants; costs.sage:67 only fixes 5M Keccaks/s, costs.sage:110-165 the EIP-7623 gas model, and costs.sage uses l = 128 // log2 w with w in {16, 32, 256}"},
+          "coTargetMetrics": [
+            "eip7623_total_gas",
+            "sig_bytes"
+          ],
+          "queryBudgets": [
+            "2^16",
+            "2^20"
+          ],
+          "requiredTuple": [
+            "sig_bytes",
+            "verifier_hashes",
+            "eip7623_total_gas",
+            "signing_hashes",
+            "q_s"
+          ],
+          "benchmarkBox": {
+            "maxSigningHashes": 10000000,
+            "maxVerifierHashes": 450,
+            "minChainSpace": "w^l >= 2^128 (l = ceil(128 / log2 w))",
+            "radices": "all integers w >= 2",
+            "note": "This track's extended model / benchmark box, not costs.sage constants; costs.sage:67 only fixes 5M Keccaks/s, costs.sage:110-165 the EIP-7623 gas model, and costs.sage uses l = 128 // log2 w with w in {16, 32, 256}"
+          },
           "baselineSigBytes": 3204,
           "baselineVerifierHashes": 316,
           "baselineEip7623Gas": 148750,
           "baselineRef": "MuncleUscles/post-quantum-signatures#132",
-          "porsFpCeilings": {"qs16": {"sigBytes": 2920, "eip7623Gas": 154499, "ref": "MuncleUscles/post-quantum-signatures#134"}, "qs20": {"sigBytes": 3096, "eip7623Gas": 160228, "ref": "MuncleUscles/post-quantum-signatures#134"}},
+          "porsFpCeilings": {
+            "qs16": {
+              "sigBytes": 2920,
+              "eip7623Gas": 154499,
+              "ref": "MuncleUscles/post-quantum-signatures#134"
+            },
+            "qs20": {
+              "sigBytes": 3096,
+              "eip7623Gas": 160228,
+              "ref": "MuncleUscles/post-quantum-signatures#134"
+            }
+          },
           "minByteStepDelta": 64,
           "minHashStepDelta": 15,
           "rungs": [
-            { "maxSigBytes": 3100, "maxVerifierHashes": 420, "payoutUsd": 10000 },
-            { "maxSigBytes": 2999, "maxVerifierHashes": 380, "payoutUsd": 15000 },
-            { "maxSigBytes": 2800, "maxVerifierHashes": 350, "payoutUsd": 15000 }
+            {
+              "maxSigBytes": 3100,
+              "maxVerifierHashes": 420,
+              "payoutUsd": 10000
+            },
+            {
+              "maxSigBytes": 2999,
+              "maxVerifierHashes": 380,
+              "payoutUsd": 15000
+            },
+            {
+              "maxSigBytes": 2800,
+              "maxVerifierHashes": 350,
+              "payoutUsd": 15000
+            }
           ]
         },
         {
@@ -491,17 +1190,29 @@
           "title": "Hardware-Wallet Signing Envelope (≤ 50,000 Signer Tweakable Hashes & < 500,000 EIP-7623 ERC-4337 Verification Gas)",
           "shortTitle": "Hardware-wallet signing budget",
           "shortLine": "A signer under 50,000 hashes would let a secure element sign a post-quantum transaction.",
-          "targets": ["SPHINCS- study","XMSS · leanSig"],
-          "audiences": ["wallets"],
+          "targets": [
+            "SPHINCS- study",
+            "XMSS · leanSig"
+          ],
+          "audiences": [
+            "wallets"
+          ],
           "priorityRank": 13,
           "whyItMatters": "Hardware wallets cannot run today’s post-quantum signers in reasonable time: SLH-DSA-128s takes about 11 minutes on a secure element, and Falcon needs floating point they lack. A signer under 50,000 hashes and 500,000 verification gas would let such a device sign a post-quantum ERC-4337 transaction.",
-          "beneficiaries": ["Hardware signers & secure elements","ERC-4337 wallets","SPHINCS- / XMSS profiles"],
+          "beneficiaries": [
+            "Hardware signers & secure elements",
+            "ERC-4337 wallets",
+            "SPHINCS- / XMSS profiles"
+          ],
           "payoutModel": "open-goal-unfunded",
           "funding": "Open research goal; no allocation is attached.",
           "goalId": "GoalW4_HardwareWalletEnvelope",
           "track": "post-quantum-signatures",
           "metric": "signing_hashes",
-          "coTargetMetrics": ["signing_hashes", "eip7623_erc4337_verification_gas"],
+          "coTargetMetrics": [
+            "signing_hashes",
+            "eip7623_erc4337_verification_gas"
+          ],
           "maxSigningHashes": 50000,
           "maxErc4337VerificationGas": 500000,
           "bottlenecks": {
@@ -509,7 +1220,35 @@
             "falcon512": "Signing requires 64-bit floating point, which hardware wallets and Secure Elements lack"
           },
           "deliverable": "Parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles achieving <= 50,000 signer tweakable hashes while staying under the 500,000-gas EIP-7623 ERC-4337 verification ceiling.",
-          "complements": ["pq-ratchets:mldsa-ntt64-norm-evm", "pq-ratchets:sphincs-fors-wots-evm"]
+          "complements": [
+            "pq-ratchets:mldsa-ntt64-norm-evm",
+            "pq-ratchets:sphincs-fors-wots-evm"
+          ],
+          "status": "closed",
+          "statusNote": "Retired: study-predicate <= 50k-hash IsLeast bounds settled on post-quantum-signatures (#281, #286, #287); replaced by pinned OptimalOTS (leanEthereum/ots.golf-dev@8b140a99) 0-self-def goals."
+        },
+        {
+          "id": "III-E",
+          "title": "Pinned OptimalOTS (leanEthereum/ots.golf-dev@8b140a99) Compression & RISC-V Cycle Records (< 85 Compressions, > 90 Lower, < 687 RISC-V Cycles)",
+          "shortTitle": "OptimalOTS signature compression and RISC-V records",
+          "shortLine": "Beats live ots.golf bounds directly over imported OptimalOTS.* types with zero custom definitions.",
+          "targets": [
+            "XMSS · leanSig"
+          ],
+          "audiences": [
+            "provers",
+            "validators"
+          ],
+          "priorityRank": 11,
+          "whyItMatters": "Directly advances leanEthereum's ots.golf benchmark over the exact upstream OptimalOTS.{WholeWords,OracleAlgorithm,Riscv,RiscvHint} specifications.",
+          "beneficiaries": [
+            "EF ots.golf / leanEthereum",
+            "zkVM hash-signature verifiers"
+          ],
+          "payoutModel": "open-goal-unfunded",
+          "funding": "Open research goal; no allocation is attached.",
+          "goalId": "GoalOts_LowerGenerality1_91",
+          "track": "keccak-proving"
         }
       ]
     },
@@ -539,56 +1278,118 @@
           "title": "EIP-8141 + EIP-8504 (#12672) -> EIP-8288 Account Forward-Compatibility & Frame Introspection",
           "shortTitle": "Account compatibility from EIP-8504 to EIP-8288",
           "shortLine": "An account written for 8504 keeps working once 8288 ships, so wallet teams migrate once.",
-          "targets": ["EIP-8141 · 8298","EIP-8504","EIP-8288"],
-          "audiences": ["wallets"],
+          "targets": [
+            "EIP-8141 · 8298",
+            "EIP-8504",
+            "EIP-8288"
+          ],
+          "audiences": [
+            "wallets"
+          ],
           "priorityRank": 11,
           "whyItMatters": "EIP-8141 frame transactions and EIP-8504 proof frames let accounts verify post-quantum signatures, and EIP-8288 later aggregates them. This proves an account written for 8504 keeps working once 8288 ships, so wallet teams migrate once, not twice.",
-          "beneficiaries": ["EIP-8141 / EIP-8504 / EIP-8288","ethereum/EthLib","Smart wallets"],
+          "beneficiaries": [
+            "EIP-8141 / EIP-8504 / EIP-8288",
+            "ethereum/EthLib",
+            "Smart wallets"
+          ],
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 25000,
           "topTheorem": "EipAccountSpecs.forward_compat_8504_8288",
           "nodes": [
-            { "nodeId": "EIPAA.FrameIntrospectionSpec", "payoutUsd": 6000 },
-            { "nodeId": "EIPAA.ZeroHashSigSubstitution", "payoutUsd": 6500 },
-            { "nodeId": "EIPAA.FocilFrameIsolation", "payoutUsd": 5500 },
-            { "nodeId": "EIPAA.ForwardCompat8504To8288", "payoutUsd": 7000 }
-          ]
+            {
+              "nodeId": "EIPAA.FrameIntrospectionSpec",
+              "payoutUsd": 6000
+            },
+            {
+              "nodeId": "EIPAA.ZeroHashSigSubstitution",
+              "payoutUsd": 6500
+            },
+            {
+              "nodeId": "EIPAA.FocilFrameIsolation",
+              "payoutUsd": 5500
+            },
+            {
+              "nodeId": "EIPAA.ForwardCompat8504To8288",
+              "payoutUsd": 7000
+            }
+          ],
+          "status": "closed",
+          "statusNote": "Retired free-form draft-EIP hand-transcription pool; verify execution/consensus theorems strictly over pinned ethereum/EthLib@7e6e4b91 (pq) types with 0 contributor-defined statement structs (see IV-G)."
         },
         {
           "id": "IV-B",
           "title": "EIP-8298 (SETCODEFROM 0xA7) + EIP-7702 Irreversible ECDSA Retirement over EthLib.Execution.Evm",
           "shortTitle": "Irreversible ECDSA retirement",
           "shortLine": "Once an account moves to a post-quantum key, the old key can never authorise anything again.",
-          "targets": ["EthLib","EIP-8141 · 8298"],
-          "audiences": ["wallets"],
+          "targets": [
+            "EthLib",
+            "EIP-8141 · 8298"
+          ],
+          "audiences": [
+            "wallets"
+          ],
           "priorityRank": 18,
           "whyItMatters": "EIP-7702 lets an ECDSA account adopt contract code, and EIP-8298 lets it reuse code already deployed. This proves that once an account moves to a post-quantum key, the old ECDSA key can never authorise anything again: the property that actually keeps funds safe from a quantum attacker.",
-          "beneficiaries": ["ethereum/EthLib","EIP-7702 & EIP-8298","Smart wallets"],
+          "beneficiaries": [
+            "ethereum/EthLib",
+            "EIP-7702 & EIP-8298",
+            "Smart wallets"
+          ],
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 15000,
           "nodes": [
-            { "nodeId": "EIPAA.SetCodeFromSemantics", "payoutUsd": 7000 },
-            { "nodeId": "EIPAA.IrreversibleEcdsaRetirement", "payoutUsd": 8000 }
-          ]
+            {
+              "nodeId": "EIPAA.SetCodeFromSemantics",
+              "payoutUsd": 7000
+            },
+            {
+              "nodeId": "EIPAA.IrreversibleEcdsaRetirement",
+              "payoutUsd": 8000
+            }
+          ],
+          "status": "closed",
+          "statusNote": "Retired free-form draft-EIP hand-transcription pool; verify execution/consensus theorems strictly over pinned ethereum/EthLib@7e6e4b91 (pq) types with 0 contributor-defined statement structs (see IV-G)."
         },
         {
           "id": "IV-C",
           "title": "Post-Quantum PeerDAS (EIP-8479 / LeanDA) & L1 Rollup Blob-Opening Verifier Replacing 0x0a KZG",
           "shortTitle": "Post-quantum data availability",
           "shortLine": "A hash-based replacement for the KZG blob check that rollups depend on.",
-          "targets": ["EIP-8479"],
-          "audiences": ["rollups", "validators"],
-          "priorityRank": 10,
+          "targets": [
+            "EIP-8479"
+          ],
+          "audiences": [
+            "rollups",
+            "validators"
+          ],
+          "priorityRank": 12,
           "whyItMatters": "Rollups post their data as blobs checked against KZG commitments, which a quantum computer breaks. This proves a hash-based PeerDAS design (EIP-8479 / LeanDA) and an L1 blob-opening verifier match their specification, giving rollups a replacement for the 0x0a precompile.",
-          "beneficiaries": ["Arbitrum / ZKsync / OP Stack","PeerDAS (EIP-8479)","Consensus clients"],
+          "beneficiaries": [
+            "Arbitrum / ZKsync / OP Stack",
+            "PeerDAS (EIP-8479)",
+            "Consensus clients"
+          ],
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 25000,
           "topTheorem": "PeerDasLeanDaSpecs.rollup_blob_opening_refines_spec",
           "nodes": [
-            { "nodeId": "DAS.KeccakColumnSpec", "payoutUsd": 5000 },
-            { "nodeId": "DAS.ReedSolomonSamplingSound", "payoutUsd": 6500 },
-            { "nodeId": "DAS.LeanDa8288Folding", "payoutUsd": 6000 },
-            { "nodeId": "DAS.RollupPointOpeningBridge", "payoutUsd": 7500 }
+            {
+              "nodeId": "DAS.KeccakColumnSpec",
+              "payoutUsd": 5000
+            },
+            {
+              "nodeId": "DAS.ReedSolomonSamplingSound",
+              "payoutUsd": 6500
+            },
+            {
+              "nodeId": "DAS.LeanDa8288Folding",
+              "payoutUsd": 6000
+            },
+            {
+              "nodeId": "DAS.RollupPointOpeningBridge",
+              "payoutUsd": 7500
+            }
           ]
         },
         {
@@ -596,11 +1397,21 @@
           "title": "leanVM LeanVmGuest.lean statementPreimage <-> EIP-8288 dependencies(block) Conformance",
           "shortTitle": "Agreement between the leanVM guest and EIP-8288",
           "shortLine": "Both define what an aggregated block proof commits to. If they drift apart, a proof could attest to the wrong signatures.",
-          "targets": ["leanVM","EIP-8288"],
-          "audiences": ["validators", "provers"],
-          "priorityRank": 6,
+          "targets": [
+            "leanVM",
+            "EIP-8288"
+          ],
+          "audiences": [
+            "validators",
+            "provers"
+          ],
+          "priorityRank": 7,
           "whyItMatters": "leanVM’s guest program and EIP-8288 each define what an aggregated block proof commits to. If the two drift apart, a valid-looking proof could attest to the wrong signatures; this proves they agree.",
-          "beneficiaries": ["EF leanVM","EIP-8288 aggregation","Execution & consensus clients"],
+          "beneficiaries": [
+            "EF leanVM",
+            "EIP-8288 aggregation",
+            "Execution & consensus clients"
+          ],
           "payoutModel": "blueprint-milestone",
           "allocationUsd": 15000,
           "blueprintNodes": [
@@ -613,19 +1424,40 @@
           "shortTitle": "Post-quantum randomness and voting for rollups",
           "shortLine": "Bounds proposer bias so leader election and committee votes survive the migration.",
           "targets": [],
-          "audiences": ["rollups"],
-          "priorityRank": 15,
+          "audiences": [
+            "rollups"
+          ],
+          "priorityRank": 16,
           "whyItMatters": "Rollups that elect sequencers or committees take randomness from L1, which a proposer can bias. This bounds that bias and compares a ~12.8k-gas hash-onion seed ratchet with a stateless post-quantum VRF, so leader election and committee votes survive the migration.",
-          "beneficiaries": ["Arbitrum / ZKsync / OP Stack","Based & shared sequencers","Rollup governance voting"],
+          "beneficiaries": [
+            "Arbitrum / ZKsync / OP Stack",
+            "Based & shared sequencers",
+            "Rollup governance voting"
+          ],
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 15000,
           "topTheorem": "Wave3.RollupPq.stateless_pq_vrf_gas_bound",
           "nodes": [
-            { "nodeId": "W3D.L1PrevrandaoRollupBias", "payoutUsd": 2500 },
-            { "nodeId": "W3D.HashOnionSeedRatchet", "payoutUsd": 3500 },
-            { "nodeId": "W3D.WeightedRejectionSortition", "payoutUsd": 2500 },
-            { "nodeId": "W3D.StatelessPqVrfEvm", "payoutUsd": 3500 },
-            { "nodeId": "W3D.QromCommitRevealVoting", "payoutUsd": 3000 }
+            {
+              "nodeId": "W3D.L1PrevrandaoRollupBias",
+              "payoutUsd": 2500
+            },
+            {
+              "nodeId": "W3D.HashOnionSeedRatchet",
+              "payoutUsd": 3500
+            },
+            {
+              "nodeId": "W3D.WeightedRejectionSortition",
+              "payoutUsd": 2500
+            },
+            {
+              "nodeId": "W3D.StatelessPqVrfEvm",
+              "payoutUsd": 3500
+            },
+            {
+              "nodeId": "W3D.QromCommitRevealVoting",
+              "payoutUsd": 3000
+            }
           ]
         },
         {
@@ -633,18 +1465,55 @@
           "title": "Today-Deployable 3,204-Byte SPHINCS- (FORS+C) Yul Verifier & ERC-4337 / Safe Hybrid (ECDSA + PQ) Account with Irreversible Sunset Fuse",
           "shortTitle": "Deployable SPHINCS- verifier and hybrid account",
           "shortLine": "An account that accepts ECDSA and SPHINCS- today, then drops ECDSA for good.",
-          "targets": ["SPHINCS- study"],
-          "audiences": ["wallets"],
-          "priorityRank": 14,
+          "targets": [
+            "SPHINCS- study"
+          ],
+          "audiences": [
+            "wallets"
+          ],
+          "priorityRank": 15,
           "whyItMatters": "Wallets can protect users today with an account that accepts both ECDSA and a 3,204-byte SPHINCS- signature, then drops ECDSA for good when the network says so. This proves the Yul verifier correct and that nothing can bypass the sunset once it fires.",
-          "beneficiaries": ["Safe & ERC-4337 wallets","Hardware signers","SPHINCS- Yul verifiers"],
+          "beneficiaries": [
+            "Safe & ERC-4337 wallets",
+            "Hardware signers",
+            "SPHINCS- Yul verifiers"
+          ],
           "payoutModel": "blueprint-dag-nodes",
           "allocationUsd": 15000,
           "topTheorem": "Wave3.RollupPq.erc4337_hybrid_sunset_no_bypass",
           "nodes": [
-            { "nodeId": "W3D.SphincsMinus3204YulVerifier", "payoutUsd": 8000 },
-            { "nodeId": "W3D.Erc4337HybridSunsetAccount", "payoutUsd": 7000 }
+            {
+              "nodeId": "W3D.SphincsMinus3204YulVerifier",
+              "payoutUsd": 8000
+            },
+            {
+              "nodeId": "W3D.Erc4337HybridSunsetAccount",
+              "payoutUsd": 7000
+            }
           ]
+        },
+        {
+          "id": "IV-G",
+          "title": "Pinned ethereum/EthLib@pq Open Proof Issues (#5627 PQ Vote Gathering & Cross-Fork XMSS Leaves, #3738 Gloas/Heze Plausible Liveness, #2060 PQ Quorum Drift)",
+          "shortTitle": "Open consensus and XMSS theorems in ethereum/EthLib",
+          "shortLine": "Resolves open upstream theorem issues directly over imported EthLib@pq types (0 custom defs in statement).",
+          "targets": [
+            "EthLib",
+            "XMSS · leanSig"
+          ],
+          "audiences": [
+            "validators"
+          ],
+          "priorityRank": 4,
+          "whyItMatters": "Proves exact open theorem issues tracked in ethereum/EthLib (#5627, #3738, #2060) directly over EthLib@7e6e4b91 types with no_self_defs_in_statement enforced, so every accepted proof translates directly into an upstream EthLib PR.",
+          "beneficiaries": [
+            "ethereum/EthLib (#5627, #3738, #2060)",
+            "Post-quantum Gasper & fast confirmation"
+          ],
+          "payoutModel": "open-goal-unfunded",
+          "funding": "Open research goal; no allocation is attached.",
+          "goalId": "EthLib5627_HonestBlockVotesPq",
+          "track": "pq-evm-blueprints"
         }
       ]
     }

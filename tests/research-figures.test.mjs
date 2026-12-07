@@ -17,8 +17,8 @@ test('the transcribed goals are internally consistent', () => {
     assert.equal(new Set(track.goals.map(goal => goal.id)).size, track.goals.length);
     for (const goal of track.goals) {
       assert.ok(['Warm-up','Target','Frontier'].includes(goal.tier), goal.id);
-      assert.ok(['proved','refuted','open'].includes(goal.state), goal.id);
-      assert.equal(Number.isSafeInteger(goal.pr), goal.state !== 'open', goal.id);
+      assert.ok(['proved','refuted','open','retired'].includes(goal.state), goal.id);
+      assert.equal(Number.isSafeInteger(goal.pr), goal.state === 'proved' || goal.state === 'refuted', goal.id);
       assert.ok(goal.plain.length > 10, goal.id);
     }
   }
@@ -44,13 +44,13 @@ test('only credited records are found, by track and pull request', () => {
 });
 
 test('the settled list has one row for each settled goal and leaves the open ones out', () => {
-  assert.deepEqual(goalTally(keccak.goals), {proved:14, refuted:1, open:1, settled:15, total:16});
+  assert.deepEqual(goalTally(keccak.goals), {proved:14, refuted:1, open:7, retired:0, settled:15, total:22});
   const settled = goals.tracks.reduce((sum, track) => sum + goalTally(track.goals).settled, 0);
   const html = goalBoardMarkup(goals);
   assert.equal(html.split('<li class="problem ').length - 1, settled);
   assert.equal(html.split('<li class="problem refuted"').length - 1, 3);   // + keccak24 proved tight (pq-ratchets#8)
-  assert.ok(!html.includes('class="problem open"') && !html.includes('goal-cell'));
-  assert.ok(html.includes('5 Dec 2026'));
+  assert.ok(!html.includes('class="problem open"') && !html.includes('class="problem retired"') && !html.includes('goal-cell'));
+  assert.ok(html.includes('7 Dec 2026'));
 });
 
 test('a settled goal links to its ledger record when one is loaded, otherwise to the pull request', () => {
@@ -305,7 +305,8 @@ test('the track strip has one drawn tile per track, each leading to its problem 
 
 test('the open list has one row for each problem in bounties.json, in suggested order of impact', () => {
   const challenges = openProblems(bounties);
-  const published = bounties.challenges.reduce((sum, challenge) => sum + challenge.subPools.length, 0);
+  const pools = bounties.challenges.flatMap(challenge => challenge.subPools.filter(pool => pool.status !== 'closed'));
+  const published = pools.length;
   assert.equal(challenges.reduce((sum, challenge) => sum + challenge.problems.length, 0), published);
   assert.ok(published >= 10);
   const html = openBoardMarkup(bounties, {base:'/'});
@@ -316,7 +317,6 @@ test('the open list has one row for each problem in bounties.json, in suggested 
   assert.ok(html.includes('<h3>Open: ' + published + ' problems</h3>') && !html.includes('goal-cell'));
   assert.ok(html.includes('href="/#/problems/keccak-proving"') && html.includes('href="/#/problems/pq-evm-blueprints"'));
   const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
-  const pools = bounties.challenges.flatMap(challenge => challenge.subPools);
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
   // Ranked 1..N with no gaps or repeats; the list follows the rank, I-D first and III-A second.
   const rank = id => pools.find(pool => pool.id === id).priorityRank;

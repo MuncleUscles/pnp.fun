@@ -453,7 +453,7 @@ function recordRow(c){
 // The home page's record leads with what is open, as ethpq.org does, then what is settled.
 $('open-board').innerHTML = openBoardMarkup(bounties);
 {
- const settled = researchGoals.tracks.flatMap(track => track.goals).filter(goal => goal.state !== 'open').length;
+ const settled = researchGoals.tracks.flatMap(track => track.goals).filter(goal => goal.state === 'proved' || goal.state === 'refuted').length;
  $('settled-heading').innerHTML = solvedMark + 'Solved: ' + settled + (settled === 1 ? ' problem' : ' problems');
 }
 // The goal board and bounds figure link to ledger records as the feeds arrive.

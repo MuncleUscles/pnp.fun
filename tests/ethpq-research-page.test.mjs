@@ -10,7 +10,8 @@ import {researchBriefMarkup, ratchetResults, recordCount, bountyMail} from '../p
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
 
-const pools = bounties.challenges.flatMap(challenge => challenge.subPools);
+const allPools = bounties.challenges.flatMap(challenge => challenge.subPools);
+const pools = allPools.filter(pool => pool.status !== 'closed');
 const targets = bounties.ratchets.targets;
 // Targets pinned in the checker whose ledger enrollment is pending have no ledger record row yet.
 const liveTargets = targets.filter(t => t.status !== 'enrollment-pending');
@@ -27,11 +28,12 @@ const rendered = (options) => {
 
 test('every open problem and live ratchet says why it matters and who it helps', () => {
   assert.equal(pools.length, 18);
-  assert.equal(targets.length, 11);   // 7 Epoch 1 + 4 Epoch 2 (upstream-pinned; keccak-f1600-24r-evm staged proof), all enrolled
-  // Every problem carries a unique suggested rank 1..18: I-D first, III-A runner-up.
+  assert.equal(allPools.length, 21);
+  assert.equal(targets.length, 18);   // 7 Epoch 1 + 4 Epoch 2 + 7 active-main Epoch 3, all enrolled
+  // Every open problem carries a unique suggested rank 1..18: I-D first, III-A runner-up.
   assert.deepEqual(pools.map(p => p.priorityRank).sort((a, b) => a - b), pools.map((_, i) => i + 1));
   const ranked = [...pools].sort((a, b) => a.priorityRank - b.priorityRank).map(p => p.id);
-  assert.deepEqual(ranked, ['I-D', 'III-A', 'II-A', 'III-B', 'III-C', 'IV-D', 'II-B', 'II-C', 'II-D', 'IV-C', 'IV-A', 'I-C', 'III-D', 'IV-F', 'IV-E', 'I-A', 'I-B', 'IV-B']);
+  assert.deepEqual(ranked, ['I-D', 'III-A', 'II-A', 'IV-G', 'III-B', 'III-C', 'IV-D', 'II-B', 'II-C', 'II-D', 'III-E', 'IV-C', 'I-E', 'I-C', 'IV-F', 'IV-E', 'I-A', 'I-B']);
   assert.deepEqual(pools.filter(p => p.priorityTag).map(p => [p.id, p.priorityTag]).sort(), [['I-D', 'Recommended #1'], ['III-A', 'Runner-up']]);
   const top = pools.find(p => p.id === 'I-D');
   assert.equal(top.acceptanceCriteria.length, 3);
@@ -131,8 +133,8 @@ test('the page opens with a title, two sentences and the way down; then the targ
   assert.equal(targetsPart.split('<tr><th scope="row">').length - 1, resultsMap.targets.length);
   for (const target of resultsMap.targets) assert.ok(targetsPart.includes(`<a href="#directory" data-target="${target.name}">${target.name}</a>`), target.name);
   assert.ok(targetsPart.includes('>leanVM</a><code>leanEthereum/leanVM</code></th>') && !/landed|adopted|used by/i.test(targetsPart));
-  for (const tier of ['Tier 1</span> Pinned bytecode and circuit equivalence', 'Tier 2</span> Upstream-anchored Lean 4.36', 'Tier 3</span> Self-contained formal models and notes']) assert.ok(html.includes(tier), tier);
-  for (const pin of ['ethereum/EthLib@212d502f', 'VCVio@de1c84d6', 'QuantumFoundations@5ecbeec2', 'PolyFun@7f64d8b2', 'anvil 1.7.1', '.open-math/open-policy.json', 'con-ron', 'leanchecker-paranoid']) assert.ok(html.includes(pin), pin);
+  for (const tier of ['Tier 1</span> Pinned bytecode and circuit equivalence', 'Tier 2</span> Upstream-anchored Lean 4.36', 'Tier 3</span> Self-contained Lean models &amp; diagnostic notes']) assert.ok(html.includes(tier), tier);
+  for (const pin of ['ethereum/EthLib@7e6e4b91', 'leanEthereum/leanVM@b813e679', 'VCVio@de1c84d6', 'QuantumFoundations@5ecbeec2', 'PolyFun@7f64d8b2', 'anvil 1.7.1', '.open-math/open-policy.json', 'con-ron', 'leanchecker-paranoid']) assert.ok(html.includes(pin), pin);
   // Measured results: reference, best, reduction and evidence per ratchet target.
   assert.deepEqual(ratchetResults.map(r => r.id).sort(), liveTargets.map(t => t.id).sort());
   for (const r of ratchetResults) {
@@ -147,7 +149,7 @@ test('the page opens with a title, two sentences and the way down; then the targ
   }
   assert.ok(html.includes('<th scope="col">Reduction</th><th scope="col">Minimum step</th><th scope="col">Records</th></tr>') && !html.includes('Flag or review'));
   assert.ok(!html.includes('Live ratchets (') && !html.includes('class="directory-row"'));
-  for (const text of ['52,828 gas</td><td>52,828 gas</td><td>A record with no exact figure', '62,699 gas</td><td>6,634 gas</td><td>9.5× cut'])
+  for (const text of ['52,828 gas</td><td>35,866 gas</td><td>1.5× cut', '62,699 gas</td><td>6,634 gas</td><td>9.5× cut'])
     assert.ok(html.includes(text), text);
   for (const text of ['127,842 gas</td><td>5,235 gas</td><td>24.4× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>17,600 gas</td><td>13.2× cut', '365,268 gas</td><td>27,206 gas</td><td>13.4× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
     assert.ok(html.includes(text), text);
@@ -156,7 +158,7 @@ test('the page opens with a title, two sentences and the way down; then the targ
   const formal = html.slice(html.indexOf('id="open"'), html.indexOf('id="measured"'));
   assert.ok(html.indexOf('id="open"') < html.indexOf('id="measured"') && !html.includes('>Selected results</h3>') && !html.includes('id="record"'));
   assert.equal(formal.split('<div class="selected-result"').length - 1, 4);
-  for (const [problem, result] of [['I-C', 'packing-width'], ['II-A', 'whir-round-binding'], ['III-B', 'fors-quantum-bounds'], ['IV-B', 'ethlib-retirement']]) {
+  for (const [problem, result] of [['I-C', 'packing-width'], ['II-A', 'whir-round-binding'], ['III-B', 'fors-quantum-bounds'], ['IV-G', 'ethlib-retirement']]) {
     const row = formal.slice(formal.indexOf(`<code class="problem-id">${problem}</code>`));
     assert.ok(row.indexOf(`id="result-${result}"`) > 0 && row.indexOf(`id="result-${result}"`) < row.indexOf('<details class="fold problem-more">'), problem);
   }
@@ -220,10 +222,12 @@ test('the open list has every open problem once, with prefilled review links, an
   // A second filter is by who a problem is relevant to: a project type, never a named project.
   const helps = /<div class="target-filter" data-filter="for" role="group" aria-label="Filter by who it is relevant to" hidden>(.*?)<\/div>/.exec(directory)[1];
   assert.equal(helps.split('<button ').length - 1, 7);
-  assert.ok(helps.includes('id="for-wallets" data-for="wallets"') && helps.includes('>Wallets and accounts<span>7</span></button>') && helps.includes('>Privacy protocols<span>1</span></button>'));
+  const walletCount = pools.filter(p => p.audiences.includes('wallets')).length;
+  const leanVmCount = pools.filter(p => p.targets.includes('leanVM')).length;
+  assert.ok(helps.includes('id="for-wallets" data-for="wallets"') && helps.includes(`>Wallets and accounts<span>${walletCount}</span></button>`) && helps.includes('>Privacy protocols<span>1</span></button>'));
   for (const pool of pools) assert.ok(pool.audiences.length && pool.audiences.every(id => helps.includes(`data-for="${id}"`)), pool.id);
   assert.doesNotMatch(directory.replace(/data-examples="[^"]*"/g, ''), /used by|adopted|partner/i);
-  assert.ok(filter.includes('data-target="leanVM" aria-pressed="false">leanVM<span>7</span>') && !filter.includes('ML-DSA'));
+  assert.ok(filter.includes(`data-target="leanVM" aria-pressed="false">leanVM<span>${leanVmCount}</span>`) && !filter.includes('ML-DSA'));
   // One key to the dots, and a drawing in every problem row.
   assert.equal(directory.split('class="blueprint-key"').length - 1, 1);
   assert.equal(directory.split('class="problem-figure').length - 1, pools.length);

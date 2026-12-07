@@ -148,6 +148,62 @@
    "by": "koplokoplokoplo",
    "at": "2026-12-07T10:25:20Z",
    "value": 34183
+  },
+  {
+   "target": "mldsa-nttinv256-packed-evm",
+   "pr": 52,
+   "by": "koplokoplokoplo",
+   "at": "2026-12-07T12:14:09Z",
+   "value": 38670
+  },
+  {
+   "target": "mldsa-nttfw256-packed-evm",
+   "pr": 54,
+   "by": "cozicoo",
+   "at": "2026-12-07T13:09:05Z",
+   "value": 32611
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 56,
+   "by": "yp2025-only",
+   "at": "2026-12-07T13:39:07Z",
+   "value": 40525
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 57,
+   "by": "riudor",
+   "at": "2026-12-07T14:16:25Z",
+   "value": 32016
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 58,
+   "by": "kirilaa",
+   "at": "2026-12-07T15:04:41Z",
+   "value": 31233
+  },
+  {
+   "target": "mldsa-nttinv256-packed-evm",
+   "pr": 59,
+   "by": "acastellana",
+   "at": "2026-12-07T15:21:21Z",
+   "value": 35866
+  },
+  {
+   "target": "mldsa-nttfw256-packed-evm",
+   "pr": 60,
+   "by": "acastellana",
+   "at": "2026-12-07T15:46:10Z",
+   "value": 30932
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 63,
+   "by": "acastellana",
+   "at": "2026-12-07T15:59:53Z",
+   "value": 44079
   }
  ],
  "omitted": [

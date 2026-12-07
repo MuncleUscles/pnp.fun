@@ -6,7 +6,8 @@ import {blueprintFigure, blueprintKey} from './blueprint-figure.mjs';
 const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const count = n => Number(n).toLocaleString('en-US');
 const repository = track => 'https://github.com/MuncleUscles/' + track;
-const states = {proved:'Proved', refuted:'Refuted', open:'Open'};
+const states = {proved:'Proved', refuted:'Refuted', open:'Open', retired:'Retired'};
+const isSettled = goal => goal.state === 'proved' || goal.state === 'refuted';
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 // Finds the credited ledger record for a track's pull request, if the caller has it loaded.
@@ -29,7 +30,7 @@ function evidence(track, pr, lookup, base) {
 }
 
 export function goalTally(goals) {
-  const tally = {proved:0, refuted:0, open:0};
+  const tally = {proved:0, refuted:0, open:0, retired:0};
   for (const goal of goals) tally[goal.state]++;
   return {...tally, settled: tally.proved + tally.refuted, total: goals.length};
 }
@@ -57,7 +58,7 @@ function settledRow(track, goal, lookup, base, attrs) {
 // other list, from openBoardMarkup.
 export function goalBoardMarkup(data, {lookup, base = '', attrs} = {}) {
   const rows = (Array.isArray(data?.tracks) ? data.tracks : []).flatMap(track =>
-    track.goals.filter(goal => goal.state !== 'open').map(goal => settledRow(track, goal, lookup, base, attrs)));
+    track.goals.filter(isSettled).map(goal => settledRow(track, goal, lookup, base, attrs)));
   if (!rows.length) return '';
   const as = new Date(data.transcribed + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
   return `<div class="goal-board"><ol class="problem-list settled-list">${rows.join('')}</ol>
@@ -68,7 +69,7 @@ export function goalBoardMarkup(data, {lookup, base = '', attrs} = {}) {
 // was shown; the sentences themselves are in goalBoardMarkup, on the research page.
 const tick = goal => `<svg class="wall-tick${goal.state === 'refuted' ? ' refuted' : ''}" viewBox="0 0 12 12"><title>${escape((goal.state === 'refuted' ? 'Refuted: ' : '') + goal.plain)}</title><path d="M2.2 6.6 4.9 9.3 9.8 3"/></svg>`;
 export function solvedWallMarkup(data, {base = ''} = {}) {
-  const rows = (Array.isArray(data?.tracks) ? data.tracks : []).map(track => ({track, settled: track.goals.filter(goal => goal.state !== 'open')}))
+  const rows = (Array.isArray(data?.tracks) ? data.tracks : []).map(track => ({track, settled: track.goals.filter(isSettled)}))
     .filter(row => row.settled.length);
   if (!rows.length) return '';
   return `<ul class="solved-wall">${rows.map(({track, settled}) =>
@@ -96,7 +97,7 @@ export function openProblems(bounties) {
     number: challenge.number,
     title: challenge.title,
     tracks: (challenge.repositories ?? []).map(name => String(name).split('/').pop()),
-    problems: (challenge.subPools ?? []).filter(pool => typeof pool?.id === 'string' && typeof pool?.title === 'string'),
+    problems: (challenge.subPools ?? []).filter(pool => typeof pool?.id === 'string' && typeof pool?.title === 'string' && pool.status !== 'closed'),
   })).filter(challenge => challenge.problems.length);
 }
 

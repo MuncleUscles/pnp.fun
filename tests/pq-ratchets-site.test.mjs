@@ -14,14 +14,22 @@ import {agentTracks, initiativeAgentPrompt, pendingAgentTracks, ratchetWorkflow}
 import {openProblems} from '../public/open/research-figures.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
-const epoch1 = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];
+const epoch1Retired = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm'];
+const epoch1 = [...epoch1Retired, 'keccak24', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];
 const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];
 // Epoch 2 staged-proof target, enrolled on the live ledger under policy 9095f65e….
 const staged = ['keccak-f1600-24r-evm'];
-const ids = [...epoch1, ...epoch2, ...staged];
+const epoch3 = [
+  'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm',
+  'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
+  'leanpcs-gf128-mulfield-coset8-evm',
+];
+const retiredRatchets = new Set([...epoch1Retired, ...epoch2]);
+const ids = [...epoch1, ...epoch2, ...staged, ...epoch3];
 const live = tracks.find(t => t.id === 'pq-ratchets');
-const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0xc388De0D5e7129c866588762C42B0C698Ec3ed42';
-const POLICY = '9095f65ec00530c6d08c2f22b9685f9884abf278b786f5b80be8f823080fe4e2', EPOCH2_POLICY = 'd9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335', WAVE41_POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
+const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53';
+const INTAKE = deployments['pq-ratchets'].intake, POLICY = deployments['pq-ratchets'].policy;
+const KECCAK_STAGED_POLICY = '9095f65ec00530c6d08c2f22b9685f9884abf278b786f5b80be8f823080fe4e2', EPOCH2_POLICY = 'd9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335', WAVE41_POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
 // The launch changelog entry is historical: it keeps the launch intake and 5-target policy.
 const LAUNCH_INTAKE = '0xA1c823F8c7746b9297a177dbE616C914bc02D721', LAUNCH_POLICY = '7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880';
 
@@ -32,20 +40,34 @@ test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize
   assert.deepEqual(live.ratchets.map(r => r.id), ids);
   for (const r of live.ratchets) assert.ok(!Object.hasOwn(r, 'hardBound') && !/[0-9a-f]{64}/.test(JSON.stringify(r)) && !r.baseline.startsWith('~'), r.id);
   assert.doesNotMatch(JSON.stringify(live), /[Ll]aunch pending|not yet deployed/);
-  assert.deepEqual(deployments['pq-ratchets'], {ledger: LEDGER, intake: INTAKE, policy: POLICY, priorPolicyHashes: [LAUNCH_POLICY, WAVE41_POLICY, EPOCH2_POLICY], origin: 'https://pnp.fun'});
+  assert.equal(deployments['pq-ratchets'].ledger, LEDGER);
+  assert.equal(deployments['pq-ratchets'].origin, 'https://pnp.fun');
+  for (const p of [LAUNCH_POLICY, WAVE41_POLICY, EPOCH2_POLICY, KECCAK_STAGED_POLICY]) assert.ok(deployments['pq-ratchets'].priorPolicyHashes.includes(p), p);
   const listed = goals.tracks.find(t => t.id === 'pq-ratchets');
   assert.equal(Object.hasOwn(listed, 'status'), false);
   assert.deepEqual(listed.goals.map(g => g.id), ids);
-  assert.ok(listed.goals.every(g => (g.id === 'keccak24' ? g.state === 'refuted' && g.pr === 8 : g.state === 'open' && !Object.hasOwn(g, 'pr')) && !/Launch pending/.test(g.plain)));
+  assert.ok(listed.goals.every(g => (
+    g.id === 'keccak24' ? g.state === 'refuted' && g.pr === 8
+      : retiredRatchets.has(g.id) ? g.state === 'retired' && !Object.hasOwn(g, 'pr')
+      : g.state === 'open' && !Object.hasOwn(g, 'pr')
+  ) && !/Launch pending/.test(g.plain)));
   assert.equal(listed.openDirections, listed.goals.filter(g => g.state === 'open').length);
   assert.match(listed.goals.find(g => g.id === 'keccak24').plain, /proved tight.*PR #8/);
-  // Epoch 2: upstream-pinned, require_source; Epoch 1 entries keep their numbers and say so.
+  // Epoch 2 exp/packed-verifier: upstream-pinned, require_source, marked retired/closed; Epoch 3: active-main, SPDX MIT + maxCodesize.
   for (const id of epoch2) {
     const r = live.ratchets.find(x => x.id === id);
-    assert.equal(r.epoch, 2); assert.equal(r.requireSource, true);
+    assert.equal(r.epoch, 2); assert.equal(r.requireSource, true); assert.equal(r.status, 'closed');
     assert.deepEqual(Object.keys(r.upstream), ['repository', 'commit', 'path', 'function', 'license']);
     assert.equal(r.upstream.repository, 'ZKNoxHQ/ETHDILITHIUM'); assert.match(r.upstream.commit, /^f85ca80c[0-9a-f]{32}$/);
-    assert.match(listed.goals.find(g => g.id === id).plain, /^Epoch 2 \(upstream-pinned/);
+    assert.match(listed.goals.find(g => g.id === id).plain, /^Retired .*Epoch 2 \(upstream-pinned/);
+  }
+  for (const id of epoch3) {
+    const r = live.ratchets.find(x => x.id === id), b = bounties.ratchets.targets.find(x => x.id === id), g = listed.goals.find(x => x.id === id);
+    assert.equal(r.epoch, 3); assert.equal(r.requireSource, true); assert.equal(r.upstream.enforceSpdx, true);
+    assert.ok(Number.isSafeInteger(r.maxCodesize) && r.maxCodesize <= 24576);
+    assert.equal(Object.hasOwn(r, 'status'), false); assert.equal(Object.hasOwn(b, 'status'), false);
+    assert.equal(g.state, 'open');
+    assert.match(g.plain, /^Epoch 3 \(active-main/);
   }
   for (const id of staged) {
     const r = live.ratchets.find(x => x.id === id), b = bounties.ratchets.targets.find(x => x.id === id), g = listed.goals.find(x => x.id === id);
@@ -58,7 +80,7 @@ test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize
     assert.match(g.plain, /^Epoch 2 \(upstream-pinned.*live on the ledger/);
     for (const text of [JSON.stringify(r), JSON.stringify(b), g.plain]) assert.doesNotMatch(text, /enrollment pending|enrollment is pending/i);
   }
-  assert.match(bounties.ratchets.note, /keccak-f1600-24r-evm.*accepts rungs now/);
+  assert.match(bounties.ratchets.note, /accept rungs now.*keccak-f1600-24r-evm/);
   assert.doesNotMatch(bounties.ratchets.note, /pending/);
   for (const id of epoch1) assert.equal(live.ratchets.find(x => x.id === id).epoch, 1);
   assert.equal(live.ratchets.find(r => r.id === 'keccak24').status, 'closed');
@@ -82,15 +104,19 @@ test('pq-evm-blueprints lists the post-BN254 single-withdrawal privacy pool as a
   assert.ok(openProblems(bounties).some(c => c.tracks.includes('pq-evm-blueprints') && c.problems.some(p => p.id === pool.id)));
 });
 
-test('post-quantum-signatures lists the hardware-wallet signing envelope as an open, unfunded goal', () => {
+test('post-quantum-signatures retires the study-model hardware-wallet envelope and tracks enroll pinned 0-self-def goals', () => {
   const sigs = goals.tracks.find(t => t.id === 'post-quantum-signatures');
   const goal = sigs.goals.find(g => g.id === 'GoalW4_HardwareWalletEnvelope');
-  assert.ok(goal && goal.state === 'open' && !Object.hasOwn(goal, 'pr'));
-  for (const text of ['50,000', '500,000', 'ERC-4337', 'SLH-DSA-128s', 'FALCON-512', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm']) assert.ok(goal.plain.includes(text), text);
+  assert.ok(goal && goal.state === 'retired' && !Object.hasOwn(goal, 'pr'));
   const pool = bounties.challenges.flatMap(c => c.subPools).find(p => p.goalId === goal.id);
-  assert.ok(pool && pool.maxSigningHashes === 50000 && pool.maxErc4337VerificationGas === 500000);
-  assert.equal(Object.hasOwn(pool, 'allocationUsd'), false, 'no dollar amount is attached');
-  assert.ok(openProblems(bounties).some(c => c.tracks.includes('post-quantum-signatures') && c.problems.some(p => p.id === pool.id)));
+  assert.ok(pool && pool.status === 'closed');
+  assert.ok(!openProblems(bounties).some(c => c.problems.some(p => p.id === pool.id)));
+  const bp = goals.tracks.find(t => t.id === 'pq-evm-blueprints');
+  for (const id of ['EthLib5627_HonestBlockVotesPq', 'EthLib5627_XmssDutyAcrossForks', 'EthLib3738_QuorumBeforePq', 'EthLib3738_PlausibleLivenessBeforePq', 'EthLib2060_QuorumDriftWithinPq'])
+    assert.equal(bp.goals.find(g => g.id === id)?.state, 'open', id);
+  const kp = goals.tracks.find(t => t.id === 'keccak-proving');
+  for (const id of ['GoalRmfe64_Upper114', 'GoalRmfe64_Lower105', 'GoalOts_LowerGenerality1_91', 'GoalOts_UpperCompressions_84', 'GoalOts_UpperRiscv_686', 'GoalOts_UpperRiscvHint_500'])
+    assert.equal(kp.goals.find(g => g.id === id)?.state, 'open', id);
 });
 
 test('the live track joins every ledger read, route, filter and agent assignment', () => {
