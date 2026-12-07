@@ -1,8 +1,8 @@
 import {contributionPage, publishedArchive, withContributionHistory} from './contribution-pages.mjs';
 import {displayProfile,readProfileLabels,validProfileLabel} from './profile-labels.mjs';
-import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation} from './track-views.mjs';
+import {detailPath,parseDetailPath,graphFromRows,trackStandings,trackParticipation,trackFeedStatus} from './track-views.mjs';
 import deployments from './wallet-tracks.json' with {type:'json'};
-import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,combineTrackFeeds,submissionsPath,submissionsScope,initiativeScope,submissionTracks,trackNames,otherTrackContracts} from './problem-directory.mjs';
+import {getProblemTrack,showProblemTrack,activityLabel,readTrackFeed,readTrackPage,extendTrackFeed,combineTrackFeeds,submissionsPath,submissionsScope,initiativeScope,submissionTracks,trackNames,otherTrackContracts} from './problem-directory.mjs';
 import {agentTracks,agentPrompt,platformGuide} from './agent-guide.mjs';
 import {setAgentAppLinks} from './agent-apps.mjs';
 import {initWalletSubmission} from './wallet-submission.mjs';
@@ -79,8 +79,10 @@ function renderIdentities(){renderVisibleTrackRanks();renderFeed();renderLeaderb
 let data,read,accountRead,currentView=null,accountView=null,federationView=null,nextEnd=0,busy=false,accountBusy=false,federationBusy=false,records=[],impacts=[],model=null;
 let trackReads;
 const activity = new Map();
-let contributionArchive = null, returnToFeed = null;
+let contributionArchive = null, archiveSettled = false, returnToFeed = null;
 const attempted = new Map();
+// Tracks whose feed was read from the ledger in this visit; the rest still show the published copy.
+const liveFeeds = new Set();
 const secondaryAttribution=new Map(), refreshingAttribution=new Set();
 for(const picker of document.querySelectorAll('[data-track-options]')){
  if(picker.id==='filter-track'||picker.id==='ranking-track')picker.add(new Option('Ethereum post-quantum initiative',initiativeScope));
@@ -103,7 +105,10 @@ function season1TrackSummary(track, rawValue = activity.get(track)) {
  const tailCrossedSeason0 = rawValue.rows.some(row => isSeason0Calibration(track, row.submittedAt));
  const season1Complete = noGap || tailCrossedSeason0;
  const archiveLoaded = Boolean(contributionArchive?.tracks?.[track]);
- if (!season1Complete && !archiveLoaded && track === 'post-quantum-signatures') return undefined;
+ // Before the archive arrives this track's totals would still count its Season 0 records. Its
+ // newest rows are Season 1 either way: they show at once, and totals and standings follow.
+ if (!season1Complete && !archiveLoaded && track === 'post-quantum-signatures')
+  return {...rawValue, rows: season1Rows, season0Rows, season0Count: '0', season1Complete: false, totalsPending: true};
  const unloadedSeason0 = tailCrossedSeason0 && BigInt(rawValue.count) > BigInt(allRows.length)
   ? BigInt(rawValue.count) - BigInt(allRows.length)
   : 0n;
@@ -193,14 +198,16 @@ function renderActivity(id, unavailable = false) {
  const raw = activity.get(id);
  const value = raw ? season1TrackSummary(id, raw) : undefined;
  const s0Count = BigInt(value?.season0Count ?? 0);
- const label = value
+ const label = value && !value.totalsPending
   ? activityLabel(value)
-  : data?.preview ? 'Local preview' : unavailable ? 'Activity unavailable' : 'Reading ledger…';
+  : data?.preview ? 'Local preview' : unavailable || (value && archiveSettled) ? 'Activity unavailable' : 'Reading ledger…';
  const nodes = [...document.querySelectorAll('[data-activity]')].filter(node => node.dataset.activity === id);
  if (location.hash === '#/problems/' + id && Object.hasOwn(trackNames,id)) {
   renderTrackProgress(id,value);
   if (value) {
-   const date = el('time','Ledger checked ' + new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
+   const attempt = attempted.get(id);
+   const date = el('time',trackFeedStatus(new Date(value.checkedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}),
+    {live:liveFeeds.has(id), pending:attempt?.pending, failed:attempt?.failed}));
    date.dateTime=value.checkedAt;
    $('track-status').replaceChildren(date);
    // The one place a track page mentions its pre-launch records: last, in small print.
@@ -209,7 +216,7 @@ function renderActivity(id, unavailable = false) {
  }
  for (const node of nodes) {
   node.textContent = label;
-  if (value) {
+  if (value && !value.totalsPending) {
    const time = el('time', 'As of ' + new Date(value.checkedAt).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'}));
    time.dateTime = value.checkedAt;
    node.append(time);
@@ -237,7 +244,7 @@ function renderTrackProgress(track, value) {
  const slot = $(track === 'p-vs-np' ? 'pnp-board-slot' : 'track-board-slot');
  if (slot !== $('track-board').parentElement) slot.append($('track-board'));
  $('recent-all').href=submissionsPath(track);
- const totals=$('track-totals'), metrics=trackParticipation(value);
+ const totals=$('track-totals'), metrics=value?.totalsPending ? [] : trackParticipation(value);
  const totalsParent = track === 'p-vs-np' ? $('track-board') : $('track-hero');
  if (totals.parentElement !== totalsParent) {
   if (track === 'p-vs-np') totalsParent.prepend(totals);
@@ -279,14 +286,19 @@ function renderTrackProgress(track, value) {
  if (!rows.length && value?.count === '0') recent.append(el('li','Be the first to submit a result for this track.','empty'));
 }
 function loadActivity(id, force = false) {
- const previous = attempted.get(id);
- renderActivity(id, previous?.failed);
- const lastRead = Math.max(previous?.at ?? 0, Date.parse(activity.get(id)?.checkedAt) || 0);
- if (!trackReads || data?.preview || previous?.pending || (!force && Date.now() - lastRead < 300000)) return;
+ const previous = attempted.get(id), held = activity.get(id);
+ const lastRead = Math.max(previous?.at ?? 0, Date.parse(held?.checkedAt) || 0);
+ if (!trackReads || data?.preview || previous?.pending || (!force && Date.now() - lastRead < 300000)) {
+  renderActivity(id, previous?.failed);
+  return;
+ }
  const attempt = {at: Date.now(), pending: true, failed: false};
  attempted.set(id, attempt);
- return readTrackFeed(id, trackReads[id])
-  .then(value => activity.set(id, value))
+ renderActivity(id);
+ // The page already shown is offered back: a newest page with nothing new or open costs its list
+ // alone, and the rows a new page no longer covers stay, so the feed still meets the archive.
+ return readTrackFeed(id, trackReads[id], {unchangedPage: held?.rows})
+  .then(value => { activity.set(id, extendTrackFeed(activity.get(id), value)); liveFeeds.add(id); })
   .catch(() => { attempt.failed = true; })
   .finally(() => { attempt.pending = false; renderActivity(id, attempt.failed); updateTrackViews(); });
 }
@@ -869,7 +881,8 @@ async function refreshFederation(){
 }
 async function refreshTrackAttribution(track, savedOnly=false){
  const problem=data?.trackProblems?.[track];
- if(!problem||refreshingAttribution.has(track))return;
+ // A track that publishes no attribution snapshot (a ResearchV6 ledger) has none to fetch or capture.
+ if(!problem||problem.federation!==true||refreshingAttribution.has(track))return;
  refreshingAttribution.add(track);
  try{
   const prior=secondaryAttribution.get(track);
@@ -1014,10 +1027,11 @@ try{
  if(data.githubAccounts){validateGitHubAccountsDeployment(data.githubAccounts,data);$('accounts-contract').href=`https://studio.genlayer.com/contracts?import-contract=${data.githubAccounts.contract}`;$('accounts-contract').hidden=false;}
  ({read,accountRead,trackReads}=createDashboardReaders({client:createClient({chain:studionet}),contract:d.contract,accountsContract:data.githubAccounts?.contract,trackContracts:otherTrackContracts}));
  if (!data.preview) {
-  void publishedArchive(siteFile('./contribution-archive.json')).then(archive => {
-   contributionArchive = archive;
-   renderFeed();
-   if(location.hash.startsWith('#/contributions/')) showDetailPath(location.hash.slice(1));
+  void publishedArchive(siteFile('./contribution-archive.json'), 30000).then(archive => {
+   contributionArchive = archive; archiveSettled = true;
+   // A track page drawn before the archive arrived is waiting on it for its totals and standings.
+   for (const id of Object.keys(otherTrackContracts)) renderActivity(id, attempted.get(id)?.failed);
+   updateTrackViews();
   });
   followInitiativeActivity(trackReads);
  }

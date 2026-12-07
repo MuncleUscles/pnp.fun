@@ -86,7 +86,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   for (const id of Object.keys(otherTrackContracts)) {
    const {descriptor, deployment, policy, policyHash} = loadOpenProblem(path.join(trackConfigs,id));
    if (descriptor.id!==id || descriptor.repository!=='MuncleUscles/'+id || deployment.contract!==deployments[id].ledger || policyHash!==deployments[id].policy) throw Error('Unrecognized track configuration for '+id);
-   trackProblems[id]={descriptor,deployment,policy,policyHash,federation:true};
+   trackProblems[id]={descriptor,deployment,policy,policyHash,federation:publishesAttribution(deployment)};
   }
  }
  const githubAccounts=fs.existsSync(path.join(p.root,'.open-math/github-accounts.json'))
@@ -181,13 +181,18 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   // Each bounded attribution capture gets its own interval on the shared RPC queue.
   for(const [id,problem] of Object.entries(trackProblems)){
     const file=path.join(destination,'tracks',id,'federation.json');
-    fs.mkdirSync(path.dirname(file),{recursive:true});
     fs.rmSync(file,{force:true});
+    if(!problem.federation)continue;
+    fs.mkdirSync(path.dirname(file),{recursive:true});
     try {
      const captured=await collectFederationSnapshot({problem,read:trackReads[id]});
      includeAccounts(captured.accounts.rows);
      fs.writeFileSync(file,JSON.stringify(captured)+'\n');
-    } catch(error) {console.warn('Could not publish current attribution for',id,error.message);}
+    } catch(error) {
+     const kept=await lastPublishedAttribution(id,problem);
+     console.warn(kept?'Kept the last published attribution for':'Could not publish current attribution for',id,error.message);
+     if(kept){includeAccounts(kept.snapshot.accounts.rows);fs.writeFileSync(file,kept.text);}
+    }
   }
  }
  for (const feed of Object.values(initiativeFeeds ?? trackActivity)) for (const row of feed.rows) profileIds.add(row.githubAuthorId);
@@ -342,6 +347,22 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});
  assertNoStudioKey(destination);
  return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',data:reuse?'last-deploy':snapshot?'ledger-read':'none',admission:'open',contract:p.deployment.contract,presentation};
+}
+
+// A ResearchV6 ledger keeps compact record headers, without the claim and provenance an attribution
+// snapshot is validated on, so a capture of one is always refused. Its track publishes none, and
+// the site does not ask for one.
+export const publishesAttribution=deployment=>deployment.protocolVersion!==6;
+
+// A busy ledger can change between the opening and closing reads of a capture, which is then
+// refused. The copy the site last published stays up, under its own date, until a capture succeeds.
+export async function lastPublishedAttribution(id,problem,{request=fetch,validate=validateFederationSnapshot}={}){
+ try{
+  const response=await request('https://pnp.fun/tracks/'+id+'/federation.json',{signal:AbortSignal.timeout(8000)});
+  if(!response.ok)return null;
+  const text=await response.text();
+  return {text,snapshot:validate(JSON.parse(text),problem)};
+ }catch{return null;}
 }
 
 // The newest page of a track, as the site last published it, for a ledger that is still the same.

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {buildOpenSite,parseOpenSiteArgs,publishedFeedRows} from '../scripts/build-open-site.mjs';
+import {buildOpenSite,parseOpenSiteArgs,publishedFeedRows,publishesAttribution,lastPublishedAttribution} from '../scripts/build-open-site.mjs';
 import {PublishedDataUnavailable} from '../scripts/published-data.mjs';
 import {otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {initiativeIds} from '../public/open/initiative-activity.mjs';
@@ -235,4 +235,25 @@ test('saved feed rows are offered only for the ledger they were read from',()=>{
  assert.deepEqual(publishedFeedRows({trackActivity:{[id]:{ledger:deployments['p-vs-np'].ledger,rows}}},id),[]);
  assert.deepEqual(publishedFeedRows(null,id),[]);
  assert.deepEqual(publishedFeedRows({trackActivity:{}},id),[]);
+});
+
+test('a ResearchV6 track publishes no attribution snapshot; the others do',()=>{
+ assert.equal(publishesAttribution({protocolVersion:6}),false);
+ assert.equal(publishesAttribution({protocolVersion:5}),true);
+ assert.equal(publishesAttribution({}),true);
+});
+
+test('a refused attribution capture keeps the last published copy, byte for byte, only while it still validates',async()=>{
+ const problem={federation:true},text='{"accounts":{"rows":[{"github_author_id":"7"}]}}\n',asked=[];
+ const page=(body,ok=true)=>async(url,options)=>{asked.push([url,options.signal instanceof AbortSignal]);return {ok,text:async()=>body};};
+ const validate=(snapshot,against)=>{assert.equal(against,problem);return snapshot;};
+ const kept=await lastPublishedAttribution('keccak-proving',problem,{request:page(text),validate});
+ assert.equal(kept.text,text);assert.deepEqual(kept.snapshot.accounts.rows,[{github_author_id:'7'}]);
+ assert.deepEqual(asked,[['https://pnp.fun/tracks/keccak-proving/federation.json',true]]);
+ assert.equal(await lastPublishedAttribution('keccak-proving',problem,{request:page(text,false),validate}),null);
+ assert.equal(await lastPublishedAttribution('keccak-proving',problem,{request:page('not json'),validate}),null);
+ assert.equal(await lastPublishedAttribution('keccak-proving',problem,{request:page(text),validate:()=>{throw Error('deployment or source pin mismatch');}}),null);
+ assert.equal(await lastPublishedAttribution('keccak-proving',problem,{request:async()=>{throw Error('offline');},validate}),null);
+ // The real validator is the default: a body that is not a snapshot of this track is not kept.
+ assert.equal(await lastPublishedAttribution('keccak-proving',problem,{request:page(text)}),null);
 });

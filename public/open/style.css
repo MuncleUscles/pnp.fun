@@ -193,6 +193,8 @@
 #track-hero { row-gap: 0; }
 
 #track-hero .track-totals { grid-column: 1 / -1; }
+/* The totals row is what separates the hero from the board. While it is hidden the board keeps its distance. */
+#track-hero:has(> .track-totals[hidden]) { margin-bottom: clamp(1.5rem,4vw,3rem); }
 @media(max-width:760px) {
  #track-view { padding-top: 1.7rem; }
  #track-hero { margin-top: 1.4rem; }

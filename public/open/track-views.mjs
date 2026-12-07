@@ -38,6 +38,13 @@ export function trackParticipation(summary) {
  return metrics;
 }
 
+// How old a track page's records are. `when` is the reading's time, already formatted. A copy the
+// site published is named as one, with whether the finalized ledger is still being read behind it.
+export function trackFeedStatus(when, {live = false, pending = false, failed = false} = {}) {
+ if (live) return 'Ledger checked ' + when;
+ return 'Published view as of ' + when + (pending ? ' · reading the live ledger…' : failed ? ' · live ledger unavailable' : '');
+}
+
 export function trackStandings(scopes) {
  const missing=scopes.filter(({attribution,research})=>!attribution||!federationCoverage(attribution,research).ranked);
  if(missing.length)return {missing:missing.map(({track})=>track),rows:[]};

@@ -57,6 +57,17 @@ test('the last deploy’s data is carried over byte for byte when it still descr
  assert.equal(load(site(t,without('ethereum-pq/progress.json'))).progress,undefined);
 });
 
+test('a track that publishes no attribution snapshot is carried over without one',t=>{
+ const quiet=trackIds[0],configured={...trackProblems,[quiet]:{...trackProblems[quiet],federation:false}};
+ const directory=site(t,files=>({...files,['tracks/'+quiet+'/federation.json']:undefined,
+  'problem.json':{...files['problem.json'],trackProblems:configured}}));
+ const data=load(directory,{trackProblems:configured});
+ assert.deepEqual(Object.keys(data.trackFederations).sort(),trackIds.filter(id=>id!==quiet).sort());
+ assert.ok(!Object.hasOwn(data.files,'tracks/'+quiet+'/federation.json'));
+ // A track that does publish one is still required to have it.
+ assert.throws(()=>load(site(t,without('tracks/'+trackIds[1]+'/federation.json'))),/was not published/);
+});
+
 test('data captured for another configuration, or incomplete data, is refused',t=>{
  const refused=(change,pattern,overrides)=>assert.throws(()=>load(site(t,change),overrides),error=>error instanceof PublishedDataUnavailable&&pattern.test(error.message));
  assert.throws(()=>load(path.join(os.tmpdir(),'no-such-last-deploy')),PublishedDataUnavailable);
