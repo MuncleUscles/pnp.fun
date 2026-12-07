@@ -105,6 +105,13 @@ ${ratchetBuild}      - name: Verify and implement GenLayer's final decision
           GITHUB_TOKEN: \${{ github.token }}
           VERIFIER_SIGNING_KEY: \${{ secrets.VERIFIER_SIGNING_KEY }}
           EXECUTOR_SIGNING_KEY: \${{ secrets.EXECUTOR_SIGNING_KEY }}${studioKey}
+      - name: Batch-drain pre-verified claims
+        run: node github/open-batch-drain.mjs
+        env:
+          PRIMARY_COMMENT_ID: \${{ steps.claim.outputs.comment_id }}
+          GITHUB_TOKEN: \${{ github.token }}
+          VERIFIER_SIGNING_KEY: \${{ secrets.VERIFIER_SIGNING_KEY }}
+          EXECUTOR_SIGNING_KEY: \${{ secrets.EXECUTOR_SIGNING_KEY }}${studioKey}
   accounts:
     needs: process
     if: >-
