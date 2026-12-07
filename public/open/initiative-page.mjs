@@ -175,7 +175,8 @@ if (mapFigure) {
     const [title, track, target, form, pr, by, used] = result;
     tip.firstChild.textContent = title;
     tip.lastChild.textContent = [forms[form] ?? form, target < 0 ? 'no named target' : 'targets ' + results.targets[target],
-      (results.tracks[track] ?? track) + ', PR ' + pr, '@' + by, builds[index]?.length ? 'builds on ' + builds[index].length : '', used ? 'built on by ' + used : ''].filter(Boolean).join(' · ');
+      (results.tracks[track] ?? track) + ', PR ' + pr, '@' + by, builds[index]?.length ? 'builds on ' + builds[index].length : '', used ? 'built on by ' + used : '',
+      results.changed?.includes(index) ? 'changed upstream' : ''].filter(Boolean).join(' · ');
     tip.hidden = false;
     const width = tip.offsetWidth, height = tip.offsetHeight;
     tip.style.left = Math.max(8, Math.min(x + 14, window.innerWidth - width - 8)) + 'px';

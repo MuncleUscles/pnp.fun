@@ -203,7 +203,9 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const proofFor = (example, charts = '') => `<section id="record" class="initiative-proof"><h2>Proved so far</h2>${cuts ? `<div class="proof-cuts"><h3>Gas records</h3><p class="fine">${charts ? 'Each step is a record, proved equal to its reference on every input.' : 'Each record is proved equal to its reference on every input.'}</p>${charts || cuts}<a class="text-link" href="/#/problems/pq-ratchets">Live records</a></div>` : ''}<div class="proof-solved"><h3>${solvedMark}Solved: ${plural(settledGoals, 'problem')}</h3>${solvedWallMarkup(goals, figures)}<a class="text-link" href="/ethereum-pq/research/#solved">Read what each one shows</a></div>${example}</section>`;
  const proof = proofFor(exampleResultMarkup(selectedResults, resultsMap), cutCharts);
  // Every merged result at once: where the work is aimed, and what builds on what.
- const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap)}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
+ // Solved goals whose target the maintainers upstream have since changed: the result, and the commit that did it.
+ const changedUpstreamResults = goals.tracks.flatMap(track => track.goals.filter(goal => goal.state !== 'open' && goal.changed).map(goal => ({track: track.id, pr: goal.pr, href: goal.changed})));
+ const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap, {changed: changedUpstreamResults})}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
  // One problem, in plain words, then the way to the rest. The words come from bounties.json; a
  // top problem without them leaves the count and the links.
  const wanted = openList.find(({problem}) => problem.priorityRank === 1 && typeof problem.plainTitle === 'string' && typeof problem.plainLine === 'string');
@@ -229,7 +231,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const solvedCounts = goals.tracks.map(track => [plainTracks.find(t => t.id === track.id)?.short ?? track.id, track.goals.filter(goal => goal.state !== 'open').length]).filter(([, n]) => n);
  // Solved goals whose target the maintainers upstream have since changed, each by the commit that did it.
  const changedUpstream = settled.map(([, goal]) => goal.changed).filter(link => typeof link === 'string' && /^https:\/\/[^\s"<>]+$/.test(link));
- const changedCount = changedUpstream.length ? `<li class="solved-changed">${changedUpstream.length === 1 ? `<a href="${escape(changedUpstream[0])}">Changed upstream</a>` : 'Changed upstream'}<b>${changedUpstream.length}</b></li>` : '';
+ const changedCount = changedUpstream.length ? `<li class="solved-changed"><i class="key-changed"></i>${changedUpstream.length === 1 ? `<a href="${escape(changedUpstream[0])}">Changed upstream</a>` : 'Changed upstream'}<b>${changedUpstream.length}</b></li>` : '';
  const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}${changedCount}</ul><details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
  const countWord = n => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][n] ?? String(n);
  const repo = id => 'https://github.com/MuncleUscles/' + id;
@@ -281,6 +283,6 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  else fs.rmSync(activityFile,{force:true});
  // The map's tooltips read this on the first hover: every result's title, form, target and pull request.
  fs.mkdirSync(path.join(destination,'ethereum-pq'),{recursive:true});
- fs.writeFileSync(path.join(destination,'ethereum-pq/results-map.json'),JSON.stringify(resultsMapTips(resultsMap,Object.fromEntries(plainTracks.map(t => [t.id,t.short]))))+'\n');
+ fs.writeFileSync(path.join(destination,'ethereum-pq/results-map.json'),JSON.stringify(resultsMapTips(resultsMap,Object.fromEntries(plainTracks.map(t => [t.id,t.short])),changedUpstreamResults))+'\n');
  for (const file of ['changelog.json','ethpq/changelog.json']) fs.writeFileSync(path.join(destination,file),JSON.stringify(updates,null,2)+'\n');
 }

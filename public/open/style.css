@@ -1270,9 +1270,15 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .solved-counts { margin: 0 0 14px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 26px; font: .94rem/1.5 var(--sans); color: var(--cream); }
 .solved-counts b { margin-left: 7px; font-weight: 600; }
 /* Not a track: how many solved goals the maintainers upstream have changed their code for. */
-.solved-counts .solved-changed { color: var(--muted); }
-.solved-counts .solved-changed a { color: inherit; text-decoration-color: var(--rule); }
+.solved-counts .solved-changed { display: inline-flex; align-items: center; }
+.solved-counts .solved-changed a { color: inherit; text-decoration-color: var(--muted); }
 .solved-counts .solved-changed a:hover { text-decoration-color: currentColor; }
+/* The same lit dot marks such a result on the map, in the map's key and beside the count. */
+.key-changed { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--cream); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cream) 28%, transparent), 0 0 10px 2px color-mix(in srgb, var(--cream) 55%, transparent); }
+.map-legend .key-changed { margin-right: 3px; }
+.map-legend b a { color: inherit; text-decoration-color: var(--muted); }
+.map-legend b a:hover { text-decoration-color: currentColor; }
+.map-dots circle.changed { fill: var(--cream); stroke: var(--cream); filter: drop-shadow(0 0 2.5px var(--cream)) drop-shadow(0 0 7px var(--cream)); }
 .theme-ethpq .research-table { min-width: 34rem; }
 .theme-ethpq .research-tiers .fold { margin: 6px 0 8px; }
 .theme-ethpq .research-tiers .fold p { margin: 0; }

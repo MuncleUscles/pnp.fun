@@ -158,7 +158,14 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
   assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('goal-board'));
   // Beside the per-track counts: how many solved goals the maintainers upstream changed their code for, linked to the commit.
-  assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('<li class="solved-changed"><a href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed upstream</a><b>1</b></li></ul>'));
+  assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('<li class="solved-changed"><i class="key-changed"></i><a href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed upstream</a><b>1</b></li></ul>'));
+  // The same result is lit on the home page's map, once in each layout, and named in the map's key and its hover data.
+  const lit = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
+  assert.equal(lit.match(/<circle class="lean changed"/g)?.length, 2);
+  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed upstream</a></b> 1</span>'));
+  const tips = JSON.parse(fs.readFileSync(path.join(out, 'ethereum-pq/results-map.json'), 'utf8'));
+  assert.equal(tips.changed.length, 1);
+  assert.match(tips.nodes[tips.changed[0]][0], /GoalS1/);
   fs.rmSync(out, {recursive:true, force:true});
 });
 
