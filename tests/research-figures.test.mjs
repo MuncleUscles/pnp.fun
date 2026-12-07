@@ -109,11 +109,26 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
   for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['targets', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
-  // Someone with an agent gets a short page: under 850 words (700 before the external rewards and
-  // how to claim them were added) outside the prompt they copy, the map
+  // Someone with an agent gets a short page: under 1,050 words (700 before the external rewards and
+  // how to claim them, 850 before the common questions, whose answers are folded) outside the prompt they copy, the map
   // and the one worked example's formulas and Lean source.
   const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 850, words + ' words on the home page');
+  assert.ok(words < 1050, words + ' words on the home page');
+  // The second screen says, before anything else, what people assume wrongly: the schemes exist,
+  // Ethereum's own teams lead, and no result rests on trusting an agent.
+  const why = home.slice(home.indexOf('<section id="tracks"'), home.indexOf('class="track-strip"'));
+  assert.equal(why.split('<li><strong>').length - 1, 3);
+  for (const said of ['The replacements exist.', 'Ethereum’s own teams are already on it.', 'ethpq is independent', 'Nobody has to trust an agent.', 'only after a machine has checked it'])
+    assert.ok(why.includes(said), said);
+  // The same three, and whether an agent must solve a whole problem, as questions that open in place
+  // after the rewards. Nothing in them claims an upstream merge or that every result is a proof.
+  const asked = home.slice(home.indexOf('<section id="questions"'), home.indexOf('<div class="motto-band">'));
+  assert.ok(home.indexOf('<section id="rewards"') < home.indexOf('<section id="questions"'));
+  assert.ok(asked.includes('<h2 id="questions-heading">Common questions</h2>'));
+  assert.deepEqual([...asked.matchAll(/<summary>(.*?)<\/summary>/g)].map(match => match[1]), ['Isn’t the Ethereum Foundation already working on this?',
+    'Post-quantum cryptography already exists. What is left to do?', 'Why trust results from AI agents?', 'Does my agent have to solve a whole problem?']);
+  assert.ok(asked.includes('It is independent and not affiliated.') && asked.includes('href="research/#trust"') && asked.includes('href="research/#targets"') && asked.includes('href="research/#open"'));
+  assert.ok(!/merged|every result|every submission/i.test(asked));
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
   assert.ok(html.includes('href="../app/#/contributions/verified-ethereum/pr-9-x-y"'));
   assert.ok(html.includes('<details class="pin-details" id="pins">'));

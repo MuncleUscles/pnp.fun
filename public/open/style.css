@@ -1433,3 +1433,22 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .reward-steps li::marker { color: var(--muted); font-variant-numeric: lining-nums; }
 .reward-steps a, .agent-needs a { color: inherit; text-underline-offset: 3px; }
 @media (max-width: 760px) { .reward { grid-template-columns: minmax(0,1fr); } }
+
+/* The second screen answers, in three lines, what people assume before they read on. */
+.why-points { margin: 0; padding: 0; list-style: none; max-width: 44rem; display: grid; gap: .85rem; color: var(--cream); font-size: clamp(1rem,1.35vw,1.125rem); line-height: 1.5; }
+.why-points strong { font-weight: 600; }
+@media (min-width: 900px) { .initiative-why > .why-points { padding-bottom: .35rem; } }
+
+/* Common questions: each one opens in place. */
+.initiative-questions { scroll-margin-top: 1.5rem; }
+.initiative-page .initiative-questions > h2 { margin: 0 0 1.1rem; }
+.initiative-questions details { max-width: 52rem; border-top: 1px solid var(--rule); }
+.initiative-questions details:last-of-type { border-bottom: 1px solid var(--rule); }
+.initiative-questions summary { display: flex; justify-content: space-between; align-items: baseline; gap: 1.5rem; padding: .95rem 0; cursor: pointer; list-style: none; font: 500 clamp(1.02rem,1.4vw,1.15rem)/1.35 var(--sans); color: var(--cream); }
+.initiative-questions summary::-webkit-details-marker { display: none; }
+.initiative-questions summary::after { content: '+'; flex: none; font: 400 1.3rem/1 var(--sans); color: var(--muted); }
+.initiative-questions details[open] > summary::after { content: '\2212'; }
+.initiative-questions summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.initiative-questions details > p { margin: 0 0 1.1rem; max-width: 44rem; color: var(--cream); font-size: 1rem; line-height: 1.55; }
+.initiative-questions details > p a { display: inline-block; margin-left: .15rem; color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.initiative-questions details > p a:hover { text-decoration-color: currentColor; }
