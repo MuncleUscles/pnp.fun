@@ -60,11 +60,16 @@ const executorConcurrency=`    concurrency:
       cancel-in-progress: false
       queue: max`;
 const research=`name: Open research adjudication
+run-name: \${{ inputs.recover_run && 'Automatic research recovery' || github.event.issue.title || 'Open research adjudication' }}
 on:
   issue_comment:
     types: [created]
   workflow_dispatch:
     inputs:
+      recover_run:
+        description: Failed main-branch run ID or deployment catch-up
+        required: false
+        type: string
       comment_id:
         description: Original PR-author signed comment ID to process or resume
         required: false
