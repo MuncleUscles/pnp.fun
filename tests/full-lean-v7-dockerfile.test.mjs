@@ -38,7 +38,7 @@ test('con-leche, con-ron, and leanVM Statement data are built from verified upst
   }
   assert.ok(checkers.includes('lake build con-leche'));
   assert.ok(checkers.includes('cargo build --locked --release -p con-ron --bin con-ron'));
-  assert.ok(checkers.includes('cargo build --locked --release -p guest-export'));
+  assert.ok(checkers.includes('cargo build --locked --release --manifest-path formal/lean_vm/scripts/guest-export/Cargo.toml'));
   assert.ok(checkers.includes('python3 -I formal/tools/escape-scan.py formal/Statement formal/fast_fields'));
 });
 

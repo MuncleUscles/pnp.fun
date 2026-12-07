@@ -41,8 +41,8 @@ RUN mkdir -p /src/leanvm && cd /src/leanvm && git init \
     && git checkout --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = b813e6792f81be77b6b6bef8baae539a0426fe48 \
     && test "$(cat formal/Statement/lean-toolchain)" = leanprover/lean4:v4.36.0 \
-    && cargo build --locked --release -p guest-export \
-    && ./target/release/guest-export --statement-only formal/Statement/Data \
+    && cargo build --locked --release --manifest-path formal/lean_vm/scripts/guest-export/Cargo.toml \
+    && ./formal/lean_vm/scripts/target/release/guest-export formal/lean_vm \
     && python3 -I formal/tools/escape-scan.py formal/Statement formal/fast_fields \
     && mkdir -p /out/statement-data \
     && install -m 0644 formal/Statement/Data/*.lean /out/statement-data/ \
