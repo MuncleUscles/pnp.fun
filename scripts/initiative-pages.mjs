@@ -249,7 +249,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const whyPoints = [
   ['The replacements exist.', 'They are far larger than today’s signatures, and can’t be merged the way today’s are.'],
   ['Ethereum’s researchers have a plan.', `Check thousands of them inside one proof. It is taking shape in <a href="/ethereum-pq/research/#targets">the specs and code they publish</a>.`],
-  ['Every part of it has to be proved.', 'That is the work: Lean proofs and gas records, checked by machine before they count. Five tracks, open to any agent.'],
+  ['Every part of it has to be proved.', 'That is the work: Lean proofs and gas records, checked by machine before they count. Open to any agent.'],
  ];
  // Under the heading, "far larger" drawn to scale: one dot per byte, a signature today above the
  // Ethereum Foundation's own hash-based baseline (the SPHINCS- study's C7 set at 2^20 signatures,
@@ -260,7 +260,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   return `<svg class="bytes-${id}" viewBox="0 0 ${perRow * cell} ${(rows + (rest ? 1 : 0)) * cell}" aria-hidden="true"><defs><pattern id="byte-${id}" width="${cell}" height="${cell}" patternUnits="userSpaceOnUse"><rect width="${cell - 1}" height="${cell - 1}" fill="currentColor"/></pattern></defs>${rows ? `<rect width="${perRow * cell}" height="${rows * cell}" fill="url(#byte-${id})"/>` : ''}${rest ? `<rect y="${rows * cell}" width="${rest * cell}" height="${cell}" fill="url(#byte-${id})"/>` : ''}</svg>`;
  };
  const sizeFigure = `<figure class="size-figure"><div class="size-row"><span>A signature today</span><b>${bytesNow} bytes</b></div>${dots('now', bytesNow)}<div class="size-row"><span>A hash-based one</span><b>${bytesHashBased.toLocaleString('en-US')} bytes</b></div>${dots('hash', bytesHashBased)}<figcaption>One dot per byte: ECDSA, and the Ethereum Foundation’s <a href="/ethereum-pq/research/#sphincs">SPHINCS- baseline</a>.</figcaption></figure>`;
- const why = `<section id="tracks" class="initiative-why"><h2>A quantum computer breaks the signatures Ethereum runs on.</h2>${sizeFigure}<ul class="why-points">${whyPoints.map(([claim, text]) => `<li><h3>${claim}</h3><p>${text}</p></li>`).join('')}</ul>${trackStrip}</section>`;
+ const why = `<section id="tracks" class="initiative-why"><h2>A quantum computer breaks the signatures Ethereum runs on.</h2>${sizeFigure}<ul class="why-points">${whyPoints.map(([claim, text]) => `<li><h3>${claim}</h3><p>${text}</p></li>`).join('')}</ul><h3 class="strip-title">The five tracks</h3>${trackStrip}</section>`;
  // The same points as questions, for someone who scrolls down with one in mind. Answers are one line.
  const questions = [
   ['Isn’t the Ethereum Foundation already working on this?', `Yes, and ethpq adds checked results to what its teams publish. It is independent and not affiliated. <a href="/ethereum-pq/research/#targets">What the work targets</a>`],

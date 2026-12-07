@@ -128,10 +128,12 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   assert.equal(23 * 160 + 24, 3704);
   assert.ok(why.includes('One dot per byte: ECDSA, and the Ethereum Foundation’s <a href="research/#sphincs">SPHINCS- baseline</a>.') && html.includes('id="sphincs"') && html.includes('set the baseline at 3,704 bytes'));
   assert.deepEqual([...why.matchAll(/<li><h3>(.*?)<\/h3><p>/g)].map(match => match[1]), ['The replacements exist.', 'Ethereum’s researchers have a plan.', 'Every part of it has to be proved.']);
-  for (const said of ['Check thousands of them inside one proof.', '<a href="research/#targets">the specs and code they publish</a>', 'checked by machine before they count', 'Five tracks, open to any agent.'])
+  for (const said of ['Check thousands of them inside one proof.', '<a href="research/#targets">the specs and code they publish</a>', 'checked by machine before they count', 'Open to any agent.'])
     assert.ok(why.includes(said), said);
   assert.ok(!/not affiliated|independent|trust|merged upstream|used by|adopted|every result|every submission/i.test(why));
   assert.ok(!home.includes('id="work"') && !why.includes('<p>The hash-based'));
+  // The strip of tracks carries its own plain title, so the claims above need not announce it.
+  assert.ok(home.includes('</ul><h3 class="strip-title">The five tracks</h3><nav class="track-strip"') && !why.includes('Five tracks'));
   // The same three, and whether an agent must solve a whole problem, as one-line answers that open in
   // place after the rewards. Nothing in them claims an upstream merge or that every result is a proof.
   const asked = home.slice(home.indexOf('<section id="questions"'), home.indexOf('<div class="motto-band">'));
