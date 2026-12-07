@@ -106,7 +106,7 @@
   ],
   "ratchets": {
     "status": "live",
-    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Baselines and minimum steps are the pinned checker values. The two Wave 4.1 targets (whir-johnson128-coset8-evm, shake256-keccak-perm-evm) also cap runtime bytecode at max_codesize 2,048 B and accept rungs once ResearchV6.enroll_ratchets adds them to the live ledger. Epoch 2 (upstream-pinned, require_source: true): mldsa-nttfw256-packed-evm, mldsa-nttinv256-packed-evm and mldsa-unpackz256-packed-evm pin ZKNox ETHDILITHIUM code at commit f85ca80c at full n = 256; every rung ships Solidity/Yul source that solc 0.8.37 rebuilds byte for byte, so records are upstream-ready patches. They accept rungs once ResearchV6.enroll_ratchets adds them. The seven earlier targets are Epoch 1 synthetic calibration kernels; keccak24 is closed (proved tight, PR #8).",
+    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Baselines and minimum steps are the pinned checker values. The two Wave 4.1 targets (whir-johnson128-coset8-evm, shake256-keccak-perm-evm) also cap runtime bytecode at max_codesize 2,048 B and accept rungs on the live ledger. Epoch 2 (upstream-pinned, require_source: true): mldsa-nttfw256-packed-evm, mldsa-nttinv256-packed-evm and mldsa-unpackz256-packed-evm pin ZKNox ETHDILITHIUM code at commit f85ca80c at full n = 256; every rung ships Solidity/Yul source that solc 0.8.37 rebuilds byte for byte, so records are upstream-ready patches. They are enrolled on the live ledger (policy d9da76d8…) and accept rungs now. The seven earlier targets are Epoch 1 synthetic calibration kernels; keccak24 is closed (proved tight, PR #8).",
     "track": "pq-ratchets",
     "repository": "MuncleUscles/pq-ratchets",
     "policy": "v8",
@@ -115,7 +115,7 @@
     "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
     "chainId": 61999,
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0xd86C7C05D8194fdDBa332fcC5F7890C4AE1ba2c8",
+    "intake": "0x56e080e110d4b4B2707A45aD04aaC0bCE96e4EE5",
     "targets": [
       { "id": "ethfalcon-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "365,268 gas", "minStep": "3,650 gas", "whyItMatters": "ETHFALCON is the EVM-friendly Falcon variant proposed by ZKnox for post-quantum accounts, and its NTT and norm check are most of its verification gas. Every cut here is saved on each post-quantum wallet transaction.", "beneficiaries": ["ZKnox (ETHFALCON)","Smart & hardware wallets","EIP-7702 accounts"] },
       { "id": "mldsa-ntt64-norm-evm", "checker": "evm-equivalence-v1", "metric": "exec_gas", "baseline": "231,892 gas", "minStep": "2,300 gas", "whyItMatters": "ML-DSA (FIPS 204) is NIST’s standard lattice signature and the likely choice for institutions and hardware. Its NTT and norm kernel dominates on-chain verification, so cheaper bytecode makes NIST-standard signatures practical in smart accounts.", "beneficiaries": ["NIST ML-DSA (FIPS 204)","Safe & ERC-4337 wallets","Custody & institutional signers"] },
