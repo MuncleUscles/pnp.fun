@@ -19,7 +19,7 @@ import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresU
 import {clientFor,read} from './runtime.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
-import {FULL_LEAN,fullLeanLimits,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
+import {FULL_LEAN,fullLeanLimits,isReviewedV7Libraries,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
 import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
 
 // The pinned protocol checkout (contract source, verify_open.py) may differ from
@@ -286,7 +286,7 @@ function validateFormalResult(result,{problem,claim,artifactText,submission,dire
   ensure(object(result.canonical_semantics)&&Buffer.byteLength(stableJSON(result.canonical_semantics))<=32000&&result.statement_hash===sha256(result.canonical_semantics),'Serialized statement commitment mismatch');
   const k=result.full_kernel;
   ensure(object(k)&&k.version===1&&k.lean_commit===FULL_LEAN.leanCommit&&k.mathlib_commit===FULL_LEAN.mathlibCommit&&typeof k.export_hash==='string'&&HASH.test(k.export_hash)&&typeof k.baseline_hash==='string'&&HASH.test(k.baseline_hash),'Pinned serialized proof and library baseline required');
-  if(v7)ensure(Array.isArray(k.libraries)&&stableJSON(k.libraries)===stableJSON(problem.policy.libraries)&&stableJSON(k.libraries)===stableJSON(FULL_LEAN.v7Libraries),'Pinned v7 upstream library baseline required');
+  if(v7)ensure(Array.isArray(k.libraries)&&stableJSON(k.libraries)===stableJSON(problem.policy.libraries)&&isReviewedV7Libraries(k.libraries),'Pinned v7 upstream library baseline required');
   else ensure(!Object.hasOwn(k,'libraries'),'Unexpected v7 libraries in v6 kernel report');
   ensure(Array.isArray(k.checker_set)&&stableJSON(k.checker_set)===stableJSON(['leanchecker','leanchecker-paranoid','lean4lean','nanoda','con-leche','con-ron']),'Every pinned independent proof checker must pass');
  }

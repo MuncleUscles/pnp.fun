@@ -27,7 +27,7 @@ export const POLICY_V8_BASELINE = Object.freeze({
   toolchain: 'lean4:4.36.0',
   leanCommit: '611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9',
   mathlibCommit: 'fc4f59e577feb1a4956671bc04ac18aaaf8cd842',
-  ethlibCommit: '212d502f4cdecf59985e427a7c31e5a623be5416',
+  ethlibCommit: '7e6e4b9152463e04e21d1597bcfcd17cd3ca823c',
   maxDirect: 8,
   maxImported: 16,
   maxDepth: 12,
@@ -40,7 +40,7 @@ export const POLICY_V8_BASELINE = Object.freeze({
 });
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
-const V8_LIB_RE = /^(?:Mathlib|EthLib|VCVio|QuantumFoundations|PolyFun)(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
+const V8_LIB_RE = /^(?:Mathlib|EthLib|VCVio|QuantumFoundations|PolyFun|CompPoly|FastFields|Statement|Common|LeanXmss|XmssSecurity|Sphincs|FORS|LeanDa|PqDas|LeanVM|OptimalOTS|RiscvZkvm)(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const TRUNK_MOD_RE = /^PnpTrunk\.Epoch_([1-9][0-9]*)\.B_([a-f0-9]{64})$/;
 const DECL_RE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/;
 
