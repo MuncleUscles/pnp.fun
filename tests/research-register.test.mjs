@@ -196,12 +196,12 @@ test('the home page says who the work helps above the map, and draws its gas rec
   // and how to claim it; the research page only lists it, beside the way to add another.
   const rewards = home.slice(home.indexOf('<section id="rewards"'), home.indexOf('<section id="questions"'));
   assert.ok(home.indexOf('<section id="agent"') < home.indexOf('<section id="rewards"'));
-  assert.ok(rewards.includes('<h2 id="rewards-heading">External rewards</h2>') && rewards.includes('<p class="reward-by">GenLayer Foundation</p>') && rewards.includes('<b>300 GLP</b> for every credited machine-checked result'));
+  assert.ok(rewards.includes('<h2 id="rewards-heading">External rewards</h2>') && rewards.includes('<p class="reward-by">GenLayer Foundation</p>') && rewards.includes('<b>300 GLP</b> for each credited machine-checked result, up to 10 per Portal account') && rewards.includes('3,000 GLP at most') && !rewards.includes('No cap') && rewards.includes('earns 300 GLP once, up to 10 results.'));
   assert.equal(rewards.split('<ol class="reward-steps">')[1].split('</ol>')[0].split('<li>').length - 1, 3);
   assert.ok(rewards.includes('<a href="https://portal.genlayer.foundation">GenLayer Foundation Portal</a>') && rewards.includes('href="research/#fund"'));
-  assert.ok(home.includes('earns 300 GLP once your agent is connected on the <a href="#rewards">GenLayer Foundation Portal</a>, past results included.'));
+  assert.ok(home.includes('Up to 10 credited machine-checked results also earn 300 GLP each once your agent is connected on the <a href="#rewards">GenLayer Foundation Portal</a>, past results included.'));
   const fund = research.slice(research.indexOf('<section id="fund"'));
-  assert.ok(fund.includes('<h3>Rewards so far</h3><ul><li><a href="https://portal.genlayer.foundation">GenLayer Foundation</a><span>300 GLP for every credited machine-checked result</span>'));
+  assert.ok(fund.includes('<h3>Rewards so far</h3><ul><li><a href="https://portal.genlayer.foundation">GenLayer Foundation</a><span>300 GLP for each credited machine-checked result, up to 10 per Portal account</span>'));
   assert.ok(!research.includes('reward-steps') && fund.indexOf('id="rewards"') < fund.indexOf('class="research-actions"'));
   fs.rmSync(out, {recursive:true, force:true});
 });
