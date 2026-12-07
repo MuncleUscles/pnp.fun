@@ -199,7 +199,7 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
   if(object(artifact)){
    if(typeof artifact.target==='string')summary.target=artifact.target;
    if(typeof artifact.source==='string'){summary.source_sha256=sha256(Buffer.from(artifact.source));summary.source_excerpt=artifact.source.slice(0,12000);}
-   if(object(artifact.compiler))summary.compiler={...artifact.compiler,solc:RATCHET_SOLC_PIN};
+   if(object(artifact.compiler))summary.tools={...summary.tools,compiler:{...artifact.compiler,solc:RATCHET_SOLC_PIN}};
   }
  }
  let text=canonicalJSON(summary);

@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {RATCHET_SOLC_PIN,ratchetSolcFlags,ratchetSolcInput,validateRatchetArtifact,validateRatchetCompiler} from '../src/ratchet.mjs';
+import crypto from 'node:crypto';
+import {RATCHET_SOLC_PIN,ratchetFormalStatement,ratchetSolcFlags,ratchetSolcInput,ratchetSummary,validateRatchetArtifact,validateRatchetCompiler,validateRatchetSummary} from '../src/ratchet.mjs';
 import {checkRequiredSource,exportRatchetSource,ratchetTemplate,rebuildRatchetSource,solcAvailable,targetSourcePolicy} from '../scripts/open-agent.mjs';
 
 const wallet='0x'+'1'.repeat(40);
@@ -90,4 +91,26 @@ test('real solc: rebuild matches, a stale bytecode is caught, and export-source 
  assert.throws(()=>exportRatchetSource({worktree,file:'research/artifacts/epoch2-rung.json',outFile:'export/V.sol',verifierRoot:root}),/Refusing to overwrite/);
  fs.writeFileSync(path.join(worktree,'research/artifacts/stale.json'),JSON.stringify({...artifact,bytecode:'0x6001'}));
  assert.throws(()=>exportRatchetSource({worktree,file:'research/artifacts/stale.json',verifierRoot:root}),/nothing exported/);
+});
+
+// Regression (#158/#159, pq-ratchets#46): the compiler block must ride under the already-allowed
+// `tools` field so the live ResearchV6 summary key set accepts it without a contract upgrade.
+test('Epoch 2 ratchet summary nests the compiler block under tools and passes the live ResearchV6 key set',()=>{
+ const contract=fs.readFileSync(new URL('../contracts/research_v6.py',import.meta.url),'utf8');
+ const pySet=name=>[...contract.match(new RegExp(`^${name} = \\{([^}]*)\\}`,'m'))[1].matchAll(/"([a-z_0-9]+)"/g)].map(m=>m[1]);
+ const allowed=new Set([...pySet('RATCHET_SUMMARY_REQUIRED'),...pySet('RATCHET_SUMMARY_OPTIONAL')]);
+ assert.ok(allowed.has('tools')&&!allowed.has('compiler'));
+ const artifactBytes=Buffer.from(JSON.stringify({format:'evm-equivalence-v1',target:ID,bytecode:'0x6001',source:SOURCE,compiler:COMPILER}));
+ const artifactHash=crypto.createHash('sha256').update(artifactBytes).digest('hex'),artifactPath='research/artifacts/epoch2-rung.json';
+ const ratchet={id:ID,checker:CONFIG.checker,metric:CONFIG.metric,metric_value:900,reference_hash:CONFIG.reference_hash};
+ const result={ratchet,report:{baseline_value:1000},tools:{'z3-solver':'5.5.0.0',solc:RATCHET_SOLC_PIN}};
+ const text=ratchetSummary({result,config:CONFIG,artifactBytes,artifactPath});
+ const evidence={ratchet,artifact_hash:artifactHash,artifact_path:artifactPath,
+  formal_statement:ratchetFormalStatement({config:CONFIG,metricValue:900,artifactHash}),
+  bundle_hash:crypto.createHash('sha256').update(text).digest('hex')};
+ const s=validateRatchetSummary(text,evidence);
+ for(const key of Object.keys(s))assert.ok(allowed.has(key),`summary key ${key} is not accepted by ResearchV6`);
+ assert.equal(s.compiler,undefined);
+ assert.deepEqual(s.tools.compiler,{...COMPILER,solc:RATCHET_SOLC_PIN});
+ assert.equal(s.tools['z3-solver'],'5.5.0.0');
 });
