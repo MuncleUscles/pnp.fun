@@ -2,6 +2,9 @@ import {archiveRows} from '../public/open/contribution-pages.mjs';
 import {readTrackPage} from '../public/open/problem-directory.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 
+// The history is every record below the newest page, which was read earlier in the same build. A
+// ledger that gained a record in between still holds the same records at those positions, so the
+// history is read as it stands rather than refused.
 // One failed read is tried again before a track falls back to the history it had: a track left
 // with older history than its newest page has a gap, and the pages cannot total it without a live read.
 export async function collectContributionArchive(feeds, problems, readers, previous, {attempts = 3, wait = ms => new Promise(resolve => setTimeout(resolve, ms))} = {}) {
@@ -19,7 +22,7 @@ export async function collectContributionArchive(feeds, problems, readers, previ
     let end = summary.offset;
     try {
       while (end > 0) {
-        const at = end, page = await again(() => readTrackPage(id,readers[id],summary,at,{problem:problems[id],previous:previousRows}));
+        const at = end, page = await again(() => readTrackPage(id,readers[id],summary,at,{problem:problems[id],previous:previousRows,grown:true}));
         rows.unshift(...page.rows);
         end = page.offset;
       }
