@@ -1,0 +1,42 @@
+name: Ratchet leanSPHINCS Gate A Mutant Suite
+on:
+  pull_request:
+    paths:
+      - 'ratchet/**'
+      - 'tests/test_ratchet_staged_sphincs_mutants.py'
+      - 'tests/fixtures/ratchet/sphincs/**'
+      - '.github/workflows/ratchet-sphincs-gate-a.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ratchet/**'
+      - 'tests/test_ratchet_staged_sphincs_mutants.py'
+      - 'tests/fixtures/ratchet/sphincs/**'
+      - '.github/workflows/ratchet-sphincs-gate-a.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  gate-a-mutants:
+    name: Gate A 5-class leanSPHINCS soundness mutant suite (CaDiCaL + Z3 + anvil)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Pull pinned Ratchet v1 checker image
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          docker pull ghcr.io/muncleuscles/open-math-ratchet-v1:latest
+          docker logout ghcr.io
+      - name: Verify reference soundness and reject all 5 Gate A mutant classes
+        run: |
+          docker run --rm --user 0:0 \
+            -v "$PWD:/repo:ro" \
+            -w /repo \
+            ghcr.io/muncleuscles/open-math-ratchet-v1:latest \
+            sh -eu -c 'python3 -m pip install -q --break-system-packages pytest && PYTHONDONTWRITEBYTECODE=1 pytest -v --durations=15 tests/test_ratchet_staged_sphincs_mutants.py'
