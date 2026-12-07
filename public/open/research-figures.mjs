@@ -45,8 +45,11 @@ export const solvedMark = '<svg class="solved-mark" viewBox="0 0 64 64" aria-hid
 function settledRow(track, goal, lookup, base, attrs) {
   const link = evidence(track.id, goal.pr, lookup, base);
   // A result that has been taken upstream names where: an https link to the pull request or issue there.
-  const upstream = typeof goal.upstream === 'string' && /^https:\/\/[^\s"<>]+$/.test(goal.upstream)
-    ? ` · <a href="${escape(goal.upstream)}">Upstream</a>` : '';
+  // Once the maintainers there have changed their code or statement for it, `changed` links that commit instead.
+  const https = value => typeof value === 'string' && /^https:\/\/[^\s"<>]+$/.test(value) ? value : null;
+  const changed = https(goal.changed), reported = https(goal.upstream);
+  const upstream = changed ? ` · <a class="changed-upstream" href="${escape(changed)}">Changed upstream</a>`
+    : reported ? ` · <a href="${escape(reported)}">Upstream</a>` : '';
   return `<li class="problem ${goal.state}"${attrs ? attrs(track, goal) : ''}><i class="settled-dot ${goal.state}" aria-hidden="true"></i><div class="problem-text"><p class="problem-title">${escape(goal.plain)}</p><p class="problem-meta">${goal.state === 'refuted' ? 'Refuted · ' : '<span class="visually-hidden">Proved · </span>'}${trackLink(track.id, base)} · <a href="${escape(link.href)}">${link.onLedger ? 'Proof and review' : 'Pull request ' + goal.pr}</a>${upstream}</p></div></li>`;
 }
 

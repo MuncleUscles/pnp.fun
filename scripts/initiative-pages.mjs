@@ -227,7 +227,10 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  for (const [track, goal] of settled) { const name = goalTarget(track, goal); if (name) solvedTargets[name] = (solvedTargets[name] ?? 0) + 1; }
  const goalAttrs = (track, goal) => { const name = goalTarget(track, goal); return ` data-targets="${escape(name || 'No named target')}" data-for="${escape((audiences.targets?.[name] ?? []).join('|'))}"`; };
  const solvedCounts = goals.tracks.map(track => [plainTracks.find(t => t.id === track.id)?.short ?? track.id, track.goals.filter(goal => goal.state !== 'open').length]).filter(([, n]) => n);
- const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}</ul><details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
+ // Solved goals whose target the maintainers upstream have since changed, each by the commit that did it.
+ const changedUpstream = settled.map(([, goal]) => goal.changed).filter(link => typeof link === 'string' && /^https:\/\/[^\s"<>]+$/.test(link));
+ const changedCount = changedUpstream.length ? `<li class="solved-changed">${changedUpstream.length === 1 ? `<a href="${escape(changedUpstream[0])}">Changed upstream</a>` : 'Changed upstream'}<b>${changedUpstream.length}</b></li>` : '';
+ const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}${changedCount}</ul><details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
  const countWord = n => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][n] ?? String(n);
  const repo = id => 'https://github.com/MuncleUscles/' + id;
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending

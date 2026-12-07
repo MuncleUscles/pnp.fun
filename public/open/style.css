@@ -730,6 +730,8 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .problem-meta { margin: 0 0 .15rem; font-size: .72rem; line-height: 1.5; color: var(--muted); }
 .problem-meta a { color: inherit; text-decoration-color: var(--rule); }
 .problem-meta a:hover { text-decoration-color: currentColor; }
+/* The maintainers upstream changed their code for this result: the one link in the line that is not muted. */
+.problem-meta a.changed-upstream { color: var(--cream); }
 .problem-id { font: 600 .72rem/1.4 var(--sans); color: var(--paper); }
 .open-board > h3, .settled-board > h3 { font-size: clamp(1.2rem,2vw,1.5rem); }
 .open-board > .blueprint-key { margin: .4rem 0 1rem; }
@@ -1267,6 +1269,10 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 
 .solved-counts { margin: 0 0 14px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 26px; font: .94rem/1.5 var(--sans); color: var(--cream); }
 .solved-counts b { margin-left: 7px; font-weight: 600; }
+/* Not a track: how many solved goals the maintainers upstream have changed their code for. */
+.solved-counts .solved-changed { color: var(--muted); }
+.solved-counts .solved-changed a { color: inherit; text-decoration-color: var(--rule); }
+.solved-counts .solved-changed a:hover { text-decoration-color: currentColor; }
 .theme-ethpq .research-table { min-width: 34rem; }
 .theme-ethpq .research-tiers .fold { margin: 6px 0 8px; }
 .theme-ethpq .research-tiers .fold p { margin: 0; }

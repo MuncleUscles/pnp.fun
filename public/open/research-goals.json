@@ -52,7 +52,7 @@
       "readme": "https://github.com/MuncleUscles/verified-ethereum#readme",
       "openDirections": 5,
       "goals": [
-        {"id": "GoalS1", "tier": "Warm-up", "state": "proved", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/1013", "plain": "The statement digest binds without the extra point-length premise."},
+        {"id": "GoalS1", "tier": "Warm-up", "state": "proved", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/1013", "changed": "https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0", "plain": "The statement digest binds without the extra point-length premise."},
         {"id": "GoalT2", "tier": "Warm-up", "state": "refuted", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/529", "plain": "Warm-up: unpadded duplex operation sequences are injective. Refuted at the four-scalar rate boundary (the known collision tracked in leanVM issue 529)."},
         {"id": "GoalT1", "tier": "Target", "state": "proved", "pr": 7, "plain": "The permutation inputs and the final queue determine the absorbed stream."},
         {"id": "GoalT3", "tier": "Target", "state": "proved", "pr": 9, "plain": "An exact description of when two operation sequences give the same transcript."},
