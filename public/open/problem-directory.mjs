@@ -73,7 +73,10 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
   const size = Math.min(SNAPSHOT_RECORD_LIMIT, end), offset = end - size;
   if (!size) return {offset, rows: []};
   const {items, total: pageTotal} = await read('list_contributions', [offset, size]);
-  if (Number(pageTotal) !== total || !Array.isArray(items) || items.length !== size ||
+  // Positions on a ledger never change, so a page below `end` holds the same records after the
+  // ledger gains one. A reader of earlier pages may say so (`grown`); the newest page may not.
+  const sameLedger = options.grown ? Number.isSafeInteger(Number(pageTotal)) && Number(pageTotal) >= total : Number(pageTotal) === total;
+  if (!sameLedger || !Array.isArray(items) || items.length !== size ||
       new Set(items).size !== size || !items.every(key => typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(key))) {
     throw Error('Ledger changed or returned an invalid contribution page');
   }

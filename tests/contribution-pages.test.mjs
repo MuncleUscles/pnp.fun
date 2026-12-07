@@ -48,6 +48,16 @@ test('a warm archive checks native page membership and retains dated history on 
   assert.deepEqual(archiveRows(recovered,id),[row]);
   assert.notEqual(recovered.tracks[id].checkedAt,checkedAt);
   await assert.rejects(readTrackPage(id,async()=>({items:['a'],total:3}),summary,1),/Ledger changed/);
+  // The ledger gained a record after the newest page was read: the history below it is unchanged
+  // and is still saved, so the published history meets the published newest page.
+  const grownRead=async(method,args)=>{assert.equal(method,'list_contributions');assert.deepEqual(args,[0,1]);return {items:['a'],total:3};};
+  const grown=await collectContributionArchive({[id]:summary},{},{[id]:grownRead},previous,{wait});
+  assert.deepEqual(archiveRows(grown,id),[row]);
+  assert.notEqual(grown.tracks[id].checkedAt,checkedAt);
+  // A ledger with fewer records than the newest page counted is another ledger.
+  const shrunk=await collectContributionArchive({[id]:summary},{},{[id]:async()=>({items:['a'],total:1})},previous,{wait});
+  assert.deepEqual(shrunk.tracks[id],previous.tracks[id]);
+  await assert.rejects(readTrackPage(id,async()=>({items:['a'],total:1}),summary,1,{grown:true}),/Ledger changed/);
 });
 
 function metricsFixture() {
