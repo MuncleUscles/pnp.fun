@@ -74,13 +74,26 @@ test('seeded Wave 3 Blueprint DAG manifests validate and compute multi-layer par
   assert.equal(qSched.layers.at(-1)[0], 'W3C.SigBytesRecord_128BitQrom');
   assert.deepEqual(computeReadiness(qromDag).ready, ['W3C.CompressedOracleSpec', 'W3C.TweakableHashDomainSep']);
 
-  // Policy v7 prefixes unify EthLib/QuantumFoundations/VCVio/PolyFun with PnpTrunk checkpoints
+  // Policy v7 prefixes unify EthLib/leanVM/CompPoly/OptimalOTS/RiscvZkvm with PnpTrunk checkpoints
   assert.deepEqual(fullLeanLimits(7).prefixes, [
     'Mathlib.',
     'EthLib.',
     'VCVio.',
     'QuantumFoundations.',
     'PolyFun.',
+    'CompPoly.',
+    'FastFields.',
+    'Statement.',
+    'Common.',
+    'LeanXmss.',
+    'XmssSecurity.',
+    'Sphincs.',
+    'FORS.',
+    'LeanDa.',
+    'PqDas.',
+    'LeanVM.',
+    'OptimalOTS.',
+    'RiscvZkvm.',
     'PnpTrunk.',
   ]);
   const v7TrunkBundle = {

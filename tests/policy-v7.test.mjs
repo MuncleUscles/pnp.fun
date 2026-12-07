@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FULL_LEAN,V7_LIBRARIES,fullLeanLimits,validateFullLeanBundle} from '../src/full-lean.mjs';
+import {FULL_LEAN,LEGACY_V7_LIBRARIES,V7_LIBRARIES,estimateBundleRisks,fullLeanLimits,policyNoSelfDefsInStatement,validateFullLeanBundle} from '../src/full-lean.mjs';
 import {loadOpenProblem,validateOpenArtifactBytes,sha256,stableJSON} from '../src/open-research.mjs';
 import {formalBundleTemplate,formalReuseReference} from '../scripts/open-agent.mjs';
 import {resolveOpenDependencies,validateOpenResult,writeOpenDependencyManifest} from '../github/open-verify.mjs';
@@ -39,7 +39,12 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
  assert.equal(fullLeanLimits(7).maxImported,16);
  assert.equal(fullLeanLimits(7).maxDepth,12);
  assert.equal(fullLeanLimits(7).maxClosure,524288);
- assert.deepEqual(fullLeanLimits(7).prefixes,['Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.','PnpTrunk.']);
+ assert.deepEqual(fullLeanLimits(7).prefixes,[
+  'Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.',
+  'CompPoly.','FastFields.','Statement.','Common.','LeanXmss.','XmssSecurity.',
+  'Sphincs.','FORS.','LeanDa.','PqDas.','LeanVM.','OptimalOTS.','RiscvZkvm.',
+  'PnpTrunk.',
+ ]);
 
  const b={
   version:2,
@@ -49,6 +54,13 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
    'VCVio.OracleComp.QueryBound',
    'QuantumFoundations.Basic',
    'PolyFun.Basic',
+   'CompPoly.Fields.Binary.BF64',
+   'Statement.Theorems',
+   'LeanXmss.Codec',
+   'Sphincs.Security',
+   'LeanDa.End',
+   'OptimalOTS.OracleAlgorithm',
+   'RiscvZkvm.Rv64',
    `PnpTrunk.Epoch_1.B_${hash('a')}`,
   ],
   source:'namespace MultiKeyGoals\ntheorem result : True := trivial\nend MultiKeyGoals\n',
@@ -65,7 +77,7 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
  assert.equal(validateFullLeanBundle({...b,imports:sixteen,dependencies:[]},{policyVersion:7}).imports.length,16);
  assert.throws(()=>validateFullLeanBundle({...b,imports:[...sixteen,'EthLib.Mod16'],dependencies:[]},{policyVersion:7}),/sixteen/);
  assert.throws(()=>validateFullLeanBundle({...b,dependencies:[...b.dependencies,{id:`pr-9-${'a'.repeat(12)}-${'b'.repeat(12)}`,bundle_hash:hash('9')}]},{policyVersion:7}),/eight direct/);
- for(const bad of ['EthLib','PnpTrunk','Lean.Expr','System.IO','Extern.C','Statement.Theorems','Cslib.Basic']){
+ for(const bad of ['EthLib','PnpTrunk','Statement','OptimalOTS','Lean.Expr','System.IO','Extern.C','Cslib.Basic','Batteries.Data.List']){
   assert.throws(()=>validateFullLeanBundle({...b,imports:[bad],dependencies:[]},{policyVersion:7}));
  }
 });
@@ -98,10 +110,59 @@ test('loadOpenProblem and CLI helpers accept exact v7 policy pins (including pq-
 
  const starter=formalBundleTemplate({policyVersion:7});
  assert.equal(starter.version,2);
- assert.ok(starter.imports.includes('EthLib.Cryptography.Xmss.Constants'));
+ assert.ok(starter.imports.includes('EthLib.Cryptography.Xmss.Types'));
  const ethlibBundle={...starter,imports:['EthLib.Cryptography.Proofs.Xmss.Unforgeability.MultiKey']};
  const proof=json(ethlibBundle),bh=sha256(proof);
  assert.equal(formalReuseReference({evidence_kind:'formal',proof,bundle_hash:bh},{policyVersion:7}).theorem,`B_${bh}.Contribution.result`);
+
+ // Existing deployed v7/v8 policies with the reviewed 4-library EthLib@212d502f baseline stay valid.
+ const legacyPolicy=v7Policy({libraries:structuredClone(LEGACY_V7_LIBRARIES)}),legacyBytes=json(legacyPolicy);
+ fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),legacyBytes);
+ fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
+  schemaVersion:5,id:'post-quantum-signatures',repository:legacyPolicy.repository,
+  branch:'research',configBranch:'main',
+  protocol:{repository:'MuncleUscles/pnp.fun',commit:commit('1')},
+  policy:{path:'.open-math/open-policy.json',sha256:sha256(legacyBytes)},
+ }));
+ assert.equal(stableJSON(loadOpenProblem(dir,{requireDeployment:false}).policy.libraries),stableJSON(LEGACY_V7_LIBRARIES));
+
+ // Optional noSelfDefsInStatement / no_self_defs_in_statement boolean flags validate strictly.
+ for(const [flagObj,expected] of [[{noSelfDefsInStatement:true},true],[{no_self_defs_in_statement:true},true],[{noSelfDefsInStatement:false},false]]){
+  const pol=v7Policy(flagObj),bytes=json(pol);
+  fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),bytes);
+  fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
+   schemaVersion:5,id:'post-quantum-signatures',repository:pol.repository,
+   branch:'research',configBranch:'main',
+   protocol:{repository:'MuncleUscles/pnp.fun',commit:commit('1')},
+   policy:{path:'.open-math/open-policy.json',sha256:sha256(bytes)},
+  }));
+  const pLoaded=loadOpenProblem(dir,{requireDeployment:false});
+  assert.equal(policyNoSelfDefsInStatement(pLoaded.policy),expected);
+ }
+ for(const badFlags of [{noSelfDefsInStatement:'yes'},{noSelfDefsInStatement:true,no_self_defs_in_statement:true}]){
+  const pol=v7Policy(badFlags),bytes=json(pol);
+  fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),bytes);
+  fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
+   schemaVersion:5,id:'post-quantum-signatures',repository:pol.repository,
+   branch:'research',configBranch:'main',
+   protocol:{repository:'MuncleUscles/pnp.fun',commit:commit('1')},
+   policy:{path:'.open-math/open-policy.json',sha256:sha256(bytes)},
+  }));
+  assert.throws(()=>loadOpenProblem(dir,{requireDeployment:false}),/boolean|at most one/);
+ }
+
+ const withStmtDef=estimateBundleRisks({
+  version:2,imports:['EthLib.Cryptography.Xmss.Types'],
+  source:'namespace Contribution\ndef MyClaim : Prop := True\ntheorem result : MyClaim := trivial\nend Contribution\n',
+  theorem:'Contribution.result',dependencies:[],
+ },{policyVersion:7,noSelfDefsInStatement:true});
+ assert.ok(withStmtDef.warnings.some(w=>w.code==='self-defs-in-statement'));
+ const withProofOnlyDef=estimateBundleRisks({
+  version:2,imports:['EthLib.Cryptography.Xmss.Types'],
+  source:'namespace Contribution\nprivate def helperVal : Nat := 1556\ntheorem result : EthLib.Cryptography.Xmss.XMSS_SIGNATURE_SIZE = 1556 := by\n  have _h : Nat := helperVal\n  decide\nend Contribution\n',
+  theorem:'Contribution.result',dependencies:[],
+ },{policyVersion:7,noSelfDefsInStatement:true});
+ assert.ok(!withProofOnlyDef.warnings.some(w=>w.code==='self-defs-in-statement'));
 
  const bad=v7Policy({libraries:[{...V7_LIBRARIES[0],commit:commit('0')},...V7_LIBRARIES.slice(1)]});
  const badBytes=json(bad);

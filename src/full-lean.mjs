@@ -1,25 +1,55 @@
 // Protocol-owned pins and input shapes. Validation here is not proof checking.
-export const V7_LIBRARIES = Object.freeze([
+export const LEGACY_V7_LIBRARIES = Object.freeze([
  Object.freeze({prefix:'EthLib',repository:'ethereum/EthLib',commit:'212d502f4cdecf59985e427a7c31e5a623be5416'}),
  Object.freeze({prefix:'VCVio',repository:'Verified-zkEVM/VCVio',commit:'de1c84d6a948a3f7f6b379d94dd4358904188b34'}),
  Object.freeze({prefix:'QuantumFoundations',repository:'lean-crypto-foundations/QuantumFoundations',commit:'5ecbeec205ce3e9e4a5b7cb900c181884856ba19'}),
  Object.freeze({prefix:'PolyFun',repository:'Verified-zkEVM/PolyFun',commit:'7f64d8b21a0e52d5f84b1a9477e9e65e44edf429'}),
 ]);
+export const V7_LIBRARIES = Object.freeze([
+ Object.freeze({prefix:'EthLib',repository:'ethereum/EthLib',commit:'7e6e4b9152463e04e21d1597bcfcd17cd3ca823c'}),
+ Object.freeze({prefix:'VCVio',repository:'Verified-zkEVM/VCVio',commit:'de1c84d6a948a3f7f6b379d94dd4358904188b34'}),
+ Object.freeze({prefix:'QuantumFoundations',repository:'lean-crypto-foundations/QuantumFoundations',commit:'5ecbeec205ce3e9e4a5b7cb900c181884856ba19'}),
+ Object.freeze({prefix:'PolyFun',repository:'Verified-zkEVM/PolyFun',commit:'7f64d8b21a0e52d5f84b1a9477e9e65e44edf429'}),
+ Object.freeze({prefix:'CompPoly',repository:'Verified-zkEVM/CompPoly',commit:'afb9b1363984a70f10e24bd597f6ff40ebc8afbb'}),
+ Object.freeze({prefix:'LeanVM',repository:'leanEthereum/leanVM',commit:'b813e6792f81be77b6b6bef8baae539a0426fe48'}),
+ Object.freeze({prefix:'OptimalOTS',repository:'leanEthereum/ots.golf-dev',commit:'8b140a99afa5b3e0bc785ab202c7b0a9c1f7fe7c'}),
+ Object.freeze({prefix:'RiscvZkvm',repository:'Verified-zkEVM/riscv-zkvm',commit:'b878729f3e58629819283635240d021b5f6c21ac'}),
+]);
 export const FULL_LEAN = Object.freeze({
  toolchain:'lean4:4.36.0',
  leanCommit:'611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9',
  mathlibCommit:'fc4f59e577feb1a4956671bc04ac18aaaf8cd842',
- ethlibCommit:'212d502f4cdecf59985e427a7c31e5a623be5416',
+ ethlibCommit:'7e6e4b9152463e04e21d1597bcfcd17cd3ca823c',
+ legacyEthlibCommit:'212d502f4cdecf59985e427a7c31e5a623be5416',
  vcvioCommit:'de1c84d6a948a3f7f6b379d94dd4358904188b34',
  quantumFoundationsCommit:'5ecbeec205ce3e9e4a5b7cb900c181884856ba19',
  polyFunCommit:'7f64d8b21a0e52d5f84b1a9477e9e65e44edf429',
+ compPolyCommit:'afb9b1363984a70f10e24bd597f6ff40ebc8afbb',
+ leanVmCommit:'b813e6792f81be77b6b6bef8baae539a0426fe48',
+ optimalOtsCommit:'8b140a99afa5b3e0bc785ab202c7b0a9c1f7fe7c',
+ riscvZkvmCommit:'b878729f3e58629819283635240d021b5f6c21ac',
  v7Libraries:V7_LIBRARIES,
+ legacyV7Libraries:LEGACY_V7_LIBRARIES,
  checker:'serialized-kernels-v1',
  axioms:Object.freeze(['propext','Classical.choice','Quot.sound']),
 });
 const V6_LIMITS=Object.freeze({maxImports:8,maxClosureImports:32,maxDirect:4,maxImported:8,maxDepth:4,maxClosure:262144,prefixes:Object.freeze(['Mathlib.'])});
-const V7_LIMITS=Object.freeze({maxImports:16,maxClosureImports:64,maxDirect:8,maxImported:16,maxDepth:12,maxClosure:524288,prefixes:Object.freeze(['Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.','PnpTrunk.'])});
+const V7_LIMITS=Object.freeze({maxImports:16,maxClosureImports:64,maxDirect:8,maxImported:16,maxDepth:12,maxClosure:524288,prefixes:Object.freeze([
+ 'Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.',
+ 'CompPoly.','FastFields.','Statement.','Common.','LeanXmss.','XmssSecurity.',
+ 'Sphincs.','FORS.','LeanDa.','PqDas.','LeanVM.','OptimalOTS.','RiscvZkvm.',
+ 'PnpTrunk.',
+])});
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+export function isReviewedV7Libraries(libraries){
+ if(!Array.isArray(libraries))return false;
+ return [V7_LIBRARIES,LEGACY_V7_LIBRARIES].some(pinned=>
+  libraries.length===pinned.length&&libraries.every((entry,i)=>
+   exact(entry,['prefix','repository','commit'])&&
+   entry.prefix===pinned[i].prefix&&
+   entry.repository===pinned[i].repository&&
+   entry.commit===pinned[i].commit));
+}
 const need=(ok,msg)=>{if(!ok)throw Error('Full Lean: '+msg);};
 const name=/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*$/;
 export function fullLeanLimits(policyVersion=6){
@@ -44,6 +74,9 @@ export function validateFullLeanBundle(bundle,{policyVersion=6}={}){
   ids.add(d.id);hashes.add(d.bundle_hash);
  }
  return bundle;
+}
+export function policyNoSelfDefsInStatement(policy){
+ return Boolean(policy&&(policy.noSelfDefsInStatement===true||policy.no_self_defs_in_statement===true));
 }
 export function fullLeanTheorem(bundle,hash){
  return `B_${hash}.${bundle.version===2?bundle.theorem:'result'}`;
@@ -88,7 +121,7 @@ function extractIdentifiers(text){
  return new Set(text.match(/[A-Za-z_][A-Za-z0-9_']*/g)||[]);
 }
 
-export function estimateBundleRisks(bundle,{policyVersion=6}={}){
+export function estimateBundleRisks(bundle,{policyVersion=6,noSelfDefsInStatement=false}={}){
  if(!bundle||bundle.version!==2||typeof bundle.source!=='string')return null;
  const sourceBytes=Buffer.byteLength(bundle.source,'utf8');
  const bundleBytes=Buffer.byteLength(JSON.stringify(bundle,null,2)+'\n','utf8');
@@ -137,6 +170,12 @@ export function estimateBundleRisks(bundle,{policyVersion=6}={}){
  const estimatedEvidenceBytes=bundleBytes+estimatedStatementBytes+2500;
  const warnings=[];
 
+ if(noSelfDefsInStatement&&reachableDefinitions.length>0){
+  warnings.push({
+   code:'self-defs-in-statement',
+   message:`Policy forbids candidate-defined declarations in the theorem statement (no_self_defs_in_statement), but theorem head references local declaration(s): ${reachableDefinitions.slice(0,8).join(', ')}. State the theorem strictly over pinned upstream modules or credited dependencies; keep helper defs/lemmas inside the proof only.`,
+  });
+ }
  if(estimatedStatementBytes>STATEMENT_LIMIT_BYTES){
   warnings.push({
    code:'statement-bloat-high',
