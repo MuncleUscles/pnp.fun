@@ -1,4 +1,5 @@
 import {digest,canonical} from './security.mjs';
+import {decodeStudioCalldata} from './studio-client.mjs';
 import {abi} from 'genlayer-js';
 export const normalize=x=>x instanceof Map?Object.fromEntries([...x].map(([k,v])=>[k,normalize(v)])):Array.isArray(x)?x.map(normalize):typeof x==='bigint'?String(x):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,normalize(v)])):x;
 const eq=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
@@ -25,7 +26,7 @@ export function verifyFinalizedOutcome(r,{execution='SUCCESS'}={}){
 }
 export function verifyReceiptCall(r,{hash,address,method,id,args}){
   if(!eq(r.hash,hash)||!eq(r.to_address,address))throw Error('Invalid finalized execution receipt');
-  let call,decoded;try{decoded=abi.calldata.decode(Uint8Array.from(r.data?.calldata?.raw||[]));call=normalize(decoded);}catch{throw Error('Invalid calldata');}
+  let call,decoded;try{decoded=decodeStudioCalldata(Uint8Array.from(r.data?.calldata?.raw||[]));call=normalize(decoded);}catch{throw Error('Invalid calldata');}
   if((call.method??call[''])!==method||(args?!Buffer.from(abi.calldata.encode(decoded instanceof Map?decoded.get('args'):decoded.args)).equals(Buffer.from(abi.calldata.encode(args))):call.args?.[0]!==id))throw Error('Wrong contract method or contribution');
 }
 export function verifyReceipt(r,{independent=false,...expected}){
