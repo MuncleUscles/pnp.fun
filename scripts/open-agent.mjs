@@ -12,7 +12,8 @@ import {normalize} from '../src/studio.mjs';
 import {loadLocalSigner,publicEnvelope} from './problem-agent.mjs';import {contributorPath} from './agent.mjs';
 import {createStudioClient} from '../src/studio-client.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from '../github/open-verify.mjs';
-import {estimateBundleRisks,policyNoSelfDefsInStatement} from '../src/full-lean.mjs';
+import {FULL_LEAN,estimateBundleRisks,policyEthlibLint,policyNoSelfDefsInStatement,validateFullLeanBundle} from '../src/full-lean.mjs';
+import {ETHLIB_PQ_NATIVE_PREFIXES,ETHLIB_PQ_UPSTREAM} from '../src/ethlib-lint.mjs';
 import {resolveContributorGitHubToken,createLocalWallet,localWalletAddress} from './contributor-local.mjs';
 import {sendResearchRequest} from './research-request.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
@@ -57,10 +58,10 @@ export function formalReuseReference(evidence,{policyVersion=6}={}){
  const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${bundle.version===2?bundle.theorem:'result'}`;
  return {version:bundle.version,namespace,theorem,reference:`_root_.${theorem}`};
 }
-export function localCheckResult(result,{lean=false,bundle=null,policyVersion=6,noSelfDefsInStatement=false}={}){
+export function localCheckResult(result,{lean=false,bundle=null,policyVersion=6,noSelfDefsInStatement=false,ethlibLint=false}={}){
  const expected=lean?{result:'pass',mode:'isolated',verified:true,production_verified:true,verification:'verified'}:{result:'syntax-pass',mode:'syntax-only',verified:false,production_verified:false,verification:'syntax-only'};
  if(!result||typeof result!=='object'||Array.isArray(result)||Object.entries(expected).some(([key,value])=>result[key]!==value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
- const diagnostics=bundle?.version===2?estimateBundleRisks(bundle,{policyVersion,noSelfDefsInStatement}):null;
+ const diagnostics=bundle?.version===2?estimateBundleRisks(bundle,{policyVersion,noSelfDefsInStatement,ethlibLint}):null;
  return {...result,local_check:true,...(diagnostics?{diagnostics}:{}),assessment:lean?'Isolated proof check of these local files. The worker must independently check the exact signed PR; this is not a merit decision or an award.':'Format and dependency-manifest check only. Lean has not parsed, typechecked or proved this source. Run check with --lean for isolated proof verification, or open a PR and run "pnp preflight PR_NUMBER --wait" (Open-Mathematics-Check) to run the hosted 6-checker checker before signing a claim.'};
 }
 export function artifactLimit(kind){return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='formal'?32768:12000;}
@@ -276,6 +277,106 @@ export function exportRatchetSource({worktree,file,outFile,verifierRoot,extra=[]
  result.next=policy?.upstream?`Upstream-ready: apply this source to ${policy.upstream.repository} (${policy.upstream.path}, function ${policy.upstream.function}, base commit ${policy.upstream.commit}) and cite the credited ratchet record and its equivalence proof in the upstream PR.`:'Source exported.';
  return result;
 }
+function normalizeGitHubHandle(raw,{strict=false}={}){
+ if(typeof raw!=='string'||!raw.trim())return null;
+ const m=/^@?([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)$/.exec(raw.trim());
+ if(!m){
+  if(strict)throw Error('Invalid GitHub handle: '+raw);
+  return null;
+ }
+ return m[1];
+}
+function extractContributorGitHub(submission,explicitGitHub){
+ if(explicitGitHub!==undefined&&explicitGitHub!==null)return normalizeGitHubHandle(String(explicitGitHub),{strict:true});
+ for(const candidate of [submission?.attribution?.github,submission?.github_login,submission?.author?.login]){
+  const handle=normalizeGitHubHandle(candidate);
+  if(handle)return handle;
+ }
+ const prose=typeof submission?.attribution?.contributions==='string'?submission.attribution.contributions:'';
+ const m=/(?:^|[^A-Za-z0-9._+-])@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)(?![A-Za-z0-9-])/.exec(prose);
+ return m?m[1]:null;
+}
+// `pnp export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system]`:
+// validates a FullLean v2 bundle + EthLib@pq CONTRIBUTING.md compliance and emits clean upstream-ready .lean source.
+export function exportEthlibBundle({worktree,file,outFile,problemDir=null,github=null,moduleSystem=false,extra=[]}){
+ if(!file||extra.length)throw Error('Usage: export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system]');
+ const initialBytes=readProblemFile(worktree,file,32768),parsed=parseProblemJSON(initialBytes);
+ let recordPath=null,artifactPath=file,artifactBytes=initialBytes,submission=null,bundle=parsed;
+ if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.hasOwn(parsed,'evidence')){
+  if(initialBytes.byteLength>16000)throw Error('Submission record exceeds 16,000 UTF-8 bytes');
+  if(parsed.evidence?.kind!=='formal'||typeof parsed.evidence?.artifact_path!=='string')throw Error('export-ethlib needs a formal FullLean v2 submission record or bundle JSON');
+  recordPath=file;
+  submission=parsed;
+  artifactPath=parsed.evidence.artifact_path;
+  artifactBytes=readProblemFile(worktree,artifactPath,32768);
+  bundle=parseProblemJSON(artifactBytes);
+ }
+ if(!bundle||typeof bundle!=='object'||Array.isArray(bundle)||bundle.version!==2)throw Error('export-ethlib requires a FullLean v2 bundle JSON (or its formal submission record)');
+ if(FULL_LEAN.ethlibCommit!==ETHLIB_PQ_UPSTREAM.commit||!FULL_LEAN.v7Libraries.some(l=>l.prefix==='EthLib'&&l.repository===ETHLIB_PQ_UPSTREAM.repository&&l.commit===ETHLIB_PQ_UPSTREAM.commit))
+  throw Error(`Protocol pin mismatch: expected ${ETHLIB_PQ_UPSTREAM.pin}`);
+ let policyCommit=null;
+ if(problemDir){
+  const problem=loadOpenProblem(problemDir,{requireDeployment:false});
+  const ethlibLib=Array.isArray(problem.policy?.libraries)?problem.policy.libraries.find(l=>l.prefix==='EthLib'):null;
+  if(!ethlibLib||ethlibLib.repository!==ETHLIB_PQ_UPSTREAM.repository||ethlibLib.commit!==ETHLIB_PQ_UPSTREAM.commit)
+   throw Error(`Upstream pin mismatch: track policy pins ${ethlibLib?`${ethlibLib.repository}@${ethlibLib.commit}`:'no EthLib library'}, expected ${ETHLIB_PQ_UPSTREAM.pin} (base: ${ETHLIB_PQ_UPSTREAM.branch})`);
+  policyCommit=ethlibLib.commit;
+ }
+ validateFullLeanBundle(bundle,{policyVersion:7,ethlibLint:true});
+ if(bundle.imports.some(m=>m.startsWith('PnpTrunk.')))
+  throw Error('Full Lean: cannot export internal PnpTrunk checkpoint imports to ethereum/EthLib; inline or replace with upstream imports');
+ if(bundle.dependencies.length>0||/(?:_root_\.)?\bB_[a-f0-9]{64}\b/.test(bundle.source))
+  throw Error('Full Lean: cannot export internal B_<hash> dependency namespaces to ethereum/EthLib; inline helper lemmas into a self-contained bundle first');
+ const importLines=bundle.imports.map(m=>`${moduleSystem?'public ':''}import ${m}`).join('\n');
+ const cleanBody=bundle.source.replace(/\r\n?/g,'\n').trim();
+ const leanSource=moduleSystem
+  ?`${['module',...(importLines?[importLines]:[]),'@[expose] public section',cleanBody].join('\n\n')}\n`
+  :`${importLines?`${importLines}\n\n${cleanBody}`:cleanBody}\n`;
+ const githubHandle=extractContributorGitHub(submission,github);
+ const wallet=typeof submission?.attribution?.wallet==='string'&&isAddress(submission.attribution.wallet)&&!/^0x0{40}$/i.test(submission.attribution.wallet)?submission.attribution.wallet:null;
+ const contributions=typeof submission?.attribution?.contributions==='string'&&submission.attribution.contributions.trim()?submission.attribution.contributions.trim():null;
+ const coAuthoredBy=githubHandle
+  ?`Co-Authored-By: ${githubHandle} <${githubHandle}@users.noreply.github.com>`
+  :wallet
+   ?`Co-Authored-By: ethpq contributor (${wallet}) <noreply@ethpq.org>`
+   :'Co-Authored-By: <github-handle> <<github-handle>@users.noreply.github.com>';
+ const externalImports=bundle.imports.filter(m=>!ETHLIB_PQ_NATIVE_PREFIXES.some(p=>m.startsWith(p)));
+ const result={
+  ...(recordPath?{record:recordPath}:{}),
+  artifact:artifactPath,
+  bundle_hash:sha256(artifactBytes),
+  theorem:bundle.theorem,
+  imports:bundle.imports,
+  module_system:Boolean(moduleSystem),
+  ethlib_lint:{passed:true,violations:0},
+  upstream:{
+   repository:ETHLIB_PQ_UPSTREAM.repository,
+   base:ETHLIB_PQ_UPSTREAM.branch,
+   commit:ETHLIB_PQ_UPSTREAM.commit,
+   pin:ETHLIB_PQ_UPSTREAM.pin,
+   pin_verified:true,
+   ...(policyCommit?{policy_commit:policyCommit}:{}),
+  },
+  attribution:{
+   wallet,
+   github:githubHandle,
+   ...(contributions?{contributions}:{}),
+  },
+  co_authored_by:coAuthoredBy,
+  source_sha256:sha256(Buffer.from(leanSource,'utf8')),
+  ...(externalImports.length?{warnings:[`Imports outside ${ETHLIB_PQ_UPSTREAM.pin} lake-manifest.json: ${externalImports.join(', ')}`]}:{}),
+ };
+ if(outFile){
+  if(!path.extname(outFile))outFile+='.lean';
+  const target=contributorPath(worktree,outFile);
+  if(fs.existsSync(target))throw Error('Refusing to overwrite '+outFile);
+  fs.mkdirSync(path.dirname(target),{recursive:true});
+  fs.writeFileSync(target,leanSource,{flag:'wx'});
+  result.written=outFile;
+ }else result.source=leanSource;
+ result.next=`Upstream-ready for ${ETHLIB_PQ_UPSTREAM.repository} (base: ${ETHLIB_PQ_UPSTREAM.branch}, pinned commit ${ETHLIB_PQ_UPSTREAM.commit}): open a verified PR against ${ETHLIB_PQ_UPSTREAM.repository}:${ETHLIB_PQ_UPSTREAM.branch} and include "${coAuthoredBy}" in the commit trailer.`;
+ return result;
+}
 export function referenceBytecode(verifierRoot,id){
  try{
   const folder=path.join(verifierRoot,'ratchet/targets',id),target=JSON.parse(fs.readFileSync(path.join(folder,'target.json'),'utf8'));
@@ -349,7 +450,7 @@ export async function prepareOpenContribution({problem,github,number,recordPath,
  const recordBytes=await blob(files.submissionSha,16000),submission=decodeOpenSubmission(recordBytes,{wallet,problem});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Record differs from exact changed artifact');
  const artifactBytes=await blob(files.artifactSha,artifactLimit(submission.evidence.kind));
- validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
+ validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  return {pr,signedBase,recordBytes,artifactBytes,submission};
 }
 export function currentOpenStatus(index,number,deployment){
@@ -532,7 +633,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).','export-ethlib':'export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system] — validate EthLib@pq CONTRIBUTING.md compliance and emit clean upstream-ready .lean source + Co-Authored-By trailer for ethereum/EthLib (base: pq).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -542,6 +643,16 @@ export async function run(argv=process.argv.slice(2)){
    out((rest[0]==='create'?createLocalWallet:localWalletAddress)(rest[1],{roots}));return;
   }
   if(command==='export-source'){out(exportRatchetSource({worktree,file:rest[0],outFile:rest[1],verifierRoot,extra:rest.slice(2)}));return;}
+  if(command==='export-ethlib'){
+   const sub=[...rest];
+   const moduleSystem=sub.includes('--module-system');
+   if(moduleSystem){sub.splice(sub.indexOf('--module-system'),1);if(sub.includes('--module-system'))throw Error('Repeated --module-system');}
+   let ghHandle=null;
+   const gi=sub.indexOf('--github');
+   if(gi>=0){const v=sub[gi+1];if(!v||v.startsWith('--'))throw Error('--github needs a handle');sub.splice(gi,2);if(sub.includes('--github'))throw Error('Repeated --github');ghHandle=v;}
+   out(exportEthlibBundle({worktree,file:sub[0],outFile:sub[1],problemDir:directory||null,github:ghHandle,moduleSystem,extra:sub.slice(2)}));
+   return;
+  }
   if(!directory)throw Error('Set OPEN_MATH_PROBLEM_DIR to the trusted main-branch configuration checkout.');
   const problem=loadOpenProblem(directory),d=problem.deployment;
   verifyOpenCheckout(problem,verifierRoot);
@@ -582,7 +693,7 @@ export async function run(argv=process.argv.slice(2)){
     next:evm?`The artifact starts from the ${config.id} reference bytecode${t.artifact.bytecode==='0x00'?' (unavailable in this tools checkout: replace 0x00)':''}, which scores exactly the baseline. Replace bytecode with your optimized runtime code (lowercase hex, at most ${cap===null?'24,576 bytes':`${cap.toLocaleString('en-US')} bytes: this target's max_codesize cap blocks loop unrolling`}) and source with its Yul/Huff/Solidity source; replace all record guidance; then run pnp check ${t.record}.`
      :`Write your 24 one-round {XOR, AND, NOT} stages into ${t.artifactPath} (compact JSON is fine; at most 250,000 gates). Start from the canonical baseline with: python3 -c "import json,sys; sys.path.insert(0, sys.argv[1]); from ratchet import keccak_miter as K; json.dump(K.baseline_circuit(), open(sys.argv[2], 'w'), separators=(',', ':'))" "$OPEN_MATH_VERIFIER_DIR" ${t.artifactPath}. Replace all record guidance; then run pnp check ${t.record}.`});
   }else if(command==='check'){
-   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,artifactLimit(s.evidence.kind)),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version});
+   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,artifactLimit(s.evidence.kind)),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
    const bundle=s.evidence.kind==='formal'?JSON.parse(artifactText):null;
    const resolved=await resolveOpenDependencies({problem,submission:s,artifactText,github:gh,readRecord:id=>native('get',[id]),readInheritance:id=>native('get_inheritance',[id])});
    if(s.evidence.kind==='research-note'){out({record:'valid',evidence:'research-note',formalVerification:false,next:'GenLayer still needs to review whether the argument is supported and useful.'});return;}
@@ -595,7 +706,7 @@ export async function run(argv=process.argv.slice(2)){
     const artifact=path.join(temp,'candidate.json');fs.writeFileSync(artifact,artifactBytes,{mode:0o600,flag:'wx'});
     const manifest=writeOpenDependencyManifest(temp,resolved);
     const run=spawnSync('python3',['-B',path.join(verifierRoot,'scripts/verify_open.py'),'--bundle',artifact,'--dependencies',manifest,'--policy',path.join(problem.root,problem.descriptor.policy.path),'--policy-hash',problem.policyHash,'--repository',d.repository,'--head','1'.repeat(40),'--base','2'.repeat(40),'--protocol-commit',problem.descriptor.protocol.commit,...(rest.includes('--lean')?[]:['--syntax-only'])],{cwd:verifierRoot,encoding:'utf8',timeout:problem.policy.version===7?2520000:problem.policy.version===6?1260000:120000,maxBuffer:150000,env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE}});
-    if(run.status!==0)throw Error(openVerifierFailure(run));out(localCheckResult(JSON.parse(run.stdout),{lean:rest.includes('--lean'),bundle,policyVersion:problem.policy.version,noSelfDefsInStatement:policyNoSelfDefsInStatement(problem.policy)}));
+    if(run.status!==0)throw Error(openVerifierFailure(run));out(localCheckResult(JSON.parse(run.stdout),{lean:rest.includes('--lean'),bundle,policyVersion:problem.policy.version,noSelfDefsInStatement:policyNoSelfDefsInStatement(problem.policy),ethlibLint:policyEthlibLint(problem.policy)}));
    }finally{fs.rmSync(temp,{recursive:true,force:true});}
   }else if(command==='preflight'){
    const waitForResult=rest.includes('--wait'),positional=rest.filter(x=>x!=='--wait');

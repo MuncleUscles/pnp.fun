@@ -13,7 +13,7 @@ import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {decodeOpenSubmission,openSubmissionBlobs,validateOpenArtifactBytes} from '../src/open-research.mjs';
 import {isCanonicalAncestor,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch} from '../src/canonical-ancestor.mjs';
-import {estimateBundleRisks} from '../src/full-lean.mjs';
+import {estimateBundleRisks,policyEthlibLint,policyNoSelfDefsInStatement} from '../src/full-lean.mjs';
 import {botComment,loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure,nativeRatchetConfig,runIsolatedRatchet} from './open-verify.mjs';
 import {MAX_RATCHET_ARTIFACT,ratchetBeats} from '../src/ratchet.mjs';
@@ -143,9 +143,9 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  const submission=decodeOpenSubmission(recordBytes,{wallet:parsedRecord.attribution?.wallet,problem});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Submission artifact_path differs from changed artifact file');
  const artifactBytes=await readImmutableBlob(github,files.artifactSha,preflightArtifactLimit(submission.evidence.kind));
- const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version});
+ const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  const bundle=submission.evidence.kind==='formal'?JSON.parse(artifactText):null;
- const diagnostics=bundle?estimateBundleRisks(bundle,{policyVersion:problem.policy.version}):null;
+ const diagnostics=bundle?estimateBundleRisks(bundle,{policyVersion:problem.policy.version,noSelfDefsInStatement:policyNoSelfDefsInStatement(problem.policy),ethlibLint:policyEthlibLint(problem.policy)}):null;
  return {
   pr,
   signedBase,
