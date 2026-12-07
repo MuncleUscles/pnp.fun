@@ -130,3 +130,27 @@ test('the final archive scores genuine signed calls only after both in-window re
   assert.equal(fs.existsSync(path.join(dir,'forecasts-config.json')),false);
  });
 });
+
+test('checkpoint reads the entire stable registry across pages and rejects cross-page drift', async () => {
+ const q=registry.at(-1), ids=Array.from({length:174},(_,i)=>'id-'+i);
+ const offsets=[];
+ let failure;
+ const client={getChainId:async()=>q.source.chainId,readContract:async({functionName,args,address,transactionHashVariant})=>{
+  assert.equal(address,q.source.contract);
+  assert.equal(transactionHashVariant,'latest-final');
+  if(functionName==='get_config')return {problem:q.source.problem,policy:q.source.policyHash,repository:'MuncleUscles/'+q.source.problem};
+  if(functionName==='get_federation_state')return {research_records:ids.length,state_revision:'1'};
+  if(functionName==='list_contributions'){
+   const [start,limit]=args;offsets.push(start);
+   const items=ids.slice(start,start+limit);
+   if(start&&failure==='duplicate') items[0]=ids[0];
+   return {items,total:start&&failure==='growth'?175:ids.length,next_offset:start===0?(failure==='cursor'?99:100):null};
+  }
+  assert.equal(functionName,'get');
+  return {evidence:{id:args[0],contract:address,policy:q.source.policyHash,problem:q.source.problem}};
+ }};
+ const snapshot=await captureNative(q.source,{client});
+ assert.deepEqual(offsets,[0,100]);
+ assert.deepEqual(snapshot.records.map(r=>r.evidence.id),ids);
+ for(failure of ['duplicate','growth','cursor'])await assert.rejects(captureNative(q.source,{client}),/native index/);
+});
