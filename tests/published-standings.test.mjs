@@ -70,6 +70,37 @@ test('a track whose rows are not all published keeps its selections out of the f
   fs.rmSync(directory, {recursive:true, force:true});
 });
 
+test('a selection the build cannot work out keeps the last deploy’s standings, for the same tracks on the same ledgers', () => {
+  const [first, second] = initiativeIds;
+  const complete = site(everyTrack(() => [row('a', 1, 10)]));
+  const earlier = publishedStandings(complete, {now:() => 'earlier'});
+  assert.ok(earlier.selections[initiativeScope] && earlier.selections[first]);
+  // One hour on, the first track's newest page has moved past its saved history.
+  const feeds = everyTrack(() => [row('a', 1, 10), row('b', 2, 20, {submittedAt:after(90)})]);
+  feeds[first] = {...feeds[first], count:'5'};
+  const directory = site(feeds);
+  assert.equal(publishedStandings(directory).selections[initiativeScope], undefined);
+  const published = publishedStandings(directory, {now:() => 'later', previous:earlier});
+  assert.equal(published.generatedAt, 'later');
+  // Carried over as published, under their own time; what can be worked out is worked out afresh.
+  assert.deepEqual(published.selections[initiativeScope], earlier.selections[initiativeScope]);
+  assert.deepEqual(published.selections[first], earlier.selections[first]);
+  assert.deepEqual(published.selections[second].rows.map(entry => entry.points), ['20', '10']);
+  // Not from another ledger, not for another set of tracks, and not a malformed file.
+  const elsewhere = {...earlier, ledgers:{...earlier.ledgers, [first]:'0x' + '4'.repeat(40)}};
+  assert.equal(publishedStandings(directory, {previous:elsewhere}).selections[first], undefined);
+  const fewer = structuredClone(earlier);
+  fewer.selections[initiativeScope].tracks.pop();
+  assert.equal(publishedStandings(directory, {previous:fewer}).selections[initiativeScope], undefined);
+  const broken = structuredClone(earlier);
+  broken.selections[first].rows[0].points = 'ten';
+  assert.equal(publishedStandings(directory, {previous:broken}).selections[first], undefined);
+  for (const previous of [null, 'x', {version:2}]) assert.equal(publishedStandings(directory, {previous}).selections[first], undefined);
+  // The file on disk takes the same carry-over.
+  assert.deepEqual(writePublishedStandings(directory, {previous:earlier}).selections[first], earlier.selections[first]);
+  for (const made of [complete, directory]) fs.rmSync(made, {recursive:true, force:true});
+});
+
 test('the file is written when there is something to publish and removed when there is not', () => {
   const directory = site(everyTrack(() => [row('a', 1, 10)]));
   const file = path.join(directory, 'standings.json');
@@ -110,5 +141,7 @@ test('the page asks for the standings beside its configuration and prefers its o
   // Published copies are revalidated, not downloaded again on every visit.
   for (const file of ['./ledger-snapshot.json', './github-accounts-snapshot.json']) assert.ok(app.includes("fetch(siteFile('" + file + "'),{cache:'no-cache'"));
   const build = fs.readFileSync(new URL('../scripts/build-open-site.mjs', import.meta.url), 'utf8');
-  assert.ok(build.indexOf('writePublishedStandings(destination);') > build.indexOf("path.join(destination,'problem.json')"));
+  assert.ok(build.indexOf('writePublishedStandings(destination,{previous:previousStandings});') > build.indexOf("path.join(destination,'problem.json')"));
+  // Both kinds of build hand over what the last deploy published.
+  assert.ok(build.includes("path.join(published,'standings.json')") && build.includes("fetch('https://pnp.fun/standings.json'"));
 });
