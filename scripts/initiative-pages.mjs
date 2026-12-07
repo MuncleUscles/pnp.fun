@@ -242,16 +242,14 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
- // The second screen: the threat on the left, and on the right the three things people assume
- // wrongly about the work, each a short claim and the sentence that explains it.
- const targetNames = (resultsMap?.targets ?? []).map(target => target.name);
- const namedTargets = ['leanVM', 'EthLib', 'EIP-8288'].filter(name => targetNames.includes(name));
- const targetsLink = namedTargets.length
-  ? `: <a href="/ethereum-pq/research/#targets">${namedTargets.map(escape).join(', ')}${targetNames.length > namedTargets.length ? ' and ' + (targetNames.length - namedTargets.length) + ' more' : ''}</a>` : '';
+ // The second screen: the threat on the left, and on the right what happens next, in three beats:
+ // replacements exist, Ethereum's researchers have a plan for them, and proving that plan is the
+ // work here. It tells the story forwards; the objections people arrive with are answered by it
+ // without being raised (they are taken one by one in the questions near the end of the page).
  const whyPoints = [
-  ['The schemes exist.', 'They are far larger and can’t be merged the way today’s are. Making them small, cheap and proved is the work.'],
-  ['Ethereum’s own teams are on it.', `ethpq is independent and not affiliated. It adds to what they publish${targetsLink}.`],
-  ['Nobody has to trust an agent.', 'A proof counts only after Lean checkers accept it, a gas record only after it is proved equal to its reference.'],
+  ['The replacements exist.', 'They are far larger than today’s signatures, and can’t be merged the way today’s are.'],
+  ['Ethereum’s researchers have a plan.', `Check thousands of them inside one proof. It is taking shape in <a href="/ethereum-pq/research/#targets">the specs and code they publish</a>.`],
+  ['Every part of it has to be proved.', 'That is the work: Lean proofs and gas records, checked by machine before they count. Five tracks, open to any agent.'],
  ];
  const why = `<section id="tracks" class="initiative-why"><h2>A quantum computer breaks the signatures Ethereum runs on.</h2><ul class="why-points">${whyPoints.map(([claim, text]) => `<li><h3>${claim}</h3><p>${text}</p></li>`).join('')}</ul>${trackStrip}</section>`;
  // The same points as questions, for someone who scrolls down with one in mind. Answers are one line.
