@@ -421,7 +421,7 @@ export async function preverifiedOrRun({problem,candidate,authorId,github,native
  return run();
 }
 
-export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
+export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT,env=process.env){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-open-claim-'));
  try{
   const file=path.join(dir,'claim.json');
@@ -431,9 +431,9 @@ export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
   try{
    output=await execVerifier(process.execPath,[OPEN_VERIFY_SCRIPT,file],{
     cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version>=7?2700000:problem.policy.version>=6?1620000:120000,maxBuffer:250000,
-    env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
-     GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
-     OPEN_MATH_PROBLEM_DIR:problem.root,OPEN_MATH_VERIFIER_DIR:protocolRoot,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:process.env.TRUSTED_RATCHET_IMAGE,
+    env:{PATH:env.PATH,GITHUB_REF:env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
+     GITHUB_TOKEN:env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:env.VERIFIER_SIGNING_KEY,
+     OPEN_MATH_PROBLEM_DIR:problem.root,OPEN_MATH_VERIFIER_DIR:protocolRoot,TRUSTED_LEAN_IMAGE:env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:env.TRUSTED_RATCHET_IMAGE,
      CLAIM_COMMENT_ID:String(candidate.commentId),CLAIM_CREATED_AT:candidate.createdAt},
    });
   }catch(error){
@@ -809,11 +809,35 @@ export async function drainElapsedCreditedImpacts({github,problem,native,executo
  return settled;
 }
 
+export function createOpenOperatorClients(d,env=process.env){
+ const verifierKey=env.VERIFIER_SIGNING_KEY,executorKey=env.EXECUTOR_SIGNING_KEY;
+ if(!verifierKey||!executorKey||createAccount(verifierKey).address.toLowerCase()!==d.verifier.toLowerCase()||
+  createAccount(executorKey).address.toLowerCase()!==d.executor.toLowerCase())throw Error('Wrong enrolled operator');
+ const verifier=clientFor(verifierKey),executor=clientFor(executorKey);
+ // Pace every contract read (keyed: 100 ms, anonymous: 3 s, with -32029 retry);
+ // verifier and executor write signing stay on the unwrapped clients.
+ const reader=withStudioBatchPacing(executor);
+ const native=(method,args)=>read(reader,d.contract,method,args);
+ return {verifier,executor,reader,native};
+}
+
+let nextClaimOptions;
+export function executeOpenClaim(options={}){
+ nextClaimOptions=options;
+ return main();
+}
+
 async function main(){
- const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
- const rawCommentId=process.env.CLAIM_COMMENT_ID,commentId=Number(rawCommentId);
- if(!/^[1-9][0-9]*$/.test(rawCommentId||'')||!positiveId(commentId))throw Error('Selected signed claim comment ID required');
- const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
+ const options=nextClaimOptions||{};
+ nextClaimOptions=undefined;
+ const env=options.env||process.env;
+ const protocolRoot=options.protocolRoot||env.OPEN_MATH_VERIFIER_DIR||PROTOCOL_ROOT;
+ const problem=options.problem||loadWorkflowOpenProblem(env),d=problem.deployment;
+ const rawCommentId=options.commentId??env.CLAIM_COMMENT_ID;
+ const rawRetryHash=options.retryHash??env.REVIEW_RETRY_HASH;
+ const commentText=String(rawCommentId??''),commentId=Number(commentText);
+ if(!/^[1-9][0-9]*$/.test(commentText)||!positiveId(commentId))throw Error('Selected signed claim comment ID required');
+ const github=options.github||new GitHub({repository:d.repository,token:env.GITHUB_TOKEN});
  let comment,candidate;
  try{comment=await serviceStep('GitHub claim lookup',()=>github.request(`/issues/comments/${commentId}`));}
  catch(error){if(error.message!=='GitHub 404')throw error;}
@@ -821,7 +845,7 @@ async function main(){
  if(!candidate)candidate=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence:async file=>(await getFile(file))?.data});
  if(!candidate)throw Error('Original signed comment unavailable; no safely bound stale registration can be cleaned up');
  const {id,claim,createdAt,envelope}=candidate;
- verifyOpenCheckout(problem,PROTOCOL_ROOT);
+ verifyOpenCheckout(problem,protocolRoot);
  const pr=await serviceStep('GitHub pull request lookup',()=>github.pr(claim.pr));
  if(!candidate.recoveryOnly)requireClaimAuthor(candidate,comment,pr,d);
 
@@ -851,7 +875,7 @@ async function main(){
  const trackingState={trackingCommentId:null,lastBody:null};
  async function save(){
   report.updatedAt=new Date().toISOString();
-  report.run=`https://github.com/${d.repository}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+  report.run=`https://github.com/${d.repository}/actions/runs/${env.GITHUB_RUN_ID}`;
   await writeOpenReport({report,problem,claim,id,commentId,getFile,putFile});
   if(!candidate.recoveryOnly){
    try{
@@ -862,16 +886,9 @@ async function main(){
    }
   }
  }
- const verifierKey=process.env.VERIFIER_SIGNING_KEY,executorKey=process.env.EXECUTOR_SIGNING_KEY;
- if(!verifierKey||!executorKey||createAccount(verifierKey).address.toLowerCase()!==d.verifier.toLowerCase()||
-  createAccount(executorKey).address.toLowerCase()!==d.executor.toLowerCase())throw Error('Wrong enrolled operator');
- const verifier=clientFor(verifierKey),executor=clientFor(executorKey);
- // Pace every contract read (keyed: 100 ms, anonymous: 3 s, with -32029 retry);
- // verifier and executor write signing stay on the unwrapped clients.
- const reader=withStudioBatchPacing(executor);
- const native=(method,args)=>read(reader,d.contract,method,args);
+ const {verifier,executor,reader,native}=options.clients||createOpenOperatorClients(d,env);
 
- const requestedRetry=process.env.REVIEW_RETRY_HASH||undefined;
+ const requestedRetry=rawRetryHash||undefined;
  if(requestedRetry&&!/^0x[a-f0-9]{64}$/.test(requestedRetry))throw Error('Invalid retry transaction hash');
  // Recheck at the signing boundary, including manually dispatched runs.
  // Know before the first save whether the tracker should describe a Lean stage.
@@ -959,8 +976,8 @@ async function main(){
   if(Object.hasOwn(report.transactions,'register')||report.evidenceJSON!==undefined)throw Error('Saved claim lost its verifier attestation');
   // expireIfStale verifies ancestry and path uniqueness; GitHub's PR base may already show a newer canonical head.
   if(await expireIfStale(pr)||pr.merged!==false)throw Error('PR changed; rebase and sign a new claim');
-  return preverifiedOrRun({problem,candidate,authorId:pr.user.id,github,native,
-   evidenceKind:report.evidenceKind,run:()=>verifierRun(problem,candidate)});
+  return preverifiedOrRun({problem,candidate,authorId:pr.user.id,github,native,env,
+   evidenceKind:report.evidenceKind,run:()=>verifierRun(problem,candidate,protocolRoot,env)});
  }
  async function processPrimary(){
   const attestation=report.attestation||await serviceStep('isolated proof verification',freshClaim);
@@ -1112,9 +1129,10 @@ async function main(){
  // Best effort only: a drain hiccup must never fail the primary claim.
  try{
   const drained=await drainElapsedCreditedImpacts({github,problem,native,executor,getFile,putFile,skipId:id,
-   runUrl:`https://github.com/${d.repository}/actions/runs/${process.env.GITHUB_RUN_ID}`});
+   runUrl:`https://github.com/${d.repository}/actions/runs/${env.GITHUB_RUN_ID}`});
   if(drained.length)console.log('Settled deferred impact reserves:',drained.join(', '));
  }catch(error){console.warn('Could not drain elapsed impact windows:',safeError(error));}
+ return {id,commentId,status:report.status};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

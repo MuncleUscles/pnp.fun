@@ -191,7 +191,8 @@ function awaitingFirstVerification(report){
   wallet.wallet===report.claim?.claim?.wallet;
 }
 
-export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay}){
+export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay,excludeCommentIds}){
+ const excluded=excludeCommentIds?new Set(Array.from(excludeCommentIds,Number).filter(positiveId)):null;
  const {deployment:d}=problem;
  if(![5,6].includes(d.protocolVersion)||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
  const index=await readEvidence('index.json');
@@ -222,6 +223,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  }
 
  async function candidate(comment,pr,{commentId=comment?.id,requireSaved=false,explicit=false}={}){
+  if(excluded?.has(commentId))return null;
   let item;
   try{
    item=await readOpenClaimComment({comment,problem,commentId});
@@ -282,6 +284,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  }else if(!['schedule','workflow_run','push'].includes(eventName))return null;
 
  async function byCommentId(commentId,options={}){
+  if(excluded?.has(commentId))return null;
   let comment;
   try{comment=await github.request(`/issues/comments/${commentId}`);}
   catch(error){if(error.message!=='GitHub 404')throw error;}
@@ -349,6 +352,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,100);
  async function firstResumable(entries){
   for(const entry of entries){
+   if(excluded?.has(entry.commentId))continue;
    const item=await byCommentId(entry.commentId,{requireSaved:true});
    if(item&&item.id===entry.id)return item;
   }
@@ -368,6 +372,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   if(!comments)throw Error('Malformed comment queue');
   let pr=null;
   for(const comment of comments.sort(oldest)){
+   if(excluded?.has(comment?.id))continue;
    // Exact pre-filters of candidate(): unparseable claims and terminal/credited index
    // entries can never be selected. No head-SHA pre-filter: a saved report stays
    // eligible on a moved head (eligibleOpenClaim recovery path).
@@ -562,6 +567,11 @@ export async function selectedBuildPlan({github,problem,selected,readEvidence,
 }
 
 async function main(){
+ if(!process.env.OPEN_WORKER_JOB_START_MS){
+  const started=String(Date.now());
+  process.env.OPEN_WORKER_JOB_START_MS=started;
+  if(process.env.GITHUB_ENV)fs.appendFileSync(process.env.GITHUB_ENV,`OPEN_WORKER_JOB_START_MS=${started}\n`);
+ }
  const problem=loadWorkflowOpenProblem(process.env);
  verifyOpenCheckout(problem,PROTOCOL_ROOT);
  const github=new GitHub({repository:problem.deployment.repository,token:process.env.GITHUB_TOKEN});
