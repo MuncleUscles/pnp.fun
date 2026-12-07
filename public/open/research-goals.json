@@ -337,7 +337,7 @@
       "id": "pq-evm-blueprints",
       "name": "Post-Quantum EVM & QROM Blueprints",
       "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
-      "openDirections": 12,
+      "openDirections": 17,
       "goals": [
         {
           "id": "W3B.KoalaBearQuinticIrred",
@@ -452,6 +452,36 @@
           "tier": "Frontier",
           "state": "open",
           "plain": "Shape B ethereum/EthLib#5689 EL-B2 (EthLib.Execution.SystemContracts & Proofs.Blocks.SystemCall @ 7e6e4b91): add EIP-8483 PQ validator (0x05) and PQ builder (0x06) registration request predeploys at .hegota (Lean 4.36 core spec defs only) with sorted EIP-7685 request-type and protocol-verifier disjointness proofs."
+        },
+        {
+          "id": "LeanSphincsEvm_M1_AdrsEncodingMutation",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M1 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_adrs_u256_encoding_and_mutation equating big-endian U256 FIPS 205 section 4.2 ADRS word packing and in-place bitwise mutations across all seven verification hash domains."
+        },
+        {
+          "id": "LeanSphincsEvm_M2_HmsgDigestExtraction",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M2 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_hmsg_and_digest_extraction bridging EthLib and LeanVM Keccak-256 / 16-byte truncation and recovering the 26-bit hypertree index and 24 10-bit FORS leaf indices from two 84-byte KECCAK256 calls."
+        },
+        {
+          "id": "LeanSphincsEvm_M3_ForsRootRecovery",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M3 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_fors_root_recovery equating 4,224-byte FORS calldata slicing (24 height-10 openings) and the 432-byte T_k KECCAK256 root compression with Sphincs.Verification.forsTreeRecover and forsRecover."
+        },
+        {
+          "id": "LeanSphincsEvm_M4_WotsCHypertreeLayer",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M4 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_wotsc_and_hypertree_layer equating the 68-byte WOTS+C counter hash, target-sum T = 128 digit check (64 chain steps), 1,072-byte T_l leaf KECCAK256, and height 8/8/10 Merkle folds with otsLeaf and treeFold."
+        },
+        {
+          "id": "LeanSphincsEvm_M5_EvmVerifyEquivalence",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M5 (EthLib.Execution.Proofs.Evm.Call.MessageCall & ProtocolVerifiers @ 7e6e4b91): prove leanSphincs_evm_processMessage_iff_verify exhibiting deployable EVM bytecode (code.size <= 24576, code[0]? != some 0xef) and gas bound G <= TX_MAX_GAS_LIMIT deciding Sphincs.verify on 7,804-byte pk || msg || sig calldata across any LawfulGasMeter."
         }
       ]
     },

@@ -300,7 +300,7 @@ function extractContributorGitHub(submission,explicitGitHub){
 // validates a FullLean v2 bundle + EthLib@pq CONTRIBUTING.md compliance and emits clean upstream-ready .lean source.
 export function exportEthlibBundle({worktree,file,outFile,problemDir=null,github=null,moduleSystem=false,extra=[]}){
  if(!file||extra.length)throw Error('Usage: export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system]');
- const initialBytes=readProblemFile(worktree,file,32768),parsed=parseProblemJSON(initialBytes);
+ const initialBytes=readProblemFile(worktree,file,32768),parsed=parseProblemJSON(initialBytes,'Submission record JSON');
  let recordPath=null,artifactPath=file,artifactBytes=initialBytes,submission=null,bundle=parsed;
  if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.hasOwn(parsed,'evidence')){
   if(initialBytes.byteLength>16000)throw Error('Submission record exceeds 16,000 UTF-8 bytes');
@@ -309,7 +309,7 @@ export function exportEthlibBundle({worktree,file,outFile,problemDir=null,github
   submission=parsed;
   artifactPath=parsed.evidence.artifact_path;
   artifactBytes=readProblemFile(worktree,artifactPath,32768);
-  bundle=parseProblemJSON(artifactBytes);
+  bundle=parseProblemJSON(artifactBytes,'Submission artifact JSON');
  }
  if(!bundle||typeof bundle!=='object'||Array.isArray(bundle)||bundle.version!==2)throw Error('export-ethlib requires a FullLean v2 bundle JSON (or its formal submission record)');
  if(FULL_LEAN.ethlibCommit!==ETHLIB_PQ_UPSTREAM.commit||!FULL_LEAN.v7Libraries.some(l=>l.prefix==='EthLib'&&l.repository===ETHLIB_PQ_UPSTREAM.repository&&l.commit===ETHLIB_PQ_UPSTREAM.commit))

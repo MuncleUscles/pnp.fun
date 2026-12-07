@@ -249,7 +249,7 @@ export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint
  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
  need(text.trim().length>0&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'nonempty UTF-8 artifact without control characters required');
  if(kind==='formal'){
-  const b=parseProblemJSON(bytes);
+  const b=parseProblemJSON(bytes,'Submission artifact JSON');
   if(b.version===2){validateFullLeanBundle(b,{policyVersion:leanPolicyVersion({version:policyVersion}),ethlibLint});return text;}
   need(exact(b,['version','definitions','statement','proof','dependencies'])&&b.version===1&&Array.isArray(b.definitions)&&b.definitions.length<=8&&typeof b.statement==='string'&&b.statement===b.statement.trim()&&Buffer.byteLength(b.statement)>0&&Buffer.byteLength(b.statement)<=4000&&typeof b.proof==='string'&&b.proof.startsWith('by\n')&&Buffer.byteLength(b.proof)<=12000&&Array.isArray(b.dependencies)&&b.dependencies.length<=4,'bounded exact formal bundle required; run check for expression validation');
  }else if(kind==='research-note'&&ethlibLint){
@@ -288,7 +288,7 @@ export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np'}={}){
 
 export function decodeOpenSubmission(bytes,options){
  need(bytes.byteLength<=16000,'record exceeds 16,000 bytes');
- return validateOpenSubmission(parseProblemJSON(bytes),options);
+ return validateOpenSubmission(parseProblemJSON(bytes,'Submission record JSON'),options);
 }
 
 export function openSubmissionBlobs({claim,tree,baseTree,head}){

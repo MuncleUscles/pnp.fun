@@ -377,7 +377,7 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   const at = text => mark(html, text);
   assert.ok(at('class="problem-list open-list"') < at('class="bounds-figure"') && at('class="bounds-figure"') < at('class="goal-board"') && at('class="goal-board"') < at('class="records-figure"') && !html.includes('class="open-board"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(html.includes('<h3 class="research-subhead">Solved<span>43</span></h3>') && html.includes('<li><b>19</b>open</li><li><b>43</b>solved</li>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(html.includes('<h3 class="research-subhead">Solved<span>43</span></h3>') && html.includes('<li><b>20</b>open</li><li><b>43</b>solved</li>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="problem-list open-list"'), html.indexOf('id="fund"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));

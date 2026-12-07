@@ -37,7 +37,7 @@
     "calldataGasPerByte": 16
   },
   "antiGamingRules": {
-    "minimumSoundnessBits": 128.0,
+    "minimumSoundnessBits": 128,
     "rejectToySub128BitParameters": true,
     "rejectStipulatedCostFormulasWithoutEquivalenceProof": true,
     "rejectSorryNativeDecideBvDecide": true,
@@ -523,7 +523,7 @@
             "provers",
             "validators"
           ],
-          "priorityRank": 18,
+          "priorityRank": 19,
           "whyItMatters": "Every Ethereum block, state proof and hash-based signature leans on Keccak, and AND gates are what make a hash expensive to prove. A full 24-round circuit with fewer gates means cheaper real-time proving of L1 blocks and of the signatures that replace ECDSA.",
           "beneficiaries": [
             "EF leanVM",
@@ -552,7 +552,7 @@
           "audiences": [
             "provers"
           ],
-          "priorityRank": 19,
+          "priorityRank": 20,
           "whyItMatters": "A proven floor tells prover teams when to stop hunting for a cheaper Keccak circuit and change strategy instead. For three rounds or more the proven floor sits barely above one round, so nobody knows how much headroom is left.",
           "beneficiaries": [
             "EF leanVM",
@@ -595,7 +595,7 @@
           "audiences": [
             "provers"
           ],
-          "priorityRank": 15,
+          "priorityRank": 16,
           "whyItMatters": "leanVM packs many small binary Keccak values into one larger field element, and the packing width sets how much prover work each hash costs. Pinning d*(32) to 51 or 52 settles the question open in leanVM#721 and fixes the best possible 32-lane packing.",
           "beneficiaries": [
             "EF leanVM (#721)",
@@ -636,7 +636,7 @@
           ],
           "payoutModel": "blueprint-milestone",
           "allocationUsd": 15000,
-          "minimumSoundnessBits": 128.0
+          "minimumSoundnessBits": 128
         },
         {
           "id": "I-E",
@@ -649,7 +649,7 @@
           "audiences": [
             "provers"
           ],
-          "priorityRank": 14,
+          "priorityRank": 15,
           "whyItMatters": "Extends leanVM#721 binary RMFE packing from k = 32 to full 64-bit lane width k = 64 directly over Mathlib.FieldTheory.Finite.GaloisField with zero contributor-defined types in the theorem statement.",
           "beneficiaries": [
             "EF leanVM",
@@ -720,7 +720,7 @@
             "rollups",
             "bridges"
           ],
-          "priorityRank": 5,
+          "priorityRank": 6,
           "whyItMatters": "Ethereum needs a post-quantum proof verifier that runs as an L1 contract. This proves the WHIR verifier is 128-bit sound and that its bytecode does what its specification says, so a contract can accept aggregated post-quantum signatures.",
           "beneficiaries": [
             "EIP-8288 (LEANSTARK 0x11)",
@@ -768,7 +768,7 @@
             "wallets",
             "rollups"
           ],
-          "priorityRank": 9,
+          "priorityRank": 10,
           "whyItMatters": "At 6.6M gas, checking one aggregated post-quantum proof only pays off for very large batches. At 1.5M gas the cost per signature drops below 25k gas at batches of about 64, the scale real wallets and rollups produce.",
           "beneficiaries": [
             "EIP-8288 aggregation",
@@ -779,11 +779,11 @@
           "allocationUsd": 85000,
           "metric": "evm_gas",
           "direction": "minimize",
-          "minimumSoundnessBits": 128.0,
+          "minimumSoundnessBits": 128,
           "soundnessRegime": "MCA-128-or-stronger",
           "baselineTotalBlockGas": 6644467,
           "baselineSub25kCrossover": 266,
-          "minRelativeReductionPct": 10.0,
+          "minRelativeReductionPct": 10,
           "rungs": [
             {
               "maxTotalBlockGas": 4500000,
@@ -821,7 +821,7 @@
             "rollups",
             "bridges"
           ],
-          "priorityRank": 10,
+          "priorityRank": 11,
           "whyItMatters": "The same gas ladder, but with soundness resting only on proven list-decoding bounds rather than conjectures about Reed–Solomon codes. This is the configuration a conservative L1 or bridge deployment would pick.",
           "beneficiaries": [
             "EIP-8288 aggregation",
@@ -832,11 +832,11 @@
           "allocationUsd": 45000,
           "metric": "evm_gas",
           "direction": "minimize",
-          "minimumSoundnessBits": 128.0,
+          "minimumSoundnessBits": 128,
           "soundnessRegime": "unconditional-proven-list-decoding",
           "baselineTotalBlockGas": 10759524,
           "baselineSub25kCrossover": 431,
-          "minRelativeReductionPct": 10.0,
+          "minRelativeReductionPct": 10,
           "rungs": [
             {
               "maxTotalBlockGas": 6000000,
@@ -865,7 +865,7 @@
           "audiences": [
             "privacy"
           ],
-          "priorityRank": 11,
+          "priorityRank": 12,
           "whyItMatters": "Privacy pools and BN254-wrapped rollups verify Groth16 over BN254, which a quantum computer breaks. One hash-based withdrawal proof verified on today’s EVM for at most 600,000 gas lets them migrate before any post-quantum precompile or hardfork ships.",
           "beneficiaries": [
             "Privacy Pools",
@@ -880,7 +880,7 @@
           "direction": "minimize",
           "batchSize": 1,
           "maxTotalBlockGas": 600000,
-          "minimumSoundnessBits": 128.0,
+          "minimumSoundnessBits": 128,
           "soundnessRegime": "unconditional-proven-list-decoding",
           "hardfork": "Prague/Osaka (today's L1 EVM)",
           "precompilesAllowed": [],
@@ -1055,7 +1055,7 @@
           "audiences": [
             "validators"
           ],
-          "priorityRank": 4,
+          "priorityRank": 5,
           "whyItMatters": "leanXMSS is the hash-based signature planned for Ethereum validators. Its EthLib security proof covers classical attackers only; this extends it to quantum attackers who query the hash in superposition (QROM), across many keys at once.",
           "beneficiaries": [
             "ethereum/EthLib leanXMSS",
@@ -1069,7 +1069,7 @@
             "QuantumFoundations",
             "VCVio"
           ],
-          "minimumSoundnessBits": 128.0
+          "minimumSoundnessBits": 128
         },
         {
           "id": "III-B",
@@ -1084,7 +1084,7 @@
             "wallets",
             "validators"
           ],
-          "priorityRank": 6,
+          "priorityRank": 7,
           "whyItMatters": "leanSPHINCS and SPHINCS- are the stateless hash-based signatures proposed for post-quantum accounts. Their grinding steps (WOTS+C, FORS+C) have no proof against a quantum attacker yet; this closes that gap before wallets depend on them.",
           "beneficiaries": [
             "ethereum/EthLib leanSPHINCS",
@@ -1098,7 +1098,7 @@
             "QuantumFoundations",
             "VCVio"
           ],
-          "minimumSoundnessBits": 128.0
+          "minimumSoundnessBits": 128
         },
         {
           "id": "III-C",
@@ -1113,7 +1113,7 @@
           "audiences": [
             "wallets"
           ],
-          "priorityRank": 7,
+          "priorityRank": 8,
           "whyItMatters": "Under EIP-7623 calldata pricing, signature bytes are what users pay for. Proving the exact minimum size and gas for SPHINCS- tells wallet and EIP authors which parameter set to standardise, and ends the search once the floor is known.",
           "beneficiaries": [
             "nconsigny/EVM-SPHINCs-Parameters",
@@ -1235,7 +1235,7 @@
             "provers",
             "validators"
           ],
-          "priorityRank": 12,
+          "priorityRank": 13,
           "whyItMatters": "Directly advances leanEthereum's ots.golf benchmark over the exact upstream OptimalOTS.{WholeWords,OracleAlgorithm,Riscv,RiscvHint} specifications.",
           "beneficiaries": [
             "EF ots.golf / leanEthereum",
@@ -1359,7 +1359,7 @@
             "rollups",
             "validators"
           ],
-          "priorityRank": 13,
+          "priorityRank": 14,
           "whyItMatters": "Rollups post their data as blobs checked against KZG commitments, which a quantum computer breaks. This proves a hash-based PeerDAS design (EIP-8479 / LeanDA) and an L1 blob-opening verifier match their specification, giving rollups a replacement for the 0x0a precompile.",
           "beneficiaries": [
             "Arbitrum / ZKsync / OP Stack",
@@ -1401,7 +1401,7 @@
             "validators",
             "provers"
           ],
-          "priorityRank": 8,
+          "priorityRank": 9,
           "whyItMatters": "leanVM’s guest program and EIP-8288 each define what an aggregated block proof commits to. If the two drift apart, a valid-looking proof could attest to the wrong signatures; this proves they agree.",
           "beneficiaries": [
             "EF leanVM",
@@ -1423,7 +1423,7 @@
           "audiences": [
             "rollups"
           ],
-          "priorityRank": 17,
+          "priorityRank": 18,
           "whyItMatters": "Rollups that elect sequencers or committees take randomness from L1, which a proposer can bias. This bounds that bias and compares a ~12.8k-gas hash-onion seed ratchet with a stateless post-quantum VRF, so leader election and committee votes survive the migration.",
           "beneficiaries": [
             "Arbitrum / ZKsync / OP Stack",
@@ -1467,7 +1467,7 @@
           "audiences": [
             "wallets"
           ],
-          "priorityRank": 16,
+          "priorityRank": 17,
           "whyItMatters": "Wallets can protect users today with an account that accepts both ECDSA and a 3,204-byte SPHINCS- signature, then drops ECDSA for good when the network says so. This proves the Yul verifier correct and that nothing can bypass the sunset once it fires.",
           "beneficiaries": [
             "Safe & ERC-4337 wallets",
@@ -1550,6 +1550,37 @@
           "payoutModel": "open-goal-unfunded",
           "funding": "Open research goal; no allocation is attached.",
           "goalId": "EthLib5604_ProtocolVerifierSecp256k1",
+          "track": "pq-evm-blueprints"
+        },
+        {
+          "id": "IV-I",
+          "title": "leanSPHINCS EVM Bytecode Refinement (M1–M5: ADRS, H_msg, FORS, WOTS+C Hypertree & processMessage Equivalence)",
+          "shortTitle": "leanSPHINCS EVM bytecode refinement in EthLib",
+          "shortLine": "Proves byte- and opcode-level EthLib.Execution.Evm refinement (M1–M5) of 7,804-byte leanSPHINCS verification for pre-Hegota L1 and L2 smart accounts.",
+          "targets": [
+            "EthLib",
+            "EIP-8504",
+            "Keccak-256"
+          ],
+          "audiences": [
+            "wallets",
+            "validators"
+          ],
+          "priorityRank": 4,
+          "whyItMatters": "On Hegota L1, LEANSPHINCS_VERIFIER (0x81a3, 13,200 gas) runs only in EIP-8141 PROOF frames, so pre-Hegota L1 and L2 smart accounts must verify leanSPHINCS in EVM contract bytecode (491 KECCAK256 calls, 515 permutations, 22,896 intrinsic KECCAK256 gas). Milestones M1-M5 prove EthLib.Execution.Evm equivalence to Sphincs.verify over arbitrary deployable (code, G) on 7,804-byte calldata.",
+          "acceptanceCriteria": [
+            "Prove an unclaimed 0-self-def milestone over EthLib@7e6e4b9152: M1 (leanSphincs_adrs_u256_encoding_and_mutation), M2 (leanSphincs_hmsg_and_digest_extraction), M3 (leanSphincs_fors_root_recovery), or M4 (leanSphincs_wotsc_and_hypertree_layer).",
+            "Or prove M5 (leanSphincs_evm_processMessage_iff_verify) exhibiting deployable EVM bytecode (code.size <= 24576, code[0]? != some 0xef) and gas bound G <= TX_MAX_GAS_LIMIT deciding Sphincs.verify on 7,804-byte pk || msg || sig calldata via EthLib.Execution.Evm.processMessage across any LawfulGasMeter.",
+            "Satisfy ethlibLint: true (zero custom statement definitions and zero mentions or links to consensus-specs, execution-specs or pyspec anywhere in Lean text or comments) without unfolding Sphincs.verify via unrestricted simp."
+          ],
+          "beneficiaries": [
+            "ethereum/EthLib (Execution.Evm & leanSPHINCS)",
+            "Pre-Hegota L1 & L2 smart accounts",
+            "Safe & ERC-4337 signature validators"
+          ],
+          "payoutModel": "open-goal-unfunded",
+          "funding": "Open research goal; no allocation is attached.",
+          "goalId": "LeanSphincsEvm_M1_AdrsEncodingMutation",
           "track": "pq-evm-blueprints"
         }
       ]
