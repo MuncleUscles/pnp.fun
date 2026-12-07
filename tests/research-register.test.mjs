@@ -197,3 +197,11 @@ test('the home page says who the work helps above the map, and draws its gas rec
   assert.ok(!research.includes('reward-steps') && fund.indexOf('id="rewards"') < fund.indexOf('class="research-actions"'));
   fs.rmSync(out, {recursive:true, force:true});
 });
+
+test('the map replay never asks for a count outside the results', () => {
+  // A frame's timestamp can be earlier than the click that started the replay; the count it gives
+  // was once negative, which read past the start of the results and stopped the animation on an empty map.
+  const script = fs.readFileSync(new URL('../public/open/initiative-page.mjs', import.meta.url), 'utf8');
+  assert.ok(script.includes('Math.min(1, Math.max(0, (now - started) / length))'));
+  assert.ok(script.includes('const count = Math.max(0, Math.min(order.length, Math.round(Number(upTo) || 0)));'));
+});
