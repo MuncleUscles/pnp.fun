@@ -157,6 +157,15 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
   assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('goal-board'));
+  // Beside the per-track counts: how many solved goals the maintainers upstream changed their code for, linked to the commit.
+  assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('<li class="solved-changed"><i class="key-changed"></i><a href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed upstream</a><b>1</b></li></ul>'));
+  // The same result is lit on the home page's map, once in each layout, and named in the map's key and its hover data.
+  const lit = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
+  assert.equal(lit.match(/<circle class="lean changed"/g)?.length, 2);
+  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed upstream</a></b> 1</span>'));
+  const tips = JSON.parse(fs.readFileSync(path.join(out, 'ethereum-pq/results-map.json'), 'utf8'));
+  assert.equal(tips.changed.length, 1);
+  assert.match(tips.nodes[tips.changed[0]][0], /GoalS1/);
   fs.rmSync(out, {recursive:true, force:true});
 });
 
@@ -366,6 +375,22 @@ test('a settled goal can name where it went upstream, and only an https link is 
   assert.ok(board('https://github.com/leanEthereum/leanVM/pull/1').includes('<a href="https://github.com/leanEthereum/leanVM/pull/1">Upstream</a>'));
   assert.ok(!board(undefined).includes('Upstream') && !board('javascript:alert(1)').includes('Upstream') && !board('https://x.y/"onload="z').includes('Upstream'));
   assert.ok(!board(undefined).includes('class="problem open"') && !board(undefined).includes('>Open<'));
+});
+
+test('a settled goal the maintainers changed their code for links that commit, in the same place', () => {
+  const board = goal => goalBoardMarkup({transcribed:'2026-12-04', tracks:[{id:'t', name:'T', readme:'https://example.org/r',
+    goals:[{id:'G1', tier:'Target', state:'proved', pr:3, plain:'p', ...goal}]}]});
+  const issue = 'https://github.com/leanEthereum/leanVM/issues/1', commit = 'https://github.com/leanEthereum/leanVM/commit/abc1234';
+  const both = board({upstream:issue, changed:commit});
+  assert.ok(both.includes('<a class="changed-upstream" href="' + commit + '">Changed upstream</a>'));
+  assert.ok(!both.includes('>Upstream</a>'));
+  // A link that is not https falls back to the report, and says no more than that.
+  const fallback = board({upstream:issue, changed:'javascript:alert(1)'});
+  assert.ok(fallback.includes('<a href="' + issue + '">Upstream</a>') && !fallback.includes('Changed upstream'));
+  // The one change made upstream so far is the leanVM statement, by its maintainers' commit.
+  const goals = JSON.parse(fs.readFileSync(new URL('../public/open/research-goals.json', import.meta.url), 'utf8'));
+  const marked = goals.tracks.flatMap(track => track.goals).filter(goal => goal.changed);
+  assert.deepEqual(marked.map(goal => [goal.id, goal.changed]), [['GoalS1', 'https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0']]);
 });
 
 test('the solved wall has a tick for each settled goal, and record cuts leave out targets still at their reference', () => {

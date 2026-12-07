@@ -9,13 +9,20 @@ const round = value => Math.round(value * 10) / 10;
 export const untargeted = 'No named target';
 export const mapDate = map => new Date(map.generated + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
 
-function mapSvg(map, layout, name) {
+// The results whose target the maintainers upstream have since changed, as indexes into map.nodes.
+// `changed` lists them as {track, pr, href}: the track's id, the pull request, and the upstream commit.
+const https = value => typeof value === 'string' && /^https:\/\/[^\s"<>]+$/.test(value);
+export const changedNodes = (map, changed = []) => changed.filter(entry => https(entry?.href))
+  .map(entry => ({index: map.nodes.findIndex(node => node.track === entry.track && Number(node.pr) === Number(entry.pr)), href: entry.href}))
+  .filter(entry => entry.index >= 0);
+
+function mapSvg(map, layout, name, lit = new Set()) {
   const radius = node => layout.base + layout.grow * Math.sqrt(node.used);
   const at = index => layout.xy[index];
   const links = map.edges.map(([a, b]) => `<line x1="${at(a)[0]}" y1="${at(a)[1]}" x2="${at(b)[0]}" y2="${at(b)[1]}"/>`).join('');
   // Large dots first, so a small one is never hidden under them.
   const order = map.nodes.map((_, index) => index).sort((a, b) => radius(map.nodes[b]) - radius(map.nodes[a]));
-  const dots = order.map(index => `<circle class="${escape(map.nodes[index].form)}${map.nodes[index].target < 0 ? ' none' : ''}" data-i="${index}" cx="${at(index)[0]}" cy="${at(index)[1]}" r="${round(radius(map.nodes[index]))}"/>`).join('');
+  const dots = order.map(index => `<circle class="${escape(map.nodes[index].form)}${map.nodes[index].target < 0 ? ' none' : ''}${lit.has(index) ? ' changed' : ''}" data-i="${index}" cx="${at(index)[0]}" cy="${at(index)[1]}" r="${round(radius(map.nodes[index]))}"/>`).join('');
   const counts = Object.fromEntries(map.targets.map(target => [target.name, target.results]));
   const indexOf = Object.fromEntries(map.targets.map((target, index) => [target.name, index]));
   const labels = layout.labels.map(label => `<g class="map-label${label.name in indexOf ? '' : ' none'}" data-target="${indexOf[label.name] ?? -1}" transform="translate(${label.x},${label.y})"><rect x="${-label.w / 2}" y="0" width="${label.w}" height="${label.h}" rx="3"/><text class="map-name" y="${layout.nameSize + 3}" style="font-size:${layout.nameSize}px">${escape(label.name)}</text><text class="map-count" y="${layout.nameSize + layout.countSize + 5}" style="font-size:${layout.countSize}px">${number(counts[label.name] ?? map.counts.untargeted)} results</text></g>`).join('');
@@ -27,17 +34,21 @@ function mapSvg(map, layout, name) {
 // is being shown. Hidden until the script is running; without it the map is simply complete.
 const mapBar = map => `<div class="map-bar" hidden><button type="button" class="map-play">Replay</button><input type="range" class="map-time" min="0" max="${map.nodes.length}" value="${map.nodes.length}" aria-label="Results merged so far"><output class="map-clock"></output><p class="map-showing" hidden><span></span> <button type="button" class="map-all">Show all</button></p></div>`;
 
-export function resultsMapMarkup(map) {
+export function resultsMapMarkup(map, {changed = []} = {}) {
   const {counts} = map;
-  return `<figure class="results-map">${mapBar(map)}${mapSvg(map, map.layouts.wide, 'wide')}${mapSvg(map, map.layouts.tall, 'tall')}`
+  const marked = changedNodes(map, changed), lit = new Set(marked.map(entry => entry.index));
+  // One changed result links its commit; more than one are found on the map.
+  const changedKey = marked.length ? `<span><i class="key-changed"></i><b>${marked.length === 1 ? `<a href="${escape(marked[0].href)}">Changed upstream</a>` : 'Changed upstream'}</b> ${marked.length}</span>` : '';
+  return `<figure class="results-map">${mapBar(map)}${mapSvg(map, map.layouts.wide, 'wide', lit)}${mapSvg(map, map.layouts.tall, 'tall', lit)}`
     + `<figcaption class="map-legend"><span><i class="key-lean"></i><b>Lean proof</b> ${number(counts.lean)}</span><span><i class="key-note"></i><b>Research note</b> ${number(counts.note)}</span>`
-    + `<span><i class="key-bytecode"></i><b>Bytecode record</b> ${number(counts.bytecode)}</span><span><i class="key-link"></i><b>Builds on</b> ${number(counts.links)}</span>`
+    + `<span><i class="key-bytecode"></i><b>Bytecode record</b> ${number(counts.bytecode)}</span><span><i class="key-link"></i><b>Builds on</b> ${number(counts.links)}</span>${changedKey}`
     + `<span>Faded: ${number(counts.untargeted)} name no target.</span><span>Larger dot: more build on it.</span></figcaption></figure>`;
 }
 
 // What the page's script needs, without the layouts: each result's title and facts, when it was
 // merged (minutes after the first), and the links between results.
-export const resultsMapTips = (map, trackNames = {}) => ({
+export const resultsMapTips = (map, trackNames = {}, changed = []) => ({
+  ...(changedNodes(map, changed).length ? {changed: changedNodes(map, changed).map(entry => entry.index)} : {}),
   generated: map.generated,
   first: map.first,
   edges: map.edges,

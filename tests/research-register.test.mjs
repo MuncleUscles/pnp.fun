@@ -64,6 +64,14 @@ test('the map is drawn twice, wide and tall, with a legend that carries the coun
   // Upstream is what a result targets; the page never says a result landed or was adopted there.
   assert.doesNotMatch(html + targetsTableMarkup(map), /landed|adopted|used by|merged upstream/i);
   // The tooltip file leaves the layouts out and keeps one row per node.
+  // A result the maintainers upstream changed their code for is lit, and the key links the commit.
+  const one = map.nodes.find(node => node.target >= 0), commit = 'https://github.com/example/target/commit/abc1234';
+  const marked = resultsMapMarkup(map, {changed:[{track:one.track, pr:one.pr, href:commit}, {track:'no-such-track', pr:1, href:commit}, {track:one.track, pr:one.pr, href:'javascript:alert(1)'}]});
+  assert.equal(marked.match(/ changed" data-i="/g).length, 2);
+  assert.ok(marked.includes('<span><i class="key-changed"></i><b><a href="' + commit + '">Changed upstream</a></b> 1</span>'));
+  assert.ok(!html.includes('changed') && !resultsMapMarkup(map, {changed:[{track:'no-such-track', pr:1, href:commit}]}).includes('changed'));
+  assert.deepEqual(resultsMapTips(map, {}, [{track:one.track, pr:one.pr, href:commit}]).changed, [map.nodes.indexOf(one)]);
+  assert.ok(!('changed' in resultsMapTips(map, {})));
   const tips = resultsMapTips(map, {'keccak-proving':'Keccak Optimization'});
   assert.equal(tips.nodes.length, map.nodes.length);
   assert.ok(!('layouts' in tips) && tips.tracks['keccak-proving'] === 'Keccak Optimization' && tips.targets[0] === map.targets[0].name);
