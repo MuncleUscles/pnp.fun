@@ -9,7 +9,7 @@ const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 export const RATCHET_LIMIT=32;
 export const METRIC_BOUND=2n**62n;
-export const RATCHET_CHECKERS=Object.freeze(['keccak24-circuit-v1','evm-equivalence-v1']);
+export const RATCHET_CHECKERS=Object.freeze(['keccak24-circuit-v1','evm-equivalence-v1','evm-staged-keccak-v1']);
 export const POLICY_V8_CHECKERS=Object.freeze(['serialized-kernels-v1','equivalence-ratchet-v1','hybrid-lean-and-ratchet-v1']);
 export const RATCHET_RESEARCH_KINDS=Object.freeze(['algorithm','construction','infrastructure']);
 export const RATCHET_CONFIG_FIELDS=Object.freeze(['id','metric','direction','baseline_value','min_step_delta','hard_bound','checker','reference_hash']);
@@ -127,6 +127,19 @@ export function ratchetSolcInput(source,compiler){
  if(compiler.language==='Solidity'){settings.viaIR=compiler.via_ir;settings.metadata={bytecodeHash:'none',appendCBOR:false};}
  return {language:compiler.language,sources:{[compiler.language==='Solidity'?'Candidate.sol':'Candidate.yul']:{content:source}},settings};
 }
+// evm-staged-keccak-v1: the source may also be a pure Python3 generator whose stdout is the bytecode hex
+// (mirrors ratchet/evm_staged_keccak.check_compiler); otherwise it is the solc block above.
+export const RATCHET_PYTHON3_PIN='3.12';
+export function validateStagedCompiler(compiler){
+ need(object(compiler)&&['Solidity','Yul','Python3'].includes(compiler.language),'compiler.language must be Solidity, Yul or Python3');
+ if(compiler.language==='Python3'){need(exact(compiler,['language']),'a Python3 compiler block is exactly {"language": "Python3"}');return compiler;}
+ return validateRatchetCompiler(compiler);
+}
+/** The summary's tools.compiler entry: the artifact's compiler block plus its toolchain pin. */
+export function ratchetCompilerTool(compiler){
+ return compiler.language==='Python3'?{language:'Python3',python3:RATCHET_PYTHON3_PIN}:{...compiler,solc:RATCHET_SOLC_PIN};
+}
+const STAGED_ROUNDS=24,STAGED_MAX_CUTS=25;
 /** Static shape of a parsed raw ratchet artifact for one enrolled config. The isolated checker
  * re-parses strictly (duplicate keys, floats, opcodes, gate operands); this only fails fast locally. */
 export function validateRatchetArtifact(artifact,config){
@@ -140,6 +153,27 @@ export function validateRatchetArtifact(artifact,config){
   need(!Object.hasOwn(artifact,'source')||typeof artifact.source==='string'&&Buffer.byteLength(artifact.source,'utf8')<=65536,'source must be a string of at most 65,536 UTF-8 bytes');
   if(Object.hasOwn(artifact,'compiler'))validateRatchetCompiler(artifact.compiler);
   return {target:artifact.target,bytecode_bytes:size,...(typeof artifact.source==='string'?{source_chars:artifact.source.length}:{}),...(artifact.compiler?{compiler:artifact.compiler.language}:{})};
+ }
+ if(config.checker==='evm-staged-keccak-v1'){
+  need(exact(artifact,['format','target','bytecode','cuts',...['source','compiler'].filter(k=>Object.hasOwn(artifact,k))]),'evm-staged-keccak-v1 artifact fields are exactly format, target, bytecode, cuts and optional source and compiler');
+  need(artifact.target===config.id,`artifact target must equal the ratchet id ${config.id} (got ${JSON.stringify(artifact.target)})`);
+  need(typeof artifact.bytecode==='string'&&/^(?:0x)?(?:[0-9a-f]{2})+$/.test(artifact.bytecode),'bytecode must be lowercase even-length hex runtime code (0x optional)');
+  const size=artifact.bytecode.replace(/^0x/,'').length/2;
+  need(size<=MAX_EVM_CODE,`runtime bytecode must contain 1..24,576 bytes (EIP-170, got ${size})`);
+  const cuts=artifact.cuts;
+  need(Array.isArray(cuts)&&cuts.length>=2&&cuts.length<=STAGED_MAX_CUTS,`cuts must list 2..25 boundary invariants I_0 .. I_S (got ${Array.isArray(cuts)?cuts.length:typeof cuts})`);
+  cuts.forEach((c,i)=>{
+   const last=i===cuts.length-1;
+   need(object(c)&&['pc','msize','stack','mem'].every(k=>Object.hasOwn(c,k))&&Array.isArray(c.stack)&&Array.isArray(c.mem),`cuts[${i}] needs pc, msize, stack[] and mem[]`);
+   need(Number.isSafeInteger(c.pc)&&c.pc>=0&&Number.isSafeInteger(c.msize)&&c.msize>=0&&c.msize%32===0&&c.msize<=65536,`cuts[${i}].pc must be an integer and msize a multiple of 32 in 0..65,536`);
+   if(last)need(!Object.hasOwn(c,'rounds'),`the last cut (cuts[${i}]) is the exit invariant and carries no rounds`);
+   else need(Number.isSafeInteger(c.rounds)&&c.rounds>=1&&c.rounds<=4,`cuts[${i}].rounds must be an integer in 1..4`);
+  });
+  const rounds=cuts.slice(0,-1).reduce((n,c)=>n+c.rounds,0);
+  need(rounds===STAGED_ROUNDS,`stage rounds must sum to 24 (got ${rounds})`);
+  need(!Object.hasOwn(artifact,'source')||typeof artifact.source==='string'&&Buffer.byteLength(artifact.source,'utf8')<=65536,'source must be a string of at most 65,536 UTF-8 bytes');
+  if(Object.hasOwn(artifact,'compiler'))validateStagedCompiler(artifact.compiler);
+  return {target:artifact.target,bytecode_bytes:size,cuts:cuts.length,stages:cuts.length-1,...(typeof artifact.source==='string'?{source_chars:artifact.source.length}:{}),...(artifact.compiler?{compiler:artifact.compiler.language}:{})};
  }
  if(config.checker==='keccak24-circuit-v1'){
   need(exact(artifact,['format','stages',...(Object.hasOwn(artifact,'boundaries')?['boundaries']:[])]),'keccak24-circuit-v1 artifact fields are exactly format, stages and optional boundaries');
@@ -194,12 +228,13 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
   statement:ratchetFormalStatement({config,metricValue:r.metric_value,artifactHash}),
   ...(Number.isSafeInteger(result.report?.baseline_value)?{baseline_value:result.report.baseline_value}:{baseline_value:config.baseline_value}),
   report:compactReport(result.report),tools:object(result.tools)?result.tools:{}};
- if(config.checker==='evm-equivalence-v1'){
+ if(config.checker==='evm-equivalence-v1'||config.checker==='evm-staged-keccak-v1'){
   let artifact;try{artifact=JSON.parse(Buffer.from(artifactBytes).toString('utf8'));}catch{}
   if(object(artifact)){
    if(typeof artifact.target==='string')summary.target=artifact.target;
    if(typeof artifact.source==='string'){summary.source_sha256=sha256(Buffer.from(artifact.source));summary.source_excerpt=artifact.source.slice(0,12000);}
-   if(object(artifact.compiler))summary.tools={...summary.tools,compiler:{...artifact.compiler,solc:RATCHET_SOLC_PIN}};
+   // Never a top-level `compiler` (or `cuts`) key: ResearchV6 only accepts RATCHET_SUMMARY_REQUIRED | OPTIONAL.
+   if(object(artifact.compiler)&&typeof artifact.compiler.language==='string')summary.tools={...summary.tools,compiler:ratchetCompilerTool(artifact.compiler)};
   }
  }
  let text=canonicalJSON(summary);

@@ -123,7 +123,7 @@ ${why ? `<p class="spotlight-label">Why it leads the open list</p>${why}` : ''}
 // The live ratchets are open too; they are rows of the records table.
 const directory = (bounties, base, blueprints) => {
   const open = openProblems(bounties).reduce((sum, challenge) => sum + challenge.problems.length, 0);
-  const ratchets = (Array.isArray(bounties?.ratchets?.targets) ? bounties.ratchets.targets : []).length;
+  const ratchets = (Array.isArray(bounties?.ratchets?.targets) ? bounties.ratchets.targets : []).filter(t => t?.status !== 'enrollment-pending').length;
   return `<section id="directory" class="research-section" aria-labelledby="directory-heading"><h2 id="directory-heading">${sections.directory}</h2>
 <p class="section-intro">${plural(open, 'problem')}, in suggested order of impact for Ethereum; uncrowded steps are best for new provers. Each row says what it would change, who it helps and what counts, and opens the review form with its ID filled in.${ratchets ? ` The ${plural(ratchets, 'live ratchet')} ${ratchets === 1 ? 'is a row' : 'are rows'} of <a href="#measured">the records table</a>.` : ''}</p>
 ${spotlight(bounties)}${openListMarkup(bounties, {base, blueprints, links: problem => reviewLinks(problem.id)})}
