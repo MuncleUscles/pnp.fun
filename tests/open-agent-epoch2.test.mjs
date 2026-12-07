@@ -91,3 +91,19 @@ test('real solc: rebuild matches, a stale bytecode is caught, and export-source 
  fs.writeFileSync(path.join(worktree,'research/artifacts/stale.json'),JSON.stringify({...artifact,bytecode:'0x6001'}));
  assert.throws(()=>exportRatchetSource({worktree,file:'research/artifacts/stale.json',verifierRoot:root}),/nothing exported/);
 });
+
+test('an Epoch 2 artifact with a compiler block yields a summary that passes the exact field check',async()=>{
+ const {ratchetSummary,validateRatchetSummary,ratchetFormalStatement}=await import('../src/ratchet.mjs');
+ const {createHash}=await import('node:crypto');
+ const artifact={format:'evm-equivalence-v1',target:ID,bytecode:'0x6001',source:SOURCE,compiler:COMPILER};
+ const bytes=Buffer.from(JSON.stringify(artifact)),artifactPath='research/artifacts/epoch2-fixture.json';
+ const ratchet={id:ID,checker:CONFIG.checker,metric:CONFIG.metric,metric_value:900,reference_hash:CONFIG.reference_hash};
+ const text=ratchetSummary({result:{ratchet,report:{},tools:{}},config:CONFIG,artifactBytes:bytes,artifactPath});
+ const parsed=JSON.parse(text);
+ assert.deepEqual(parsed.compiler,{...COMPILER,solc:RATCHET_SOLC_PIN});
+ const artifactHash=createHash('sha256').update(bytes).digest('hex');
+ const evidence={ratchet,artifact_hash:artifactHash,artifact_path:artifactPath,
+  formal_statement:ratchetFormalStatement({config:CONFIG,metricValue:900,artifactHash}),
+  bundle_hash:createHash('sha256').update(Buffer.from(text)).digest('hex')};
+ assert.doesNotThrow(()=>validateRatchetSummary(text,evidence));
+});

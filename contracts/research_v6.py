@@ -161,7 +161,7 @@ MAX_UPGRADE_CODE = 524288
 # jury-readable summary (sha256(proof) == bundle_hash) that must commit to that hash.
 RATCHET_SUMMARY_FORMAT = "ratchet-summary-v1"
 RATCHET_SUMMARY_REQUIRED = {"format", "ratchet", "checker", "metric", "metric_value", "reference_hash", "artifact_sha256", "artifact_bytes", "artifact_path", "statement"}
-RATCHET_SUMMARY_OPTIONAL = {"baseline_value", "target", "bytecode_sha256", "report", "source_excerpt", "source_sha256", "tools", "boundaries"}
+RATCHET_SUMMARY_OPTIONAL = {"baseline_value", "target", "bytecode_sha256", "report", "source_excerpt", "source_sha256", "tools", "boundaries", "compiler"}
 MAX_RATCHET_ARTIFACT = 48 * 1024 * 1024
 REUSABLE_KINDS = ["formal", "ratchet"]
 RATCHET_RESEARCH_KINDS = ["algorithm", "construction", "infrastructure"]
