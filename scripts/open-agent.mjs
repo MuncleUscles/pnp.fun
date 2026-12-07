@@ -20,7 +20,7 @@ import {readOpenClaimComment} from '../github/open-select.mjs';
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch} from '../src/canonical-ancestor.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {CHANGELOG_URL,isChangelog,platformWhatsNew} from '../src/whats-new.mjs';
-import {MAX_RATCHET_ARTIFACT,RATCHET_SOLC_PIN,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetSolcFlags,ratchetSolcInput,ratchetWithinBound,validateRatchetArtifact,validateRatchetCompiler} from '../src/ratchet.mjs';
+import {MAX_RATCHET_ARTIFACT,RATCHET_PYTHON3_PIN,RATCHET_SOLC_PIN,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetSolcFlags,ratchetSolcInput,ratchetWithinBound,validateRatchetArtifact,validateRatchetCompiler,validateStagedCompiler} from '../src/ratchet.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 // Recurring agents stay in one session and only poll pnp output, so help/inspect/list/status carry
 // the live tracks and newest changelog entries. The bundled changelog is the offline baseline; a short
@@ -73,31 +73,35 @@ export function enrolledRatchet(policy,id){
 // bytecode: equivalent by construction, so a local check scores exactly the baseline.
 export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=null,sourcePolicy=null}={}){
  if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)||!isAddress(wallet)||/^0x0{40}$/i.test(wallet))throw Error('Use a slug and a public wallet');
- const record=`research/submissions/${slug}.json`,artifactPath=`research/artifacts/${slug}.json`,evm=config.checker==='evm-equivalence-v1';
+ const record=`research/submissions/${slug}.json`,artifactPath=`research/artifacts/${slug}.json`,staged=config.checker==='evm-staged-keccak-v1',evm=config.checker==='evm-equivalence-v1'||staged;
  const submission={schema_version:3,problem,kind:'algorithm',title:'REPLACE: Name your optimization of '+config.id,
   claim:`REPLACE: State the ${config.metric} your artifact reaches on ${config.id} (pinned ${config.checker} checker), and the technique that removes it.`,
   novelty:'REPLACE: Explain the incremental technique compared with the reference, the live best and earlier credited rungs.',prior_art:[],
   research_direction:'REPLACE: Name the optimization direction',
   provenance:{mode:'discovery',sources:[],discovery_basis:'REPLACE: Document your prior-art search (credited rungs, open PRs, published implementations) and its limits.'},
-  evidence:{kind:'ratchet',artifact_path:artifactPath,reproduce:`pnp check ${record} runs the static checks and, with python3 + z3${evm?' + anvil':' + python-sat'}, the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`,ratchet:config.id},
+  evidence:{kind:'ratchet',artifact_path:artifactPath,reproduce:`pnp check ${record} runs the static checks and, with python3 + z3${staged?' + python-sat + anvil':evm?' + anvil':' + python-sat'}, the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`,ratchet:config.id},
   dependencies:[],attribution:{wallet,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},
   limitations:'REPLACE: Identify what the equivalence theorem does not cover (for example revert payloads or failure-path gas) and how this rung relates to the hard bound.'};
  // Epoch 2 targets (`require_source: true`) start from the upstream reference source plus the compiler settings
  // that reproduce its bytecode, so the starter already passes the pinned checker's byte-for-byte source rebuild.
  const epoch2=evm&&sourcePolicy?.require_source===true;
- const artifact=epoch2?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:sourcePolicy.referenceSource??'REPLACE: Paste the Solidity or Yul source.',compiler:sourcePolicy.compiler}
+ // evm-staged-keccak-v1 starts from the reference bytecode, its Python3 generator source and its 24-round cut invariants.
+ const artifact=staged?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',cuts:sourcePolicy?.referenceCuts??[],
+   source:sourcePolicy?.referenceSource??'REPLACE: Paste the Solidity/Yul source or the pure Python3 generator that prints the bytecode hex.',compiler:sourcePolicy?.compiler??{language:'Python3'}}
+  :epoch2?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:sourcePolicy.referenceSource??'REPLACE: Paste the Solidity or Yul source.',compiler:sourcePolicy.compiler}
   :evm?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:'REPLACE: Paste the Yul, Huff or Solidity source that compiles to bytecode, with the exact compiler command.'}
   :{format:config.checker,stages:[]};
- if(epoch2)submission.evidence.reproduce=`pnp check ${record} rebuilds the bytecode from artifact.source with solc ${RATCHET_SOLC_PIN} (${ratchetSolcFlags(sourcePolicy.compiler).join(' ')}) and, with python3 + z3 + anvil, runs the local ${config.checker} diagnostic; pnp export-source ${artifactPath} extracts the verified upstream-ready source; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`;
+ if(staged)submission.evidence.reproduce=`pnp check ${record} rebuilds the bytecode from artifact.source (${stagedRebuildRule(artifact.compiler)}) and, with python3 + z3 + python-sat + anvil, runs the local ${config.checker} diagnostic (entry, every <= 4-round stage and exit proved by CaDiCaL and Z3, gas witnessed on revm); pnp export-source ${artifactPath} extracts the verified source; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`;
+ else if(epoch2)submission.evidence.reproduce=`pnp check ${record} rebuilds the bytecode from artifact.source with solc ${RATCHET_SOLC_PIN} (${ratchetSolcFlags(sourcePolicy.compiler).join(' ')}) and, with python3 + z3 + anvil, runs the local ${config.checker} diagnostic; pnp export-source ${artifactPath} extracts the verified upstream-ready source; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`;
  return {record,artifactPath,submission,artifact};
 }
 // Local-dev checker needs: z3 for both backends, python-sat (CaDiCaL) for keccak24, anvil (revm) for EVM.
 export function detectRatchetTools(checker,{python=process.env.RATCHET_PYTHON||'python3',anvil=process.env.RATCHET_ANVIL||'anvil',solc=process.env.RATCHET_SOLC||'solc',requireSource=false,spawn=spawnSync}={}){
- const modules=checker==='keccak24-circuit-v1'?['z3','pysat']:['z3'],missing=[];
+ const modules=checker==='keccak24-circuit-v1'||checker==='evm-staged-keccak-v1'?['z3','pysat']:['z3'],missing=[];
  if(requireSource&&!solcAvailable(solc,spawn))missing.push(`solc ${RATCHET_SOLC_PIN} (set RATCHET_SOLC)`);
  const py=spawn(python,['-c',`import ${modules.join(',')}`],{encoding:'utf8',timeout:20000});
  if(py.error||py.status!==0)missing.push(`${python} with ${modules.map(m=>m==='pysat'?'python-sat':'z3-solver').join(' + ')}`);
- if(checker==='evm-equivalence-v1'){const a=spawn(anvil,['--version'],{encoding:'utf8',timeout:20000});if(a.error||a.status!==0)missing.push('anvil (Foundry v1.7.1)');}
+ if(checker==='evm-equivalence-v1'||checker==='evm-staged-keccak-v1'){const a=spawn(anvil,['--version'],{encoding:'utf8',timeout:20000});if(a.error||a.status!==0)missing.push('anvil (Foundry v1.7.1)');}
  return {python,available:missing.length===0,missing};
 }
 export function solcAvailable(solc=process.env.RATCHET_SOLC||'solc',spawn=spawnSync){
@@ -110,11 +114,29 @@ export function targetSourcePolicy(verifierRoot,id){
  try{
   const folder=path.join(verifierRoot,'ratchet/targets',path.basename(id)),t=JSON.parse(fs.readFileSync(path.join(folder,'target.json'),'utf8'));
   if(t.require_source!==true)return null;
-  const command=String(t.reference?.compiler??''),runs=/--optimize-runs (\d+)/.exec(command);
-  const compiler={language:/\.yul$/i.test(t.reference?.source??'')?'Yul':'Solidity',optimize:/--optimize\b/.test(command),optimize_runs:runs?Number(runs[1]):200,via_ir:/--via-ir\b/.test(command)};
+  // evm-staged-keccak-v1 targets pin the compiler block itself ({"language": "Python3"} or a solc block) and the reference cuts.
+  const pinned=t.reference?.compiler!==null&&typeof t.reference?.compiler==='object'?t.reference.compiler:null;
+  const command=String(pinned?'':t.reference?.compiler??''),runs=/--optimize-runs (\d+)/.exec(command);
+  const compiler=pinned?{...pinned}:{language:/\.yul$/i.test(t.reference?.source??'')?'Yul':'Solidity',optimize:/--optimize\b/.test(command),optimize_runs:runs?Number(runs[1]):200,via_ir:/--via-ir\b/.test(command)};
   let referenceSource=null;try{referenceSource=fs.readFileSync(path.join(folder,path.basename(t.reference?.source??'Reference.sol')),'utf8');}catch{}
-  return {require_source:true,upstream:t.upstream??null,compiler,referenceSource};
+  let referenceCuts=null;if(typeof t.reference?.cuts==='string'){try{referenceCuts=JSON.parse(fs.readFileSync(path.join(folder,path.basename(t.reference.cuts)),'utf8'));}catch{}}
+  return {require_source:true,upstream:t.upstream??null,compiler,referenceSource,...(referenceCuts?{referenceCuts}:{}),...(t.checker?{checker:t.checker}:{})};
  }catch{return null;}
+}
+/** How the evm-staged-keccak-v1 checker rebuilds the bytecode from source. */
+export function stagedRebuildRule(compiler){
+ return compiler?.language==='Python3'?`python3 ${RATCHET_PYTHON3_PIN} -I -B Candidate.py, stdout = bytecode hex`:`solc ${RATCHET_SOLC_PIN} ${ratchetSolcFlags(compiler).join(' ')}`;
+}
+/** Run a Python3 generator source through the checker's own sandboxed runner (ratchet/evm_staged_keccak.run_python_generator:
+ * static import/name allowlist, -I -B, clean env, empty cwd, CPU/file limits). Returns null when that module cannot load here. */
+export function rebuildPythonGenerator(artifact,{verifierRoot,python=process.env.RATCHET_PYTHON||'python3',spawn=spawnSync}={}){
+ if(typeof artifact.source!=='string'||!artifact.source.trim())throw Error('artifact.source is required');
+ const script='import sys\nsys.path.insert(0, ".")\ntry:\n from ratchet import evm_staged_keccak as SK\nexcept ImportError as e:\n print("IMPORT-UNAVAILABLE", e, file=sys.stderr); sys.exit(3)\ntry:\n print(SK.run_python_generator(sys.stdin.read()).hex())\nexcept Exception as e:\n print(str(e), file=sys.stderr); sys.exit(2)\n';
+ const run=spawn(python,['-B','-c',script],{cwd:verifierRoot,input:artifact.source,encoding:'utf8',timeout:60000,maxBuffer:16*1024*1024,env:{PATH:process.env.PATH}});
+ if(run.error||run.status===3)return null;
+ if(run.status!==0)throw Error('Python3 generator rejected: '+String(run.stderr).trim().slice(-800));
+ const bytecode='0x'+String(run.stdout).trim(),expected=artifact.bytecode.startsWith('0x')?artifact.bytecode:'0x'+artifact.bytecode;
+ return {contract:null,bytecode,matches:bytecode===expected,bytes:(bytecode.length-2)/2};
 }
 /** Rebuild `artifact.bytecode` from `artifact.source` with the pinned solc, exactly like the checker. */
 export function rebuildRatchetSource(artifact,{solc=process.env.RATCHET_SOLC||'solc',spawn=spawnSync}={}){
@@ -133,12 +155,30 @@ export function rebuildRatchetSource(artifact,{solc=process.env.RATCHET_SOLC||'s
 }
 // Static Epoch 2 gate: on require_source targets the pinned checker rejects artifacts without source + compiler.
 export function checkRequiredSource(config,artifactBytes,verifierRoot,{spawn=spawnSync,solc=process.env.RATCHET_SOLC||'solc'}={}){
- const policy=config.checker==='evm-equivalence-v1'?targetSourcePolicy(verifierRoot,config.id):null;
+ const policy=config.checker==='evm-equivalence-v1'||config.checker==='evm-staged-keccak-v1'?targetSourcePolicy(verifierRoot,config.id):null;
  if(!policy)return null;
  const artifact=JSON.parse(Buffer.from(artifactBytes).toString('utf8'));
+ if(config.checker==='evm-staged-keccak-v1')return checkStagedSource(config,artifact,policy,verifierRoot,{spawn,solc});
  if(typeof artifact.source!=='string'||!artifact.source.trim()||/^REPLACE:/.test(artifact.source))throw Error(`${config.id} requires reproducible source: set artifact.source to the Solidity/Yul that compiles to bytecode (pnp ratchet-init starts from the upstream reference).`);
  if(!Object.hasOwn(artifact,'compiler'))throw Error(`${config.id} requires artifact.compiler {language, optimize, optimize_runs, via_ir[, contract]} for solc ${RATCHET_SOLC_PIN}.`);
  validateRatchetCompiler(artifact.compiler);
+ const out={require_source:true,solc:RATCHET_SOLC_PIN,command:['solc',...ratchetSolcFlags(artifact.compiler)].join(' '),upstream:policy.upstream};
+ if(!solcAvailable(solc,spawn))return {...out,rebuild:'skipped',missing:`solc ${RATCHET_SOLC_PIN} (set RATCHET_SOLC)`};
+ const rebuilt=rebuildRatchetSource(artifact,{solc,spawn});
+ if(!rebuilt.matches)throw Error(`artifact.source does not reproduce artifact.bytecode under solc ${RATCHET_SOLC_PIN} (rebuilt ${rebuilt.bytes} bytes). Paste the compiler output into bytecode, or fix the compiler settings.`);
+ return {...out,rebuild:'matches',contract:rebuilt.contract};
+}
+function checkStagedSource(config,artifact,policy,verifierRoot,{spawn,solc}){
+ if(typeof artifact.source!=='string'||!artifact.source.trim()||/^REPLACE:/.test(artifact.source))throw Error(`${config.id} requires reproducible source: set artifact.source to the Solidity/Yul source or the pure Python3 generator that prints the bytecode hex (pnp ratchet-init starts from the upstream reference generator).`);
+ if(!Object.hasOwn(artifact,'compiler'))throw Error(`${config.id} requires artifact.compiler: {"language": "Python3"} or {language, optimize, optimize_runs, via_ir[, contract]} for solc ${RATCHET_SOLC_PIN}.`);
+ validateStagedCompiler(artifact.compiler);
+ if(artifact.compiler.language==='Python3'){
+  const out={require_source:true,language:'Python3',python3:RATCHET_PYTHON3_PIN,command:stagedRebuildRule(artifact.compiler),upstream:policy.upstream};
+  const rebuilt=rebuildPythonGenerator(artifact,{verifierRoot,spawn});
+  if(!rebuilt)return {...out,rebuild:'skipped',missing:'python3 with z3-solver (to load the checker\'s generator sandbox)'};
+  if(!rebuilt.matches)throw Error(`artifact.source (Python3 generator) does not print artifact.bytecode (printed ${rebuilt.bytes} bytes). Paste the generator output into bytecode.`);
+  return {...out,rebuild:'matches'};
+ }
  const out={require_source:true,solc:RATCHET_SOLC_PIN,command:['solc',...ratchetSolcFlags(artifact.compiler)].join(' '),upstream:policy.upstream};
  if(!solcAvailable(solc,spawn))return {...out,rebuild:'skipped',missing:`solc ${RATCHET_SOLC_PIN} (set RATCHET_SOLC)`};
  const rebuilt=rebuildRatchetSource(artifact,{solc,spawn});
@@ -173,7 +213,7 @@ export function localRatchetCheck({policy,submission,artifactBytes,verifierRoot,
   required:config.direction==='minimize'?live-config.min_step_delta:live+config.min_step_delta};
  const base={record:'valid',evidence:'ratchet',ratchet:config.id,checker:config.checker,artifact,shape:maxCodesize===null?shape:{...shape,max_codesize:maxCodesize},frontier,production_verified:false,...(source?{source}:{})};
  const preflight=`Open the PR against research and run "pnp preflight PR_NUMBER --wait" for the pinned isolated ${config.checker} checker (zero wallet signature or Studio gas) before signing.`;
- const tools=detect(config.checker,{requireSource:!!source});
+ const tools=detect(config.checker,{requireSource:!!source?.solc});
  if(!tools.available)return {...base,localChecker:'skipped',missing:tools.missing,next:`Static ratchet checks passed. Local equivalence and metric checks need ${tools.missing.join(' and ')} (set RATCHET_PYTHON / RATCHET_ANVIL to override paths). ${preflight}`};
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-ratchet-'));
  try{
@@ -195,17 +235,25 @@ export function exportRatchetSource({worktree,file,outFile,verifierRoot,extra=[]
  if(!file||extra.length)throw Error('Usage: export-source RECORD_OR_ARTIFACT [OUT_FILE]');
  let artifactPath=file,parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(readProblemFile(worktree,file,MAX_RATCHET_ARTIFACT)));
  if(parsed?.evidence?.kind==='ratchet'){artifactPath=parsed.evidence.artifact_path;parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(readProblemFile(worktree,artifactPath,MAX_RATCHET_ARTIFACT)));}
- if(parsed?.format!=='evm-equivalence-v1')throw Error('export-source needs an evm-equivalence-v1 artifact (or its ratchet record)');
+ if(parsed?.format!=='evm-equivalence-v1'&&parsed?.format!=='evm-staged-keccak-v1')throw Error('export-source needs an evm-equivalence-v1 or evm-staged-keccak-v1 artifact (or its ratchet record)');
  if(typeof parsed.source!=='string'||!parsed.source.trim()||/^REPLACE:/.test(parsed.source))throw Error('The artifact has no source to export');
- const policy=targetSourcePolicy(verifierRoot,parsed.target),compiler=parsed.compiler?validateRatchetCompiler(parsed.compiler):null;
- const result={target:parsed.target,artifact:artifactPath,epoch:policy?2:1,upstream:policy?.upstream??null,compiler,solc:RATCHET_SOLC_PIN,
-  command:compiler?['solc',...ratchetSolcFlags(compiler)].join(' ')+(compiler.language==='Yul'?' Candidate.yul':' Candidate.sol'):null,source_sha256:sha256(Buffer.from(parsed.source))};
- if(compiler&&solcAvailable(process.env.RATCHET_SOLC||'solc',spawn)){
+ const staged=parsed.format==='evm-staged-keccak-v1',policy=targetSourcePolicy(verifierRoot,parsed.target);
+ const compiler=parsed.compiler?(staged?validateStagedCompiler(parsed.compiler):validateRatchetCompiler(parsed.compiler)):null,python=compiler?.language==='Python3';
+ const extension=python?'.py':compiler?.language==='Yul'?'.yul':'.sol';
+ const result={target:parsed.target,artifact:artifactPath,epoch:policy?2:1,upstream:policy?.upstream??null,compiler,...(python?{python3:RATCHET_PYTHON3_PIN}:{solc:RATCHET_SOLC_PIN}),
+  command:python?`python3 -I -B Candidate.py`:compiler?['solc',...ratchetSolcFlags(compiler)].join(' ')+` Candidate${extension}`:null,source_sha256:sha256(Buffer.from(parsed.source))};
+ if(python){
+  const rebuilt=rebuildPythonGenerator(parsed,{verifierRoot,spawn});
+  if(rebuilt&&!rebuilt.matches)throw Error('artifact.source (Python3 generator) does not print artifact.bytecode; nothing exported');
+  result.verified=rebuilt?{rebuild:'matches',bytes:rebuilt.bytes}:{rebuild:'skipped',reason:'python3 with z3-solver not found (set RATCHET_PYTHON)'};
+ }else if(compiler&&solcAvailable(process.env.RATCHET_SOLC||'solc',spawn)){
   const rebuilt=rebuildRatchetSource(parsed,{spawn});
   if(!rebuilt.matches)throw Error('artifact.source does not reproduce artifact.bytecode under solc '+RATCHET_SOLC_PIN+'; nothing exported');
   result.verified={rebuild:'matches',contract:rebuilt.contract,bytes:rebuilt.bytes};
  }else result.verified={rebuild:'skipped',reason:compiler?`solc ${RATCHET_SOLC_PIN} not found (set RATCHET_SOLC)`:'artifact has no compiler block (Epoch 1 artifact)'};
  if(outFile){
+  // An OUT_FILE without an extension gets the source language's (.py for Python3 generators, .yul or .sol otherwise).
+  if(!path.extname(outFile))outFile+=extension;
   const target=contributorPath(worktree,outFile);
   if(fs.existsSync(target))throw Error('Refusing to overwrite '+outFile);
   fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,parsed.source,{flag:'wx'});result.written=outFile;
@@ -504,13 +552,15 @@ export async function run(argv=process.argv.slice(2)){
   }else if(command==='ratchet-init'){
    const [target,wallet,slug=`${target}-${randomBytes(3).toString('hex')}`]=rest;
    if(!target||!wallet||rest.length>3)throw Error('Usage: ratchet-init TARGET_ID PUBLIC_WALLET [SLUG]');
-   const config=enrolledRatchet(problem.policy,target),evm=config.checker==='evm-equivalence-v1';
+   const config=enrolledRatchet(problem.policy,target),staged=config.checker==='evm-staged-keccak-v1',evm=config.checker==='evm-equivalence-v1'||staged;
    const sourcePolicy=evm?targetSourcePolicy(verifierRoot,config.id):null;
    const t=ratchetTemplate(slug,wallet,config,{problem:d.problem,referenceBytecode:evm?referenceBytecode(verifierRoot,config.id):null,sourcePolicy});
    for(const f of [t.record,t.artifactPath]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
    fs.writeFileSync(workFile(t.record),JSON.stringify(t.submission,null,2)+'\n',{flag:'wx'});
    fs.writeFileSync(workFile(t.artifactPath),JSON.stringify(t.artifact,null,2)+'\n',{flag:'wx'});
    const cap=evm?targetMaxCodesize(verifierRoot,config.id):null;
+   if(staged){out({record:t.record,artifact:t.artifactPath,ratchet:config,epoch:sourcePolicy?2:1,require_source:!!sourcePolicy,upstream:sourcePolicy?.upstream??null,compiler:t.artifact.compiler,cuts:t.artifact.cuts.length,
+    next:`Staged Keccak target: the artifact starts from the reference${sourcePolicy?.upstream?` (${sourcePolicy.upstream.repository}@${sourcePolicy.upstream.commit.slice(0,12)} ${sourcePolicy.upstream.path})`:''}: its exact bytecode, its source (${t.artifact.compiler.language==='Python3'?'a pure Python3 generator printing the bytecode hex':'Solidity/Yul for solc '+RATCHET_SOLC_PIN}) and its ${t.artifact.cuts.length} cut invariants (entry, stages of at most 4 rounds summing to 24, exit), which score the baseline. Change anything, then regenerate bytecode from source (${stagedRebuildRule(t.artifact.compiler)}) and update cuts so every cut pc is an instruction of the new bytecode and every cut carries all 25 lanes. The pinned checker rebuilds the source byte for byte and proves entry, each stage and exit with CaDiCaL and Z3. Then run pnp check ${t.record}; pnp export-source ${t.artifactPath} extracts the verified source.`});return;}
    if(sourcePolicy){out({record:t.record,artifact:t.artifactPath,ratchet:config,...(cap===null?{}:{max_codesize:cap}),epoch:2,require_source:true,upstream:sourcePolicy.upstream,compiler:t.artifact.compiler,
     next:`Epoch 2 upstream-pinned target: the artifact starts from the upstream reference source (${sourcePolicy.upstream?`${sourcePolicy.upstream.repository}@${sourcePolicy.upstream.commit.slice(0,12)} ${sourcePolicy.upstream.path}`:'Reference.sol'}) and its exact bytecode, which scores the baseline. Edit artifact.source (single-file Solidity or a Yul object; no imports), rebuild with solc ${RATCHET_SOLC_PIN} ${ratchetSolcFlags(t.artifact.compiler).join(' ')} and paste the output into bytecode (or adjust artifact.compiler). The pinned checker recompiles the source and rejects any byte difference. Then run pnp check ${t.record}; pnp export-source ${t.artifactPath} extracts the verified source for an upstream PR.`});return;}
    out({record:t.record,artifact:t.artifactPath,ratchet:config,...(cap===null?{}:{max_codesize:cap}),

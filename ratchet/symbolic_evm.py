@@ -20,6 +20,8 @@ Shared symbolic inputs (one `Shared` per theorem, used by both programs):
     uninterpreted hash.
 CALLVALUE is the constant 0 (STATICCALL semantics).
 """
+import contextlib
+
 import z3
 
 from . import evm_disasm as D
@@ -138,12 +140,28 @@ def bv(x):
     return z3.BitVecVal(x, 256) if isinstance(x, int) else x
 
 
+# bv_le2extract=False keeps `x < c` as a word-level comparison (instead of byte-level
+# bit tests), so bound facts stay visible to the exact Int lifting. `unflattened()` adds
+# flat=False for one block: equal meaning, but n-ary XOR/AND/OR trees keep their shape, so
+# two programs built from the same sub-terms share Z3 nodes (bit-level SAT routes need this).
+SIMPLIFY = {'bv_le2extract': False}
+
+
+@contextlib.contextmanager
+def unflattened():
+    previous = dict(SIMPLIFY)
+    SIMPLIFY['flat'] = False
+    try:
+        yield
+    finally:
+        SIMPLIFY.clear()
+        SIMPLIFY.update(previous)
+
+
 def simp(e):
     if isinstance(e, int):
         return e
-    # bv_le2extract=False keeps `x < c` as a word-level comparison (instead of byte-level
-    # bit tests), so bound facts stay visible to the exact Int lifting.
-    e = z3.simplify(e, bv_le2extract=False)
+    e = z3.simplify(e, **SIMPLIFY)
     return e.as_long() if z3.is_bv_value(e) else e
 
 
@@ -358,7 +376,7 @@ def chunk_terms(entries):
 
 
 def _extract_byte(expr, k):
-    e = z3.simplify(z3.Extract(255 - 8 * k, 248 - 8 * k, expr), bv_le2extract=False)
+    e = z3.simplify(z3.Extract(255 - 8 * k, 248 - 8 * k, expr), **SIMPLIFY)
     return e.as_long() if z3.is_bv_value(e) else e
 
 
@@ -366,21 +384,24 @@ def _extract_byte(expr, k):
 
 
 class Outcome:
-    __slots__ = ('path', 'ok', 'ret', 'gas', 'reason', 'steps')
+    __slots__ = ('path', 'ok', 'ret', 'gas', 'reason', 'steps', 'state')
 
-    def __init__(self, path, ok, ret, gas, reason, steps):
+    def __init__(self, path, ok, ret, gas, reason, steps, state=None):
         self.path, self.ok, self.ret, self.gas, self.reason, self.steps = path, ok, ret, gas, reason, steps
+        self.state = state       # the live State when a path stopped at a cut (Machine.cut), else None
 
 
 class State:
-    __slots__ = ('pc', 'stack', 'mem', 'msize', 'path', 'gas', 'steps', 'cds_min')
+    __slots__ = ('pc', 'stack', 'mem', 'msize', 'path', 'gas', 'steps', 'cds_min', 'visits')
 
-    def __init__(self, pc, stack, mem, msize, path, gas, steps, cds_min=0):
+    def __init__(self, pc, stack, mem, msize, path, gas, steps, cds_min=0, visits=0):
         self.pc, self.stack, self.mem, self.msize, self.path, self.gas, self.steps = pc, stack, mem, msize, path, gas, steps
         self.cds_min = cds_min   # this path implies calldatasize >= cds_min
+        self.visits = visits     # arrivals at Machine.cut's pc so far (after >= 1 step)
 
     def fork(self):
-        return State(self.pc, list(self.stack), dict(self.mem), self.msize, list(self.path), self.gas, self.steps, self.cds_min)
+        return State(self.pc, list(self.stack), dict(self.mem), self.msize, list(self.path), self.gas, self.steps, self.cds_min,
+                     self.visits)
 
 
 class Halt(Exception):
@@ -540,6 +561,9 @@ class Machine:
         self.shared = shared
         self.label = label
         self.total_steps = 0
+        # Optional (pc, visit): a path stops, as Outcome(reason='cut', state=...), on its visit-th
+        # arrival at pc after taking at least one step. None (the default) never stops early.
+        self.cut = None
 
     # memory -----------------------------------------------------------------
     def expand(self, st, offset, size):
@@ -575,9 +599,10 @@ class Machine:
         return [st.mem.get(off + i, 0) for i in range(size)]
 
     # main loop --------------------------------------------------------------
-    def run(self):
+    def run(self, start=None):
         cd = self.shared.calldata
-        start = State(0, [], {}, 0, list(cd.assumptions()), 0, 0)
+        if start is None:
+            start = State(0, [], {}, 0, list(cd.assumptions()), 0, 0)
         work, outcomes = [start], []
         while work:
             st = work.pop()
@@ -603,7 +628,12 @@ class Machine:
 
     def step_until_halt(self, st, work):
         code, shared = self.code, self.shared
+        cut = self.cut
         while True:
+            if cut is not None and st.pc == cut[0] and st.steps > 0:
+                st.visits += 1
+                if st.visits == cut[1]:
+                    return Outcome(st.path, True, [], st.gas, 'cut', st.steps, st)
             st.steps += 1
             self.total_steps += 1
             require(st.steps <= self.max_steps_path, '%s: per-path step budget exhausted (unbounded loop?)' % self.label)
@@ -718,7 +748,7 @@ class Machine:
                         st.pc = self.jump(st, dest)
                         continue
                 else:
-                    taken = z3.simplify(cond != 0, bv_le2extract=False)
+                    taken = z3.simplify(cond != 0, **SIMPLIFY)
                     can_jump, can_fall = feasible(st.path, taken), feasible(st.path, z3.Not(taken))
                     if can_jump and can_fall:
                         other = st.fork()

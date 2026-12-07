@@ -16,7 +16,9 @@ import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
 const epoch1 = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];
 const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];
-const ids = [...epoch1, ...epoch2];
+// Pinned in the checker, enrollment on the live ledger pending (new policy hash at enrollment).
+const staged = ['keccak-f1600-24r-evm'];
+const ids = [...epoch1, ...epoch2, ...staged];
 const live = tracks.find(t => t.id === 'pq-ratchets');
 const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0x56e080e110d4b4B2707A45aD04aaC0bCE96e4EE5';
 const POLICY = 'd9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335', WAVE41_POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
@@ -45,6 +47,18 @@ test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize
     assert.equal(r.upstream.repository, 'ZKNoxHQ/ETHDILITHIUM'); assert.match(r.upstream.commit, /^f85ca80c[0-9a-f]{32}$/);
     assert.match(listed.goals.find(g => g.id === id).plain, /^Epoch 2 \(upstream-pinned/);
   }
+  for (const id of staged) {
+    const r = live.ratchets.find(x => x.id === id), b = bounties.ratchets.targets.find(x => x.id === id), g = listed.goals.find(x => x.id === id);
+    assert.equal(r.checker, 'evm-staged-keccak-v1'); assert.equal(r.epoch, 2); assert.equal(r.requireSource, true);
+    assert.deepEqual(Object.keys(r.upstream), ['repository', 'commit', 'path', 'function', 'license']);
+    assert.equal(r.upstream.repository, 'ZKNoxHQ/ETHFALCON'); assert.equal(r.upstream.commit, '012e08074e8c1a2b79b046ac8eac740122ec3a73');
+    assert.equal(r.baseline, '40,948 gas'); assert.equal(r.minStep, '410 gas');
+    // Honesty: not enrolled on the live ledger yet, so nothing may say it accepts rungs.
+    for (const item of [r, b]) { assert.equal(item.status, 'enrollment-pending'); assert.match(item.statusNote, /enrollment pending/i); }
+    assert.match(g.plain, /^Epoch 2 \(upstream-pinned.*ledger enrollment pending/);
+    for (const text of [JSON.stringify(r), JSON.stringify(b), g.plain]) assert.doesNotMatch(text, /accepts? rungs now/);
+  }
+  assert.match(bounties.ratchets.note, /keccak-f1600-24r-evm.*enrollment is pending/);
   for (const id of epoch1) assert.equal(live.ratchets.find(x => x.id === id).epoch, 1);
   assert.equal(live.ratchets.find(r => r.id === 'keccak24').status, 'closed');
   assert.equal(live.ratchets.find(r => r.id === 'keccak24').minStep, '64 AND gates');

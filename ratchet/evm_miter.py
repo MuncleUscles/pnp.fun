@@ -41,6 +41,7 @@ from pathlib import Path
 
 import z3
 
+from . import bitblast_sat as B
 from . import evm_disasm as D
 from . import symbolic_evm as S
 from . import evm_corpora as C
@@ -431,6 +432,129 @@ def corpus_precheck(ref_code, cand_code, vectors, anvil=None, limits=None):
             _raise_counterexample(calldata, rr, cc, revm, 'corpus vector')
 
 
+# ----------------------------------------------------------------------------- bit-level fallback
+# Strictly completeness-increasing: it only runs on a path pair that the word-level decision left
+# `unknown` (which would otherwise fail as "not judged"), only without symbolic KECCAK256, and it
+# can only turn that pair into UNSAT (a proof by CaDiCaL on an exact CNF) or into a counterexample
+# that replays concretely. Budget exhaustion keeps the pair "not judged".
+SLICE_CONF_BUDGET = 2_000_000
+UNFLAT_CONF_BUDGET = 4_000_000
+ON_PATH_Z3_RLIMIT = 500_000_000
+SLICE_BITS = 64
+
+
+def _values_calldata(values):
+    size = values.get('cds', 0)
+    if size > MAX_REPLAY_CALLDATA:
+        return None
+    return bytes(values.get('cd_%d' % i, 0) & 0xff for i in range(size))
+
+
+def _bit_groups(r, c, slice_bits):
+    """Disequalities of the two success return datas, one group per `slice_bits`-bit slice (None: no pair)."""
+    groups = []
+    for (width, a), (_, b) in zip(S.chunk_terms(r.ret), S.chunk_terms(c.ret)):
+        if isinstance(a, int) and isinstance(b, int) and a == b:
+            continue
+        a = z3.BitVecVal(a, width) if isinstance(a, int) else a
+        b = z3.BitVecVal(b, width) if isinstance(b, int) else b
+        if a.eq(b):
+            continue
+        for lo in range(0, width, slice_bits):
+            hi = min(width, lo + slice_bits) - 1
+            groups.append([z3.Extract(hi, lo, a) != z3.Extract(hi, lo, b)])
+    return groups
+
+
+def _bit_decide(ref_code, cand_code, paths, groups, budget, tried, anvil, limits, how):
+    """True iff every group is UNSAT (pathless first; a pathless model off the path is re-solved with it)."""
+    rewritten, _ = B.mul_rewrite(list(paths) + [d for g in groups for d in g])
+    paths, flat = rewritten[:len(paths)], rewritten[len(paths):]
+    groups = [flat[i:i + 1] for i in range(len(flat))]
+    if not B.blastable(flat):
+        return False
+    inputs = B.free_inputs(paths + flat)
+    try:
+        with B.CnfProblem([], groups, budget, inputs) as cnf:
+            for g, group in enumerate(groups):
+                result, values = cnf.check(g, how)
+                if result == 'unsat':
+                    continue
+                if paths and not B.holds(paths, inputs, values):
+                    result, values = _on_path(paths, group, inputs, budget, how)
+                    if result == 'unsat':
+                        continue
+                    if result != 'sat':
+                        return False
+                calldata = _values_calldata(values)
+                if calldata is not None and calldata not in tried:
+                    tried.add(calldata)
+                    differs, rr, cc, revm = _replay(ref_code, cand_code, calldata, anvil, limits)
+                    if differs:
+                        _raise_counterexample(calldata, rr, cc, revm, how)
+                return False
+    except Counterexample:
+        raise
+    except RatchetError:
+        return False                 # CaDiCaL budget exhausted: still not judged
+    return True
+
+
+def _on_path(paths, group, inputs, budget, how):
+    """Re-decide one group WITH its path condition after a pathless model fell off the path.
+
+    A replayable calldata length is asked for first (a bounded `unsat` is no proof, so the unbounded
+    query follows); Z3's bit-blaster first, CaDiCaL when Z3 runs out of its deterministic rlimit."""
+    bound = [z3.ULE(inputs['cds'], z3.BitVecVal(WITNESS_CALLDATA, 32))] if 'cds' in inputs else []
+    for extra in ([bound, []] if bound else [[]]):
+        result, values = B.z3_decide(paths + extra + group, ON_PATH_Z3_RLIMIT, inputs)
+        if result == 'unknown':
+            if not B.blastable(paths):
+                return 'unknown', None
+            with B.CnfProblem(paths + extra, [group], budget, inputs) as again:
+                result, values = again.check(0, how)
+        if result == 'sat':
+            return 'sat', values
+    return 'unsat', None
+
+
+def _bitlevel_pair(ref_code, cand_code, r, c, paths, tried, anvil, limits):
+    """(a) per-64-bit return-slice miters of one ok/ok pair on the checker's own (flattened) terms."""
+    if not (r.ok and c.ok and len(r.ret) == len(c.ret)):
+        return False
+    groups = _bit_groups(r, c, SLICE_BITS)
+    return bool(groups) and _bit_decide(ref_code, cand_code, paths, groups, SLICE_CONF_BUDGET, tried, anvil, limits,
+                                        'CaDiCaL return slice')
+
+
+def _bitlevel_unflattened(ref_code, cand_code, tried, anvil, limits):
+    """(b) an independent re-proof of the whole theorem on unflattened terms (shared linear-layer nodes)."""
+    shared = S.Shared(S.Calldata())
+    with S.unflattened():
+        ref = S.execute(ref_code, shared, 'reference', limits)
+        cand = S.execute(cand_code, shared, 'candidate', limits)
+    if shared.sym_hashes:
+        return False
+    for r in ref:
+        for c in cand:
+            mm = mismatch(r, c)
+            if mm is None:
+                continue
+            paths = list(r.path) + list(c.path)
+            if r.ok and c.ok and len(r.ret) == len(c.ret):
+                if not _bit_decide(ref_code, cand_code, paths, _bit_groups(r, c, 256), UNFLAT_CONF_BUDGET, tried, anvil, limits,
+                                   'CaDiCaL unflattened miter'):
+                    return False
+                continue
+            result, model, lifter = S.decide(paths + [mm], EQ_BV_RLIMIT, EQ_INT_RLIMIT)
+            if result == z3.unsat:
+                continue
+            if result == z3.sat:
+                _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample (unflattened)', limits)
+            return False
+    return True
+
+
 def prove_equivalent(ref_code, cand_code, anvil=None, limits=None):
     """UNSAT for every observably-different path pair, or Counterexample / RatchetError."""
     t0 = time.monotonic()
@@ -518,7 +642,14 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None):
             failures.append('Z3 found a model that does not replay (uninterpreted KECCAK256 collision or model artefact) '
                             'for path pair (%s / %s); failing closed' % (r.reason, c.reason))
         else:
+            if not shared.sym_hashes and _bitlevel_pair(ref_code, cand_code, r, c, paths, tried, anvil, limits):
+                pairs['bitlevel'] = pairs.get('bitlevel', 0) + 1
+                continue
             failures.append('Z3 returned unknown on a path pair (%s / %s); not judged' % (r.reason, c.reason))
+    if failures and not shared.sym_hashes and all(f.startswith('Z3 returned unknown') for f in failures):
+        if _bitlevel_unflattened(ref_code, cand_code, tried, anvil, limits):
+            pairs['bitlevel_unflattened'] = len(failures)
+            failures = []
     if failures:
         raise RatchetError(failures[0] + (' (+%d more)' % (len(failures) - 1) if len(failures) > 1 else ''))
     t2 = time.monotonic()
