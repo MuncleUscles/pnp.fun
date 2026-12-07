@@ -42,13 +42,13 @@ for(const [name,implementationCommit] of [['matching account pin',protocolCommit
  test('workflow generation preserves support for '+name,()=>{
   const directory=fixture(implementationCommit);
   try{
-   assert.deepEqual(JSON.parse(render(directory)),{protocolCommit,files});
-   for(const file of files){
+   assert.deepEqual(JSON.parse(render(directory)),{protocolCommit,files:[...files,'preverify.yml','verify-readiness.yml']});
+   for(const file of [...files,'preverify.yml','verify-readiness.yml']){
     const workflow=fs.readFileSync(path.join(directory,'.github/workflows',file),'utf8');
     const queues=[...workflow.matchAll(/^    concurrency:\n((?:      [^\n]+\n)+)/gm)]
      .map(([,settings])=>settings.trim().split(/\n */))
      .filter(settings=>settings.includes('group: research-executor'));
-    assert.equal(queues.length,file==='research.yml'?2:1, file+' research executor count');
+    assert.equal(queues.length,file==='research.yml'?2:file==='federation.yml'?1:0, file+' research executor count');
     for(const settings of queues){
      assert.ok(settings.includes('queue: max'), file+' must preserve waiting jobs');
      assert.ok(settings.includes('cancel-in-progress: false'), file+' must finish running jobs');

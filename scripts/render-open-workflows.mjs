@@ -19,6 +19,16 @@ const buildEnv=v7?`\n        env:\n          FULL_LEAN_V7_IMAGE: ${v7ImageRef??'
 // Policy v8 only: ratchet PRs build/pull the pinned ratchet checker image instead of Lean.
 const v8=policy.version===8;
 const ratchetEnv=`\n        env:\n          RATCHET_V1_IMAGE: \${{ vars.RATCHET_V1_IMAGE || '' }}`;
+// Ratchet-only Policy v8 tracks never build Lean, so they get no Lean-only steps.
+const ratchetOnly=v8&&policy.checker==='equivalence-ratchet-v1';
+const leanV7=v7&&!ratchetOnly;
+// Lean v7 image builds exceed the free runner disk; clear only these preinstalled toolchains.
+const freeDisk=condition=>leanV7?`      - name: Free runner disk space${condition?`\n        if: ${condition}`:''}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+`:'';
+const studioKey=`\n          STUDIO_API_KEY: \${{ secrets.STUDIO_API_KEY }}`;
 const ratchetBuild=v8?`      - name: Build pinned isolated ratchet checker
         if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_ratchet != 'false'
         run: bash github/build-ratchet-v1.sh${ratchetEnv}
@@ -71,7 +81,7 @@ jobs:
     environment: protocol
 ${executorConcurrency}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: ${v7?65:50}
     defaults:
       run:
         working-directory: protocol
@@ -82,8 +92,8 @@ ${checkouts}      - name: Select a valid signed claim
         id: claim
         run: node github/open-select.mjs
         env:
-          GITHUB_TOKEN: \${{ github.token }}
-      - name: Build pinned isolated Lean
+          GITHUB_TOKEN: \${{ github.token }}${studioKey}
+${freeDisk("steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_lean != 'false'")}      - name: Build pinned isolated Lean
         if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_lean != 'false'
         run: bash ${buildScript}${buildEnv}
 ${ratchetBuild}      - name: Verify and implement GenLayer's final decision
@@ -94,7 +104,7 @@ ${ratchetBuild}      - name: Verify and implement GenLayer's final decision
           CLAIM_COMMENT_ID: \${{ steps.claim.outputs.comment_id }}
           GITHUB_TOKEN: \${{ github.token }}
           VERIFIER_SIGNING_KEY: \${{ secrets.VERIFIER_SIGNING_KEY }}
-          EXECUTOR_SIGNING_KEY: \${{ secrets.EXECUTOR_SIGNING_KEY }}
+          EXECUTOR_SIGNING_KEY: \${{ secrets.EXECUTOR_SIGNING_KEY }}${studioKey}
   accounts:
     needs: process
     if: >-
@@ -187,7 +197,7 @@ jobs:
       group: preflight-pr-\${{ github.event.issue.number || inputs.pr_number }}
       cancel-in-progress: true
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: ${v7?55:35}
     defaults:
       run:
         working-directory: protocol
@@ -201,18 +211,123 @@ ${checkouts}      - name: Validate PR, rate limit, and artifact inputs before st
         env:
           GITHUB_TOKEN: \${{ github.token }}
           PR_NUMBER: \${{ inputs.pr_number || '' }}
-      - name: Build or pull pinned isolated Lean image
+${freeDisk("steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_lean == 'true'")}      - name: Build or pull pinned isolated Lean image
         if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_lean == 'true'
         run: bash ${buildScript}${buildEnv}
-      - name: Build or pull pinned isolated ratchet checker image
+${v8?`      - name: Build or pull pinned isolated ratchet checker image
         if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_ratchet == 'true'
         run: bash github/build-ratchet-v1.sh${ratchetEnv}
       - name: Run isolated Lean or ratchet preflight
         if: steps.prepare.outputs.ready == 'true' && (steps.prepare.outputs.needs_lean == 'true' || steps.prepare.outputs.needs_ratchet == 'true')
-        run: node github/open-preflight.mjs --verify
+`:`      - name: Run isolated 6-kernel and 32 KB statement preflight
+        if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_lean == 'true'
+`}        run: node github/open-preflight.mjs --verify
         env:
           GITHUB_TOKEN: \${{ github.token }}
 `;
-const outputs={'research.yml':research,'federation.yml':federation,...(v8?{'preflight.yml':preflight}:{})};
+// Pre-verification publishes a signed artifact that the research worker consumes.
+const preverify=`name: Open research pre-verification
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      comment_id:
+        description: Signed claim comment ID to pre-verify
+        required: false
+        type: string
+      preverify_offset:
+        description: 0-based index into unverified funded queue (0..99)
+        required: false
+        type: string
+permissions:
+  actions: read
+  contents: read${v7?'\n  packages: read':''}
+jobs:
+  preverify:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'created' && github.event.issue.pull_request && (startsWith(github.event.comment.body, 'Open-Mathematics-Claim: ') || startsWith(github.event.comment.body, 'Open-Mathematics-Process: '))))
+    environment: protocol
+    concurrency:
+      group: open-preverify-\${{ github.event.issue.number || inputs.comment_id || format('batch-{0}-{1}', inputs.preverify_offset, github.run_id) }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${v7?55:40}
+    defaults:
+      run:
+        working-directory: protocol
+    env:
+      OPEN_MATH_PROBLEM_DIR: \${{ github.workspace }}/problem
+      OPEN_MATH_VERIFIER_DIR: \${{ github.workspace }}/protocol
+    steps:
+${checkouts}      - name: Select a funded claim for pre-verification
+        id: prepare
+        run: node github/open-preverify.mjs --prepare
+        env:
+          GITHUB_TOKEN: \${{ github.token }}${studioKey}
+          COMMENT_ID: \${{ inputs.comment_id || '' }}
+          PREVERIFY_OFFSET: \${{ inputs.preverify_offset || '' }}
+${ratchetOnly?'':`${freeDisk("steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_lean == 'true'")}      - name: Build or pull pinned isolated Lean image
+        if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_lean == 'true'
+        run: bash ${buildScript}${buildEnv}
+`}${v8?`      - name: Build or pull pinned isolated ratchet checker image
+        if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_ratchet == 'true'
+        run: bash github/build-ratchet-v1.sh${ratchetEnv}
+`:''}      - name: Run isolated pre-verification
+        if: steps.prepare.outputs.ready == 'true'
+        run: node github/open-preverify.mjs --verify
+        env:
+          GITHUB_TOKEN: \${{ github.token }}${studioKey}
+          VERIFIER_SIGNING_KEY: \${{ secrets.VERIFIER_SIGNING_KEY }}
+          PREVERIFY_OUT_DIR: /tmp/open-preverify-out
+      - name: Upload signed pre-verification artifact
+        if: steps.prepare.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: open-preverify-\${{ steps.prepare.outputs.id }}
+          path: /tmp/open-preverify-out/preverify.json
+          if-no-files-found: ignore
+          retention-days: 5
+`;
+// Readiness proves the pinned Lean image accepts and rejects proofs; ratchet-only tracks have no Lean.
+const verifyReadiness=`name: ${descriptor.id??'Open research'} Lean v${v7?7:policy.version} readiness
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.open-math/**', '.github/workflows/verify-readiness.yml', '.github/check-verifier.py']
+  push:
+    branches: [main]
+    paths: ['.open-math/**', '.github/workflows/verify-readiness.yml', '.github/check-verifier.py']
+  workflow_dispatch:
+permissions:
+  contents: read${v7?'\n  packages: read':''}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${v7?60:45}
+    steps:
+      - name: Read this exact reviewed problem configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: \${{ github.sha }}
+          path: problem
+          persist-credentials: false
+      - name: Read the pinned protocol implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ${protocolCommit}
+          path: protocol
+          persist-credentials: false
+${freeDisk('')}      - name: Build pinned Lean image
+        working-directory: protocol
+        run: bash ${buildScript}${buildEnv}
+      - name: Check proof acceptance and rejection
+        working-directory: protocol
+        run: python3 ../problem/.github/check-verifier.py ../problem
+`;
+const outputs={'research.yml':research,'federation.yml':federation,...(v7?{'preflight.yml':preflight}:{}),'preverify.yml':preverify,...(ratchetOnly?{}:{'verify-readiness.yml':verifyReadiness})};
 fs.mkdirSync(path.join(directory,'.github/workflows'),{recursive:true});for(const [name,value]of Object.entries(outputs))fs.writeFileSync(path.join(directory,'.github/workflows',name),value);
 console.log(JSON.stringify({protocolCommit,files:Object.keys(outputs)}));
