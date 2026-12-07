@@ -25,8 +25,11 @@ test('the published ratchet targets parse into one series each, at their referen
     ['mldsa-nttfw256-packed-evm', 48810, 490, 'gas', 48810, 0],
     ['mldsa-nttinv256-packed-evm', 52828, 530, 'gas', 52828, 0],
     ['mldsa-unpackz256-packed-evm', 76592, 770, 'gas', 76592, 0],
-  ]);   // keccak-f1600-24r-evm is published but its ledger enrollment is pending, so it is not drawn
-  assert.equal(track.ratchets.find(r => r.id === 'keccak-f1600-24r-evm').status, 'enrollment-pending');
+    ['keccak-f1600-24r-evm', 40948, 410, 'gas', 40948, 0],
+  ]);   // keccak-f1600-24r-evm is enrolled on the live ledger, so it is drawn
+  assert.ok(track.ratchets.every(r => r.status !== 'enrollment-pending'));
+  // A published target marked enrollment-pending has no frontier yet and is skipped.
+  assert.deepEqual(ratchetSeries([{...track.ratchets[0], status:'enrollment-pending'}, track.ratchets[1]]).map(row => row.id), [track.ratchets[1].id]);
   assert.ok(Number.isFinite(opened));
   assert.equal(ratchetSeries([]), null);
   assert.equal(ratchetSeries([{...track.ratchets[0], baseline:'about 365k gas'}]), null);
