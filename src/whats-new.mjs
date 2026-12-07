@@ -7,7 +7,7 @@ export const RECURRING_NOTE = 'Re-read changelog.json and check all 5 tracks on 
 
 export const ETHPQ_TRACKS = [
   {id:'post-quantum-signatures', policyVersion:6, kind:'formal', label:'Lean 4.36 Policy v6'},
-  {id:'keccak-proving', policyVersion:6, kind:'formal', label:'Lean 4.36 Policy v6'},
+  {id:'keccak-proving', policyVersion:7, kind:'formal', label:'Lean 4.36 + EthLib Policy v7'},
   {id:'verified-ethereum', policyVersion:6, kind:'formal', label:'Lean 4.36 Policy v6'},
   {id:'pq-evm-blueprints', policyVersion:7, kind:'formal', label:'Lean 4.36 + EthLib Policy v7'},
   {id:'pq-ratchets', policyVersion:8, kind:'ratchet (no Lean)', label:'NEW — EVM/Yul/Huff & Keccak circuit ratchets, NO Lean required, Policy v8'},
