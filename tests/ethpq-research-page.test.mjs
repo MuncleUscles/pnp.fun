@@ -173,7 +173,7 @@ test('the page ends with the ask: steer or fund a target, released only when the
   assert.equal(bar.split('<a ').length - 1, 4);
   assert.ok(bar.includes('Propose a kernel or theorem') && bar.includes('Flag a problem useful / tighten a spec') && bar.includes('>Email Edgars<'));
   assert.equal(bar.split('template=researcher-review.yml').length - 1, 2);
-  assert.ok(fund.includes('href="' + bountyMail + '"') && bountyMail === 'mailto:edgars@genlayer.foundation?subject=Bounty%20or%20problem%20on%20ethpq.org');
+  assert.ok(fund.includes('href="' + bountyMail + '"') && bountyMail === 'mailto:edgars@ethpq.org?subject=Bounty%20or%20problem%20on%20ethpq.org');
   assert.ok(fund.includes('href="https://x.com/EdgarsNemse"') && fund.includes('template=researcher-review.yml'));
   assert.ok(fund.includes('releases only when') && /Arbitrum, ZKsync/.test(fund));
   assert.doesNotMatch(fund, /royalt|payout|co-sponsor|Wave|Season/i);
@@ -262,7 +262,7 @@ test('the researcher review form asks the four questions', () => {
   assert.match(form, /type: input\n\s+id: target\n\s+attributes:\n\s+label: Problem ID, ratchet ID, PR link, or new target name/);
   assert.match(form, /type: input\n\s+id: affiliation\n\s+attributes:\n\s+label: Team, client, EIP, or affiliation/);
   assert.match(form, /type: textarea\n\s+id: feedback/);
-  assert.ok(form.includes('edgars@genlayer.foundation'));
+  assert.ok(form.includes('edgars@ethpq.org'));
 });
 
 test('the Pages workflow deploys ethpq.org/research/, and llms.txt points agents at it', () => {
