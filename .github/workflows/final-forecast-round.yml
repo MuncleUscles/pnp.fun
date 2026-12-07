@@ -63,6 +63,9 @@ jobs:
           node-version: 22.22.0
       - run: npm ci --ignore-scripts
       - run: node scripts/settle-final-forecasts.mjs "${{ needs.prepare.outputs.mode }}" "${{ matrix.track }}" capture
+        env:
+          STUDIO_API_KEY: ${{ needs.prepare.outputs.mode == 'capture' && secrets.STUDIO_API_KEY || '' }}
+          STUDIO_READ_INTERVAL_MS: ${{ vars.STUDIO_READ_INTERVAL_MS }}
       - if: needs.prepare.outputs.mode == 'capture'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
