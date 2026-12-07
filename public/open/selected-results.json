@@ -3,7 +3,7 @@
  "results": [
   {
    "id": "ethlib-retirement",
-   "problem": "IV-B",
+   "problem": "IV-G",
    "tier": "Tier 2",
    "target": "ethereum/EthLib@212d502f",
    "title": "Code retirement across EthLib message execution",

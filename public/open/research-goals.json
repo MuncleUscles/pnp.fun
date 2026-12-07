@@ -1,82 +1,422 @@
 {
-  "transcribed": "2026-12-05",
+  "transcribed": "2026-12-07",
   "source": "Goal tables in each track's README. Every settled entry names the pull request that settled it; the site links it to the credited ledger record when it has one loaded, otherwise to the pull request.",
   "tracks": [
     {
       "id": "post-quantum-signatures",
       "name": "Post-Quantum Signature Aggregation",
       "readme": "https://github.com/MuncleUscles/post-quantum-signatures#readme",
-      "openDirections": 6,
+      "openDirections": 0,
       "goals": [
-        {"id": "Goal1_GeneralSwapMin", "tier": "Warm-up", "state": "proved", "pr": 99, "plain": "The swap-neighbour minimum holds for every admissible leanXMSS parameter triple."},
-        {"id": "Goal2_GeneralMinExposure", "tier": "Target", "state": "proved", "pr": 101, "plain": "The minimum exposure of two codewords, for every admissible parameter triple."},
-        {"id": "Goal3_GeneralJumpLaw", "tier": "Frontier", "state": "proved", "pr": 102, "plain": "The jump law for the exposure of non-adjacent codewords."},
-        {"id": "GoalW2_4_BeatC13OrProveFloor", "tier": "Frontier", "state": "proved", "pr": 111, "plain": "At 2^16 queries (below C7’s 2^20 budget), a FORS+C parameter set reaches 3,288 bytes, 436 verifier hashes, 173,399 EIP-7623 gas, and 2.16M signer hashes."},
-        {"id": "GoalW2_3_ThresholdSoundness", "tier": "Frontier", "state": "proved", "pr": 117, "plain": "The sharp adaptive corruption bound for k-of-n hash-based threshold verification."},
-        {"id": "GoalW2_MultiExposure", "tier": "Frontier", "state": "proved", "pr": 118, "plain": "The exact minimum exposure across r reused constant-sum WOTS+C codewords."},
-        {"id": "GoalW2_4_Pareto3272", "tier": "Frontier", "state": "proved", "pr": 119, "plain": "At 2^16 queries without a per-layer WOTS+C search cap, a 34-chain tuple reaches 3,272 bytes and 385 verifier hashes (163,238 EIP-7623 gas)."},
-        {"id": "GoalW3_SingleTree3204", "tier": "Frontier", "state": "proved", "pr": 132, "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes under SECURITY-ANALYSIS.md’s compressed (k - 1)-tree * 2^-z FORS+C predicate (it fails costs.sage’s plain k-tree predicate; the PR’s h = 14 plain-predicate companion needs 10,381,045 signer hashes, just above the 10M cap)."},
-        {"id": "GoalW3_PorsFp2920", "tier": "Frontier", "state": "proved", "pr": 134, "plain": "Under the study’s PORS+FP predicate, witnesses reach 2,920 bytes / 369 hashes / 154,499 EIP-7623 gas at 2^16 queries and 3,096 bytes / 384 hashes / 160,228 gas at 2^20 queries (~9.4M signer hashes, 2.4× C7)."},
-        {"id": "GoalW3_ExactWotsLayerFloor", "tier": "Frontier", "state": "proved", "pr": 136, "plain": "Exact constant-sum WOTS+C layer counts for every radix, a sharp 40-step completion floor, and global 425/565 verifier-hash lower bounds below 3,100 and 2,950 bytes at 2^16 queries."},
-        {"id": "GoalW3_AllRadixFloors", "tier": "Frontier", "state": "proved", "pr": 137, "plain": "Across all integer radices w >= 2 (with w^l >= 2^128 and <= 10M signer hashes, no verifier cap), single-tree d = 1 PORS+FP signatures need at least 2,804 bytes at 2^16 queries and 3,012 bytes at 2^20 (global d >= 1 2,792 / 3,000 B IsLeast certificate reported in contributor fork, pending hosted replay)."},
-        {"id": "GoalW4_HardwareWalletEnvelope", "tier": "Frontier", "state": "open", "plain": "Hardware-Wallet Signing Envelope (≤ 50,000 signer tweakable hashes & < 500,000 EIP-7623 ERC-4337 verification gas): SLH-DSA-128s signing takes ~2.1M hashes (~11 min on Secure Elements) and FALCON-512 signing needs 64-bit floating point, which hardware wallets lack. Give parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles that sign in ≤ 50,000 tweakable hashes while staying under the 500k ERC-4337 verification gas ceiling. Complements the launch-pending pq-ratchets targets mldsa-ntt64-norm-evm and sphincs-fors-wots-evm."}
+        {
+          "id": "Goal1_GeneralSwapMin",
+          "tier": "Warm-up",
+          "state": "proved",
+          "pr": 99,
+          "plain": "The swap-neighbour minimum holds for every admissible leanXMSS parameter triple."
+        },
+        {
+          "id": "Goal2_GeneralMinExposure",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 101,
+          "plain": "The minimum exposure of two codewords, for every admissible parameter triple."
+        },
+        {
+          "id": "Goal3_GeneralJumpLaw",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 102,
+          "plain": "The jump law for the exposure of non-adjacent codewords."
+        },
+        {
+          "id": "GoalW2_4_BeatC13OrProveFloor",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 111,
+          "plain": "At 2^16 queries (below C7’s 2^20 budget), a FORS+C parameter set reaches 3,288 bytes, 436 verifier hashes, 173,399 EIP-7623 gas, and 2.16M signer hashes."
+        },
+        {
+          "id": "GoalW2_3_ThresholdSoundness",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 117,
+          "plain": "The sharp adaptive corruption bound for k-of-n hash-based threshold verification."
+        },
+        {
+          "id": "GoalW2_MultiExposure",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 118,
+          "plain": "The exact minimum exposure across r reused constant-sum WOTS+C codewords."
+        },
+        {
+          "id": "GoalW2_4_Pareto3272",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 119,
+          "plain": "At 2^16 queries without a per-layer WOTS+C search cap, a 34-chain tuple reaches 3,272 bytes and 385 verifier hashes (163,238 EIP-7623 gas)."
+        },
+        {
+          "id": "GoalW3_SingleTree3204",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 132,
+          "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes under SECURITY-ANALYSIS.md’s compressed (k - 1)-tree * 2^-z FORS+C predicate (it fails costs.sage’s plain k-tree predicate; the PR’s h = 14 plain-predicate companion needs 10,381,045 signer hashes, just above the 10M cap)."
+        },
+        {
+          "id": "GoalW3_PorsFp2920",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 134,
+          "plain": "Under the study’s PORS+FP predicate, witnesses reach 2,920 bytes / 369 hashes / 154,499 EIP-7623 gas at 2^16 queries and 3,096 bytes / 384 hashes / 160,228 gas at 2^20 queries (~9.4M signer hashes, 2.4× C7)."
+        },
+        {
+          "id": "GoalW3_ExactWotsLayerFloor",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 136,
+          "plain": "Exact constant-sum WOTS+C layer counts for every radix, a sharp 40-step completion floor, and global 425/565 verifier-hash lower bounds below 3,100 and 2,950 bytes at 2^16 queries."
+        },
+        {
+          "id": "GoalW3_AllRadixFloors",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 137,
+          "plain": "Across all integer radices w >= 2 (with w^l >= 2^128 and <= 10M signer hashes, no verifier cap), single-tree d = 1 PORS+FP signatures need at least 2,804 bytes at 2^16 queries and 3,012 bytes at 2^20 (global d >= 1 2,792 / 3,000 B IsLeast certificate reported in contributor fork, pending hosted replay)."
+        },
+        {
+          "id": "GoalW4_HardwareWalletEnvelope",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (study-model <= 50k-hash IsLeast bounds settled in #281/#286/#287; superseded by pinned OptimalOTS 0-self-def goals) — Hardware-Wallet Signing Envelope (≤ 50,000 signer tweakable hashes & < 500,000 EIP-7623 ERC-4337 verification gas): SLH-DSA-128s signing takes ~2.1M hashes (~11 min on Secure Elements) and FALCON-512 signing needs 64-bit floating point, which hardware wallets lack. Give parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles that sign in ≤ 50,000 tweakable hashes while staying under the 500k ERC-4337 verification gas ceiling. Complements the launch-pending pq-ratchets targets mldsa-ntt64-norm-evm and sphincs-fors-wots-evm."
+        }
       ]
     },
     {
       "id": "keccak-proving",
       "name": "Keccak Proving Optimization",
       "readme": "https://github.com/MuncleUscles/keccak-proving#readme",
-      "openDirections": 4,
+      "openDirections": 7,
       "goals": [
-        {"id": "Goal1_Slicing", "tier": "Warm-up", "state": "proved", "pr": 6, "plain": "The 64 × 64 bit-slicing transpose is correct."},
-        {"id": "Goal2_Baseline", "tier": "Warm-up", "state": "proved", "pr": 10, "plain": "One round fits in 1,600 AND gates, and all 24 rounds in 38,400."},
-        {"id": "Goal6_NoPerfectRmfe", "tier": "Warm-up", "state": "proved", "pr": 8, "plain": "Zero-overhead packings exist only for three channels or fewer."},
-        {"id": "Goal3_Rmfe32", "tier": "Target", "state": "proved", "pr": 7, "plain": "A 32-channel packing of width 53 exists (leanVM issue 721)."},
-        {"id": "Goal4_RoundTight", "tier": "Target", "state": "proved", "pr": 13, "plain": "One round needs at least 1,600 AND gates."},
-        {"id": "Goal7_RmfeGapOne", "tier": "Target", "state": "proved", "pr": 14, "plain": "Packings with one spare coefficient stop at five channels."},
-        {"id": "Goal5_TwoRounds", "tier": "Frontier", "state": "proved", "pr": 16, "plain": "Two rounds need at least 1,600 AND gates."},
-        {"id": "Goal8_Rmfe16Tight", "tier": "Frontier", "state": "refuted", "pr": 24, "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467", "plain": "A 16-channel packing of width 23 exists. Refuted: width 24 is optimal."},
-        {"id": "Goal9_KeccakLower", "tier": "Frontier", "state": "proved", "pr": 19, "plain": "All 24 rounds need at least 1,601 AND gates."},
-        {"id": "GoalW3_Rmfe32_52", "tier": "Frontier", "state": "proved", "pr": 34, "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467", "plain": "32 binary products pack into width 52 (103 product coefficients), tightening leanVM issue 721."},
-        {"id": "GoalW3_Rmfe32_Lower50", "tier": "Frontier", "state": "proved", "pr": 35, "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467", "plain": "Every GF(2)-linear 32-channel packing needs at least 50 coefficients."},
-        {"id": "GoalW3_Rmfe32_Lower51", "tier": "Frontier", "state": "proved", "pr": 49, "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467", "plain": "Every GF(2)-linear 32-channel polynomial packing needs at least 51 coefficients (5k <= 3d + 8), narrowing leanVM issue 721 to {51, 52}."},
-        {"id": "GoalW3_TwoRounds1614", "tier": "Frontier", "state": "proved", "pr": 69, "plain": "Two complete rounds of Keccak need at least 1,614 AND gates."},
-        {"id": "GoalW3_BlockLadderPadFree", "tier": "Frontier", "state": "proved", "pr": 75, "plain": "Multi-block pad10*1 padding costs zero AND gates, pinning the n-block digest circuit at 38,400n − 1,344 AND gates."},
-        {"id": "GoalW3_FullKeccak1606", "tier": "Frontier", "state": "proved", "pr": 44, "plain": "Three rounds (PR 42) and all 24 rounds (PR 44) of Keccak-f[1600] need at least 1,606 binary AND gates."},
-        {"id": "Goal10_KeccakUpper", "tier": "Frontier", "state": "open", "plain": "All 24 rounds fit in 38,399 AND gates or fewer."}
+        {
+          "id": "Goal1_Slicing",
+          "tier": "Warm-up",
+          "state": "proved",
+          "pr": 6,
+          "plain": "The 64 × 64 bit-slicing transpose is correct."
+        },
+        {
+          "id": "Goal2_Baseline",
+          "tier": "Warm-up",
+          "state": "proved",
+          "pr": 10,
+          "plain": "One round fits in 1,600 AND gates, and all 24 rounds in 38,400."
+        },
+        {
+          "id": "Goal6_NoPerfectRmfe",
+          "tier": "Warm-up",
+          "state": "proved",
+          "pr": 8,
+          "plain": "Zero-overhead packings exist only for three channels or fewer."
+        },
+        {
+          "id": "Goal3_Rmfe32",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 7,
+          "plain": "A 32-channel packing of width 53 exists (leanVM issue 721)."
+        },
+        {
+          "id": "Goal4_RoundTight",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 13,
+          "plain": "One round needs at least 1,600 AND gates."
+        },
+        {
+          "id": "Goal7_RmfeGapOne",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 14,
+          "plain": "Packings with one spare coefficient stop at five channels."
+        },
+        {
+          "id": "Goal5_TwoRounds",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 16,
+          "plain": "Two rounds need at least 1,600 AND gates."
+        },
+        {
+          "id": "Goal8_Rmfe16Tight",
+          "tier": "Frontier",
+          "state": "refuted",
+          "pr": 24,
+          "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467",
+          "plain": "A 16-channel packing of width 23 exists. Refuted: width 24 is optimal."
+        },
+        {
+          "id": "Goal9_KeccakLower",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 19,
+          "plain": "All 24 rounds need at least 1,601 AND gates."
+        },
+        {
+          "id": "GoalW3_Rmfe32_52",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 34,
+          "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467",
+          "plain": "32 binary products pack into width 52 (103 product coefficients), tightening leanVM issue 721."
+        },
+        {
+          "id": "GoalW3_Rmfe32_Lower50",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 35,
+          "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467",
+          "plain": "Every GF(2)-linear 32-channel packing needs at least 50 coefficients."
+        },
+        {
+          "id": "GoalW3_Rmfe32_Lower51",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 49,
+          "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467",
+          "plain": "Every GF(2)-linear 32-channel polynomial packing needs at least 51 coefficients (5k <= 3d + 8), narrowing leanVM issue 721 to {51, 52}."
+        },
+        {
+          "id": "GoalW3_TwoRounds1614",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 69,
+          "plain": "Two complete rounds of Keccak need at least 1,614 AND gates."
+        },
+        {
+          "id": "GoalW3_BlockLadderPadFree",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 75,
+          "plain": "Multi-block pad10*1 padding costs zero AND gates, pinning the n-block digest circuit at 38,400n − 1,344 AND gates."
+        },
+        {
+          "id": "GoalW3_FullKeccak1606",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 44,
+          "plain": "Three rounds (PR 42) and all 24 rounds (PR 44) of Keccak-f[1600] need at least 1,606 binary AND gates."
+        },
+        {
+          "id": "Goal10_KeccakUpper",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "All 24 rounds fit in 38,399 AND gates or fewer."
+        },
+        {
+          "id": "GoalRmfe64_Upper114",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def k = 64 GF(2) RMFE upper bound (Mathlib.FieldTheory.Finite.GaloisField): prove rmfe_k64_gf2_upper_114 showing 64 binary products pack into GaloisField 2 m of degree m < 115 via GF(2)-additive maps φ, ψ."
+        },
+        {
+          "id": "GoalRmfe64_Lower105",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def k = 64 GF(2) RMFE lower bound (Mathlib.FieldTheory.Finite.GaloisField): prove rmfe_k64_gf2_lower_105 showing no GF(2)-bilinear 64-product packing exists into GaloisField 2 m for 1 <= m <= 104."
+        },
+        {
+          "id": "GoalOts_LowerGenerality1_91",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
+        },
+        {
+          "id": "GoalOts_UpperCompressions_84",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove ∃ S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible ∧ S.Secure ∧ S.VerifyCostAtMost 84 (< 85 compressions)."
+        },
+        {
+          "id": "GoalOts_UpperRiscv_686",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 686 ∧ S.image.byteSize < 1048576 (< 687 RISC-V cycles)."
+        },
+        {
+          "id": "GoalOts_UpperRiscvHint_500",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 500 ∧ S.image.byteSize < 1048576."
+        }
       ]
     },
     {
       "id": "verified-ethereum",
       "name": "Protocol Soundness",
       "readme": "https://github.com/MuncleUscles/verified-ethereum#readme",
-      "openDirections": 5,
+      "openDirections": 0,
       "goals": [
-        {"id": "GoalS1", "tier": "Warm-up", "state": "proved", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/1013", "changed": "https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0", "plain": "The statement digest binds without the extra point-length premise."},
-        {"id": "GoalT2", "tier": "Warm-up", "state": "refuted", "pr": 2, "upstream": "https://github.com/leanEthereum/leanVM/issues/529", "plain": "Warm-up: unpadded duplex operation sequences are injective. Refuted at the four-scalar rate boundary (the known collision tracked in leanVM issue 529)."},
-        {"id": "GoalT1", "tier": "Target", "state": "proved", "pr": 7, "plain": "The permutation inputs and the final queue determine the absorbed stream."},
-        {"id": "GoalT3", "tier": "Target", "state": "proved", "pr": 9, "plain": "An exact description of when two operation sequences give the same transcript."},
-        {"id": "GoalW3_NodeTree", "tier": "Frontier", "state": "proved", "pr": 17, "plain": "The recursive NodeStatement tree binds every leaf execution statement."},
-        {"id": "GoalW3_DuplexGrind", "tier": "Frontier", "state": "proved", "pr": 49, "plain": "Duplex transcript acceptance matches the leanVM grind discipline and is preserved by normalization."},
-        {"id": "GoalW3_PeerDasGuest", "tier": "Frontier", "state": "proved", "pr": 51, "plain": "Adaptive challenge soundness and 106,496-butterfly systematic encoding for the EIP-8479 PeerDAS guest."},
-        {"id": "GoalW3_Eip8504ZeroHash", "tier": "Frontier", "state": "proved", "pr": 46, "plain": "EIP-8141/8504 mode-4 zero-hash substitution, deduplicate_and_sort invariants, and forward compatibility to EIP-8288."},
-        {"id": "GoalW3_WirePrefixFree", "tier": "Frontier", "state": "proved", "pr": 48, "plain": "Prefix-freeness of the pinned leanVM proof wire reader across all six checkers."},
-        {"id": "GoalW3_PeerDasRecovery64", "tier": "Frontier", "state": "proved", "pr": 55, "plain": "Any 64 EIP-8479 PeerDAS columns reconstruct all 262,144 blob bytes in 344,064 online field multiplications (and 64 + 2e columns tolerate e corrupt columns, PR 58)."}
+        {
+          "id": "GoalS1",
+          "tier": "Warm-up",
+          "state": "proved",
+          "pr": 2,
+          "upstream": "https://github.com/leanEthereum/leanVM/issues/1013",
+          "changed": "https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0",
+          "plain": "The statement digest binds without the extra point-length premise."
+        },
+        {
+          "id": "GoalT2",
+          "tier": "Warm-up",
+          "state": "refuted",
+          "pr": 2,
+          "upstream": "https://github.com/leanEthereum/leanVM/issues/529",
+          "plain": "Warm-up: unpadded duplex operation sequences are injective. Refuted at the four-scalar rate boundary (the known collision tracked in leanVM issue 529)."
+        },
+        {
+          "id": "GoalT1",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 7,
+          "plain": "The permutation inputs and the final queue determine the absorbed stream."
+        },
+        {
+          "id": "GoalT3",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 9,
+          "plain": "An exact description of when two operation sequences give the same transcript."
+        },
+        {
+          "id": "GoalW3_NodeTree",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 17,
+          "plain": "The recursive NodeStatement tree binds every leaf execution statement."
+        },
+        {
+          "id": "GoalW3_DuplexGrind",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 49,
+          "plain": "Duplex transcript acceptance matches the leanVM grind discipline and is preserved by normalization."
+        },
+        {
+          "id": "GoalW3_PeerDasGuest",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 51,
+          "plain": "Adaptive challenge soundness and 106,496-butterfly systematic encoding for the EIP-8479 PeerDAS guest."
+        },
+        {
+          "id": "GoalW3_Eip8504ZeroHash",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 46,
+          "plain": "EIP-8141/8504 mode-4 zero-hash substitution, deduplicate_and_sort invariants, and forward compatibility to EIP-8288."
+        },
+        {
+          "id": "GoalW3_WirePrefixFree",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 48,
+          "plain": "Prefix-freeness of the pinned leanVM proof wire reader across all six checkers."
+        },
+        {
+          "id": "GoalW3_PeerDasRecovery64",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 55,
+          "plain": "Any 64 EIP-8479 PeerDAS columns reconstruct all 262,144 blob bytes in 344,064 online field multiplications (and 64 + 2e columns tolerate e corrupt columns, PR 58)."
+        }
       ]
     },
     {
       "id": "pq-evm-blueprints",
       "name": "Post-Quantum EVM & QROM Blueprints",
       "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
-      "openDirections": 4,
+      "openDirections": 6,
       "goals": [
-        {"id": "W3B.KoalaBearQuinticIrred", "tier": "Target", "state": "proved", "pr": 2, "plain": "KoalaBear is prime with 2-adicity 24, and X^5 + X^2 - 1 is irreducible over it."},
-        {"id": "W3A.PreimageInjective", "tier": "Target", "state": "proved", "pr": 4, "plain": "The signing preimage and 96-byte dependency tuple encodings are injective."},
-        {"id": "W3B.PackedU256ExtArith", "tier": "Frontier", "state": "proved", "pr": 7, "plain": "Packed 5-limb uint256 multiplication matches arithmetic in KoalaBear’s degree-5 extension."},
-        {"id": "W3B.WhirFoldSoundness", "tier": "Frontier", "state": "proved", "pr": 14, "plain": "The on-chain KoalaBear inverse, constants, butterfly and four-stage WHIR coset fold match their field specifications."},
-        {"id": "DAS.KeccakColumnSpec", "tier": "Target", "state": "proved", "pr": 13, "plain": "PeerDAS Keccak column opening completeness across all nine EIP-8479 blob widths, reducing duplicate openings to a Keccak collision."},
-        {"id": "W3B.FiatShamirGrinding", "tier": "Frontier", "state": "proved", "pr": 37, "plain": "PoW-grinding union bound for the MCA-128 WHIR profile, formal 85-query minimality at powBits 22, and the 79-query powBits-30 schedule."},
-        {"id": "GoalW41_PostBn254PrivacyPool", "tier": "Frontier", "state": "open", "plain": "Post-BN254 / PQAI single-withdrawal hash-SNARK privacy pool: verify one withdrawal proof (B = 1) for <= 600,000 L1 gas (EVM execution + calldata) under unconditional Johnson-128 security (>= 128-bit, proven list-decoding, no proximity-gap conjecture) on today's Prague/Osaka EVM with zero precompiles (no 0x06-0x08 BN254, no 0x0a KZG). Today's Johnson-128 LeanPcs8288Verifier baseline is 10,759,524 gas at any batch size, so a lone withdrawal costs ~18x the target. Upgradeable L1 pools (RAILGUN via its governance upgrade path, Privacy Pools) and BN254-wrapped rollups verify Groth16 over BN254, which Shor breaks; they can only migrate before an L1 leanPCS hardfork if a single hash-based proof fits a normal withdrawal budget. Complements pq-ratchets whir-johnson128-coset8-evm and shake256-keccak-perm-evm."}
+        {
+          "id": "W3B.KoalaBearQuinticIrred",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 2,
+          "plain": "KoalaBear is prime with 2-adicity 24, and X^5 + X^2 - 1 is irreducible over it."
+        },
+        {
+          "id": "W3A.PreimageInjective",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 4,
+          "plain": "The signing preimage and 96-byte dependency tuple encodings are injective."
+        },
+        {
+          "id": "W3B.PackedU256ExtArith",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 7,
+          "plain": "Packed 5-limb uint256 multiplication matches arithmetic in KoalaBear’s degree-5 extension."
+        },
+        {
+          "id": "W3B.WhirFoldSoundness",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 14,
+          "plain": "The on-chain KoalaBear inverse, constants, butterfly and four-stage WHIR coset fold match their field specifications."
+        },
+        {
+          "id": "DAS.KeccakColumnSpec",
+          "tier": "Target",
+          "state": "proved",
+          "pr": 13,
+          "plain": "PeerDAS Keccak column opening completeness across all nine EIP-8479 blob widths, reducing duplicate openings to a Keccak collision."
+        },
+        {
+          "id": "W3B.FiatShamirGrinding",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 37,
+          "plain": "PoW-grinding union bound for the MCA-128 WHIR profile, formal 85-query minimality at powBits 22, and the 79-query powBits-30 schedule."
+        },
+        {
+          "id": "GoalW41_PostBn254PrivacyPool",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Post-BN254 / PQAI single-withdrawal hash-SNARK privacy pool: verify one withdrawal proof (B = 1) for <= 600,000 L1 gas (EVM execution + calldata) under unconditional Johnson-128 security (>= 128-bit, proven list-decoding, no proximity-gap conjecture) on today's Prague/Osaka EVM with zero precompiles (no 0x06-0x08 BN254, no 0x0a KZG). Today's Johnson-128 LeanPcs8288Verifier baseline is 10,759,524 gas at any batch size, so a lone withdrawal costs ~18x the target. Upgradeable L1 pools (RAILGUN via its governance upgrade path, Privacy Pools) and BN254-wrapped rollups verify Groth16 over BN254, which Shor breaks; they can only migrate before an L1 leanPCS hardfork if a single hash-based proof fits a normal withdrawal budget. Complements pq-ratchets whir-johnson128-coset8-evm and shake256-keccak-perm-evm."
+        },
+        {
+          "id": "EthLib5627_HonestBlockVotesPq",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#5627 (EthLib.Consensus.Proofs.LivenessBlock @ 7e6e4b91): prove exists_honestBlock_gathersVotes_pq for post-quantum forks (.pq <= fork) over imported EthLib.* types."
+        },
+        {
+          "id": "EthLib5627_XmssDutyAcrossForks",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#5627 (EthLib.Consensus.Proofs.XmssLeaves @ 7e6e4b91): prove xmssDuty_signsAt_ne_across_forks generalizing XmssDuty.signsAt_ne across fork transitions."
+        },
+        {
+          "id": "EthLib3738_QuorumBeforePq",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#3738 (EthLib.Consensus.Proofs.StakeDrift @ 7e6e4b91): prove quorum_of_stakeMargin_beforePq extending quorum preservation past Gloas/Heze up to w.fork < .pq."
+        },
+        {
+          "id": "EthLib3738_PlausibleLivenessBeforePq",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#3738 (EthLib.Consensus.Proofs.PlausibleLiveness @ 7e6e4b91): prove plausible_liveness_beacon_beforePq through Gloas and Heze (w.fork < .pq) with 0 custom statement definitions."
+        },
+        {
+          "id": "EthLib2060_QuorumDriftWithinPq",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#2060 (EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift @ 7e6e4b91): prove quorumDriftWithin_pq for post-quantum fast confirmation (.pq <= fork)."
+        }
       ]
     },
     {
@@ -85,17 +425,115 @@
       "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
       "openDirections": 10,
       "goals": [
-        {"id": "ethfalcon-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 1 (synthetic calibration kernel): An ETHFALCON q = 12289, n = 64 verification kernel below the 365,268-gas reference worst case, in steps of at least 3,650 gas."},
-        {"id": "mldsa-ntt64-norm-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 1 (synthetic calibration kernel): An ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the 231,892-gas reference worst case, in steps of at least 2,300 gas."},
-        {"id": "sphincs-fors-wots-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 1 (synthetic calibration kernel): A fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the 138,223-gas reference worst case, in steps of at least 1,380 gas."},
-        {"id": "whir-pcs-fold-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 1 (synthetic calibration kernel): A WHIR-style KoalaBear^5 folding round below the 127,842-gas reference worst case, in steps of at least 1,280 gas."},
-        {"id": "keccak24", "tier": "Frontier", "state": "refuted", "pr": 8, "plain": "Closed — proved tight: no 24-round Keccak-f[1600] circuit in the 1-round staged {XOR, AND, NOT} format can go below 38,400 AND gates (merged research note PR #8). Kept enrolled for history only; do not spend compute on it."},
-        {"id": "whir-johnson128-coset8-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 1 (synthetic calibration kernel): Wave 4.1, an unconditional Johnson-128 WHIR coset fold (k = 3) + sumcheck check over packed KoalaBear^5 words below the 62,699-gas reference worst case, in steps of at least 630 gas, within max_codesize <= 2,048 B of runtime code."},
-        {"id": "shake256-keccak-perm-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 1 (synthetic calibration kernel): Wave 4.1, a raw 3-round Keccak-f[1600] slice (the SHAKE256 core of ML-DSA and SLH-DSA-SHAKE that NIST-profile hardware wallets sign with) over packed lanes below the 71,420-gas reference worst case, in steps of at least 720 gas, within max_codesize <= 2,048 B of runtime code."},
-        {"id": "mldsa-nttfw256-packed-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttFwMontPackedFused (+ _fwTableMont), require_source): the full n = 256 ML-DSA-44 forward NTT on 64 words of four 64-bit lanes (three fused radix-8 Montgomery passes), reproducing upstream’s lazy packed output bit for bit, below the 48,810-gas upstream worst case in steps of at least 490 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."},
-        {"id": "mldsa-nttinv256-packed-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttInvMontPackedRawFused (+ _invTableMont), require_source): the full n = 256 ML-DSA-44 inverse NTT on the same packed layout (lanes < 2^52 in, canonical lanes out), below the 52,828-gas upstream worst case in steps of at least 530 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."},
-        {"id": "mldsa-unpackz256-packed-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c unpackZPacked, require_source): decoding of the full 2,304-byte ML-DSA-44 signature vector z into packed lanes with the strict ‖z‖∞ < γ1 − β flag, below the 76,592-gas upstream worst case in steps of at least 770 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."},
-        {"id": "keccak-f1600-24r-evm", "tier": "Frontier", "state": "open", "plain": "Epoch 2 (upstream-pinned ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex, require_source; live on the ledger): the full 24-round Keccak-f[1600] permutation as the standalone EIP-170 helper that ZKNox ETHFALCON and Fireblocks evm-ml-dsa-verifier STATICCALL with 800 bytes of clean lanes, below the 40,948-gas upstream worst case in steps of at least 410 gas, with reproducible Solidity/Yul/Python3 source and stage cut invariants (entry, stages of at most 4 rounds, exit) proved by CaDiCaL and Z3, gas witnessed on revm."}
+        {
+          "id": "ethfalcon-ntt64-norm-evm",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): An ETHFALCON q = 12289, n = 64 verification kernel below the 365,268-gas reference worst case, in steps of at least 3,650 gas."
+        },
+        {
+          "id": "mldsa-ntt64-norm-evm",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): An ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the 231,892-gas reference worst case, in steps of at least 2,300 gas."
+        },
+        {
+          "id": "sphincs-fors-wots-evm",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): A fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the 138,223-gas reference worst case, in steps of at least 1,380 gas."
+        },
+        {
+          "id": "whir-pcs-fold-evm",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): A WHIR-style KoalaBear^5 folding round below the 127,842-gas reference worst case, in steps of at least 1,280 gas."
+        },
+        {
+          "id": "keccak24",
+          "tier": "Frontier",
+          "state": "refuted",
+          "pr": 8,
+          "plain": "Closed — proved tight: no 24-round Keccak-f[1600] circuit in the 1-round staged {XOR, AND, NOT} format can go below 38,400 AND gates (merged research note PR #8). Kept enrolled for history only; do not spend compute on it."
+        },
+        {
+          "id": "whir-johnson128-coset8-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 1 (synthetic calibration kernel): Wave 4.1, an unconditional Johnson-128 WHIR coset fold (k = 3) + sumcheck check over packed KoalaBear^5 words below the 62,699-gas reference worst case, in steps of at least 630 gas, within max_codesize <= 2,048 B of runtime code."
+        },
+        {
+          "id": "shake256-keccak-perm-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 1 (synthetic calibration kernel): Wave 4.1, a raw 3-round Keccak-f[1600] slice (the SHAKE256 core of ML-DSA and SLH-DSA-SHAKE that NIST-profile hardware wallets sign with) over packed lanes below the 71,420-gas reference worst case, in steps of at least 720 gas, within max_codesize <= 2,048 B of runtime code."
+        },
+        {
+          "id": "mldsa-nttfw256-packed-evm",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) — Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttFwMontPackedFused (+ _fwTableMont), require_source): the full n = 256 ML-DSA-44 forward NTT on 64 words of four 64-bit lanes (three fused radix-8 Montgomery passes), reproducing upstream’s lazy packed output bit for bit, below the 48,810-gas upstream worst case in steps of at least 490 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
+        },
+        {
+          "id": "mldsa-nttinv256-packed-evm",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) — Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttInvMontPackedRawFused (+ _invTableMont), require_source): the full n = 256 ML-DSA-44 inverse NTT on the same packed layout (lanes < 2^52 in, canonical lanes out), below the 52,828-gas upstream worst case in steps of at least 530 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
+        },
+        {
+          "id": "mldsa-unpackz256-packed-evm",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) — Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c unpackZPacked, require_source): decoding of the full 2,304-byte ML-DSA-44 signature vector z into packed lanes with the strict ‖z‖∞ < γ1 − β flag, below the 76,592-gas upstream worst case in steps of at least 770 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
+        },
+        {
+          "id": "keccak-f1600-24r-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 2 (upstream-pinned ZKNoxHQ/ETHFALCON@012e0807 test/f1600_zknox.hex, require_source; live on the ledger): the full 24-round Keccak-f[1600] permutation as the standalone EIP-170 helper that ZKNox ETHFALCON and Fireblocks evm-ml-dsa-verifier STATICCALL with 800 bytes of clean lanes, below the 40,948-gas upstream worst case in steps of at least 410 gas, with reproducible Solidity/Yul/Python3 source and stage cut invariants (entry, stages of at most 4 rounds, exit) proved by CaDiCaL and Z3, gas witnessed on revm."
+        },
+        {
+          "id": "ethfalcon-nttfw512-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main ZKNoxHQ/ETHFALCON@5d60fa17 _ZKNOX_NTTFW_vectorized, require_source, enforce_spdx: MIT, max_codesize <= 2,145 B): full n = 512, q = 12,289 forward NTT over compacted 32-word polynomials below the 555,221-gas upstream worst case in steps of at least 5,550 gas."
+        },
+        {
+          "id": "ethfalcon-nttinv512-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main ZKNoxHQ/ETHFALCON@5d60fa17 _ZKNOX_NTTINV_vectorized, require_source, enforce_spdx: MIT, max_codesize <= 2,378 B): full n = 512, q = 12,289 inverse NTT + scaling over canonical compacted 32-word polynomials below the 590,382-gas upstream worst case in steps of at least 5,900 gas."
+        },
+        {
+          "id": "ethfalcon-normalize512-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main ZKNoxHQ/ETHFALCON@5d60fa17 falcon_normalize, require_source, enforce_spdx: MIT, max_codesize <= 989 B): full n = 512 branch-free centered L2 norm + s2 range verifier below the 301,812-gas upstream worst case in steps of at least 3,000 gas."
+        },
+        {
+          "id": "ethdilithium-nttfw256-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main ZKNoxHQ/ETHDILITHIUM@f9f4fe1d nttFw, require_source, enforce_spdx: MIT, max_codesize <= 2,353 B): full n = 256, q = 8,380,417 ML-DSA-44 forward NTT on main's 32-word compact layout below the 265,723-gas upstream worst case in steps of at least 2,650 gas."
+        },
+        {
+          "id": "ethdilithium-nttinv256-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main ZKNoxHQ/ETHDILITHIUM@f9f4fe1d nttInv, require_source, enforce_spdx: MIT, max_codesize <= 2,397 B): full n = 256, q = 8,380,417 ML-DSA-44 inverse NTT + scaling on main's 32-word compact layout below the 281,604-gas upstream worst case in steps of at least 2,800 gas."
+        },
+        {
+          "id": "ethdilithium-bitunpack-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main ZKNoxHQ/ETHDILITHIUM@f9f4fe1d bitUnpackAtOffset, require_source, enforce_spdx: MIT, max_codesize <= 1,153 B): 576-byte 18-bit ML-DSA-44 polynomial unpacker into main's 32-word compact layout below the 142,586-gas upstream worst case in steps of at least 1,450 gas."
+        },
+        {
+          "id": "leanpcs-gf128-mulfield-coset8-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main leanEthereum/leanPCS@38432076 eip-draft-mulfield.md + leanVM whir.rs::fold_row, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): binary-tower GF(2^128) MULFIELD + k = 3 WHIR coset fold (answering leanEthereum/leanPCS#13) below the 161,193-gas reference worst case in steps of at least 1,600 gas."
+        }
       ]
     }
   ],
@@ -106,12 +544,61 @@
       "columnLabel": "Regime",
       "note": "Only CI-checked ledger results are drawn. PR 137 proves the single-tree d = 1 PORS+FP floor across all integer radices w >= 2 (exact-rational security, <= 10M signer hashes, w^l >= 2^128, no verifier cap): at least 2,804 B at 2^16 queries and 3,012 B at 2^20. PR 134 gives d >= 1 PORS+FP witnesses at 2,920 B (154,499 EIP-7623 gas) and 3,096 B (160,228 gas) using costs.sage power-of-two radices. FORS+C ceilings are 3,204 B (148,750 gas, PR 132, compressed predicate) at 2^16 and 3,688 B (C13) at 2^20 (C7: 3,704 B, also under the plain predicate). No global d >= 1 floor is on the hosted ledger yet: the contributor’s 2,792 B (w = 24) / 3,000 B (w = 22) d >= 1 IsLeast theorem (<= 450 verifier hashes) lives in the external fork hrishikeshio/post-quantum-signatures@e82a5546 and is open to replay and host on the track. Pure FORS+C byte floors and the global EIP-7623 gas floor remain open.",
       "rows": [
-        {"rounds": "PORS+FP d = 1 (q = 2^16)", "label": "65,536 sigs, single-tree PORS+FP (all w >= 2, no verifier cap)", "lower": {"value": 2804, "pr": 137}, "upper": null},
-        {"rounds": "PORS+FP d >= 1 (q = 2^16)", "label": "65,536 sigs, PORS+FP any depth (w = 2^b witness, 154.5k gas)", "lower": null, "upper": {"value": 2920, "pr": 134}},
-        {"rounds": "FORS+C (q = 2^16)", "label": "65,536 sigs, FORS+C, compressed predicate (148.8k gas, 6.17M sign)", "lower": null, "upper": {"value": 3204, "pr": 132}},
-        {"rounds": "PORS+FP d = 1 (q = 2^20)", "label": "1,048,576 sigs, single-tree PORS+FP (all w >= 2, no verifier cap)", "lower": {"value": 3012, "pr": 137}, "upper": null},
-        {"rounds": "PORS+FP d >= 1 (q = 2^20)", "label": "1,048,576 sigs, PORS+FP any depth (w = 2^b witness, 160.2k gas)", "lower": null, "upper": {"value": 3096, "pr": 134}},
-        {"rounds": "FORS+C (q = 2^20)", "label": "1,048,576 sigs, FORS+C (C13 3,688 B; C7 3,704 B / 182.8k gas / 3.94M sign)", "lower": null, "upper": {"value": 3688, "ref": "https://github.com/nconsigny/SPHINCs-/blob/main/docs/variants.md", "text": "C13"}}
+        {
+          "rounds": "PORS+FP d = 1 (q = 2^16)",
+          "label": "65,536 sigs, single-tree PORS+FP (all w >= 2, no verifier cap)",
+          "lower": {
+            "value": 2804,
+            "pr": 137
+          },
+          "upper": null
+        },
+        {
+          "rounds": "PORS+FP d >= 1 (q = 2^16)",
+          "label": "65,536 sigs, PORS+FP any depth (w = 2^b witness, 154.5k gas)",
+          "lower": null,
+          "upper": {
+            "value": 2920,
+            "pr": 134
+          }
+        },
+        {
+          "rounds": "FORS+C (q = 2^16)",
+          "label": "65,536 sigs, FORS+C, compressed predicate (148.8k gas, 6.17M sign)",
+          "lower": null,
+          "upper": {
+            "value": 3204,
+            "pr": 132
+          }
+        },
+        {
+          "rounds": "PORS+FP d = 1 (q = 2^20)",
+          "label": "1,048,576 sigs, single-tree PORS+FP (all w >= 2, no verifier cap)",
+          "lower": {
+            "value": 3012,
+            "pr": 137
+          },
+          "upper": null
+        },
+        {
+          "rounds": "PORS+FP d >= 1 (q = 2^20)",
+          "label": "1,048,576 sigs, PORS+FP any depth (w = 2^b witness, 160.2k gas)",
+          "lower": null,
+          "upper": {
+            "value": 3096,
+            "pr": 134
+          }
+        },
+        {
+          "rounds": "FORS+C (q = 2^20)",
+          "label": "1,048,576 sigs, FORS+C (C13 3,688 B; C7 3,704 B / 182.8k gas / 3.94M sign)",
+          "lower": null,
+          "upper": {
+            "value": 3688,
+            "ref": "https://github.com/nconsigny/SPHINCs-/blob/main/docs/variants.md",
+            "text": "C13"
+          }
+        }
       ],
       "figureRounds": "FORS+C (q = 2^16)"
     },
@@ -119,10 +606,45 @@
       "quantity": "AND gates in an XOR-AND circuit for Keccak-f[1600]",
       "note": "Each row is its own Lean theorem: the two-round 1,614-gate floor has not yet been carried over to 24 rounds (currently at least 1,606, PR 44).",
       "rows": [
-        {"rounds": 1, "lower": {"value": 1600, "pr": 13}, "upper": {"value": 1600, "pr": 10}},
-        {"rounds": 2, "lower": {"value": 1614, "pr": 69}, "upper": null},
-        {"rounds": 3, "label": "Three rounds", "lower": {"value": 1606, "pr": 42}, "upper": null},
-        {"rounds": 24, "lower": {"value": 1606, "pr": 44}, "upper": {"value": 38400, "pr": 10}}
+        {
+          "rounds": 1,
+          "lower": {
+            "value": 1600,
+            "pr": 13
+          },
+          "upper": {
+            "value": 1600,
+            "pr": 10
+          }
+        },
+        {
+          "rounds": 2,
+          "lower": {
+            "value": 1614,
+            "pr": 69
+          },
+          "upper": null
+        },
+        {
+          "rounds": 3,
+          "label": "Three rounds",
+          "lower": {
+            "value": 1606,
+            "pr": 42
+          },
+          "upper": null
+        },
+        {
+          "rounds": 24,
+          "lower": {
+            "value": 1606,
+            "pr": 44
+          },
+          "upper": {
+            "value": 38400,
+            "pr": 10
+          }
+        }
       ],
       "figureRounds": 24,
       "openGoal": "Goal10_KeccakUpper"
