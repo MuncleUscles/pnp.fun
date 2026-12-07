@@ -103,18 +103,43 @@ export function validatePolicyV8Ratchets(policy){
 }
 
 export const MAX_EVM_CODE=24576;
+// Epoch 2 (`require_source: true` targets): the artifact's `compiler` block tells the pinned checker how
+// solc 0.8.37+commit.f401782d reproduces `bytecode` from `source` (mirrors ratchet/evm_miter.check_compiler).
+export const RATCHET_SOLC_PIN='0.8.37+commit.f401782d';
+export function validateRatchetCompiler(compiler){
+ need(object(compiler)&&exact(compiler,['language','optimize','optimize_runs','via_ir',...(Object.hasOwn(compiler,'contract')?['contract']:[])]),'compiler fields are exactly language, optimize, optimize_runs, via_ir and optional contract');
+ need(compiler.language==='Solidity'||compiler.language==='Yul','compiler.language must be Solidity or Yul');
+ need(typeof compiler.optimize==='boolean'&&typeof compiler.via_ir==='boolean','compiler.optimize and compiler.via_ir must be booleans');
+ need(Number.isSafeInteger(compiler.optimize_runs)&&compiler.optimize_runs>=1&&compiler.optimize_runs<=1000000,'compiler.optimize_runs must be an integer in 1..1000000');
+ if(compiler.language==='Yul')need(compiler.via_ir===false&&!Object.hasOwn(compiler,'contract'),'Yul compiler blocks use via_ir false and no contract');
+ need(!Object.hasOwn(compiler,'contract')||typeof compiler.contract==='string'&&/^[A-Za-z_$][A-Za-z0-9_$]{0,127}$/.test(compiler.contract),'compiler.contract must be an identifier');
+ return compiler;
+}
+/** The solc command line equivalent to the checker's --standard-json compilation (ratchet/evm_miter.solc_cli_flags). */
+export function ratchetSolcFlags(compiler){
+ const optimize=compiler.optimize?['--optimize','--optimize-runs',String(compiler.optimize_runs)]:[];
+ if(compiler.language==='Yul')return ['--strict-assembly','--evm-version','prague',...optimize,'--bin'];
+ return ['--evm-version','prague','--metadata-hash','none','--no-cbor-metadata',...optimize,...(compiler.via_ir?['--via-ir']:[]),'--bin-runtime'];
+}
+/** solc --standard-json input identical to ratchet/evm_miter.solc_input (single file, no imports). */
+export function ratchetSolcInput(source,compiler){
+ const settings={evmVersion:'prague',optimizer:{enabled:compiler.optimize,runs:compiler.optimize_runs},outputSelection:{'*':{'*':['evm.bytecode.object','evm.deployedBytecode.object']}}};
+ if(compiler.language==='Solidity'){settings.viaIR=compiler.via_ir;settings.metadata={bytecodeHash:'none',appendCBOR:false};}
+ return {language:compiler.language,sources:{[compiler.language==='Solidity'?'Candidate.sol':'Candidate.yul']:{content:source}},settings};
+}
 /** Static shape of a parsed raw ratchet artifact for one enrolled config. The isolated checker
  * re-parses strictly (duplicate keys, floats, opcodes, gate operands); this only fails fast locally. */
 export function validateRatchetArtifact(artifact,config){
  need(object(artifact)&&artifact.format===config.checker,`artifact format must equal the ${config.id} checker ${config.checker}`);
  if(config.checker==='evm-equivalence-v1'){
-  need(exact(artifact,['format','target','bytecode',...(Object.hasOwn(artifact,'source')?['source']:[])]),'evm-equivalence-v1 artifact fields are exactly format, target, bytecode and optional source');
+  need(exact(artifact,['format','target','bytecode',...['source','compiler'].filter(k=>Object.hasOwn(artifact,k))]),'evm-equivalence-v1 artifact fields are exactly format, target, bytecode and optional source and compiler');
   need(artifact.target===config.id,`artifact target must equal the ratchet id ${config.id} (got ${JSON.stringify(artifact.target)})`);
   need(typeof artifact.bytecode==='string'&&/^(?:0x)?(?:[0-9a-f]{2})+$/.test(artifact.bytecode),'bytecode must be lowercase even-length hex runtime code (0x optional)');
   const size=artifact.bytecode.replace(/^0x/,'').length/2;
   need(size<=MAX_EVM_CODE,`runtime bytecode must contain 1..24,576 bytes (EIP-170, got ${size})`);
-  need(!Object.hasOwn(artifact,'source')||typeof artifact.source==='string'&&artifact.source.length<=65536,'source must be a string of at most 65,536 chars');
-  return {target:artifact.target,bytecode_bytes:size,...(typeof artifact.source==='string'?{source_chars:artifact.source.length}:{})};
+  need(!Object.hasOwn(artifact,'source')||typeof artifact.source==='string'&&Buffer.byteLength(artifact.source,'utf8')<=65536,'source must be a string of at most 65,536 UTF-8 bytes');
+  if(Object.hasOwn(artifact,'compiler'))validateRatchetCompiler(artifact.compiler);
+  return {target:artifact.target,bytecode_bytes:size,...(typeof artifact.source==='string'?{source_chars:artifact.source.length}:{}),...(artifact.compiler?{compiler:artifact.compiler.language}:{})};
  }
  if(config.checker==='keccak24-circuit-v1'){
   need(exact(artifact,['format','stages',...(Object.hasOwn(artifact,'boundaries')?['boundaries']:[])]),'keccak24-circuit-v1 artifact fields are exactly format, stages and optional boundaries');
@@ -174,6 +199,7 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
   if(object(artifact)){
    if(typeof artifact.target==='string')summary.target=artifact.target;
    if(typeof artifact.source==='string'){summary.source_sha256=sha256(Buffer.from(artifact.source));summary.source_excerpt=artifact.source.slice(0,12000);}
+   if(object(artifact.compiler))summary.compiler={...artifact.compiler,solc:RATCHET_SOLC_PIN};
   }
  }
  let text=canonicalJSON(summary);
