@@ -34,9 +34,16 @@
     "origin": "https://pnp.fun"
   },
   "pq-evm-blueprints": {
-    "ledger": "0x7529Ac80cf3e6F4E24525C6627512dEbB7bD81C4",
-    "intake": "0xF57518B5682a029664B3156a1c137268Fd412C5c",
-    "policy": "8349556fd9f8a5d61b48bf9bd1ed0604230ecf10564ccca318a6d2383c311d0a",
+    "ledger": "0xa066dD0c424FEc9dA22B9309dBabd57228d5114c",
+    "intake": "0xA81DaC846d18F0E58f277f43F1c5bB72C1925791",
+    "policy": "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7",
+    "pagedPredecessor": {
+      "chain_id": 61999,
+      "address": "0x7529Ac80cf3e6F4E24525C6627512dEbB7bD81C4",
+      "count": 194,
+      "pages": 13,
+      "root": "79d2bc81929fcb780b5fdb2cfd9f4472810c2f219135a070e096be889dccc576"
+    },
     "origin": "https://pnp.fun"
   },
   "pq-ratchets": {

@@ -27,17 +27,21 @@ const rendered = (options) => {
 };
 
 test('every open problem and live ratchet says why it matters and who it helps', () => {
-  assert.equal(pools.length, 18);
-  assert.equal(allPools.length, 21);
+  assert.equal(pools.length, 19);
+  assert.equal(allPools.length, 22);
   assert.equal(targets.length, 18);   // 7 Epoch 1 + 4 Epoch 2 + 7 active-main Epoch 3, all enrolled
-  // Every open problem carries a unique suggested rank 1..18: I-D first, III-A runner-up.
+  // Every open problem carries a unique suggested rank 1..19: IV-G (#5566 CL) first, IV-H (#5604 EL) runner-up, I-D third.
   assert.deepEqual(pools.map(p => p.priorityRank).sort((a, b) => a - b), pools.map((_, i) => i + 1));
   const ranked = [...pools].sort((a, b) => a.priorityRank - b.priorityRank).map(p => p.id);
-  assert.deepEqual(ranked, ['I-D', 'III-A', 'II-A', 'IV-G', 'III-B', 'III-C', 'IV-D', 'II-B', 'II-C', 'II-D', 'III-E', 'IV-C', 'I-E', 'I-C', 'IV-F', 'IV-E', 'I-A', 'I-B']);
-  assert.deepEqual(pools.filter(p => p.priorityTag).map(p => [p.id, p.priorityTag]).sort(), [['I-D', 'Recommended #1'], ['III-A', 'Runner-up']]);
-  const top = pools.find(p => p.id === 'I-D');
+  assert.deepEqual(ranked, ['IV-G', 'IV-H', 'I-D', 'III-A', 'II-A', 'III-B', 'III-C', 'IV-D', 'II-B', 'II-C', 'II-D', 'III-E', 'IV-C', 'I-E', 'I-C', 'IV-F', 'IV-E', 'I-A', 'I-B']);
+  assert.deepEqual(pools.filter(p => p.priorityTag).map(p => [p.id, p.priorityTag]).sort(), [['IV-G', 'Recommended #1'], ['IV-H', 'Runner-up']]);
+  const top = pools.find(p => p.id === 'IV-G'), second = pools.find(p => p.id === 'IV-H'), keccakTop = pools.find(p => p.id === 'I-D');
   assert.equal(top.acceptanceCriteria.length, 3);
-  assert.ok(top.acceptanceCriteria[0].includes('24 rounds') && top.acceptanceCriteria[1].includes('leanEthereum/leanVM@d3228718'));
+  assert.equal(second.acceptanceCriteria.length, 3);
+  assert.equal(keccakTop.acceptanceCriteria.length, 3);
+  assert.ok(top.acceptanceCriteria[0].includes('applySignedBlock_of_processBlock_pq') && top.acceptanceCriteria[2].includes('ethlibLint: true'));
+  assert.ok(second.acceptanceCriteria[0].includes('proveWithProtocolVerifier_secp256k1_of_sign') && second.acceptanceCriteria[1].includes('SystemContracts.lean'));
+  assert.ok(keccakTop.acceptanceCriteria[0].includes('24 rounds') && keccakTop.acceptanceCriteria[1].includes('leanEthereum/leanVM@d3228718'));
   for (const item of [...pools, ...targets]) {
     assert.equal(typeof item.whyItMatters, 'string', item.id);
     assert.ok(item.whyItMatters.length >= 60 && item.whyItMatters.length <= 400, item.id);
@@ -86,7 +90,7 @@ test('ethpq.org home names one problem in plain words; researchers leave for the
   const top = openProblems(bounties).flatMap(challenge => challenge.problems).find(problem => problem.priorityRank === 1);
   assert.ok(top.plainTitle.length < 70 && top.plainLine.length < 170 && !/[\^\[\]]|->/.test(top.plainTitle + top.plainLine));
   assert.ok(next.includes('<h2>' + top.plainTitle + '</h2>') && next.includes(top.plainLine) && !next.includes(top.title.slice(0, 30)));
-  assert.ok(next.includes('<a class="text-link" href="research/#directory">All 18 open problems, ranked</a>'));
+  assert.ok(next.includes('<a class="text-link" href="research/#directory">All 19 open problems, ranked</a>'));
   assert.ok(!next.includes('href="research/"'), 'the brief has two ways in, the header and the hero');
   assert.ok(home.indexOf('class="track-strip"') < home.indexOf('id="record"') && home.indexOf('id="record"') < home.indexOf('id="next"') && home.indexOf('id="next"') < home.indexOf('id="agent"'));
   // The home page carries no problem specifications: those are the brief's.
@@ -237,40 +241,44 @@ test('the open list has every open problem once, with prefilled review links, an
     assert.ok(directory.includes(reviewUrl(id, 'spec').replaceAll('&', '&amp;') + '">Tighten spec / review</a>'), id);
   }
   assert.equal(directory.split('<p class="problem-why">').length - 1, pools.length);
-  // Problems run #1..#18 in suggested order of impact.
+  // Problems run #1..#19 in suggested order of impact.
   const problemsPart = directory.slice(directory.indexOf('class="problem-list open-list"'));
   const ids = [...problemsPart.matchAll(/<li class="problem open"[^>]*>[\s\S]*?<code class="problem-id">([^<]+)<\/code>/g)].map(m => m[1]);
   assert.ok(!problemsPart.includes('class="problem-feedback"') && !directory.includes('href="#record"'));
   assert.deepEqual(ids.map(id => pools.find(p => p.id === id).priorityRank), pools.map((_, i) => i + 1));
-  assert.deepEqual(ids.slice(0, 2), ['I-D', 'III-A']);
+  assert.deepEqual(ids.slice(0, 2), ['IV-G', 'IV-H']);
   // Missing data does not break the page.
   assert.ok(researchBriefMarkup({}).includes('<h3 class="research-subhead">Open<span>0</span></h3>') && !researchBriefMarkup({}).includes('target-filter'));
 });
 
-test('the recommended problem I-D leads the open list as its first row, with no panel of its own; what counts is in its row', () => {
+test('the recommended problem IV-G leads the open list as its first row, followed by IV-H, with no panel of its own; what counts is in its row', () => {
   const html = researchBriefMarkup(bounties);
   assert.ok(!html.includes('research-spotlight') && !html.includes('id="recommended"'));
   const list = html.slice(html.indexOf('class="problem-list open-list"'));
-  const first = list.split('<li class="problem open"')[1];
-  assert.ok(first.includes('<code class="problem-id">I-D</code>') && first.includes('<strong class="priority-badge">Recommended #1</strong>'));
+  const rows = list.split('<li class="problem open"');
+  const first = rows[1], second = rows[2];
+  assert.ok(first.includes('<code class="problem-id">IV-G</code>') && first.includes('<strong class="priority-badge">Recommended #1</strong>'));
+  assert.ok(second.includes('<code class="problem-id">IV-H</code>') && second.includes('<strong class="priority-badge">Runner-up</strong>'));
   // Its three acceptance criteria are on the page once, folded under the row, with the spec-review link.
-  assert.ok(first.includes('What counts') && first.includes(reviewUrl('I-D', 'spec').replaceAll('&', '&amp;')));
-  assert.equal(html.split(pools.find(p => p.id === 'I-D').acceptanceCriteria[0].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')).length - 1, 1);
+  assert.ok(first.includes('What counts') && first.includes(reviewUrl('IV-G', 'spec').replaceAll('&', '&amp;')));
+  assert.equal(html.split(pools.find(p => p.id === 'IV-G').acceptanceCriteria[0].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')).length - 1, 1);
   // The rendered page says nothing about calendars.
   const {research} = rendered();
-  assert.ok(research.includes('max_codesize ≤ 2,048 B'));
+  assert.ok(research.includes('max_codesize ≤ 2,048 B') && research.includes('c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7'));
   assert.doesNotMatch(research, /Wave|Season/);
 });
 
-test('agents see I-D as the recommended target in the initiative prompt, the keccak-proving prompt and llms.txt', async () => {
+test('agents see IV-G and IV-H as the recommended targets in the initiative prompt, the pq-evm-blueprints prompt and llms.txt', async () => {
   const {initiativeAgentPrompt, agentPrompt, agentTracks, recommendedTargetBlock} = await import('../public/open/agent-guide.mjs');
   const initiative = initiativeAgentPrompt();
-  assert.ok(initiative.includes('★ RECOMMENDED HIGH-IMPACT TARGET (`I-D` on `MuncleUscles/keccak-proving`): `leanVM` Annex C Keccak-to-KoalaBear^5 GKR/Sumcheck Soundness (`leanEthereum/leanVM@d3228718`)'));
-  assert.ok(initiative.indexOf('RECOMMENDED HIGH-IMPACT TARGET') < initiative.indexOf('Challenge III-C'), 'beside III-C');
-  for (const text of ['24-round', 'pad10*1', 'concrete error bound', 'leanVM@d3228718', 'maintainer review', '[RECOMMENDED #1: I-D]']) assert.ok(initiative.includes(text), text);
+  assert.ok(initiative.includes('★ RECOMMENDED HIGH-IMPACT TARGETS (`IV-G` #1 & `IV-H` #2 on `MuncleUscles/pq-evm-blueprints`)'));
+  assert.ok(initiative.indexOf('RECOMMENDED HIGH-IMPACT TARGETS') < initiative.indexOf('Challenge III-C'), 'beside III-C');
+  for (const text of ['EthLib#5566', 'EthLib#5604', 'ethlibLint: true', 'consensus-specs', 'execution-specs', '[RECOMMENDED #1/#2: IV-G & IV-H]', '[PRIORITY #3: I-D]']) assert.ok(initiative.includes(text), text);
+  const blueprintsPrompt = agentPrompt(agentTracks.find(t => t.id === 'pq-evm-blueprints'));
+  assert.ok(blueprintsPrompt.includes(recommendedTargetBlock) && blueprintsPrompt.includes('gh pr list -R MuncleUscles/pq-evm-blueprints --state open --base research'));
+  assert.ok(recommendedTargetBlock.includes('ethlibLint: true') && recommendedTargetBlock.includes('consensus-specs'));
   const keccak = agentPrompt(agentTracks.find(t => t.id === 'keccak-proving'));
-  assert.ok(keccak.includes(recommendedTargetBlock) && keccak.includes('gh pr list -R MuncleUscles/keccak-proving --state open --base research'));
-  assert.ok(recommendedTargetBlock.includes('do NOT submit abstract soundness on a simplified bipolar/toy model'));
+  assert.ok(keccak.includes('I-D') && keccak.includes('do NOT submit abstract soundness on a simplified bipolar/toy model'));
   const ratchets = agentPrompt(agentTracks.find(t => t.id === 'pq-ratchets'));
   for (const text of ['whir-johnson128-coset8-evm` (62,699 gas, step 630', 'shake256-keccak-perm-evm` (71,420 gas, step 720', '`max_codesize` 2,048 bytes']) assert.ok(ratchets.includes(text), text);
   const build = fs.readFileSync('scripts/build-open-site.mjs', 'utf8');

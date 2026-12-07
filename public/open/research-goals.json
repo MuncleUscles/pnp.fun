@@ -337,7 +337,7 @@
       "id": "pq-evm-blueprints",
       "name": "Post-Quantum EVM & QROM Blueprints",
       "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
-      "openDirections": 6,
+      "openDirections": 12,
       "goals": [
         {
           "id": "W3B.KoalaBearQuinticIrred",
@@ -388,34 +388,70 @@
           "plain": "Post-BN254 / PQAI single-withdrawal hash-SNARK privacy pool: verify one withdrawal proof (B = 1) for <= 600,000 L1 gas (EVM execution + calldata) under unconditional Johnson-128 security (>= 128-bit, proven list-decoding, no proximity-gap conjecture) on today's Prague/Osaka EVM with zero precompiles (no 0x06-0x08 BN254, no 0x0a KZG). Today's Johnson-128 LeanPcs8288Verifier baseline is 10,759,524 gas at any batch size, so a lone withdrawal costs ~18x the target. Upgradeable L1 pools (RAILGUN via its governance upgrade path, Privacy Pools) and BN254-wrapped rollups verify Groth16 over BN254, which Shor breaks; they can only migrate before an L1 leanPCS hardfork if a single hash-based proof fits a normal withdrawal budget. Complements pq-ratchets whir-johnson128-coset8-evm and shake256-keccak-perm-evm."
         },
         {
-          "id": "EthLib5627_HonestBlockVotesPq",
+          "id": "EthLib5566_HonestBlockSignedPq",
           "tier": "Frontier",
           "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5627 (EthLib.Consensus.Proofs.LivenessBlock @ 7e6e4b91): prove exists_honestBlock_gathersVotes_pq for post-quantum forks (.pq <= fork) over imported EthLib.* types."
+          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A1 (EthLib.Consensus.Proofs.HonestBlock @ 7e6e4b91): prove applySignedBlock_of_processBlock_pq lifting honest PQ block execution to leanXMSS-signed block acceptance (.pq <= fork)."
         },
         {
-          "id": "EthLib5627_XmssDutyAcrossForks",
+          "id": "EthLib5566_HonestSlotAggregatePq",
           "tier": "Frontier",
           "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5627 (EthLib.Consensus.Proofs.XmssLeaves @ 7e6e4b91): prove xmssDuty_signsAt_ne_across_forks generalizing XmssDuty.signsAt_ne across fork transitions."
+          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A2 (EthLib.Consensus.Proofs.HonestSlotAggregate @ 7e6e4b91): prove honestSlotAggregate_exists_ok_pq establishing honest slot attestation aggregation totality at .pq <= fork without BLS Signatures.Apart."
         },
         {
-          "id": "EthLib3738_QuorumBeforePq",
+          "id": "EthLib5566_XmssDutyDomainSep",
           "tier": "Frontier",
           "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#3738 (EthLib.Consensus.Proofs.StakeDrift @ 7e6e4b91): prove quorum_of_stakeMargin_beforePq extending quorum preservation past Gloas/Heze up to w.fork < .pq."
+          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A3 (EthLib.Consensus.Proofs.XmssLeaves @ 7e6e4b91): prove xmssDuty_signingData_domain_ne_of_ctorIdx_ne establishing cross-duty and cross-fork leanXMSS SigningData domain separation across all six XmssDuty constructors."
         },
         {
-          "id": "EthLib3738_PlausibleLivenessBeforePq",
+          "id": "EthLib5566_ExternalBuilderBidPq",
           "tier": "Frontier",
           "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#3738 (EthLib.Consensus.Proofs.PlausibleLiveness @ 7e6e4b91): prove plausible_liveness_beacon_beforePq through Gloas and Heze (w.fork < .pq) with 0 custom statement definitions."
+          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A4 (EthLib.Consensus.Proofs.HonestBlockInput @ 7e6e4b91): prove processExecutionPayloadBid_external_pq_exists_ok for external leanXMSS-signed PQ builder bids preserving AttestationReadsKept."
+        },
+        {
+          "id": "EthLib5566_ParentRequestsKeepReads",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Shape B ethereum/EthLib#5566 & #5627 CL-B1 (EthLib.Consensus.Proofs.HonestBlockInput & HonestBlock @ 7e6e4b91): relax AttestationReadsKept.validators to committee and active-balance preservation so processParentExecutionPayload accepts non-empty EIP-8483 executionRequests."
         },
         {
           "id": "EthLib2060_QuorumDriftWithinPq",
           "tier": "Frontier",
           "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#2060 (EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift @ 7e6e4b91): prove quorumDriftWithin_pq for post-quantum fast confirmation (.pq <= fork)."
+          "plain": "Pinned 0-self-def ethereum/EthLib#2060 (EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift @ 7e6e4b91): prove quorumDriftWithin_pq extending fast-confirmation quorum drift bounds to post-quantum forks (.pq <= fork)."
+        },
+        {
+          "id": "EthLib5604_ProtocolVerifierSecp256k1",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A1 (EthLib.Execution.Proofs.Evm.ProtocolVerifiers @ 7e6e4b91): prove proveWithProtocolVerifier_secp256k1_of_sign establishing EIP-8141 secp256k1 protocol verifier (0x81a1) completeness from RFC 6979 Ecdsa.sign."
+        },
+        {
+          "id": "EthLib5604_FrameTxHashInjective",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A2 (EthLib.Execution.Proofs.Transactions.Envelope @ 7e6e4b91): prove frameTransactionHash_injective_or_keccak_collision showing EIP-8141 frameTransactionHash binds valid FrameTransactions modulo a Keccak-256 collision."
+        },
+        {
+          "id": "EthLib5604_ProofFramePrefixInvariants",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A3 (EthLib.Execution.Proofs.Transactions.FrameValidity @ 7e6e4b91): prove validateFrameTransaction_proofFrame_prefix_invariants characterizing leading PROOF-frame ordering, zero value/state-gas limits, and 64-byte claim invariants."
+        },
+        {
+          "id": "EthLib5604_ProofFrameDefaultVerify",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A4 (EthLib.Execution.Proofs.Transactions.ProofFrame @ 7e6e4b91): prove hasClaim_and_defaultVerifyCode_of_secp256k1_proofFrame connecting EIP-8141 PROOF claims (including zero-word signatureHash substitution) to defaultVerifyCode approval."
+        },
+        {
+          "id": "EthLib5689_Eip8483Predeploys",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Shape B ethereum/EthLib#5689 EL-B2 (EthLib.Execution.SystemContracts & Proofs.Blocks.SystemCall @ 7e6e4b91): add EIP-8483 PQ validator (0x05) and PQ builder (0x06) registration request predeploys at .hegota (Lean 4.36 core spec defs only) with sorted EIP-7685 request-type and protocol-verifier disjointness proofs."
         }
       ]
     },

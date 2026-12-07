@@ -161,7 +161,7 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.ok(html.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
   assert.ok(html.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc123">'));
   assert.ok(html.includes('<script type="module" src="https://pnp.fun/initiative.js?v=abc123">'));
-  assert.ok(html.includes('href="app/#/agent/keccak-proving"'), 'research pages are ethpq.org’s own copy of the app');
+  assert.ok(html.includes('href="app/#/agent/pq-evm-blueprints"'), 'research pages are ethpq.org’s own copy of the app');
   assert.equal(/href="https:\/\/pnp\.fun\/#\//.test(html), false);
   assert.ok(!html.includes('id="bounties"') && html.includes('href="#agent"'));
   assert.equal(/(href|src)="\/(?!\/)/.test(html), false);
@@ -318,11 +318,11 @@ test('the open list has one row for each problem in bounties.json, in suggested 
   assert.ok(html.includes('href="/#/problems/keccak-proving"') && html.includes('href="/#/problems/pq-evm-blueprints"'));
   const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
-  // Ranked 1..N with no gaps or repeats; the list follows the rank, I-D first and III-A second.
+  // Ranked 1..N with no gaps or repeats; the list follows the rank, IV-G first and IV-H second.
   const rank = id => pools.find(pool => pool.id === id).priorityRank;
   assert.deepEqual(order.map(rank), pools.map((_, i) => i + 1));
-  assert.deepEqual(order.slice(0, 2), ['I-D', 'III-A']);
-  assert.ok(html.includes('<code class="problem-id">I-D</code> · <span class="priority-rank" title="Suggested impact rank">#1</span> <strong class="priority-badge">Recommended #1</strong>'));
+  assert.deepEqual(order.slice(0, 2), ['IV-G', 'IV-H']);
+  assert.ok(html.includes('<code class="problem-id">IV-G</code> · <span class="priority-rank" title="Suggested impact rank">#1</span> <strong class="priority-badge">Recommended #1</strong>'));
   assert.ok(html.includes('<strong class="priority-badge">Runner-up</strong>') && html.split('class="priority-badge"').length - 1 === 2);
   assert.ok(html.includes('<h3>Open: ' + published + ' problems</h3>\n<p class="fine board-order">Suggested order of impact for Ethereum'));
   assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 51 and 52</span>') && html.includes('<span>One proof</span>'));
@@ -377,7 +377,7 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   const at = text => mark(html, text);
   assert.ok(at('class="problem-list open-list"') < at('class="bounds-figure"') && at('class="bounds-figure"') < at('class="goal-board"') && at('class="goal-board"') < at('class="records-figure"') && !html.includes('class="open-board"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(html.includes('<h3 class="research-subhead">Solved<span>43</span></h3>') && html.includes('<li><b>18</b>open</li><li><b>43</b>solved</li>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(html.includes('<h3 class="research-subhead">Solved<span>43</span></h3>') && html.includes('<li><b>19</b>open</li><li><b>43</b>solved</li>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="problem-list open-list"'), html.indexOf('id="fund"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));
