@@ -1,0 +1,34 @@
+{
+  "id": "ethfalcon-nttinv512-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "nttInv(uint256[32])",
+  "selector": "d477f5cb",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "826e5e02490c4d0159d58a4c80478e8cb4e37b76bc1fa8758e5855b612f80516",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 10000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethfalcon-nttinv512-v1",
+    "valid": 8,
+    "behavior": 11
+  },
+  "baseline_value": 590382,
+  "min_step_delta": 5900,
+  "hard_bound": 12000,
+  "max_codesize": 2378,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHFALCON",
+    "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+    "path": "src/ZKNOX_NTT_falcon.sol",
+    "function": "_ZKNOX_NTTINV_vectorized (+ falcon_checkCompactRange, _ZKNOX_NTT_Expand, _ZKNOX_NTT_Compact)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3A, upstream-pinned: ZKNox ETHFALCON (main) full n = 512, q = 12289 9-stage inverse NTT plus n^-1 = 12265 scaling (_ZKNOX_NTTINV_vectorized in src/ZKNOX_NTT_falcon.sol) over ETHFALCON's compacted 32-word polynomial layout. Every 16-bit lane must be < q (enforced by verbatim falcon_checkCompactRange, matching _ZKNOX_VECMULMOD outputs at every upstream call site), else revert. Runtime code is capped at max_codesize and SPDX-License-Identifier: MIT is enforced."
+}

@@ -47,6 +47,24 @@ export const PQ_RATCHET_TARGETS=Object.freeze([
  // miter, so the rung ships cut invariants and the checker proves entry, each <= 4-round stage and exit.
  {id:'keccak-f1600-24r-evm',name:'Full 24-round Keccak-f[1600] STATICCALL helper (upstream ETHFALCON, staged proof)',epoch:2,
   brief:'The standalone EIP-170 **Keccak-f[1600]** helper contract that both ZKNox **ETHFALCON** (`ZKNOX_shake_fast.sol`) and Fireblocks **evm-ml-dsa-verifier** (`FastKeccak170.sol`) `STATICCALL` with 800 bytes of clean lanes (word i = lane i, i = x + 5y) for every SHAKE128/SHAKE256 permutation (`KECCAK256` hardcodes Ethereum padding, so SHAKE needs the raw permutation). The reference is ZKNox\'s helper verbatim (`test/f1600_zknox.hex`, 40,948 gas), rebuilt byte for byte by its upstream generator `pythonref/gen_keccak_helper.py`; Fireblocks\' `f1600_170.hex` costs 41,373 gas. Change anything (layout, loops, lane encodings): a rung ships reproducible source and the stage cut invariants the checker proves.'},
+
+ // Epoch 3 — active-main upstream-pinned targets (`require_source: true`, `upstream.enforce_spdx: true`, `max_codesize`):
+ // pinned to the active `main` branch of ETHFALCON, ETHDILITHIUM and leanPCS, capped so an in-place replacement
+ // never grows upstream past EIP-170, and requiring an upstream-compatible SPDX-License-Identifier header.
+ {id:'ethfalcon-nttfw512-evm',name:'ZKNox ETHFALCON forward NTT, n = 512, q = 12289 (active main)',epoch:3,
+  brief:'Upstream **ZKNoxHQ/ETHFALCON** (`main`, `src/ZKNOX_NTT_falcon.sol`) full 9-stage forward NTT (`_ZKNOX_NTTFW_vectorized`) at n = 512, q = 12,289 over ETHFALCON\'s compacted 32-word polynomial layout (`16 × 16`-bit coefficients per `uint256`, `_ZKNOX_NTT_Expand` / `_ZKNOX_NTT_Compact`). Accepts all 16-bit input lanes without reverting (matching `falcon_core`, where `s2` is expanded and transformed before range checking), capped at the upstream runtime size (`max_codesize`) with `SPDX-License-Identifier: MIT` enforced.'},
+ {id:'ethfalcon-nttinv512-evm',name:'ZKNox ETHFALCON inverse NTT, n = 512, q = 12289 (active main)',epoch:3,
+  brief:'Upstream **ZKNoxHQ/ETHFALCON** (`main`, `src/ZKNOX_NTT_falcon.sol`) full 9-stage inverse NTT plus `n⁻¹ = 12265` scaling (`_ZKNOX_NTTINV_vectorized`) at n = 512, q = 12,289 over ETHFALCON\'s compacted 32-word polynomial layout. Every 16-bit input lane must be `< q` (enforced by verbatim `falcon_checkCompactRange`, matching `_ZKNOX_VECMULMOD` outputs at every call site), else revert; capped at `max_codesize` with `SPDX-License-Identifier: MIT` enforced.'},
+ {id:'ethfalcon-normalize512-evm',name:'ZKNox ETHFALCON branch-free centered L2 norm + s2 range verifier, n = 512 (active main)',epoch:3,
+  brief:'Upstream **ZKNoxHQ/ETHFALCON** (`main`, `src/ZKNOX_falcon_core.sol`) full n = 512 branch-free centered L2 norm and `s2` canonical-range check (`falcon_normalize`). Reverts iff compacted `s1` or `hashed` has a lane `>= q`, never reverts on out-of-range `s2` lanes (returns `false`), and returns `‖hashed − s1‖² + ‖s2‖² <= 34,034,726`; capped at `max_codesize` with `SPDX-License-Identifier: MIT` enforced.'},
+ {id:'ethdilithium-nttfw256-evm',name:'ZKNox ETHDILITHIUM forward NTT, n = 256, q = 8380417 (active main, EIP-170-capped)',epoch:3,
+  brief:'Upstream **ZKNoxHQ/ETHDILITHIUM** (`main`, `src/ZKNOX_NTT_dilithium.sol`) full 8-stage ML-DSA-44 forward NTT (`nttFw`) at n = 256, q = 8,380,417 over `main`\'s 32-word compact polynomial layout (`8 × 32`-bit lanes per word, `expand` / `compact`). Every input lane must be `< q` (matching all 3 call sites on `main`), else revert; capped at `max_codesize` so in-place replacement cannot push `ETHDILITHIUM` toward EIP-170, with `SPDX-License-Identifier: MIT` enforced.'},
+ {id:'ethdilithium-nttinv256-evm',name:'ZKNox ETHDILITHIUM inverse NTT, n = 256, q = 8380417 (active main, EIP-170-capped)',epoch:3,
+  brief:'Upstream **ZKNoxHQ/ETHDILITHIUM** (`main`, `src/ZKNOX_NTT_dilithium.sol`) full 8-stage ML-DSA-44 inverse NTT plus `N⁻¹ = 8,347,681` scaling (`nttInv`) at n = 256, q = 8,380,417 over `main`\'s 32-word compact polynomial layout. Every input lane must be `< q` (matching `vecSubMulMod` outputs at `ZKNOX_dilithium_core.sol:199`), else revert; capped at `max_codesize` with `SPDX-License-Identifier: MIT` enforced.'},
+ {id:'ethdilithium-bitunpack-evm',name:'ZKNox ETHDILITHIUM 18-bit ML-DSA-44 z-polynomial unpacker (active main, EIP-170-capped)',epoch:3,
+  brief:'Upstream **ZKNoxHQ/ETHDILITHIUM** (`main`, `src/ZKNOX_dilithium_utils.sol`) `bitUnpackAtOffset` at its exact `unpackZ` call shape (`576`-byte slice = `256 × 18`-bit coefficients, `coeffBits = 18`, `startBitOffset = 0`, `numCoeffs = 256`), returned in `main`\'s 32-word compact layout. Every 576-byte payload decodes without reverting; capped at `max_codesize` with `SPDX-License-Identifier: MIT` enforced.'},
+ {id:'leanpcs-gf128-mulfield-coset8-evm',name:'leanPCS binary-tower GF(2^128) MULFIELD + k = 3 WHIR coset fold (leanPCS#13)',epoch:3,
+  brief:'Upstream **leanEthereum/leanPCS** (`main`, `eip-draft-mulfield.md`, `leanPCS#13`) plain-EVM `MULFIELD` (`0x1f`) benchmark over the binary tower `E = K[X]/(X² + YX + 1)`, `K = GF(2)[Y]/(Y⁶⁴ + Y⁴ + Y³ + Y + 1)` inside one `k = 3` WHIR coset folding round (`8 → 4 → 2 → 1`, 7 multiplications, matching `leanVM` `whir.rs::fold_row`) plus `ok = (⨁ coset == sumcheckClaim)`. Canonical 128-bit elements (`a₀ | (a₁ << 64)`, nonzero top 128 bits revert); capped at `max_codesize = 2,048` bytes with `SPDX-License-Identifier: MIT` enforced.'},
 ]);
 const isStaged=t=>t.config?.checker==='evm-staged-keccak-v1'||t.target?.checker==='evm-staged-keccak-v1';
 // The five launch ratchets are live on the pq-ratchets ResearchV6 ledger: never reorder, edit or re-pin them.
@@ -89,17 +107,29 @@ function targetFiles(protocolRoot,id){
  return {folder,files:['Reference.sol','target.json',path.basename(target.reference.file)],target};
 }
 
+const EPOCH3_HEAD='| Ratchet | Upstream (repository @ commit, file, function) | Interface | Metric (minimize) | Baseline | Min step | Hard bound | Max code | Reference |\n| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |';
 const EPOCH2_HEAD='| Ratchet | Upstream (repository @ commit, file, function) | Interface | Metric (minimize) | Baseline | Min step | Hard bound | Reference |\n| --- | --- | --- | --- | ---: | ---: | ---: | --- |';
 const upstreamLink=u=>`[${u.repository}@${u.commit.slice(0,8)}](https://github.com/${u.repository}/blob/${u.commit}/${u.path}) \`${u.path}\` · \`${u.function}\` (${u.license})`;
+function epoch3Rows(targets){
+ return targets.map(({config,target})=>`| \`${config.id}\` | ${upstreamLink(target.upstream)} | \`${target.abi}\` · selector \`0x${target.selector}\` | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | ${n(target.max_codesize)} B | [Reference.sol](baselines/${config.id}/Reference.sol) |`).join('\n');
+}
 function epoch2Rows(targets){
  return targets.map(t=>{const {config,target}=t,ref=isStaged(t)?target.reference.source:'Reference.sol';
   return `| \`${config.id}\` | ${upstreamLink(target.upstream)} | ${isStaged(t)?'800-byte clean-lane `STATICCALL` permutation (no ABI) · `evm-staged-keccak-v1`':`\`${target.abi}\` · selector \`0x${target.selector}\``} | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | [${ref}](baselines/${config.id}/${ref}) |`;}).join('\n');
 }
+const isEpoch3=t=>t.meta.epoch===3;
 const isEpoch2=t=>t.meta.epoch===2;
-/** Epoch 2 (upstream-pinned, require_source) first, then Epoch 1 (synthetic calibration kernels, still live). */
+/** Epoch 3 (active-main upstream-pinned + SPDX + max_codesize) first, then Epoch 2, then Epoch 1. */
 function epochTables(targets){
- const e2=targets.filter(isEpoch2),e1=targets.filter(t=>!isEpoch2(t));
- return (e2.length?`### Epoch 2 — Upstream-Pinned Production Targets (\`require_source: true\`)
+ const e3=targets.filter(isEpoch3),e2=targets.filter(isEpoch2),e1=targets.filter(t=>!isEpoch3(t)&&!isEpoch2(t));
+ return (e3.length?`### Epoch 3 — Active-Main Upstream-Pinned Targets (\`require_source: true\`, \`enforce_spdx: true\`, \`max_codesize\`)
+
+Pinned to the active \`main\` branch of **ZKNoxHQ/ETHFALCON**, **ZKNoxHQ/ETHDILITHIUM** and **leanEthereum/leanPCS**. Every rung must rebuild byte-for-byte under solc \`0.8.37+commit.f401782d\`, carry an upstream-compatible \`SPDX-License-Identifier\` header in \`artifact.source\`, and stay within \`max_codesize\` so in-place replacement never pushes an upstream contract over EIP-170.
+
+${EPOCH3_HEAD}
+${epoch3Rows(e3)}
+
+`:'')+(e2.length?`### Epoch 2 — Upstream-Pinned Production Targets (\`require_source: true\`)
 
 Each \`Reference.sol\` **is upstream\'s production code** at the pinned commit (verbatim, behind a thin external wrapper that keeps upstream\'s exact data layout), at full production parameters. Every rung must carry **reproducible single-file Solidity or Yul source** plus a \`compiler\` block; the pinned checker rebuilds it with solc \`0.8.37+commit.f401782d\` and rejects any byte difference. A winning record is therefore a patch the upstream maintainers can read and merge (\`pnp export-source\`).${e2.some(isStaged)?`
 
@@ -129,7 +159,7 @@ function stagedSection(config,target){
 `;
 }
 function targetSections(targets){
- return targets.map(({meta,config,target,files})=>`### \`${config.id}\` — ${meta.name}${meta.epoch===2?' · Epoch 2':''}\n\n${meta.brief}\n\n${meta.statusNote?`> ${meta.statusNote}\n\n`:''}${meta.epoch===2&&isStaged({target})?stagedSection(config,target):meta.epoch===2?`- **Upstream:** ${upstreamLink(target.upstream)}. Full production size; \`require_source: true\`.\n- **Artifact (Epoch 2):** \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "<single-file Solidity or Yul>", "compiler": {"language": "Solidity" | "Yul", "optimize": true, "optimize_runs": N, "via_ir": bool, "contract"?: "Name"}}\`. The checker rebuilds \`source\` with solc 0.8.37+commit.f401782d (\`--evm-version prague\`, no metadata) and requires the exact \`bytecode\`. \`pnp ratchet-init\` starts from the upstream source and its settings (reference: \`${target.reference.compiler}\`).\n`:''}- Live frontier starts at the baseline **${n(config.baseline_value)} ${config.metric}**; a rung must reach \`<= best − ${n(config.min_step_delta)}\` and stay \`>= ${n(config.hard_bound)}\`.\n- \`reference_hash\`: \`${config.reference_hash}\`\n`+
+ return targets.map(({meta,config,target,files})=>`### \`${config.id}\` — ${meta.name}${meta.epoch===3?' · Epoch 3':meta.epoch===2?' · Epoch 2':''}\n\n${meta.brief}\n\n${meta.statusNote?`> ${meta.statusNote}\n\n`:''}${meta.epoch===2&&isStaged({target})?stagedSection(config,target):meta.epoch===3||meta.epoch===2?`- **Upstream:** ${upstreamLink(target.upstream)}. Full production size; \`require_source: true\`${target.upstream?.enforce_spdx?`; \`enforce_spdx: true\` (\`SPDX-License-Identifier: ${target.upstream.license}\` required in \`artifact.source\`)`:''}.\n- **Artifact (Epoch ${meta.epoch}):** \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "<single-file Solidity or Yul>", "compiler": {"language": "Solidity" | "Yul", "optimize": true, "optimize_runs": N, "via_ir": bool, "contract"?: "Name"}}\`. The checker rebuilds \`source\` with solc 0.8.37+commit.f401782d (\`--evm-version prague\`, no metadata) and requires the exact \`bytecode\`. \`pnp ratchet-init\` starts from the upstream source and its settings (reference: \`${target.reference.compiler}\`).\n`:''}- Live frontier starts at the baseline **${n(config.baseline_value)} ${config.metric}**; a rung must reach \`<= best − ${n(config.min_step_delta)}\` and stay \`>= ${n(config.hard_bound)}\`.\n- \`reference_hash\`: \`${config.reference_hash}\`\n`+
   (isStaged({target})?'':target?`- Artifact: \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "…"}\` — runtime code answering \`${target.abi}\` (selector \`0x${target.selector}\`), \`${target.hardfork}\` semantics. Reference: [\`baselines/${config.id}/Reference.sol\`](baselines/${config.id}/Reference.sol) compiled with \`${target.reference.compiler}\`.\n${target.max_codesize?`- **\`max_codesize\`: ${n(target.max_codesize)} bytes** of runtime code (reference: ${n(referenceBytes(target,files))} bytes). Larger candidates are rejected before any proof, so unrolling the reference does not pay.\n`:''}`
    :`- Artifact: \`{"format": "keccak24-circuit-v1", "stages": [24 × {"rounds": 1, "gates": [...], "outputs": [1600 wire ids]}], "boundaries"?: [...]}\`. Ops are only \`["XOR",a,b]\`, \`["AND",a,b]\`, \`["NOT",a]\` with operands below the gate's own wire id; at most 250,000 gates. Pin: [\`baselines/keccak24/keccak24.json\`](baselines/keccak24/keccak24.json).\n`)).join('\n');
 }
@@ -199,7 +229,7 @@ ${epochTables(targets)}
 
 Baselines and minimum steps are the checker's pinned values (\`ratchet/targets/*\` in the pinned [pnp.fun](https://github.com/MuncleUscles/pnp.fun) protocol commit). A new reference, corpus or solver pin needs a new ratchet id.
 
-${targetSections([...targets.filter(isEpoch2),...targets.filter(t=>!isEpoch2(t))])}
+${targetSections([...targets.filter(isEpoch3),...targets.filter(isEpoch2),...targets.filter(t=>!isEpoch3(t)&&!isEpoch2(t))])}
 ## How a rung is judged
 
 1. The record must be a \`ratchet\` contribution (\`kind\` \`algorithm\`, \`construction\` or \`infrastructure\`) naming one enrolled ratchet, with exactly one new artifact under \`research/artifacts/\`.
@@ -236,7 +266,7 @@ This track needs **no Lean**: you optimize EVM bytecode or a Keccak circuit, and
 
 ${epochTables(targets)}
 
-${targetSections([...targets.filter(isEpoch2),...targets.filter(t=>!isEpoch2(t))])}
+${targetSections([...targets.filter(isEpoch3),...targets.filter(isEpoch2),...targets.filter(t=>!isEpoch3(t)&&!isEpoch2(t))])}
 ## Set up the reviewed tools (\`Policy v8\`)
 
 ${SETUP}
@@ -295,7 +325,11 @@ export function buildPqRatchetsScaffold({out='/tmp/pq-ratchets-scaffold',protoco
   const config=ratchets[i],files=targetFiles(protocolRoot,meta.id),pinned=files.target??files.pin;
   for(const key of ['id','checker','baseline_value','min_step_delta','hard_bound'])need(pinned[key]===config[key],`${meta.id} ${key} differs between the checker config and its target pin`);
   if(files.pin)need(files.pin.reference_hash===config.reference_hash,'keccak24 reference_hash differs from its pin file');
-  if(meta.epoch===2){
+  if(meta.epoch===3){
+   const u=files.target?.upstream;
+   need(files.target?.require_source===true&&u&&/^[0-9a-f]{40}$/.test(u.commit)&&u.repository&&u.path&&u.function&&u.license&&u.enforce_spdx===true,`${meta.id} is an Epoch 3 target: target.json must set require_source, enforce_spdx and a full upstream pin`);
+   need(Number.isSafeInteger(files.target?.max_codesize)&&referenceBytes(files.target,files)<=files.target.max_codesize,`${meta.id} must pin a max_codesize that fits its reference`);
+  }else if(meta.epoch===2){
    const u=files.target?.upstream;
    need(files.target?.require_source===true&&u&&/^[0-9a-f]{40}$/.test(u.commit)&&u.repository&&u.path&&u.function&&u.license,`${meta.id} is an Epoch 2 target: target.json must set require_source and a full upstream pin`);
    need(files.target.max_codesize===undefined,`${meta.id}: Epoch 2 targets do not cap code size`);

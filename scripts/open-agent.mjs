@@ -162,11 +162,25 @@ export function checkRequiredSource(config,artifactBytes,verifierRoot,{spawn=spa
  if(typeof artifact.source!=='string'||!artifact.source.trim()||/^REPLACE:/.test(artifact.source))throw Error(`${config.id} requires reproducible source: set artifact.source to the Solidity/Yul that compiles to bytecode (pnp ratchet-init starts from the upstream reference).`);
  if(!Object.hasOwn(artifact,'compiler'))throw Error(`${config.id} requires artifact.compiler {language, optimize, optimize_runs, via_ir[, contract]} for solc ${RATCHET_SOLC_PIN}.`);
  validateRatchetCompiler(artifact.compiler);
+ if(policy.upstream?.enforce_spdx===true)checkSpdxComment(artifact.source,policy.upstream.license,config.id);
  const out={require_source:true,solc:RATCHET_SOLC_PIN,command:['solc',...ratchetSolcFlags(artifact.compiler)].join(' '),upstream:policy.upstream};
  if(!solcAvailable(solc,spawn))return {...out,rebuild:'skipped',missing:`solc ${RATCHET_SOLC_PIN} (set RATCHET_SOLC)`};
  const rebuilt=rebuildRatchetSource(artifact,{solc,spawn});
  if(!rebuilt.matches)throw Error(`artifact.source does not reproduce artifact.bytecode under solc ${RATCHET_SOLC_PIN} (rebuilt ${rebuilt.bytes} bytes). Paste the compiler output into bytecode, or fix the compiler settings.`);
  return {...out,rebuild:'matches',contract:rebuilt.contract};
+}
+function checkSpdxComment(source,license,targetId){
+ const lines=[];
+ for(let i=0,n=source.length;i<n;){
+  const ch=source[i];
+  if(ch==='"'||ch==="'"){i++;while(i<n&&source[i]!==ch)i+=source[i]==='\\'?2:1;i++;}
+  else if(ch==='/'&&source[i+1]==='/'){const end=source.indexOf('\n',i+2);lines.push(source.slice(i+2,end<0?n:end).replace(/^\/+/,'').trim());i=end<0?n:end+1;}
+  else if(ch==='/'&&source[i+1]==='*'){const end=source.indexOf('*/',i+2);if(end<0)throw Error(`${targetId}: unterminated block comment in artifact.source`);for(const l of source.slice(i+2,end).split(/\r?\n/))lines.push(l.trim().replace(/^\*+/,'').trim());i=end+2;}
+  else i++;
+ }
+ const esc=license.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),re=new RegExp(`^SPDX-License-Identifier:\\s*${esc}$`);
+ const found=lines.filter(l=>l.includes('SPDX-License-Identifier'));
+ if(!found.length||!found.every(l=>re.test(l)))throw Error(`${targetId} requires SPDX-License-Identifier: ${license} in a comment header of artifact.source`);
 }
 function checkStagedSource(config,artifact,policy,verifierRoot,{spawn,solc}){
  if(typeof artifact.source!=='string'||!artifact.source.trim()||/^REPLACE:/.test(artifact.source))throw Error(`${config.id} requires reproducible source: set artifact.source to the Solidity/Yul source or the pure Python3 generator that prints the bytecode hex (pnp ratchet-init starts from the upstream reference generator).`);
@@ -238,9 +252,10 @@ export function exportRatchetSource({worktree,file,outFile,verifierRoot,extra=[]
  if(parsed?.format!=='evm-equivalence-v1'&&parsed?.format!=='evm-staged-keccak-v1')throw Error('export-source needs an evm-equivalence-v1 or evm-staged-keccak-v1 artifact (or its ratchet record)');
  if(typeof parsed.source!=='string'||!parsed.source.trim()||/^REPLACE:/.test(parsed.source))throw Error('The artifact has no source to export');
  const staged=parsed.format==='evm-staged-keccak-v1',policy=targetSourcePolicy(verifierRoot,parsed.target);
+ if(policy?.upstream?.enforce_spdx===true)checkSpdxComment(parsed.source,policy.upstream.license,parsed.target);
  const compiler=parsed.compiler?(staged?validateStagedCompiler(parsed.compiler):validateRatchetCompiler(parsed.compiler)):null,python=compiler?.language==='Python3';
  const extension=python?'.py':compiler?.language==='Yul'?'.yul':'.sol';
- const result={target:parsed.target,artifact:artifactPath,epoch:policy?2:1,upstream:policy?.upstream??null,compiler,...(python?{python3:RATCHET_PYTHON3_PIN}:{solc:RATCHET_SOLC_PIN}),
+ const result={target:parsed.target,artifact:artifactPath,epoch:policy?(policy.upstream?.enforce_spdx===true?3:2):1,upstream:policy?.upstream??null,compiler,...(python?{python3:RATCHET_PYTHON3_PIN}:{solc:RATCHET_SOLC_PIN}),
   command:python?`python3 -I -B Candidate.py`:compiler?['solc',...ratchetSolcFlags(compiler)].join(' ')+` Candidate${extension}`:null,source_sha256:sha256(Buffer.from(parsed.source))};
  if(python){
   const rebuilt=rebuildPythonGenerator(parsed,{verifierRoot,spawn});

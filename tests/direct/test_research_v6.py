@@ -586,12 +586,25 @@ def test_challenge_round_requires_begin_and_cannot_raise_accepted_bands(v6, dire
 def test_one_credited_note_per_account_and_notes_have_no_reserve(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
     credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "note", note=True, scores=(3, 3, 3))
     record = v6.get("note")
-    assert (record["award_budget"], record["impact_reserve"], record["reserve_settled"]) == ("75", "0", True)
+    assert (record["award_budget"], record["impact_reserve"], record["reserve_settled"]) == ("30", "0", True)
     assert v6.get_impact("note")["status"] == "not-requested"
     with direct_vm.expect_revert("at most one credited research note per GitHub account"):
         submit6(v6, direct_vm, direct_alice, direct_charlie, "second-note", note=True)
     credited6(v6, direct_vm, direct_alice, direct_bob, direct_charlie, "other-note", note=True, github_author_id=2)
-    assert v6.get_points(address(direct_owner))["note_points"] == "75"
+    assert v6.get_points(address(direct_owner))["note_points"] == "30"
+    assert v6.get_problem()["admission_limits"]["note_initial_point_cap"] == 30
+
+
+def test_notes_reject_positive_research_kinds_and_allow_diagnostic_kinds(v6, direct_vm, direct_alice, direct_owner):
+    for bad_kind in ["lemma", "algorithm", "construction", "infrastructure"]:
+        bad = {**evidence(direct_vm, direct_owner, f"bad-{bad_kind}", note=True), "kind": bad_kind}
+        direct_vm.sender = direct_alice
+        with direct_vm.expect_revert("research notes must use kind counterexample, failed-approach or research-note"):
+            v6.register(raw(bad))
+    for idx, ok_kind in enumerate(["counterexample", "failed-approach", "research-note"], start=10):
+        good = {**evidence(direct_vm, direct_owner, f"ok-{ok_kind}", note=True, github_author_id=idx), "kind": ok_kind}
+        direct_vm.sender = direct_alice
+        assert len(v6.register(raw(good))) == 64
 
 
 def test_notes_cannot_declare_ratchet_or_verified_reuse(v6, direct_vm, direct_alice, direct_owner):

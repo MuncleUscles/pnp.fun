@@ -1,0 +1,34 @@
+{
+  "id": "ethfalcon-nttfw512-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "nttFw(uint256[32])",
+  "selector": "df496439",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "47623739798412fa4f1b3da42e0de311389cd42a6b733198bcbffaa886c8386e",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 10000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethfalcon-nttfw512-v1",
+    "valid": 8,
+    "behavior": 6
+  },
+  "baseline_value": 555221,
+  "min_step_delta": 5550,
+  "hard_bound": 12000,
+  "max_codesize": 2145,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHFALCON",
+    "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+    "path": "src/ZKNOX_NTT_falcon.sol",
+    "function": "_ZKNOX_NTTFW_vectorized (+ _ZKNOX_NTT_Expand, _ZKNOX_NTT_Compact)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3A, upstream-pinned: ZKNox ETHFALCON (main) full n = 512, q = 12289 9-stage forward NTT (_ZKNOX_NTTFW_vectorized in src/ZKNOX_NTT_falcon.sol) over ETHFALCON's compacted 32-word polynomial layout (16 x 16-bit coefficients per uint256, _ZKNOX_NTT_Expand / _ZKNOX_NTT_Compact). All 16-bit input lanes are accepted without reverting, matching falcon_core where s2 is expanded and transformed before range checking. Runtime code is capped at the upstream reference size (max_codesize) and SPDX-License-Identifier: MIT is enforced on artifact.source."
+}

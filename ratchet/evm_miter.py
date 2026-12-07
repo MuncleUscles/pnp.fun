@@ -75,6 +75,7 @@ MAX_SOLC_OUTPUT = 8 * 1024 * 1024
 SOURCE_LANGUAGES = ('Solidity', 'Yul')
 HEX40 = re.compile(r'[0-9a-f]{40}')
 IDENT = re.compile(r'[A-Za-z_$][A-Za-z0-9_$]{0,127}')
+SPDX_EXPR = re.compile(r'[A-Za-z0-9.+-]+(?: (?:OR|AND|WITH) [A-Za-z0-9.+-]+)*')
 
 
 # ----------------------------------------------------------------------------- corpora
@@ -144,8 +145,18 @@ def _epoch2_generators():
     return dict(corpus_mldsa_packed.GENERATORS)
 
 
+def _epoch3_generators():
+    # Epoch 3 upstream-pinned targets (require_source + enforce_spdx + max_codesize).
+    from . import corpus_epoch3
+    taken = (set(C.GENERATORS) | set(_wave41_generators()) | set(_epoch2_generators())
+             | {'koalabear-ext5-v1', 'tweakable-hash-chain-v1'})
+    for name in corpus_epoch3.GENERATORS:
+        require(name not in taken, 'Duplicate corpus generator ' + name)
+    return dict(corpus_epoch3.GENERATORS)
+
+
 GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS, **_wave41_generators(),
-              **_epoch2_generators()}
+              **_epoch2_generators(), **_epoch3_generators()}
 
 
 # ----------------------------------------------------------------------------- targets
@@ -167,6 +178,10 @@ def load_target(target_id):
         require(is_int(target['max_codesize']) and MIN_CODESIZE_CAP <= target['max_codesize'] <= EIP170_CODESIZE,
                 'max_codesize must be an integer in %d..%d' % (MIN_CODESIZE_CAP, EIP170_CODESIZE))
     check_epoch2_fields(target)
+    if target.get('upstream', {}).get('enforce_spdx') is True:
+        ref_src = target['reference'].get('source')
+        require(isinstance(ref_src, str) and (folder / ref_src).is_file(), 'enforce_spdx target must pin reference.source')
+        check_spdx((folder / ref_src).read_text(), target['upstream']['license'], 'Reference')
     ref_hex = (folder / target['reference']['file']).read_text().strip()
     code = D.parse_hex(ref_hex)
     require(sha256_hex(code) == target['reference']['sha256'], 'Reference bytecode does not match its pin')
@@ -178,16 +193,20 @@ def load_target(target_id):
 
 
 def check_epoch2_fields(target):
-    """Optional Epoch 2 fields: `require_source`, `upstream` provenance and bounded `limits` overrides."""
+    """Optional Epoch 2/3 fields: `require_source`, `upstream` provenance (+ `enforce_spdx`) and bounded `limits`."""
     if 'require_source' in target:
         require(target['require_source'] is True, 'require_source must be true when present')
     if 'upstream' in target:
         up = target['upstream']
-        exact_keys(up, {'repository', 'commit', 'path', 'function', 'license'})
-        require(all(isinstance(up[k], str) and 0 < len(up[k]) <= 256 for k in up), 'upstream fields must be short strings')
+        exact_keys(up, {'repository', 'commit', 'path', 'function', 'license'}, {'enforce_spdx'})
+        str_keys = ('repository', 'commit', 'path', 'function', 'license')
+        require(all(isinstance(up[k], str) and 0 < len(up[k]) <= 256 for k in str_keys), 'upstream fields must be short strings')
         require(HEX40.fullmatch(up['commit']) is not None, 'upstream.commit must be a full 40-hex commit SHA')
         require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', up['repository']) is not None, 'upstream.repository must be owner/name')
         require(target.get('require_source') is True, 'An upstream-pinned target must set require_source')
+        if 'enforce_spdx' in up:
+            require(up['enforce_spdx'] is True, 'upstream.enforce_spdx must be true when present')
+            require(SPDX_EXPR.fullmatch(up['license']) is not None, 'upstream.license must be a valid SPDX expression')
     if 'limits' in target:
         require(isinstance(target['limits'], dict) and target['limits'], 'limits must be a non-empty object')
         S.resolve_limits(target['limits'])
@@ -231,6 +250,8 @@ def reference_hash(loaded):
                   'limits': limits}
     if t.get('require_source') is True:
         descriptor['source_rule'] = 'candidate bytecode == solc %s output of the artifact source, byte for byte' % SOLC_PIN
+    if t.get('upstream', {}).get('enforce_spdx') is True:
+        descriptor['spdx_rule'] = 'artifact.source must carry a comment header SPDX-License-Identifier: %s' % t['upstream']['license']
     return sha256_hex(canonical(descriptor))
 
 
@@ -866,18 +887,56 @@ def compile_source(source, compiler, binary=None):
     return bytes.fromhex(chosen)
 
 
+def _comment_lines(source):
+    """Yield stripped comment lines from Solidity/Yul source, skipping string literals."""
+    n, i = len(source), 0
+    while i < n:
+        ch = source[i]
+        if ch in ('"', "'"):
+            i += 1
+            while i < n and source[i] != ch:
+                i += 2 if source[i] == '\\' else 1
+            i += 1
+        elif ch == '/' and i + 1 < n and source[i + 1] == '/':
+            end = source.find('\n', i + 2)
+            end = n if end < 0 else end
+            yield source[i + 2:end].lstrip('/').strip()
+            i = end + 1
+        elif ch == '/' and i + 1 < n and source[i + 1] == '*':
+            end = source.find('*/', i + 2)
+            require(end >= 0, 'Unterminated block comment in source')
+            for line in source[i + 2:end].splitlines():
+                yield line.strip().lstrip('*').strip()
+            i = end + 2
+        else:
+            i += 1
+
+
+def check_spdx(source, license_id, label='Candidate'):
+    """Enforce exact `SPDX-License-Identifier: <license_id>` in Solidity/Yul source comments."""
+    require(isinstance(source, str), '%s source text required' % label)
+    pattern = re.compile(r'SPDX-License-Identifier:\s*' + re.escape(license_id))
+    found = [line for line in _comment_lines(source) if 'SPDX-License-Identifier' in line]
+    require(found and all(pattern.fullmatch(line) is not None for line in found),
+            '%s source must carry a comment header SPDX-License-Identifier: %s' % (label, license_id))
+
+
 def check_source(target, artifact, cand_code, binary=None):
     """On `require_source` targets the artifact must carry source + compiler reproducing its bytecode exactly."""
     if target.get('require_source') is not True:
         return None
     require(isinstance(artifact.get('source'), str) and artifact['source'].strip(), 'This target requires the candidate source (artifact.source)')
     require('compiler' in artifact, 'This target requires artifact.compiler (language, optimize, optimize_runs, via_ir)')
+    up = target.get('upstream') or {}
+    if up.get('enforce_spdx') is True:
+        check_spdx(artifact['source'], up['license'], 'Candidate')
     built = compile_source(artifact['source'], artifact['compiler'], binary)
     if built != cand_code:
         raise RatchetError('Source does not reproduce the bytecode under solc %s (compiled %d bytes sha256 %s, artifact %d bytes sha256 %s)'
                            % (SOLC_PIN, len(built), sha256_hex(built)[:16], len(cand_code), sha256_hex(cand_code)[:16]))
     return {'solc': SOLC_PIN, 'language': artifact['compiler']['language'], 'source_sha256': sha256_hex(artifact['source'].encode()),
-            'cli': ['solc'] + solc_cli_flags(artifact['compiler'])}
+            'cli': ['solc'] + solc_cli_flags(artifact['compiler']),
+            **({'spdx': up['license']} if up.get('enforce_spdx') is True else {})}
 
 
 def verify_artifact(artifact, anvil):

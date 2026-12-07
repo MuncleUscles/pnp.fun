@@ -1,0 +1,34 @@
+{
+  "id": "ethdilithium-bitunpack-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "bitUnpack18(bytes32[18])",
+  "selector": "d84a9a2c",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "73ee09fde319653323aeaf0483fd9b8f5fcd01c84db513b4df112b1588299028",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 10000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethdilithium-bitunpack-v1",
+    "valid": 8,
+    "behavior": 6
+  },
+  "baseline_value": 142586,
+  "min_step_delta": 1450,
+  "hard_bound": 2500,
+  "max_codesize": 1153,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHDILITHIUM",
+    "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+    "path": "src/ZKNOX_dilithium_utils.sol",
+    "function": "bitUnpackAtOffset (+ compact)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3B, upstream-pinned: ZKNox ETHDILITHIUM (main, EIP-170-safe) 18-bit ML-DSA-44 z-polynomial bit-unpacker (bitUnpackAtOffset in src/ZKNOX_dilithium_utils.sol) at its exact unpackZ call shape (576-byte polynomial slice = 256 x 18-bit fields, coeffBits = 18, startBitOffset = 0, numCoeffs = 256), returned in upstream's 32-word compact layout (eight 32-bit lanes per word). Every 576-byte payload succeeds. Capped at max_codesize with SPDX-License-Identifier: MIT enforced."
+}

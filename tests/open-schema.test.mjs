@@ -9,8 +9,10 @@ test('open submissions accept a new direction without any task or goal registry'
  const bytes=Buffer.from(JSON.stringify(s,null,2)+'\n');assert.deepEqual(decodeOpenSubmission(bytes,{wallet,problem}),s);
  assert.throws(()=>decodeOpenSubmission(Buffer.from(JSON.stringify(s).replace('"schema_version":3','"schema_version":2,"schema_version":3')),{wallet,problem}),/normalized/);
 });
-test('research notes cannot masquerade as a formal result and attribution binds the signer',()=>{
+test('research notes cannot masquerade as a formal result, reject positive theorem kinds, and bind the signer',()=>{
  const s=record();s.kind='research-note';s.evidence={kind:'formal',artifact_path:'research/artifacts/new-direction.json',reproduce:s.evidence.reproduce};assert.throws(()=>validateOpenSubmission(s,{wallet,problem}),/cannot claim/);
+ for(const kind of ['lemma','algorithm','construction','infrastructure'])assert.throws(()=>validateOpenSubmission({...record(),kind},{wallet,problem}),/counterexample, failed-approach or research-note/);
+ for(const kind of ['counterexample','failed-approach','research-note'])assert.equal(validateOpenSubmission({...record(),kind},{wallet,problem}).kind,kind);
  assert.throws(()=>validateOpenSubmission(record(),{wallet:contract,problem}),/attribution/);
  const t=submissionTemplate('new-direction',wallet);assert.throws(()=>validateOpenSubmission(t,{wallet,problem}),/replace|placeholder/);
 });

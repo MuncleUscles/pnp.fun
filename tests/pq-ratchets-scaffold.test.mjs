@@ -22,6 +22,13 @@ const SPECS={
  'mldsa-nttfw256-packed-evm':{abi:'nttFw(uint256[64])',selector:'5b69892b',baseline_value:48810,min_step_delta:490,hard_bound:6000,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f85ca80c446c2d59fcd68b5efe565275599bb1f9',path:'src/ZKNOX_NTT_dilithium_mont.sol',function:'f',license:'MIT'}},
  'mldsa-nttinv256-packed-evm':{abi:'nttInv(uint256[64])',selector:'b67233f5',baseline_value:52828,min_step_delta:530,hard_bound:6000,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f85ca80c446c2d59fcd68b5efe565275599bb1f9',path:'src/ZKNOX_NTT_dilithium_mont.sol',function:'f',license:'MIT'}},
  'mldsa-unpackz256-packed-evm':{abi:'unpackZ(bytes32[72])',selector:'7bdef709',baseline_value:76592,min_step_delta:770,hard_bound:6000,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f85ca80c446c2d59fcd68b5efe565275599bb1f9',path:'src/ZKNOX_NTT_dilithium_mont.sol',function:'f',license:'MIT'}},
+ 'ethfalcon-nttfw512-evm':{abi:'nttFw(uint256[32])',selector:'49996d54',baseline_value:555221,min_step_delta:5550,hard_bound:12000,max_codesize:2145,upstream:{repository:'ZKNoxHQ/ETHFALCON',commit:'5d60fa17f98fc1ca5f1791d9145c5d81a18b6152',path:'src/ZKNOX_NTT_falcon.sol',function:'_ZKNOX_NTTFW_vectorized',license:'MIT',enforce_spdx:true}},
+ 'ethfalcon-nttinv512-evm':{abi:'nttInv(uint256[32])',selector:'d9f1b61d',baseline_value:590382,min_step_delta:5900,hard_bound:12000,max_codesize:2378,upstream:{repository:'ZKNoxHQ/ETHFALCON',commit:'5d60fa17f98fc1ca5f1791d9145c5d81a18b6152',path:'src/ZKNOX_NTT_falcon.sol',function:'_ZKNOX_NTTINV_vectorized',license:'MIT',enforce_spdx:true}},
+ 'ethfalcon-normalize512-evm':{abi:'normalize(uint256[32],uint256[32],uint256[32])',selector:'34a92c17',baseline_value:301812,min_step_delta:3000,hard_bound:4000,max_codesize:989,upstream:{repository:'ZKNoxHQ/ETHFALCON',commit:'5d60fa17f98fc1ca5f1791d9145c5d81a18b6152',path:'src/ZKNOX_falcon_core.sol',function:'falcon_normalize',license:'MIT',enforce_spdx:true}},
+ 'ethdilithium-nttfw256-evm':{abi:'nttFw(uint256[32])',selector:'49996d54',baseline_value:265723,min_step_delta:2650,hard_bound:6000,max_codesize:2353,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f9f4fe1d84e68304b425e054c273c276fe44ba11',path:'src/ZKNOX_NTT_dilithium.sol',function:'nttFw',license:'MIT',enforce_spdx:true}},
+ 'ethdilithium-nttinv256-evm':{abi:'nttInv(uint256[32])',selector:'d9f1b61d',baseline_value:281604,min_step_delta:2800,hard_bound:6000,max_codesize:2397,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f9f4fe1d84e68304b425e054c273c276fe44ba11',path:'src/ZKNOX_NTT_dilithium.sol',function:'nttInv',license:'MIT',enforce_spdx:true}},
+ 'ethdilithium-bitunpack-evm':{abi:'bitUnpack18(bytes32[18])',selector:'8d640b84',baseline_value:142586,min_step_delta:1450,hard_bound:2500,max_codesize:1153,upstream:{repository:'ZKNoxHQ/ETHDILITHIUM',commit:'f9f4fe1d84e68304b425e054c273c276fe44ba11',path:'src/ZKNOX_dilithium_utils.sol',function:'bitUnpackAtOffset',license:'MIT',enforce_spdx:true}},
+ 'leanpcs-gf128-mulfield-coset8-evm':{abi:'foldCoset8(uint256[8],uint256[3],uint256)',selector:'90d2a0df',baseline_value:161193,min_step_delta:1600,hard_bound:3000,max_codesize:2048,upstream:{repository:'leanEthereum/leanPCS',commit:'38432076ad4b8154f427f4e0eb851e8f799d8dc3',path:'eip-draft-mulfield.md',function:'mulfield + foldCoset8',license:'MIT',enforce_spdx:true}},
 };
 // Epoch 2 staged target (evm-staged-keccak-v1): no ABI, Python3 generator source and reference cuts.
 const STAGED={id:'keccak-f1600-24r-evm',baseline_value:40948,min_step_delta:410,hard_bound:12000,
@@ -30,7 +37,7 @@ const config=(id,i)=>id===STAGED.id
  ?{id,metric:'exec_gas',direction:'minimize',baseline_value:STAGED.baseline_value,min_step_delta:STAGED.min_step_delta,hard_bound:STAGED.hard_bound,checker:'evm-staged-keccak-v1',reference_hash:'e'.repeat(64)}
  :id==='keccak24'
  ?{id,metric:'and_gates',direction:'minimize',baseline_value:38400,min_step_delta:64,hard_bound:1600,checker:'keccak24-circuit-v1',reference_hash:'7dab346df570d4f95eaab6abca9c1b420c47a9f3a8c39c07bb4cd0a01b0afa8e'}
- :{id,metric:'exec_gas',direction:'minimize',baseline_value:SPECS[id].baseline_value,min_step_delta:SPECS[id].min_step_delta,hard_bound:SPECS[id].hard_bound,checker:'evm-equivalence-v1',reference_hash:(i+1).toString(16).repeat(64)};
+ :{id,metric:'exec_gas',direction:'minimize',baseline_value:SPECS[id].baseline_value,min_step_delta:SPECS[id].min_step_delta,hard_bound:SPECS[id].hard_bound,checker:'evm-equivalence-v1',reference_hash:(i+1).toString(16).padStart(2,'0').repeat(32)};
 const CONFIGS=PQ_RATCHET_TARGETS.map((t,i)=>config(t.id,i));
 
 function fakeProtocol(root){
@@ -80,7 +87,10 @@ test('scaffold writes a valid Policy v8 ratchet-only policy, baselines and agent
   assert.match(text,/\| Max code \|/);assert.match(text,/\| 2,048 B \|/);assert.match(text,/\*\*`max_codesize`: 2,048 bytes\*\* of runtime code \(reference: 2 bytes\)/);
   assert.equal((text.match(/24,576 B \(EIP-170\)/g)??[]).length,4);           // launch EVM targets carry no cap
   // Epoch framing: upstream-pinned Epoch 2 first (require_source), Epoch 1 calibration kernels after, keccak24 closed.
+  assert.ok(text.indexOf('### Epoch 3 — Active-Main Upstream-Pinned Targets')<text.indexOf('### Epoch 2 — Upstream-Pinned Production Targets'));
   assert.ok(text.indexOf('### Epoch 2 — Upstream-Pinned Production Targets')<text.indexOf('### Epoch 1 — Synthetic Calibration Kernels'));
+  assert.match(text,/enforce_spdx: true/);
+  assert.match(text,/\[leanEthereum\/leanPCS@38432076\]\(https:\/\/github\.com\/leanEthereum\/leanPCS\/blob\/38432076ad4b8154f427f4e0eb851e8f799d8dc3\/eip-draft-mulfield\.md\)/);
   assert.match(text,/\[ZKNoxHQ\/ETHDILITHIUM@f85ca80c\]\(https:\/\/github\.com\/ZKNoxHQ\/ETHDILITHIUM\/blob\/f85ca80c446c2d59fcd68b5efe565275599bb1f9\//);
   assert.match(text,/solc `0\.8\.37\+commit\.f401782d`/);assert.match(text,/"compiler": \{"language": "Solidity" \| "Yul"/);
   assert.match(text,/`keccak24` \*\*\(closed: proved tight, PR #8\)\*\*/);

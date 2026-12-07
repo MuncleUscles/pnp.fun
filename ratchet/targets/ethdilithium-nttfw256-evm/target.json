@@ -1,0 +1,34 @@
+{
+  "id": "ethdilithium-nttfw256-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "nttFw(uint256[32])",
+  "selector": "df496439",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "47a45596e49dfcac2cb7231e1644ba2ef60f95881574b458076ea4e73a8ba24d",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 10000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethdilithium-nttfw256-v1",
+    "valid": 8,
+    "behavior": 12
+  },
+  "baseline_value": 265723,
+  "min_step_delta": 2650,
+  "hard_bound": 6000,
+  "max_codesize": 2353,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHDILITHIUM",
+    "commit": "f9f4fe1d84e68304b425e054c273c276fe44ba11",
+    "path": "src/ZKNOX_NTT_dilithium.sol",
+    "function": "nttFw (+ expand, compact)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3B, upstream-pinned: ZKNox ETHDILITHIUM (main, EIP-170-safe) full n = 256, q = 8380417 8-stage forward NTT (nttFw in src/ZKNOX_NTT_dilithium.sol) over upstream's 32-word compact polynomial layout (eight 32-bit lanes per word, expand/compact in src/ZKNOX_dilithium_utils.sol). Every input lane must be < q (matching all 3 call sites on main), else revert; returns canonical lanes < q. Runtime code is capped at max_codesize so in-place replacement never grows the verifier toward EIP-170, and MIT SPDX is enforced."
+}
