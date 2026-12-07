@@ -18,6 +18,7 @@ import {createClient} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
 import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSnapshotRecord,readOpenRecordInheritance,openSnapshotLabel,chooseOpenLedgerView,SNAPSHOT_BYTE_LIMIT} from '../../src/open-snapshot.mjs';
 import {initiativeIds,isSeason0Calibration} from './initiative-activity.mjs';
+import {season1Summary,initiativeTrackScope,usablePublishedStandings} from './standings.mjs';
 import {followInitiativeActivity} from './initiative-live.mjs';
 import {siteFile} from './initiative-origin.mjs';
 import {highlightLean} from './lean-highlight.mjs';
@@ -101,88 +102,11 @@ function researchFor(track){
  if(problem&&summary)return {identity:openSnapshotIdentity(problem),count:summary.count,points:summary.points};
 }
 function season1TrackSummary(track, rawValue = activity.get(track)) {
- if (!rawValue || !initiativeIds.includes(track) || !Array.isArray(rawValue.rows)) return rawValue;
- const merged = withContributionHistory(activity, contributionArchive).get(track) ?? rawValue;
- const allRows = merged.rows ?? rawValue.rows;
- const season1Rows = allRows.filter(row => !isSeason0Calibration(track, row.submittedAt));
- const season0Rows = allRows.filter(row => isSeason0Calibration(track, row.submittedAt));
- const noGap = BigInt(allRows.length) === BigInt(rawValue.count);
- const tailCrossedSeason0 = rawValue.rows.some(row => isSeason0Calibration(track, row.submittedAt));
- const season1Complete = noGap || tailCrossedSeason0;
- const archiveLoaded = Boolean(contributionArchive?.tracks?.[track]);
- // Before the archive arrives this track's totals would still count its Season 0 records. Its
- // newest rows are Season 1 either way: they show at once, and totals and standings follow.
- if (!season1Complete && !archiveLoaded && track === 'post-quantum-signatures')
-  return {...rawValue, rows: season1Rows, season0Rows, season0Count: '0', season1Complete: false, totalsPending: true};
- const unloadedSeason0 = tailCrossedSeason0 && BigInt(rawValue.count) > BigInt(allRows.length)
-  ? BigInt(rawValue.count) - BigInt(allRows.length)
-  : 0n;
- const season0Count = BigInt(season0Rows.length) + unloadedSeason0;
- const season1Total = season1Complete ? BigInt(season1Rows.length) : BigInt(rawValue.count) - season0Count;
- let earned = 0n, upstream = 0n;
- for (const row of season1Rows) {
-  if (row.status !== 'credited') continue;
-  earned += BigInt(row.authorPoints ?? 0) + BigInt(row.settledImpactPoints ?? 0);
-  upstream += BigInt(row.settledImpactPoints ?? 0);
- }
- return {...rawValue, count: String(season1Total < BigInt(season1Rows.length) ? BigInt(season1Rows.length) : season1Total),
-  earned: String(earned), upstream: String(upstream),
-  rows: season1Rows, season0Rows, season0Count: String(season0Count), season1Complete};
+ return season1Summary(track, rawValue, withContributionHistory(activity, contributionArchive).get(track), Boolean(contributionArchive?.tracks?.[track]));
 }
 function scopeForStandings(track) {
  if (!initiativeIds.includes(track)) return {track, attribution: snapshotFor(track), research: researchFor(track)};
- const s1 = season1TrackSummary(track);
- if (!s1 || !Array.isArray(s1.rows) || !s1.season1Complete) return {track, attribution: null, research: null};
- const byId = new Map(s1.rows.map(r => [r.id, r]));
- const accounts = new Map();
- const ensureAccount = id => {
-  const key = String(id);
-  if (!accounts.has(key)) accounts.set(key, {github_author_id: key, initial_points: 0n, impact_points: 0n, points: 0n, unclaimed_points: 0n});
-  return accounts.get(key);
- };
- let totalInitial = 0n, totalImpact = 0n, totalReserved = 0n, totalReturned = 0n;
- for (const row of s1.rows) {
-  if (row.status !== 'credited') continue;
-  const att = currentAttribution(row.id, track);
-  if (att?.initial_allocations?.length) {
-   for (const alloc of att.initial_allocations) {
-    const amt = BigInt(alloc.points ?? 0);
-    if (amt <= 0n) continue;
-    const owner = alloc.subject === 'contributor' ? row.githubAuthorId : alloc.subject.startsWith('github:') ? alloc.subject.slice(7) : null;
-    if (owner) { ensureAccount(owner).initial_points += amt; totalInitial += amt; }
-   }
-  } else if (row.githubAuthorId) {
-   const amt = BigInt(row.authorPoints ?? 0);
-   ensureAccount(row.githubAuthorId).initial_points += amt;
-   totalInitial += amt;
-  }
-  totalReserved += BigInt(row.reservePoints ?? 0);
-  totalReturned += BigInt(row.returnedPoints ?? 0);
-  for (const edge of row.edges ?? []) {
-   const settled = BigInt(edge.settledPoints ?? 0);
-   const target = settled > 0n ? byId.get(edge.target) : null;
-   if (target?.githubAuthorId) {
-    ensureAccount(target.githubAuthorId).impact_points += settled;
-    totalImpact += settled;
-   }
-  }
- }
- const accountRows = [...accounts.values()].map(a => {
-  const pts = a.initial_points + a.impact_points;
-  return {github_author_id: a.github_author_id, initial_points: String(a.initial_points), impact_points: String(a.impact_points), points: String(pts), unclaimed_points: '0'};
- });
- const totalPoints = totalInitial + totalImpact, totalBudgets = totalPoints + totalReserved;
- const identity = {track};
- const points = {total_awarded: String(totalPoints), total_initial_points: String(totalInitial), total_impact_points: String(totalImpact),
-  total_award_budgets: String(totalBudgets), total_reserved_points: String(totalReserved), total_returned_points: String(totalReturned)};
- return {
-  track,
-  research: {identity, count: s1.rows.length, points},
-  attribution: {identity, completedAt: s1.checkedAt, state: {research_records: s1.rows.length, total_points: String(totalPoints),
-   total_initial_points: String(totalInitial), total_impact_points: String(totalImpact), total_award_budgets: String(totalBudgets),
-   total_reserved_points: String(totalReserved), total_returned_points: String(totalReturned)},
-   accounts: {rows: accountRows, offset: 0, total: accountRows.length}, accountsReconciled: true},
- };
+ return initiativeTrackScope(track, season1TrackSummary(track), id => currentAttribution(id, track));
 }
 function graphFor(track){
  return track==='p-vs-np'&&model?model.graph:graphFromRows(activity.get(track)?.rows??[]);
@@ -851,10 +775,19 @@ function renderFederation(){
  const corrected=snapshot.contributions.rows.filter(row=>row.attribution&&Number(row.attribution.revision)>0);
  $('federation-corrections').replaceChildren(...(corrected.length?corrected.map(row=>{const box=attributionBlock(row.record.evidence.id,track);box.prepend(link(row.record.evidence.id,detailUrl(row.record.evidence.id,track)));return box;}):[el('p','No corrected contributions in the loaded local page. Earlier corrections may lie outside this page.','empty')]));
 }
+// standings.json, written by the build from the files this page reads. It lets the table draw before
+// the full history has arrived; the page's own calculation replaces it as soon as that is complete.
+let publishedRanks=null;
+const ledgerOf=track=>track==='p-vs-np'?data?.deployment?.contract:deployments[track]?.ledger;
+// Selections the page has already ranked itself in this visit: those never go back to the published copy.
+const rankedHere=new Set();
 function renderFederationLeaderboard(){
  const selected=$('ranking-track').value,tracks=submissionTracks(selected);
  const scopes=tracks.map(scopeForStandings);
- const {rows,missing}=trackStandings(scopes),tbody=$('leaderboard');
+ const own=trackStandings(scopes),tbody=$('leaderboard');
+ const saved=own.missing.length&&!rankedHere.has(selected)?usablePublishedStandings(publishedRanks,selected,ledgerOf):null;
+ const rows=saved?saved.rows:own.rows,missing=saved?[]:own.missing;
+ if(!own.missing.length)rankedHere.add(selected);
  tbody.replaceChildren();
  for(const row of rows){
   const tr=el('tr'),person=el('td',undefined,'contributor');
@@ -868,6 +801,11 @@ function renderFederationLeaderboard(){
    : 'No points have been awarded on the selected ledgers.';
   const tr=el('tr'),td=el('td',emptyLabel);
   td.colSpan=6;tr.append(td);tbody.append(tr);
+ }
+ if(saved){
+  $('ranking-status').textContent='Published standings as of '+new Date(saved.asOf).toLocaleString()+(archiveSettled?'':' · checking the full record…');
+  $('reserve-status').textContent=fmt(saved.reserved)+' points reserved for earlier work in this selection.';
+  return;
  }
  $('ranking-status').textContent=missing.length?(selected==='all'||selected===initiativeScope?'Combined ranks appear when all track ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ');
  $('reserve-status').textContent=missing.length?'':fmt(scopes.reduce((sum,{attribution})=>sum+BigInt(attribution.state.total_reserved_points),0n))+' points reserved for earlier work in this selection.';
@@ -894,7 +832,7 @@ function renderAll(){
  if(!data.federation)$('reserve-status').textContent=`${fmt(snapshot.points.total_award_budgets)} points in accepted result budgets; ${fmt(snapshot.points.total_reserved_points)} points awaiting attribution settlement.${data.deployment.predecessor?' Carried points are counted once.':''}`;
  renderFeed();renderGraph();renderLeaderboard();renderFederation();route();
 }
-async function publishedFederation(track='p-vs-np'){const primary=track==='p-vs-np';const response=await fetch(siteFile(primary?'./federation-snapshot.json':'./tracks/'+track+'/federation.json'),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot too large');return validateFederationSnapshot(JSON.parse(text),primary?data:data.trackProblems[track]);}
+async function publishedFederation(track='p-vs-np'){const primary=track==='p-vs-np';const response=await fetch(siteFile(primary?'./federation-snapshot.json':'./tracks/'+track+'/federation.json'),{cache:'no-cache',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>FEDERATION_BYTE_LIMIT)throw Error('Published federation snapshot too large');return validateFederationSnapshot(JSON.parse(text),primary?data:data.trackProblems[track]);}
 async function refreshFederation(){
  if(federationBusy||!data?.federation||data.preview)return;federationBusy=true;
  try{federationView=await chooseFederationView({loadLive:()=>collectFederationSnapshot({problem:data,read}),loadPublished:publishedFederation,current:federationView});
@@ -918,7 +856,7 @@ async function refreshTrackAttribution(track, savedOnly=false){
  }catch(error){console.warn('Attribution unavailable for '+track,error.message);}
  finally{refreshingAttribution.delete(track);}
 }
-async function publishedAccounts(){const response=await fetch(siteFile('./github-accounts-snapshot.json'),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot too large');return validateGitHubAccountsSnapshot(JSON.parse(text),data.githubAccounts);}
+async function publishedAccounts(){const response=await fetch(siteFile('./github-accounts-snapshot.json'),{cache:'no-cache',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot unavailable');const text=await response.text();if(new TextEncoder().encode(text).length>GITHUB_ACCOUNTS_BYTE_LIMIT)throw Error('Published account snapshot too large');return validateGitHubAccountsSnapshot(JSON.parse(text),data.githubAccounts);}
 async function refreshAccounts(){
  if(accountBusy||!data?.githubAccounts||data.preview)return;accountBusy=true;
  if(accountView?.mode==='published')$('accounts-status').textContent=githubAccountsSnapshotLabel(accountView.snapshot,{refreshing:true});
@@ -929,7 +867,7 @@ async function refreshAccounts(){
  }catch(error){console.warn('GitHub account view failed',error);$('accounts-status').textContent='Could not verify the GitHub account ledger. Previously displayed names and points may be stale.';}
  finally{accountBusy=false;}
 }
-async function published(){const response=await fetch(siteFile('./ledger-snapshot.json'),{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot unavailable');const bytes=await response.text();if(new TextEncoder().encode(bytes).length>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot too large');return validateOpenSnapshot(JSON.parse(bytes),data);}
+async function published(){const response=await fetch(siteFile('./ledger-snapshot.json'),{cache:'no-cache',signal:AbortSignal.timeout(8000)});if(!response.ok||Number(response.headers.get('content-length'))>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot unavailable');const bytes=await response.text();if(new TextEncoder().encode(bytes).length>SNAPSHOT_BYTE_LIMIT)throw Error('Published snapshot too large');return validateOpenSnapshot(JSON.parse(bytes),data);}
 async function showPublishedViews(){
  // Static copies are validated independently. They remain explicitly dated
  // while the larger sequential native refresh runs through the shared queue.
@@ -1035,6 +973,8 @@ window.setInterval(refreshVisibleFeed, feedRefreshInterval);
 $('refresh').addEventListener('click',refresh);$('older').addEventListener('click',earlier);
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('agent-instructions').value);$('copy-status').textContent='Copied. Paste the instructions into a new coding task.';}catch{$('agent-instructions').focus();$('agent-instructions').select();$('copy-status').textContent='Select and copy the instructions above, or share the full guide.';}});
 route();
+void fetch(siteFile('./standings.json'),{cache:'no-cache',signal:AbortSignal.timeout(8000)}).then(response=>response.ok?response.json():null)
+ .then(json=>{publishedRanks=json;if(json&&data)renderLeaderboard();}).catch(()=>{});
 try{
  const response=await fetch(siteFile('./problem.json'));if(!response.ok)throw Error('Reviewed configuration unavailable');data=await response.json();
  for(const label of data.profileLabels??[])if(validProfileLabel(label))githubLabels.set(label.id,label);

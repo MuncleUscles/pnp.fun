@@ -1,6 +1,7 @@
 import fs from 'node:fs';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {build} from 'esbuild';
 import {activityMarkup, initiativeIds, collectInitiativeActivity, publishedActivity} from '../public/open/initiative-activity.mjs';
 import {collectContributionArchive} from './contribution-archive.mjs';
+import {writePublishedStandings} from './published-standings.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
 import {initiativeHeadline,publishInitiativePages,ethpqPage,ethpqAppShell,redirect} from './initiative-pages.mjs';
@@ -344,6 +345,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.writeFileSync(path.join(destination,'ethpq/agent.json'),JSON.stringify(manifest,null,2)+'\n');
  }
  fs.writeFileSync(path.join(destination,'.nojekyll'),'');
+ // The leaderboard, worked out from the files published above, so the page can draw it at once.
+ writePublishedStandings(destination);
  await build({entryPoints:[path.join(rendererRoot,'public/open/app.mjs')],outfile:path.join(destination,'app.js'),bundle:true,format:'esm',platform:'browser',minify:true});
  assertNoStudioKey(destination);
  return {directory:destination,mode:preview?'local-layout-preview':'live-native-read',data:reuse?'last-deploy':snapshot?'ledger-read':'none',admission:'open',contract:p.deployment.contract,presentation};
