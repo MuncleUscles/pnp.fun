@@ -18,8 +18,8 @@ const epoch1 = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-for
 const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];
 const ids = [...epoch1, ...epoch2];
 const live = tracks.find(t => t.id === 'pq-ratchets');
-const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0xd86C7C05D8194fdDBa332fcC5F7890C4AE1ba2c8';
-const POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
+const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0x56e080e110d4b4B2707A45aD04aaC0bCE96e4EE5';
+const POLICY = 'd9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335', WAVE41_POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
 // The launch changelog entry is historical: it keeps the launch intake and 5-target policy.
 const LAUNCH_INTAKE = '0xA1c823F8c7746b9297a177dbE616C914bc02D721', LAUNCH_POLICY = '7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880';
 
@@ -30,7 +30,7 @@ test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize
   assert.deepEqual(live.ratchets.map(r => r.id), ids);
   for (const r of live.ratchets) assert.ok(!Object.hasOwn(r, 'hardBound') && !/[0-9a-f]{64}/.test(JSON.stringify(r)) && !r.baseline.startsWith('~'), r.id);
   assert.doesNotMatch(JSON.stringify(live), /[Ll]aunch pending|not yet deployed/);
-  assert.deepEqual(deployments['pq-ratchets'], {ledger: LEDGER, intake: INTAKE, policy: POLICY, priorPolicyHashes: [LAUNCH_POLICY], origin: 'https://pnp.fun'});
+  assert.deepEqual(deployments['pq-ratchets'], {ledger: LEDGER, intake: INTAKE, policy: POLICY, priorPolicyHashes: [LAUNCH_POLICY, WAVE41_POLICY], origin: 'https://pnp.fun'});
   const listed = goals.tracks.find(t => t.id === 'pq-ratchets');
   assert.equal(Object.hasOwn(listed, 'status'), false);
   assert.deepEqual(listed.goals.map(g => g.id), ids);
