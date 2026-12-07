@@ -56,6 +56,10 @@ def policy_no_self_defs(policy):
     return policy.get('noSelfDefsInStatement') is True or policy.get('no_self_defs_in_statement') is True
 
 
+def policy_ethlib_lint(policy):
+    return policy.get('ethlibLint') is True or policy.get('ethlib_lint') is True
+
+
 def policy_input(args):
     raw = bounded_file(args.policy, 65536)
     require(sha(raw) == args.policy_hash, 'Full Lean policy hash mismatch')
@@ -70,10 +74,17 @@ def policy_input(args):
             'Specify at most one of noSelfDefsInStatement or no_self_defs_in_statement')
     no_self_keys = ({'noSelfDefsInStatement'} if has_no_self_camel
                     else {'no_self_defs_in_statement'} if has_no_self_snake else set())
-    expected_keys = base_keys | ({'libraries'} if version == 7 else set()) | ({'image'} if has_image else set()) | no_self_keys
+    has_ethlib_camel = version == 7 and 'ethlibLint' in policy
+    has_ethlib_snake = version == 7 and 'ethlib_lint' in policy
+    require(not (has_ethlib_camel and has_ethlib_snake),
+            'Specify at most one of ethlibLint or ethlib_lint')
+    ethlib_keys = ({'ethlibLint'} if has_ethlib_camel
+                   else {'ethlib_lint'} if has_ethlib_snake else set())
+    expected_keys = (base_keys | ({'libraries'} if version == 7 else set())
+                     | ({'image'} if has_image else set()) | no_self_keys | ethlib_keys)
     require(type(version) is int and version in (6, 7) and set(policy) == expected_keys,
             'Exact v6 or v7 policy required')
-    for key in no_self_keys:
+    for key in no_self_keys | ethlib_keys:
         require(type(policy[key]) is bool, f'Boolean {key} policy flag required')
     require(isinstance(policy['problem'], str) and SLUG.fullmatch(policy['problem'])
             and policy['repository'] == args.repository and policy['branch'] == 'research'
@@ -381,7 +392,7 @@ def verify(args):
     version = policy['version']
     raw = bounded_file(args.bundle, MAX_BUNDLE)
     manifest = bounded_file(args.dependencies, 32768) if args.dependencies else b'{\n  "version": 1,\n  "artifacts": []\n}\n'
-    root, artifacts, order = load_closure(raw, manifest, policy_version=version)
+    root, artifacts, order = load_closure(raw, manifest, policy_version=version, ethlib_lint=policy_ethlib_lint(policy))
     source, imports = assemble([artifacts[key] for key in order] + [root], policy_version=version)
     if getattr(args, 'syntax_only', False):
         return {'result': 'syntax-pass', 'mode': 'syntax-only', 'checker': 'open-mathematics-v5',

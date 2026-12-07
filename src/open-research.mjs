@@ -7,8 +7,9 @@ import {validateClaim} from './security.mjs';
 import {validateProvenance} from './submission.mjs';
 import {readProblemFile,parseProblemJSON,sha256,stableJSON,isHash,isCommit} from './problem.mjs';
 import {validateOpenPredecessor} from './open-snapshot.mjs';
-import {FULL_LEAN,isReviewedV7Libraries,policyNoSelfDefsInStatement,validateFullLeanBundle} from './full-lean.mjs';
-export {policyNoSelfDefsInStatement};
+import {FULL_LEAN,isReviewedV7Libraries,policyEthlibLint,policyNoSelfDefsInStatement,validateFullLeanBundle} from './full-lean.mjs';
+import {assertEthlibContributingCompliance} from './ethlib-lint.mjs';
+export {policyEthlibLint,policyNoSelfDefsInStatement};
 import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
 import {migrationSeed} from './open-v6-migration.mjs';
 import {NOTE_ALLOWED_KINDS} from './note-cap.mjs';
@@ -46,8 +47,13 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  const hasNoSelfSnake=libraries&&Object.hasOwn(policy,'no_self_defs_in_statement');
  need(!(hasNoSelfCamel&&hasNoSelfSnake),'specify at most one of noSelfDefsInStatement or no_self_defs_in_statement');
  const noSelfKey=hasNoSelfCamel?'noSelfDefsInStatement':hasNoSelfSnake?'no_self_defs_in_statement':null;
- need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(noSelfKey?[noSelfKey]:[]),...(hasRatchets?['ratchets']:[])])&&(modern||policy.version===5),'exact open policy required');
+ const hasEthlibCamel=libraries&&Object.hasOwn(policy,'ethlibLint');
+ const hasEthlibSnake=libraries&&Object.hasOwn(policy,'ethlib_lint');
+ need(!(hasEthlibCamel&&hasEthlibSnake),'specify at most one of ethlibLint or ethlib_lint');
+ const ethlibKey=hasEthlibCamel?'ethlibLint':hasEthlibSnake?'ethlib_lint':null;
+ need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(noSelfKey?[noSelfKey]:[]),...(ethlibKey?[ethlibKey]:[]),...(hasRatchets?['ratchets']:[])])&&(modern||policy.version===5),'exact open policy required');
  if(noSelfKey)need(typeof policy[noSelfKey]==='boolean',`${noSelfKey} must be a boolean`);
+ if(ethlibKey)need(typeof policy[ethlibKey]==='boolean',`${ethlibKey} must be a boolean`);
  need(policy.problem===descriptor.id&&policy.repository===descriptor.repository&&policy.branch===descriptor.branch&&policy.admission==='open','policy identity or admission mismatch');
  need(str(policy.objective,30,2000)&&str(policy.notes,30,2000)&&policy.toolchain===(modern?FULL_LEAN.toolchain:'lean4:4.19.0')&&stableJSON(policy.allowed_axioms)===stableJSON(modern?FULL_LEAN.axioms:['propext','Quot.sound']),'objective, pinned Lean and axiom policy required');
  if(modern)need(exact(policy.mathlib,['repository','commit'])&&policy.mathlib.repository==='leanprover-community/mathlib4'&&policy.mathlib.commit===FULL_LEAN.mathlibCommit&&(v8||policy.checker===FULL_LEAN.checker),'reviewed Mathlib and serialized proof checker pins required');
@@ -226,7 +232,7 @@ export async function requireOpenConfiguration(problem,read){
  return config;
 }
 
-export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6}={}){
+export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint=false}={}){
  need(bytes instanceof Uint8Array&&['formal','research-note','ratchet'].includes(kind),'artifact bytes and evidence kind required');
  if(kind==='ratchet'){
   // Raw ratchet artifacts are data for the isolated checker; only their hash and a bounded summary go on chain.
@@ -244,8 +250,10 @@ export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6}={}){
  need(text.trim().length>0&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'nonempty UTF-8 artifact without control characters required');
  if(kind==='formal'){
   const b=parseProblemJSON(bytes);
-  if(b.version===2){validateFullLeanBundle(b,{policyVersion:leanPolicyVersion({version:policyVersion})});return text;}
+  if(b.version===2){validateFullLeanBundle(b,{policyVersion:leanPolicyVersion({version:policyVersion}),ethlibLint});return text;}
   need(exact(b,['version','definitions','statement','proof','dependencies'])&&b.version===1&&Array.isArray(b.definitions)&&b.definitions.length<=8&&typeof b.statement==='string'&&b.statement===b.statement.trim()&&Buffer.byteLength(b.statement)>0&&Buffer.byteLength(b.statement)<=4000&&typeof b.proof==='string'&&b.proof.startsWith('by\n')&&Buffer.byteLength(b.proof)<=12000&&Array.isArray(b.dependencies)&&b.dependencies.length<=4,'bounded exact formal bundle required; run check for expression validation');
+ }else if(kind==='research-note'&&ethlibLint){
+  assertEthlibContributingCompliance(text,{kind:'markdown',prefix:'Open research: '});
  }
  return text;
 }
