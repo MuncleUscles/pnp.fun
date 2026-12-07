@@ -42,10 +42,10 @@ test('renders preverify and verify-readiness for Policy v6 and v7',t=>{
  }
 });
 
-test('STUDIO_API_KEY reaches select, worker and preverify steps on every policy',t=>{
+test('STUDIO_API_KEY reaches select, worker, batch-drain and preverify steps on every policy',t=>{
  for(const policy of [{version:6},{version:7},{version:8},ratchetOnly]){
   const {read}=renderPolicy(policy,t);
-  for(const script of ['open-select','open-worker']){
+  for(const script of ['open-select','open-worker','open-batch-drain']){
    const step=read('research.yml').match(new RegExp('run: node github/'+script+'[.]mjs\\n        env:\\n((?:          [^\\n]+\\n)+)'));
    assert.ok(step,script+' step');
    assert.match(step[1],/STUDIO_API_KEY: \$\{\{ secrets\.STUDIO_API_KEY \}\}/);

@@ -54,6 +54,18 @@ function summary(id, author, kind, status, track, submittedAt) {
   return row;
 }
 
+// A ResearchV6 ledger that took over an earlier one holds that ledger's records as they were filed:
+// they name the earlier contract and its policy. The ledger checked each imported page against the
+// predecessor it was deployed with, and says which records it inherited and from where. These are
+// counts, so the ledger's word is enough here; a published row is checked in full by the snapshot.
+const field = (value, key) => value instanceof Map ? value.get(key) : value?.[key];
+async function inherited(id, key, evidence, read) {
+  const from = deployments[id].pagedPredecessor?.address?.toLowerCase();
+  if (!from || String(evidence.contract).toLowerCase() !== from) return false;
+  const origin = await read('get_inheritance',[key]);
+  return field(origin,'inherited') === true && String(field(origin,'predecessor')).toLowerCase() === from;
+}
+
 async function collectTrack(id, read, prior, feed) {
   const {ledger, policy} = deployments[id];
   const known = new Map((prior?.rows ?? []).filter(row => row.final).map(row => [row.id,row]));
@@ -79,9 +91,10 @@ async function collectTrack(id, read, prior, feed) {
   for (const key of keys) {
     if (known.has(key)) { rows.push(known.get(key)); continue; }
     const record = await read('get',[key]), e = record.evidence;
-    if (e?.id !== key || e.branch !== 'research' || (e.evidence_kind === 'formal' && e.verification !== 'verified') || e.problem !== id || e.repository !== 'MuncleUscles/'+id ||
-        e.contract?.toLowerCase() !== ledger.toLowerCase() || !trackPolicies(id).includes(e.policy))
+    if (e?.id !== key || e.branch !== 'research' || (e.evidence_kind === 'formal' && e.verification !== 'verified') || e.problem !== id || e.repository !== 'MuncleUscles/'+id)
       throw Error('Initiative contribution belongs to another ledger');
+    const own = e.contract?.toLowerCase() === ledger.toLowerCase() && trackPolicies(id).includes(e.policy);
+    if (!own && !await inherited(id, key, e, read)) throw Error('Initiative contribution belongs to another ledger');
     rows.push(summary(key,e.github_author_id,e.evidence_kind,record.status,id,e.claim_comment_created_at));
   }
   return [id,{ledger,policy,rows}];

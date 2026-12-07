@@ -1,0 +1,610 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {privateKeyToAccount} from 'viem/accounts';
+import {digest,message} from '../src/security.mjs';
+import {readOpenClaimComment,selectOpenClaim,selectedBuildPlan} from '../github/open-select.mjs';
+import {
+ DEFAULT_MAX_BATCH_CLAIMS,
+ DEFAULT_MIN_REMAINING_MS,
+ defaultJobBudgetMs,
+ drainOpenClaimBatch,
+ isFatalBatchError,
+ isPinnedSelectionTrigger,
+ pinnedTriggerCommentId,
+} from '../github/open-batch-drain.mjs';
+import {executeOpenClaim} from '../github/open-worker.mjs';
+
+const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const commit=x=>x.repeat(40);
+const hash=x=>x.repeat(64);
+const address=x=>'0x'+commit(x);
+const json=value=>JSON.stringify(value,null,2)+'\n';
+const contributor=privateKeyToAccount('0x'+'29'.repeat(32));
+const verifier=privateKeyToAccount('0x'+'36'.repeat(32));
+const AUTHOR=17;
+
+function makeProblem(version=6){
+ const policy={
+  version,problem:'verified-ethereum',repository:'Owner/problem',branch:'research',
+  objective:'Verify Ethereum protocol components.',
+  toolchain:'lean4:4.36.0',allowed_axioms:['propext','Quot.sound'],admission:'open',
+  notes:'Research notes carry no kernel proof status.',
+ };
+ const policyHash=digest(json(policy));
+ const deployment={
+  protocolVersion:version>=8?6:5,problem:policy.problem,repository:policy.repository,branch:policy.branch,
+  chainId:61999,contract:address('9'),origin:'https://example.test',verifier:verifier.address,executor:address('2'),
+  windowSeconds:300,minimumGitHubAccountAgeDays:30,legacyLedgers:[],policyHash,
+ };
+ return {
+  policy,policyHash,deployment,
+  descriptor:{id:policy.problem,repository:policy.repository,branch:'research',configBranch:'main',protocol:{commit:commit('1')}},
+ };
+}
+
+function makeRecord(problem,{slug,note=false}){
+ return {
+  schema_version:3,problem:problem.policy.problem,kind:note?'research-note':'lemma',title:`Controlled batch-drain mathematical fixture ${slug}`,
+  claim:'Test the exact formal or documentary FIFO batch draining of pre-verified and note claims.',
+  novelty:'The fixture tests multi-claim batch selection under one lock and introduces no mathematical discovery.',
+  prior_art:[],research_direction:'Reusable bounded queue batch-draining components',
+  provenance:{mode:'extension',sources:[],discovery_basis:'A synthetic unit-test fixture for deterministic FIFO batch draining, with no priority claim.'},
+  evidence:{
+   kind:note?'research-note':'formal',
+   artifact_path:note?`research/notes/${slug}.md`:`research/artifacts/${slug}.json`,
+   reproduce:'Run the matching verifier in the pinned environment.',
+  },
+  dependencies:[],
+  attribution:{wallet:contributor.address,contributions:'The test fixture contributor supplied the exact synthetic artifact and record.'},
+  limitations:'This fixture exercises a narrow batch-queue component and offers no full problem resolution.',
+ };
+}
+
+function gitBlob(bytes){
+ const sha=createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+ return {type:'file',sha,size:bytes.length,encoding:'base64',content:bytes.toString('base64')};
+}
+
+async function makeQueuedClaim(problem,{index,note=false,preverified=false}){
+ const prNumber=10+index;
+ const commentId=1000+index;
+ const slug=`item-${index}`;
+ const createdAt=new Date(Date.parse('2026-12-07T12:00:00Z')+index*60_000).toISOString();
+ const record=makeRecord(problem,{slug,note});
+ const recordBytes=Buffer.from(json(record));
+ const head=(index.toString(16).padStart(2,'0')).repeat(20);
+ const base=commit('9');
+ const submissionPath=`research/submissions/${slug}.json`;
+ const claim={
+  version:4,domain:problem.deployment.origin,chainId:61999,problem:problem.policy.problem,
+  repository:problem.deployment.repository,pr:prNumber,head,base,branch:problem.policy.branch,
+  contract:problem.deployment.contract,policy:problem.policyHash,
+  submission_path:submissionPath,submission_hash:digest(recordBytes),wallet:contributor.address,
+  nonce:String(index).padStart(2,'0').repeat(16),expires:Date.parse(createdAt)+300_000,
+  protocol_commit:problem.descriptor.protocol.commit,
+ };
+ const envelope={claim,signature:await contributor.signMessage({message:message(claim)})};
+ const comment={
+  id:commentId,user:{id:AUTHOR},created_at:createdAt,updated_at:createdAt,
+  issue_url:`https://api.github.com/repos/${claim.repository}/issues/${prNumber}`,
+  body:[`Open-Mathematics-Claim: ${digest(claim)}`,'```json',json(envelope).trimEnd(),'```'].join('\n'),
+ };
+ const candidate=await readOpenClaimComment({comment,problem,commentId});
+ const pr={
+  number:prNumber,state:'open',draft:false,merged:false,mergeable:true,created_at:createdAt,
+  user:{id:AUTHOR},head:{sha:head},base:{ref:'research',sha:base,repo:{full_name:claim.repository}},
+ };
+ return {index,prNumber,commentId,slug,submissionPath,recordBytes,claim,comment,candidate,pr,note,preverified};
+}
+
+function buildQueueHarness(problem,items,{initialEntries=[]}={}){
+ const entries=[...initialEntries];
+ const reports=new Map();
+ const byPr=new Map(items.map(i=>[i.prNumber,i]));
+ const byComment=new Map(items.map(i=>[i.commentId,i]));
+
+ const github={
+  repository:problem.deployment.repository,
+  branchHead:async()=>commit('9'),
+  pr:async n=>{
+   const found=byPr.get(n);
+   if(!found)throw Error('GitHub 404');
+   return structuredClone(found.pr);
+  },
+  request:async url=>{
+   if(url.startsWith('/pulls?')){
+    return items.filter(i=>i.pr.state==='open').map(i=>structuredClone(i.pr));
+   }
+   const prComments=url.match(/^\/issues\/(\d+)\/comments\?/);
+   if(prComments){
+    const found=byPr.get(Number(prComments[1]));
+    return found?[structuredClone(found.comment)]:[];
+   }
+   const singleComment=url.match(/^\/issues\/comments\/(\d+)$/);
+   if(singleComment){
+    const found=byComment.get(Number(singleComment[1]));
+    if(!found)throw Error('GitHub 404');
+    return structuredClone(found.comment);
+   }
+   const contents=url.match(/^\/contents\/([^?]+)\?ref=([a-f0-9]{40})$/);
+   if(contents){
+    const [,filePath,ref]=contents;
+    const found=items.find(i=>i.submissionPath===filePath&&i.claim.head===ref);
+    if(!found)throw Error('GitHub 404');
+    return {...gitBlob(found.recordBytes),path:filePath};
+   }
+   throw Error('Unexpected GitHub request: '+url);
+  },
+ };
+
+ const readEvidence=async file=>{
+  if(file==='index.json')return {entries:structuredClone(entries)};
+  if(file.startsWith('reports/')){
+   const id=file.slice('reports/'.length,-'.json'.length);
+   return reports.has(id)?structuredClone(reports.get(id)):null;
+  }
+  return null;
+ };
+
+ const fetchPreverify=async({candidate})=>{
+  const found=byComment.get(candidate.commentId);
+  return found?.preverified?{ok:true,attestation:{evidence:{evidence_kind:'formal'}}}:null;
+ };
+
+ const markCredited=(item,{deferred=false}={})=>{
+  item.pr.merged=true;
+  item.pr.state='closed';
+  const scope={repository:problem.deployment.repository,chainId:problem.deployment.chainId,contract:problem.deployment.contract};
+  const report={
+   id:item.candidate.id,commentId:item.commentId,commentCreatedAt:item.candidate.createdAt,
+   ...scope,pr:item.prNumber,head:item.claim.head,base:item.claim.base,claim:item.candidate.envelope,
+   attestation:{evidence:{evidence_kind:item.note?'research-note':'formal'}},
+   status:'credited',...(deferred?{}:{completedAt:'2026-12-07T12:30:00Z'}),
+   transactions:{register:{hash:'0x'+hash('1')},merge:{hash:'0x'+hash('2')}},
+  };
+  reports.set(item.candidate.id,report);
+  const filtered=entries.filter(e=>e.id!==item.candidate.id);
+  entries.length=0;
+  entries.push({
+   id:item.candidate.id,...scope,commentId:item.commentId,status:'credited',
+   needsResume:deferred,updatedAt:'2026-12-07T12:30:00Z',
+  },...filtered);
+ };
+
+ return {github,readEvidence,fetchPreverify,entries,reports,byComment,markCredited};
+}
+
+test('drains up to K = 4 total claims (1 primary + 3 pre-verified / research-note FIFO claims) and leaves #5 for the next job',async()=>{
+ const problem=makeProblem(7);
+ const items=[
+  await makeQueuedClaim(problem,{index:1,preverified:true}),
+  await makeQueuedClaim(problem,{index:2,preverified:true}),
+  await makeQueuedClaim(problem,{index:3,note:true}),
+  await makeQueuedClaim(problem,{index:4,preverified:true}),
+  await makeQueuedClaim(problem,{index:5,preverified:true}),
+ ];
+ const harness=buildQueueHarness(problem,items);
+ // Simulate primary claim #1 having just merged with a deferred 5-minute impact window (needsResume: true).
+ harness.markCredited(items[0],{deferred:true});
+
+ const executed=[];
+ const result=await drainOpenClaimBatch({
+  github:harness.github,
+  problem,
+  readEvidence:harness.readEvidence,
+  intake:{has:async()=>true,canRetry:async()=>false},
+  primaryCommentId:items[0].commentId,
+  jobStartMs:1_000_000,
+  now:()=>1_000_000+5*60_000,
+  planBuild:args=>selectedBuildPlan({...args,fetchPreverify:harness.fetchPreverify}),
+  executeClaim:async({commentId})=>{
+   executed.push(commentId);
+   harness.markCredited(harness.byComment.get(commentId),{deferred:true});
+  },
+  log:{log(){},warn(){}},
+ });
+
+ assert.equal(DEFAULT_MAX_BATCH_CLAIMS,4);
+ assert.equal(result.stopReason,'batch-limit');
+ assert.deepEqual(executed,[items[1].commentId,items[2].commentId,items[3].commentId]);
+ assert.deepEqual(result.outcomes.map(o=>[o.commentId,o.status]),[
+  [items[1].commentId,'completed'],
+  [items[2].commentId,'completed'],
+  [items[3].commentId,'completed'],
+ ]);
+ assert.deepEqual(result.processedIds,[
+  items[0].commentId,items[1].commentId,items[2].commentId,items[3].commentId,
+ ]);
+ assert.equal(items[4].pr.state,'open','5th claim stays queued for next job');
+});
+
+test('drains up to K = 4 FIFO claims when primaryCommentId is empty (stale/already-drained issue_comment slot)',async()=>{
+ const problem=makeProblem(6);
+ const items=[
+  await makeQueuedClaim(problem,{index:1,preverified:true}),
+  await makeQueuedClaim(problem,{index:2,note:true}),
+  await makeQueuedClaim(problem,{index:3,preverified:true}),
+  await makeQueuedClaim(problem,{index:4,note:true}),
+  await makeQueuedClaim(problem,{index:5,preverified:true}),
+ ];
+ const harness=buildQueueHarness(problem,items);
+ const executed=[];
+ const result=await drainOpenClaimBatch({
+  github:harness.github,
+  problem,
+  readEvidence:harness.readEvidence,
+  intake:{has:async()=>true,canRetry:async()=>false},
+  primaryCommentId:'',
+  initialExcludeCommentIds:[999],
+  jobStartMs:0,
+  now:()=>2*60_000,
+  planBuild:args=>selectedBuildPlan({...args,fetchPreverify:harness.fetchPreverify}),
+  executeClaim:async({commentId})=>{
+   executed.push(commentId);
+   harness.markCredited(harness.byComment.get(commentId));
+  },
+  log:{log(){},warn(){}},
+ });
+
+ assert.equal(result.stopReason,'batch-limit');
+ assert.deepEqual(executed,[items[0].commentId,items[1].commentId,items[2].commentId,items[3].commentId]);
+ assert.ok(result.processedIds.includes(999));
+});
+
+test('stops cleanly when queue becomes empty',async()=>{
+ const problem=makeProblem(7);
+ const items=[
+  await makeQueuedClaim(problem,{index:1,preverified:true}),
+  await makeQueuedClaim(problem,{index:2,note:true}),
+ ];
+ const harness=buildQueueHarness(problem,items);
+ harness.markCredited(items[0]);
+ const executed=[];
+ const result=await drainOpenClaimBatch({
+  github:harness.github,
+  problem,
+  readEvidence:harness.readEvidence,
+  intake:{has:async()=>true,canRetry:async()=>false},
+  primaryCommentId:items[0].commentId,
+  jobStartMs:0,
+  now:()=>60_000,
+  planBuild:args=>selectedBuildPlan({...args,fetchPreverify:harness.fetchPreverify}),
+  executeClaim:async({commentId})=>{
+   executed.push(commentId);
+   harness.markCredited(harness.byComment.get(commentId));
+  },
+  log:{log(){},warn(){}},
+ });
+
+ assert.equal(result.stopReason,'queue-empty');
+ assert.deepEqual(executed,[items[1].commentId]);
+});
+
+test('stops cleanly in strict FIFO order when the next claim needs an unbuilt Lean or Ratchet Docker image',async()=>{
+ const problem=makeProblem(7);
+ const items=[
+  await makeQueuedClaim(problem,{index:1,preverified:true}),
+  await makeQueuedClaim(problem,{index:2,preverified:true}),
+  await makeQueuedClaim(problem,{index:3,preverified:false,note:false}), // needs_lean: true!
+  await makeQueuedClaim(problem,{index:4,note:true}), // must NOT jump ahead of #3!
+ ];
+ const harness=buildQueueHarness(problem,items);
+ harness.markCredited(items[0]);
+
+ const executed=[];
+ const result=await drainOpenClaimBatch({
+  github:harness.github,
+  problem,
+  readEvidence:harness.readEvidence,
+  intake:{has:async()=>true,canRetry:async()=>false},
+  primaryCommentId:items[0].commentId,
+  jobStartMs:0,
+  now:()=>60_000,
+  planBuild:args=>selectedBuildPlan({...args,fetchPreverify:harness.fetchPreverify}),
+  executeClaim:async({commentId})=>{
+   executed.push(commentId);
+   harness.markCredited(harness.byComment.get(commentId));
+  },
+  log:{log(){},warn(){}},
+ });
+
+ assert.equal(result.stopReason,'needs-docker');
+ assert.deepEqual(executed,[items[1].commentId],'executes #2, stops at #3 without skipping ahead to #4');
+ assert.ok(!result.processedIds.includes(items[2].commentId),'unbuilt Docker claim is left unprocessed for next job');
+
+ // Policy v8 ratchet without preverify cache hit (needs_lean: false, needs_ratchet: true) also stops cleanly.
+ const ratchetStop=await drainOpenClaimBatch({
+  github:{},
+  problem:makeProblem(8),
+  readEvidence:async()=>null,
+  primaryCommentId:1001,
+  jobStartMs:0,
+  now:()=>60_000,
+  selectClaim:async()=>({id:'pr-20-a-b',commentId:1020,claim:{pr:20}}),
+  planBuild:async()=>({needs_lean:false,needs_ratchet:true}),
+  executeClaim:async()=>assert.fail('must not run un-preverified ratchet without Docker build'),
+  log:{log(){},warn(){}},
+ });
+ assert.equal(ratchetStop.stopReason,'needs-docker');
+});
+
+test('processedIds / excludeCommentIds prevents re-selecting already-attempted or deferred claims and guards against selector loops',async()=>{
+ const problem=makeProblem(6);
+ const items=[
+  await makeQueuedClaim(problem,{index:1,preverified:true}),
+  await makeQueuedClaim(problem,{index:2,preverified:true}),
+ ];
+ const harness=buildQueueHarness(problem,items);
+
+ // Direct selectOpenClaim exclusion check.
+ const first=await selectOpenClaim({
+  github:harness.github,problem,eventName:'schedule',event:{},readEvidence:harness.readEvidence,
+  excludeCommentIds:new Set([items[0].commentId]),
+ });
+ assert.equal(first.commentId,items[1].commentId);
+ const none=await selectOpenClaim({
+  github:harness.github,problem,eventName:'schedule',event:{},readEvidence:harness.readEvidence,
+  excludeCommentIds:[items[0].commentId,items[1].commentId],
+ });
+ assert.equal(none,null);
+
+ // Defensive guard when a custom selector ignores excludeCommentIds and repeats a commentId.
+ let executions=0;
+ const repeated=await drainOpenClaimBatch({
+  github:{},
+  problem,
+  readEvidence:async()=>null,
+  primaryCommentId:1001,
+  jobStartMs:0,
+  now:()=>0,
+  selectClaim:async()=>({id:'pr-2-a-b',commentId:1002,claim:{pr:2}}),
+  planBuild:async()=>({needs_lean:false,needs_ratchet:false}),
+  executeClaim:async()=>{executions++;},
+  log:{log(){},warn(){}},
+ });
+ assert.equal(executions,1);
+ assert.equal(repeated.stopReason,'already-processed');
+ assert.deepEqual(repeated.processedIds,[1001,1002]);
+});
+
+test('wall-clock time guard stops when <= 15 minutes of job budget remain (v6 45m/30m cutoff, v7/v8 60m/45m cutoff)',async()=>{
+ assert.equal(DEFAULT_MIN_REMAINING_MS,15*60_000);
+ assert.equal(defaultJobBudgetMs(makeProblem(6),{}),45*60_000);
+ assert.equal(defaultJobBudgetMs(makeProblem(7),{}),60*60_000);
+ assert.equal(defaultJobBudgetMs(makeProblem(8),{}),60*60_000);
+ assert.equal(defaultJobBudgetMs(makeProblem(7),{OPEN_WORKER_BUDGET_MINUTES:'50'}),50*60_000);
+
+ // Simulate Policy v7 (60m budget, 15m reserve -> 45m elapsed cutoff):
+ // Claim #2 starts at 38m elapsed (22m remaining > 15m) and takes 8m -> 46m elapsed (14m remaining < 15m) -> stops before Claim #3!
+ let clockMs=10_000+38*60_000;
+ const executed=[];
+ let selectCalls=0;
+ const result=await drainOpenClaimBatch({
+  github:{},
+  problem:makeProblem(7),
+  readEvidence:async()=>null,
+  primaryCommentId:1001,
+  env:{OPEN_WORKER_JOB_START_MS:'10000'},
+  now:()=>clockMs,
+  selectClaim:async()=>{
+   selectCalls++;
+   const nextId=1001+selectCalls;
+   return {id:`pr-${nextId}-a-b`,commentId:nextId,claim:{pr:nextId}};
+  },
+  planBuild:async()=>({needs_lean:false,needs_ratchet:false}),
+  executeClaim:async({commentId})=>{
+   executed.push(commentId);
+   clockMs+=8*60_000; // advances to 46m elapsed (14m remaining)
+  },
+  log:{log(){},warn(){}},
+ });
+
+ assert.equal(result.stopReason,'time-budget');
+ assert.deepEqual(executed,[1002]);
+ assert.equal(selectCalls,1,'does not even scan GitHub once < 15m remain');
+
+ // Exact 15m boundary on Policy v6 (45m budget, 30m elapsed -> 15m remaining <= 15m reserve -> stops).
+ const boundary=await drainOpenClaimBatch({
+  github:{},
+  problem:makeProblem(6),
+  readEvidence:async()=>null,
+  primaryCommentId:1001,
+  jobStartMs:0,
+  now:()=>30*60_000,
+  selectClaim:async()=>assert.fail('must not select at <= 15m remaining'),
+  executeClaim:async()=>assert.fail('must not execute'),
+  log:{log(){},warn(){}},
+ });
+ assert.equal(boundary.stopReason,'time-budget');
+});
+
+test('per-claim rejections continue draining subsequent claims; temporary failures stop cleanly; fatal errors propagate',async()=>{
+ const problem=makeProblem(7);
+ let seq=1001;
+ const perClaim=await drainOpenClaimBatch({
+  github:{},
+  problem,
+  readEvidence:async()=>null,
+  primaryCommentId:1001,
+  jobStartMs:0,
+  now:()=>60_000,
+  selectClaim:async()=>{
+   seq++;
+   return seq<=1004?{id:`pr-${seq}-a-b`,commentId:seq,claim:{pr:seq}}:null;
+  },
+  planBuild:async()=>({needs_lean:false,needs_ratchet:false}),
+  executeClaim:async({commentId})=>{
+   if(commentId===1002)throw Error('Proof verifier rejected: Kernel con-leche rejected the proof');
+  },
+  log:{log(){},warn(){}},
+ });
+ assert.equal(perClaim.stopReason,'batch-limit');
+ assert.deepEqual(perClaim.outcomes.map(o=>[o.commentId,o.status]),[
+  [1002,'claim-error'],
+  [1003,'completed'],
+  [1004,'completed'],
+ ]);
+
+ // Temporary transport outage stops batch without throwing so already-settled claims stay green.
+ const tempResult=await drainOpenClaimBatch({
+  github:{},
+  problem,
+  readEvidence:async()=>null,
+  primaryCommentId:1001,
+  jobStartMs:0,
+  now:()=>60_000,
+  selectClaim:async()=>({id:'pr-2-a-b',commentId:1002,claim:{pr:2}}),
+  planBuild:async()=>({needs_lean:false,needs_ratchet:false}),
+  executeClaim:async()=>{throw Object.assign(Error('Pre-verification cache missed; retrying'),{code:'RESEARCH_NETWORK'});},
+  log:{log(){},warn(){}},
+ });
+ assert.equal(tempResult.stopReason,'temporary-failure');
+ assert.deepEqual(tempResult.outcomes.map(o=>[o.commentId,o.status]),[[1002,'temporary-error']]);
+
+ // Fatal operator/config error propagates immediately.
+ assert.equal(isFatalBatchError(Error('Wrong enrolled operator')),true);
+ assert.equal(isFatalBatchError(Error('Proof verifier rejected: bad proof')),false);
+ await assert.rejects(drainOpenClaimBatch({
+  github:{},
+  problem,
+  readEvidence:async()=>null,
+  primaryCommentId:1001,
+  jobStartMs:0,
+  now:()=>60_000,
+  selectClaim:async()=>({id:'pr-2-a-b',commentId:1002,claim:{pr:2}}),
+  planBuild:async()=>({needs_lean:false,needs_ratchet:false}),
+  executeClaim:async()=>{throw Error('Wrong enrolled operator');},
+  log:{log(){},warn(){}},
+ }),/Wrong enrolled operator/);
+});
+
+test('active resumable claims with saved attestations drain without Docker while unattested formal resumes stop for Docker',async()=>{
+ const problem=makeProblem(7);
+ const items=[
+  await makeQueuedClaim(problem,{index:1,preverified:true}),
+  await makeQueuedClaim(problem,{index:2,preverified:false,note:false}), // formal, no preverify, but WILL have saved attestation!
+  await makeQueuedClaim(problem,{index:3,preverified:false,note:false}), // formal, no preverify, NO saved attestation -> stops!
+ ];
+ const harness=buildQueueHarness(problem,items);
+ harness.markCredited(items[0]);
+ const scope={repository:problem.deployment.repository,chainId:problem.deployment.chainId,contract:problem.deployment.contract};
+ harness.reports.set(items[1].candidate.id,{
+  id:items[1].candidate.id,commentId:items[1].commentId,commentCreatedAt:items[1].candidate.createdAt,
+  ...scope,pr:items[1].prNumber,head:items[1].claim.head,base:items[1].claim.base,claim:items[1].candidate.envelope,
+  attestation:{evidence:{evidence_kind:'formal'}},status:'approved',transactions:{register:{hash:'0x'+hash('3')}},
+ });
+ harness.entries.push({
+  id:items[1].candidate.id,...scope,commentId:items[1].commentId,status:'approved',needsResume:true,updatedAt:'2026-12-07T12:10:00Z',
+ });
+
+ const executed=[];
+ const result=await drainOpenClaimBatch({
+  github:harness.github,
+  problem,
+  readEvidence:harness.readEvidence,
+  intake:{has:async()=>true,canRetry:async()=>false},
+  primaryCommentId:items[0].commentId,
+  jobStartMs:0,
+  now:()=>60_000,
+  planBuild:args=>selectedBuildPlan({...args,fetchPreverify:harness.fetchPreverify}),
+  executeClaim:async({commentId})=>{
+   executed.push(commentId);
+   harness.markCredited(harness.byComment.get(commentId));
+  },
+  log:{log(){},warn(){}},
+ });
+
+ assert.equal(result.stopReason,'needs-docker');
+ assert.deepEqual(executed,[items[1].commentId]);
+});
+
+test('trigger classification distinguishes pinned comment/recovery runs from unpinned schedule sweeps and render-open-workflows emits open-batch-drain',t=>{
+ assert.equal(isPinnedSelectionTrigger('schedule',{}),false);
+ assert.equal(isPinnedSelectionTrigger('workflow_dispatch',{inputs:{}}),false);
+ assert.equal(isPinnedSelectionTrigger('workflow_dispatch',{inputs:{comment_id:'42'}}),true);
+ assert.equal(isPinnedSelectionTrigger('workflow_dispatch',{inputs:{recover_run:'999'}}),true);
+ assert.equal(isPinnedSelectionTrigger('issue_comment',{comment:{id:77,body:'Open-Mathematics-Claim: ...'}}),true);
+
+ assert.equal(pinnedTriggerCommentId('issue_comment',{comment:{id:77,body:'Open-Mathematics-Claim: abc'}}),77);
+ assert.equal(pinnedTriggerCommentId('issue_comment',{comment:{id:88,body:'Open-Mathematics-Process: 77'}}),77);
+ assert.equal(pinnedTriggerCommentId('issue_comment',{comment:{id:89,body:`Open-Mathematics-Retry: 77 0x${hash('a')}`}}),77);
+ assert.equal(pinnedTriggerCommentId('workflow_dispatch',{inputs:{comment_id:'123'}}),123);
+ assert.equal(pinnedTriggerCommentId('schedule',{}),null);
+
+ for(const version of [6,7,8]){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'batch-drain-wf-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  fs.mkdirSync(path.join(dir,'.open-math'));
+  fs.writeFileSync(path.join(dir,'.open-math/open.json'),JSON.stringify({
+   schemaVersion:5,policy:{path:'.open-math/open-policy.json'},
+   protocol:{repository:'MuncleUscles/pnp.fun',commit:commit('6')},
+  }));
+  fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),JSON.stringify({version}));
+  execFileSync(process.execPath,['scripts/render-open-workflows.mjs',dir,commit('6')],{cwd:ROOT,encoding:'utf8'});
+  const research=fs.readFileSync(path.join(dir,'.github/workflows/research.yml'),'utf8');
+  assert.match(research,/- name: Batch-drain pre-verified claims\n        run: node github\/open-batch-drain\.mjs\n        env:\n          PRIMARY_COMMENT_ID: \$\{\{ steps\.claim\.outputs\.comment_id \}\}/);
+  assert.match(research,/run: node github\/open-batch-drain\.mjs\n        env:\n(?:          [^\n]+\n)+          STUDIO_API_KEY: \$\{\{ secrets\.STUDIO_API_KEY \}\}/);
+ }
+});
+
+test('executeOpenClaim forwards options cleanly and open-batch-drain CLI exits immediately on empty unpinned schedule scan',async t=>{
+ const problem=makeProblem(6);
+ await assert.rejects(executeOpenClaim({commentId:'',problem,env:{}}),/Selected signed claim comment ID required/);
+
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'batch-drain-cli-'));
+ t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+ const protoDir=path.join(tmp,'protocol'),probDir=path.join(tmp,'problem');
+ fs.mkdirSync(path.join(protoDir,'contracts'),{recursive:true});
+ fs.copyFileSync(path.join(ROOT,'contracts/research_v5.py'),path.join(protoDir,'contracts/research_v5.py'));
+ execFileSync('git',['init','-q'],{cwd:protoDir});
+ execFileSync('git',['add','contracts/research_v5.py'],{cwd:protoDir});
+ execFileSync('git',['-c','user.name=t','-c','user.email=t@example.test','commit','-q','-m','pin'],{cwd:protoDir});
+ const pinSha=execFileSync('git',['rev-parse','HEAD'],{cwd:protoDir,encoding:'utf8'}).trim();
+
+ const cliPolicy={
+  version:5,problem:'verified-ethereum',repository:'Owner/problem',branch:'research',
+  objective:'Verify Ethereum protocol components with bounded formal and documentary claims.',
+  toolchain:'lean4:4.19.0',allowed_axioms:['propext','Quot.sound'],admission:'open',
+  notes:'Research notes are reviewed arguments and carry no kernel proof status.',
+ };
+ fs.mkdirSync(path.join(probDir,'.open-math'),{recursive:true});
+ const policyBytes=json(cliPolicy),policySha=digest(policyBytes);
+ fs.writeFileSync(path.join(probDir,'.open-math/open-policy.json'),policyBytes);
+ fs.writeFileSync(path.join(probDir,'.open-math/open.json'),json({
+  schemaVersion:5,id:cliPolicy.problem,repository:cliPolicy.repository,
+  branch:'research',configBranch:'main',
+  protocol:{repository:'MuncleUscles/pnp.fun',commit:pinSha},
+  policy:{path:'.open-math/open-policy.json',sha256:policySha},
+ }));
+ fs.writeFileSync(path.join(probDir,'.open-math/open-deployment.json'),json({
+  ...problem.deployment,
+  policyHash:policySha,
+  codeHash:digest(fs.readFileSync(path.join(ROOT,'contracts/research_v5.py'))),
+  appId:1,verifierAppId:2,
+ }));
+ const eventPath=path.join(tmp,'event.json');
+ fs.writeFileSync(eventPath,'{}');
+
+ const stdout=execFileSync(process.execPath,[path.join(ROOT,'github/open-batch-drain.mjs')],{
+  cwd:ROOT,
+  encoding:'utf8',
+  env:{
+   PATH:process.env.PATH,
+   OPEN_MATH_PROBLEM_DIR:probDir,
+   OPEN_MATH_VERIFIER_DIR:protoDir,
+   GITHUB_REF:'refs/heads/main',
+   GITHUB_REPOSITORY:problem.deployment.repository,
+   GITHUB_EVENT_NAME:'schedule',
+   GITHUB_EVENT_PATH:eventPath,
+   PRIMARY_COMMENT_ID:'',
+  },
+ });
+ assert.match(stdout,/Primary unpinned FIFO scan selected no eligible claims; skipping batch drain/);
+});
+
