@@ -23,9 +23,10 @@ sys.path.insert(0, str(ROOT / 'lean'))
 from problem_check import COMMIT, REPOSITORY, SLUG, require, sha, parse_policy, stable_json
 from open_check import bounded_file, namespace, MAX_BUNDLE
 from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, V7_LIBRARIES,
-                              V7_MANIFEST_PINS, ALLOWED_AXIOMS, load_closure, assemble, theorem)
+                              V7_MANIFEST_PINS, ALLOWED_AXIOMS, load_closure, assemble, theorem,
+                              module_plan, assemble_module, assemble_root_module)
 from full_lean.legacy_adapters import applied_adapters
-from full_lean.export import MAX_EXPORT, V7_MAX_EXPORT, unique
+from full_lean.export import MAX_EXPORT, V7_MAX_EXPORT, unique, declaration_names, in_bundle_namespace
 
 LEAN_COMMIT = '611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9'
 CHECKERS = ['leanchecker', 'leanchecker-paranoid', 'lean4lean', 'nanoda', 'con-leche', 'con-ron']
@@ -36,6 +37,12 @@ PRIMITIVES = ['Nat.add', 'Nat.sub', 'Nat.mul', 'Nat.pow', 'Nat.gcd', 'Nat.div', 
               'outParam', 'Quot', 'Quot.mk', 'Quot.lift', 'Quot.ind']
 MAX_LOG = 32768
 TOTAL_TIMEOUT = 1100
+# Policy v7 only: closures of up to 16 artifacts (exact-52 is 7) with six kernels.
+V7_TOTAL_TIMEOUT = 2400
+# Policy v7 stage-module .olean bounds (compiled only from accepted dependency sources).
+V7_MAX_MODULE_OLEAN = 256 * 1024 * 1024
+V7_MAX_TOTAL_OLEAN = 1024 * 1024 * 1024
+FRAME_HEADER = re.compile(rb'([A-Za-z0-9_.-]{1,64}) ([0-9]{1,12})\n')
 # Policy v6 total serialized export bound (unchanged vs base commit 5318706).
 MAX_TOTAL_EXPORT = 512 * 1024 * 1024
 # Policy v7 total serialized export bound across dependency + candidate stages.
@@ -199,57 +206,148 @@ def export_candidate(items, image, directory, deadline, maximum=None, policy_ver
     return output, source, imports
 
 
-def export_realized_dependency(items, item_prefix, reference_exports, image, directory, deadline, maximum=None, policy_version=7):
-    """Realize on-demand reserved/helper declarations strictly on Dependency_i's environment (never root candidate)."""
-    stage_max = V7_MAX_EXPORT if policy_version >= 7 else MAX_EXPORT
-    if maximum is None:
-        maximum = stage_max
-    source, _ = assemble(items, policy_version=policy_version)
+def split_frames(stream_path, expected, directory):
+    """Split one bounded framed stage stdout (`<name> <size>\\n<bytes>`...) into exact expected files.
+
+    The frame names, order and per-file bounds are fixed by the trusted caller; any
+    deviation, truncation or trailing byte rejects the whole stage.
+    """
+    result = {}
+    with open(stream_path, 'rb') as source:
+        for name, maximum in expected:
+            match = FRAME_HEADER.fullmatch(source.readline(96))
+            require(match is not None and match.group(1).decode('ascii') == name, 'Unexpected stage output frame')
+            size = int(match.group(2)); require(size <= maximum, 'Stage output frame exceeds bound')
+            path = directory / name
+            with open(path, 'xb') as destination:
+                remaining = size
+                while remaining:
+                    chunk = source.read(min(remaining, 1 << 20))
+                    require(chunk, 'Truncated stage output frame')
+                    destination.write(chunk); remaining -= len(chunk)
+            path.chmod(0o444)
+            result[name] = path
+        require(source.read(1) == b'', 'Unexpected trailing stage output')
+    stream_path.unlink()
+    return result
+
+
+def compile_stage_modules(plan, artifacts, order, image, directory, deadline, export_budget, policy_version=7):
+    """Compile every stage module ONCE from accepted dependency sources only (never the root
+    candidate), exporting each dependency from the module that hosts it.
+
+    Returns ({module name: .olean path}, {order index: dependency export path}).
+    """
+    stage_max = V7_MAX_EXPORT
+    index = {key: i for i, key in enumerate(order)}
+    inputs = directory / 'modules-input'; inputs.mkdir(mode=0o755)
+    sources = inputs / 'src'; sources.mkdir(mode=0o755)
+    expected = []
+    # Every interpolated argument is generated from strict identifier/hash data.
+    lines = ['set -eu', 'export LEAN_PATH="/workspace:$LEAN_PATH"',
+             'emit() { printf "%s %s\\n" "$1" "$(wc -c < "$2" | tr -d " ")"; cat "$2"; }']
+    for module in plan['modules']:
+        name = module['name']
+        folder = sources / name; folder.mkdir(mode=0o755)
+        write_input(folder, 'Candidate.lean', assemble_module(module['head'], module, artifacts, policy_version=policy_version))
+        # Main module name is `Candidate` (as in every monolithic compile); only the file differs.
+        lines += [f'lean --root=/input/src/{name} --trust=0 -DmaxHeartbeats=2000000 '
+                  f'-o /workspace/{name}.olean /input/src/{name}/Candidate.lean >&2',
+                  f'emit {name}.olean /workspace/{name}.olean']
+        expected.append((name + '.olean', V7_MAX_MODULE_OLEAN))
+        for key in sorted((k for k in module['local'] if plan['hosting'][k] == name), key=index.get):
+            ancestors = _ancestors(artifacts[key], artifacts)
+            targets = [theorem(artifacts[k]) for k in order if k in ancestors] + [theorem(artifacts[key])] + PRIMITIVES + ALLOWED_AXIOMS
+            filename = f'dependency-{index[key]}.ndjson'
+            lines += [f'/opt/lean/bin/leanexport {name} -- ' + ' '.join(targets) + ' > /workspace/export.ndjson',
+                      f'emit {filename} /workspace/export.ndjson', 'rm -f /workspace/export.ndjson']
+            expected.append((filename, stage_max))
+    write_input(inputs, 'run.sh', ('\n'.join(lines) + '\n').encode())
+    frames = directory / 'modules.frames'
+    maximum = export_budget + V7_MAX_TOTAL_OLEAN + 128 * len(expected)
+    try:
+        run_container(inputs, image, ['sh', '-eu', '-c', 'cd /opt/full-lean; exec lake env sh -eu /input/run.sh'],
+                      frames, deadline, maximum, writable=True, policy_version=policy_version)
+    except ValueError as error:
+        raise ValueError('Compiler/exporter rejected accepted dependency module: ' + str(error)) from error
+    files = split_frames(frames, expected, directory)
+    oleans = {name[:-len('.olean')]: path for name, path in files.items() if name.endswith('.olean')}
+    exports = {int(name[len('dependency-'):-len('.ndjson')]): path for name, path in files.items() if name.endswith('.ndjson')}
+    require(sum(p.stat().st_size for p in oleans.values()) <= V7_MAX_TOTAL_OLEAN, 'Stage module objects exceed bound')
+    require(sum(p.stat().st_size for p in exports.values()) <= export_budget, 'Total serialized export exceeds bound')
+    return oleans, exports
+
+
+def module_closure(plan, names):
+    by_name = {module['name']: module for module in plan['modules']}
+    seen, todo = [], list(names)
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.append(name); todo.extend(by_name[name]['imports'])
+    return sorted(seen)
+
+
+def mount_modules(inputs, oleans, names):
+    folder = inputs / 'modules'; folder.mkdir(mode=0o755)
+    for name in names:
+        os.link(oleans[name], folder / (name + '.olean'))
+
+
+def export_modular_candidate(root, artifacts, order, plan, oleans, image, directory, deadline, maximum, policy_version=7):
+    """Compile only the root block against read-only stage modules, then run all six kernels."""
+    inputs = directory / 'source-input'; inputs.mkdir(mode=0o755)
+    write_input(inputs, 'Candidate.lean', assemble_root_module(root, artifacts, order, plan['root']['imports'], policy_version=policy_version))
+    mount_modules(inputs, oleans, module_closure(plan, plan['root']['imports']))
+    targets = [theorem(artifacts[key]) for key in order] + [theorem(root)] + PRIMITIVES + ALLOWED_AXIOMS
+    script = ('cd /opt/full-lean\n'
+              'lake env sh -eu -c \'export LEAN_PATH="/input/modules:/workspace:$LEAN_PATH"; '
+              'lean --root=/input --trust=0 -DmaxHeartbeats=2000000 -o /workspace/Candidate.olean /input/Candidate.lean >&2; '
+              'exec /opt/lean/bin/leanexport Candidate -- ' + ' '.join(targets) + "'\n")
+    output = directory / 'proof.ndjson'
+    try:
+        run_container(inputs, image, ['sh', '-eu', '-c', script], output, deadline, min(V7_MAX_EXPORT, maximum),
+                      writable=True, policy_version=policy_version)
+    except ValueError as error:
+        raise ValueError('Compiler/exporter rejected source: ' + str(error)) from error
+    verify_kernels(output, image, directory, deadline, policy_version=policy_version)
+    return output
+
+
+def realize_from_module(items, item_prefix, module_name, plan, oleans, reference_exports, image, directory, deadline, maximum, policy_version=7):
+    """Realize on-demand reserved declarations on the dependency's own accepted stage module (never the root candidate)."""
     inputs = directory / 'realize-input'; inputs.mkdir(mode=0o755)
-    write_input(inputs, 'Candidate.lean', source)
+    mount_modules(inputs, oleans, module_closure(plan, [module_name]))
     mounted_exports = []
     for idx, ref_path in enumerate(reference_exports):
         name = f'ref-{idx}.ndjson'
         link_readonly(ref_path, inputs / name)
         mounted_exports.append('/input/' + name)
-    targets = [theorem(item) for item in items] + PRIMITIVES + ALLOWED_AXIOMS
-    plan = {
-        'policy_version': policy_version,
-        'imports': ['Candidate'],
-        'search_paths': ['/workspace'],
-        'exports': mounted_exports,
-        'seeds': targets,
+    plan_json = {
+        'policy_version': policy_version, 'imports': [module_name], 'search_paths': ['/input/modules'],
+        'exports': mounted_exports, 'seeds': [theorem(item) for item in items] + PRIMITIVES + ALLOWED_AXIOMS,
         'prefix': item_prefix,
     }
-    write_input(inputs, 'realize-plan.json', stable_json(plan).encode())
-    check = (
-        'python3 -c \'import json, sys; sys.path.insert(0, "/trusted"); '
-        'from full_lean.export import Export, V7_MAX_EXPORT, V7_MAX_NODES, in_bundle_namespace; '
-        'plan = json.load(open("/input/realize-plan.json")); pfx = plan["prefix"]; '
-        'own = Export.read(plan["exports"][0], max_export=V7_MAX_EXPORT, max_nodes=V7_MAX_NODES); '
-        'extra = any(in_bundle_namespace(n, pfx) and n not in own.constants '
-        'for p in plan["exports"][1:] for n in Export.read(p, max_export=V7_MAX_EXPORT, max_nodes=V7_MAX_NODES).constants); '
-        'raise SystemExit(0 if extra else 42)\''
-    )
-    script = (f'if {check}; then\n'
-              '  cd /opt/full-lean\n'
-              '  lake env lean --root=/input --trust=0 -DmaxHeartbeats=2000000 '
-              '-o /workspace/Candidate.olean /input/Candidate.lean >&2\n'
-              '  exec lake env lean --run /trusted/full_lean/ExportBaseline.lean /input/realize-plan.json\n'
-              'else\n'
-              '  status=$?\n'
-              '  [ "$status" -eq 42 ] || exit "$status"\n'
-              '  printf "UNCHANGED\\n"\n'
-              'fi\n')
+    write_input(inputs, 'realize-plan.json', stable_json(plan_json).encode())
     output = directory / 'realized.ndjson'
     try:
-        run_container(inputs, image, ['sh', '-eu', '-c', script], output, deadline,
-                      min(stage_max, maximum), writable=True, trusted_code=True, policy_version=policy_version)
+        run_container(inputs, image, ['sh', '-eu', '-c', 'cd /opt/full-lean; exec lake env lean --run '
+                                      '/trusted/full_lean/ExportBaseline.lean /input/realize-plan.json'],
+                      output, deadline, min(V7_MAX_EXPORT, maximum), trusted_code=True, policy_version=policy_version)
     except ValueError as error:
         raise ValueError('Dependency realization rejected source: ' + str(error)) from error
-    if output.stat().st_size == 10 and output.read_bytes() == b'UNCHANGED\n':
-        return None
     return output
+
+
+def _ancestors(item, artifacts):
+    found = set()
+
+    def collect(record):
+        for pin in record['bundle']['dependencies']:
+            if pin['id'] not in found:
+                found.add(pin['id']); collect(artifacts[pin['id']])
+    collect(item)
+    return found
 
 
 def verify(args):
@@ -273,7 +371,7 @@ def verify(args):
         require(image == policy['image'], 'Trusted Lean image differs from policy image pin')
     max_total_export = V7_MAX_TOTAL_EXPORT if version >= 7 else MAX_TOTAL_EXPORT
     stage_max_export = V7_MAX_EXPORT if version >= 7 else MAX_EXPORT
-    deadline = time.monotonic() + TOTAL_TIMEOUT
+    deadline = time.monotonic() + (V7_TOTAL_TIMEOUT if version >= 7 else TOTAL_TIMEOUT)
     with tempfile.TemporaryDirectory(prefix='open-full-lean-') as temp:
         directory = Path(temp); directory.chmod(0o755)
         audit_inputs = directory / 'audit-input'; audit_inputs.mkdir(mode=0o755)
@@ -305,32 +403,56 @@ def verify(args):
             baseline_plan = {'imports': imports, 'exports': ['/input/candidate.ndjson'] +
                              ['/input/' + item['file'] for item in dependency_plans]}
         else:
+            # Policy v7 stage-module schedule (lean/full_lean/bundle.py: module_plan). Accepted
+            # dependency sources compile once into stage modules in one container that never sees
+            # the root source; each dependency is exported from its hosting module. The root is
+            # then compiled (monolithic, or against read-only stage modules) and kernel-checked.
+            plan = module_plan(root, artifacts, order, policy_version=version)
+            oleans, dependency_exports = {}, {}
+            if order:
+                modules_stage = directory / 'modules'; modules_stage.mkdir(mode=0o755)
+                oleans, dependency_exports = compile_stage_modules(plan, artifacts, order, image, modules_stage, deadline,
+                                                                   max_total_export, policy_version=version)
+            export_bytes = sum(path.stat().st_size for path in dependency_exports.values())
             stage = directory / 'candidate'; stage.mkdir(mode=0o755)
-            export_path, actual_source, _ = export_candidate([artifacts[key] for key in order] + [root], image, stage, deadline,
-                                                             max_total_export, policy_version=version, check_kernels=True)
-            require(actual_source == source, 'Source assembly changed')
-            export_bytes = export_path.stat().st_size
+            if plan['root']['kind'] == 'modular':
+                export_path = export_modular_candidate(root, artifacts, order, plan, oleans, image, stage, deadline,
+                                                       max_total_export - export_bytes, policy_version=version)
+            else:
+                export_path, actual_source, _ = export_candidate([artifacts[key] for key in order] + [root], image, stage, deadline,
+                                                                 max_total_export - export_bytes, policy_version=version, check_kernels=True)
+                require(actual_source == source, 'Source assembly changed')
+            export_bytes += export_path.stat().st_size
+            require(export_bytes <= max_total_export, 'Total serialized export exceeds bound')
             link_readonly(export_path, audit_inputs / 'candidate.ndjson')
+            names_cache = {}
+
+            def names_of(path):
+                if path not in names_cache:
+                    names_cache[path] = declaration_names(path, max_export=stage_max_export)
+                return names_cache[path]
             plans_by_index, downstream_exports = {}, [export_path]
             for index in range(len(order) - 1, -1, -1):
                 key = order[index]
                 item = artifacts[key]
-                ancestors = set()
-                def collect(record):
-                    for pin in record['bundle']['dependencies']:
-                        if pin['id'] not in ancestors:
-                            ancestors.add(pin['id']); collect(artifacts[pin['id']])
-                collect(item)
-                items = [artifacts[k] for k in order if k in ancestors] + [item]
-                dep_stage = directory / ('dependency-' + str(index)); dep_stage.mkdir(mode=0o755)
-                own_path, _, _ = export_candidate(items, image, dep_stage, deadline, max_total_export - export_bytes,
-                                                  policy_version=version, check_kernels=False)
-                export_bytes += own_path.stat().st_size
-                realize_stage = directory / ('dependency-' + str(index) + '-realized'); realize_stage.mkdir(mode=0o755)
-                realized_path = export_realized_dependency(
-                    items, namespace(item['bundle_hash']), [own_path] + downstream_exports,
-                    image, realize_stage, deadline, max_total_export - export_bytes, policy_version=version,
-                )
+                ancestors = _ancestors(item, artifacts)
+                own_path = dependency_exports[index]
+                prefix = namespace(item['bundle_hash'])
+                # Single-pass host scan (cached per export): a realization container is spawned only
+                # when a downstream export names a declaration under B_<dep> absent from its own export.
+                own_names = names_of(own_path)
+                # Only exports that name an extra B_<dep> declaration can contribute to realization;
+                # the dependency's own declarations are the closure of the seeds themselves.
+                sources = [path for path in downstream_exports
+                           if any(in_bundle_namespace(name, prefix) and name not in own_names for name in names_of(path))]
+                realized_path = None
+                if sources:
+                    realize_stage = directory / ('dependency-' + str(index) + '-realized'); realize_stage.mkdir(mode=0o755)
+                    realized_path = realize_from_module(
+                        [artifacts[k] for k in order if k in ancestors] + [item], prefix, plan['hosting'][key], plan, oleans,
+                        sources, image, realize_stage, deadline, max_total_export - export_bytes,
+                        policy_version=version,
+                    )
                 filename = 'dependency-' + str(index) + '.ndjson'
                 link_readonly(own_path, audit_inputs / filename)
                 downstream_exports.append(own_path)
@@ -338,8 +460,11 @@ def verify(args):
                     'id': key, 'bundle_hash': item['bundle_hash'], 'theorem': theorem(item),
                     'file': filename, 'ancestors': [k for k in order if k in ancestors],
                 }
+                if item.get('legacy_disclosure') is True:
+                    plan_entry['legacy_disclosure'] = True
                 if realized_path is not None:
                     export_bytes += realized_path.stat().st_size
+                    require(export_bytes <= max_total_export, 'Total serialized export exceeds bound')
                     realized_filename = 'dependency-' + str(index) + '-realized.ndjson'
                     link_readonly(realized_path, audit_inputs / realized_filename)
                     downstream_exports.append(realized_path)

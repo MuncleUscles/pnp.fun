@@ -695,15 +695,27 @@ class FullLeanDataTests(unittest.TestCase):
             orig_env = os.environ.get('TRUSTED_LEAN_IMAGE')
             os.environ['TRUSTED_LEAN_IMAGE'] = pinned_image
             try:
+                module_runs = []
+
                 def fake_export(items, image, stage_dir, deadline, maximum=None, policy_version=6, check_kernels=True):
                     calls.append((stage_dir.name, policy_version, check_kernels, maximum))
-                    out = stage_dir / 'proof.ndjson'; out.write_bytes(b'x' * 100)
+                    out = stage_dir / 'proof.ndjson'; out.write_bytes(b'{"meta":{}}\n' if policy_version >= 7 else b'x' * 100)
                     src, imps = assemble(items, policy_version=policy_version)
                     return out, src, imps
 
                 def fake_run(directory, image, command, output, deadline, maximum=verifier.MAX_LOG, writable=False, trusted_code=False, policy_version=6):
-                    if output.name == 'realized.ndjson':
-                        output.write_bytes(b'UNCHANGED\n')
+                    if output.name == 'modules.frames':
+                        # Stage-module container: one framed stdout, frames exactly as run.sh emits them.
+                        script = (directory / 'run.sh').read_text()
+                        module_runs.append(script)
+                        self.assertNotIn('cand', ''.join(p.name for p in directory.rglob('*')))
+                        with open(output, 'wb') as out:
+                            for line in script.splitlines():
+                                if line.startswith('emit '):
+                                    data = b'{"meta":{}}\n' if line.split()[1].endswith('.ndjson') else b'olean'
+                                    out.write(line.split()[1].encode() + b' ' + str(len(data)).encode() + b'\n' + data)
+                    elif output.name == 'realized.ndjson':
+                        raise AssertionError('realization must not run when no downstream export names extra B_<dep> declarations')
                     elif output.name == 'baseline.ndjson':
                         baseline_plans.append(json.loads((directory / 'baseline-plan.json').read_text()))
                         if policy_version == 7:
@@ -774,8 +786,14 @@ class FullLeanDataTests(unittest.TestCase):
                 verifier.run_container = orig_run
                 if orig_env is None: os.environ.pop('TRUSTED_LEAN_IMAGE', None)
                 else: os.environ['TRUSTED_LEAN_IMAGE'] = orig_env
-            self.assertEqual([(c[0], c[1], c[2]) for c in v7_calls], [('candidate', 7, True), ('dependency-0', 7, False)])
+            # v7: dependency compiled once in the stage-module container (never re-exported per stage);
+            # single-dependency root stays monolithic and is the only kernel-checked export.
+            self.assertEqual([(c[0], c[1], c[2]) for c in v7_calls], [('candidate', 7, True)])
+            self.assertEqual(len(module_runs), 1)
+            self.assertIn('lean --root=/input/src/Dep_0 --trust=0 -DmaxHeartbeats=2000000 -o /workspace/Dep_0.olean', module_runs[0])
+            self.assertIn('/opt/lean/bin/leanexport Dep_0 -- B_', module_runs[0])
             self.assertNotIn('realized_file', audit_plans[0]['dependencies'][0])
+            self.assertNotIn('legacy_disclosure', audit_plans[0]['dependencies'][0])
             self.assertEqual([(c[0], c[1], c[2]) for c in calls], [('dependency-0', 6, True), ('candidate', 6, True)])
             self.assertEqual(baseline_plans[0], {'policy_version': 7, 'imports': baseline_plans[0]['imports'], 'exports': ['/input/candidate.ndjson']})
             self.assertEqual(baseline_plans[1], {'imports': baseline_plans[1]['imports'], 'exports': ['/input/candidate.ndjson', '/input/dependency-0.ndjson']})
@@ -784,6 +802,294 @@ class FullLeanDataTests(unittest.TestCase):
             self.assertEqual(res['export_closure_hash'], '4' * 64)
             self.assertNotIn('libraries', res_v6['full_kernel'])
             self.assertNotIn('export_closure_hash', res_v6)
+
+
+
+def _closure_fixture(edges, legacy=(), imports=None):
+    """Synthetic accepted closure: edges = {id: [dependency ids]} (ids sort like real pr ids)."""
+    imports = imports or {}
+    done = {}
+
+    def make(key):
+        if key in done: return done[key]
+        deps = [{'id': d, 'bundle_hash': sha(make(d))} for d in edges[key]]
+        raw = bundle(f'namespace Contribution\ntheorem result : True := by trivial -- {key}\nend Contribution',
+                     imports=imports.get(key, []), dependencies=deps)
+        done[key] = raw
+        return raw
+    for key in edges: make(key)
+    return done
+
+
+def _all_deps(edges, key, seen=None):
+    seen = set() if seen is None else seen
+    for d in edges.get(key, []):
+        if d not in seen: seen.add(d); _all_deps(edges, d, seen)
+    return seen
+
+
+class FullLeanV7StageModuleTests(unittest.TestCase):
+    """Policy v7 stage modules: deterministic plan, exact credited-compile reproduction, bounded frames."""
+
+    def load(self, edges, root_deps, legacy=(), imports=None, policy_version=7, root_imports=()):
+        raws = _closure_fixture(edges, imports=imports)
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        folder = Path(self.temp.name)
+        entries = []
+        for key, raw in raws.items():
+            path = folder / (key + '.json'); path.write_bytes(raw)
+            entry = {'id': key, 'bundle_hash': sha(raw), 'artifact_hash': sha(raw), 'path': str(path)}
+            if key in legacy: entry['legacy_disclosure'] = True
+            entries.append(entry)
+        root = bundle('namespace Contribution\ntheorem result : True := by trivial -- root\nend Contribution',
+                      imports=list(root_imports), dependencies=[{'id': d, 'bundle_hash': sha(raws[d])} for d in root_deps])
+        needed = set(root_deps)
+        for d in root_deps: needed |= _all_deps(edges, d)
+        manifest = (json.dumps({'version': 1, 'artifacts': [e for e in entries if e['id'] in needed]}, indent=2) + '\n').encode()
+        return load_closure(root, manifest, policy_version=policy_version)
+
+    def test_single_maximal_dependency_keeps_exact_monolithic_compiles(self):
+        from full_lean.bundle import module_plan, assemble_module, local_order
+        edges = {'pr-1-a': [], 'pr-2-b': ['pr-1-a'], 'pr-3-c': ['pr-2-b', 'pr-1-a']}
+        root, artifacts, order = self.load(edges, ['pr-3-c'])
+        plan = module_plan(root, artifacts, order)
+        self.assertEqual(plan['root'], {'kind': 'monolithic', 'imports': []})
+        self.assertEqual([(m['name'], m['kind'], m['local']) for m in plan['modules']],
+                         [('Dep_2', 'monolithic', ['pr-1-a', 'pr-2-b', 'pr-3-c'])])
+        self.assertEqual(plan['hosting'], {k: 'Dep_2' for k in order})
+        module = plan['modules'][0]
+        # Byte-identical to the monolithic compile pr-3-c was credited with (its own DFS order).
+        self.assertEqual(assemble_module('pr-3-c', module, artifacts),
+                         assemble([artifacts[k] for k in local_order('pr-3-c', artifacts)] + [artifacts['pr-3-c']], policy_version=7)[0])
+        self.assertEqual(local_order('pr-3-c', artifacts), ['pr-1-a', 'pr-2-b'])
+
+    def test_two_disjoint_maximal_dependencies_compile_root_against_isolated_modules(self):
+        # pnp.fun#148 / exact-52 B shape: siblings never share a module or an import header.
+        from full_lean.bundle import module_plan, assemble_module, assemble_root_module
+        edges = {'pr-1-a': [], 'pr-2-b': ['pr-1-a'], 'pr-3-c': [], 'pr-4-d': []}
+        imports = {'pr-1-a': ['Mathlib.Data.Nat.Basic'], 'pr-3-c': ['Mathlib.Data.Int.Basic'], 'pr-4-d': ['Mathlib.Logic.Basic']}
+        root, artifacts, order = self.load(edges, ['pr-2-b', 'pr-3-c', 'pr-4-d'], imports=imports)
+        plan = module_plan(root, artifacts, order)
+        index = {k: i for i, k in enumerate(order)}
+        names = {m['head']: m['name'] for m in plan['modules']}
+        self.assertEqual(plan['root']['kind'], 'modular')
+        self.assertEqual(plan['root']['imports'], [names['pr-2-b'], names['pr-3-c'], names['pr-4-d']])
+        self.assertEqual(sorted(m['kind'] for m in plan['modules']), ['monolithic'] * 3)
+        for module in plan['modules']:
+            self.assertEqual(module['name'], 'Dep_' + str(index[module['head']]))
+            source = assemble_module(module['head'], module, artifacts).decode()
+            # Each module sees only its own closure's library imports: no sibling perturbation.
+            if module['head'] == 'pr-3-c':
+                self.assertIn('import Mathlib.Data.Int.Basic', source)
+                self.assertNotIn('Mathlib.Data.Nat.Basic', source); self.assertNotIn('Mathlib.Logic.Basic', source)
+            self.assertNotIn('-- root', source)
+        root_source = assemble_root_module(root, artifacts, order, plan['root']['imports']).decode()
+        header = [line for line in root_source.splitlines() if line.startswith('import ')]
+        self.assertEqual(header, ['import Init', 'import Mathlib.Data.Int.Basic', 'import Mathlib.Data.Nat.Basic',
+                                  'import Mathlib.Logic.Basic'] + ['import ' + n for n in plan['root']['imports']])
+        self.assertEqual(root_source.count('namespace B_'), 1)  # only the root block is elaborated here
+        self.assertIn('namespace B_' + root['bundle_hash'], root_source)
+
+    def test_legacy_or_overlapping_dependencies_stay_monolithic(self):
+        from full_lean.bundle import module_plan
+        # An inherited legacy record with two maximal deps keeps the monolithic compile it was credited with.
+        edges = {'pr-1-a': [], 'pr-2-b': [], 'pr-3-c': ['pr-1-a', 'pr-2-b'], 'pr-4-d': []}
+        root, artifacts, order = self.load(edges, ['pr-3-c', 'pr-4-d'], legacy={'pr-1-a', 'pr-2-b', 'pr-3-c'})
+        plan = module_plan(root, artifacts, order)
+        by_head = {m['head']: m for m in plan['modules']}
+        self.assertEqual(by_head['pr-3-c']['kind'], 'monolithic')
+        self.assertEqual(by_head['pr-3-c']['local'], ['pr-1-a', 'pr-2-b', 'pr-3-c'])
+        self.assertEqual(plan['root']['kind'], 'modular')
+        # Without the legacy flag the same record would itself be modular.
+        root2, artifacts2, order2 = self.load(edges, ['pr-3-c', 'pr-4-d'])
+        plan2 = module_plan(root2, artifacts2, order2)
+        self.assertEqual({m['head']: m['kind'] for m in plan2['modules']}['pr-3-c'], 'modular')
+        # Diamond: two maximal deps whose monolithic modules both contain pr-1-a -> root falls back to monolithic.
+        diamond = {'pr-1-a': [], 'pr-2-b': ['pr-1-a'], 'pr-3-c': ['pr-1-a']}
+        root3, artifacts3, order3 = self.load(diamond, ['pr-2-b', 'pr-3-c'])
+        plan3 = module_plan(root3, artifacts3, order3)
+        self.assertEqual(plan3['root'], {'kind': 'monolithic', 'imports': []})
+        self.assertEqual(set(plan3['hosting']), set(order3))
+        with self.assertRaisesRegex(ValueError, 'policy v7 only'):
+            module_plan(root3, artifacts3, order3, policy_version=6)
+
+    def test_manifest_legacy_flag_is_trusted_policy_v7_only_and_exactly_true(self):
+        edges = {'pr-1-a': []}
+        root, artifacts, _ = self.load(edges, ['pr-1-a'], legacy={'pr-1-a'})
+        self.assertIs(artifacts['pr-1-a']['legacy_disclosure'], True)
+        with self.assertRaisesRegex(ValueError, 'Exact accepted artifact metadata'):
+            self.load(edges, ['pr-1-a'], legacy={'pr-1-a'}, policy_version=6)
+        raw = bundle()
+        folder = Path(self.temp.name); dep = folder / 'x.json'; dep.write_bytes(raw)
+        top = bundle(dependencies=[{'id': 'pr-9-x', 'bundle_hash': sha(raw)}])
+        for value in (False, 1, 'true', None):
+            manifest = (json.dumps({'version': 1, 'artifacts': [{'id': 'pr-9-x', 'bundle_hash': sha(raw), 'artifact_hash': sha(raw),
+                                                                 'path': str(dep), 'legacy_disclosure': value}]}, indent=2) + '\n').encode()
+            with self.assertRaisesRegex(ValueError, 'Exact accepted artifact metadata'):
+                load_closure(top, manifest, policy_version=7)
+        # The flag can never come from bundle JSON: bundles have an exact key set.
+        with self.assertRaisesRegex(ValueError, 'Exact version-two'):
+            parse_bundle(bundle(legacy_disclosure=True), policy_version=7)
+
+    def test_framed_stage_output_is_exact_bounded_and_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+
+            def frames(data, expected):
+                stream = folder / 'frames'; stream.write_bytes(data)
+                out = folder / ('out-' + os.urandom(4).hex()); out.mkdir()
+                return verifier.split_frames(stream, expected, out)
+            got = frames(b'Dep_0.olean 3\nabcdependency-0.ndjson 2\n{}', [('Dep_0.olean', 10), ('dependency-0.ndjson', 10)])
+            self.assertEqual(got['Dep_0.olean'].read_bytes(), b'abc')
+            self.assertEqual(got['dependency-0.ndjson'].read_bytes(), b'{}')
+            bad = [
+                (b'Dep_1.olean 3\nabc', [('Dep_0.olean', 10)], 'Unexpected stage output frame'),
+                (b'Dep_0.olean 30\n' + b'a' * 30, [('Dep_0.olean', 10)], 'exceeds bound'),
+                (b'Dep_0.olean 3\nab', [('Dep_0.olean', 10)], 'Truncated'),
+                (b'Dep_0.olean 3\nabcX', [('Dep_0.olean', 10)], 'trailing'),
+                (b'../x 3\nabc', [('../x', 10)], 'Unexpected stage output frame'),
+                (b'', [('Dep_0.olean', 10)], 'Unexpected stage output frame'),
+            ]
+            for data, expected, message in bad:
+                with self.assertRaisesRegex(ValueError, message):
+                    frames(data, expected)
+
+    def test_declaration_name_scan_matches_full_reader(self):
+        from full_lean.export import declaration_names
+        fixture = Fixture(); ty, proof = fixture.base()
+        fixture.thm('B_' + 'a' * 64 + '.x', ty, proof)
+        fixture.thm(('_private', 'Candidate', 0, 'B_' + 'a' * 64, 'y'), ty, proof)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'e.ndjson'
+            path.write_text(''.join(json.dumps(r, sort_keys=True) + '\n' for r in fixture.rows))
+            self.assertEqual(declaration_names(path), set(fixture.export().constants))
+            # Unsorted keys (hostile ordering) are parsed, never silently skipped.
+            path.write_text(''.join(json.dumps(r) + '\n' for r in fixture.rows))
+            self.assertEqual(declaration_names(path), set(fixture.export().constants))
+            path.write_text(json.dumps(fixture.rows[0]) + '\n' + json.dumps({'thm': {'name': 999}}) + '\n')
+            with self.assertRaisesRegex(ValueError, 'Unknown serialized proof reference'):
+                declaration_names(path)
+
+    def legacy_audit(self, legacy):
+        inp = Path(self.temp_audit.name)
+        plan = {
+            'policy_version': 7, 'bundle_hash': 'a' * 64, 'theorem': 'B_' + 'a' * 64 + '.Contribution.result',
+            'primitives': [], 'direct': [],
+            'dependencies': [{'id': 'dep-0', 'bundle_hash': 'b' * 64, 'theorem': 'B_' + 'b' * 64 + '.Contribution.result',
+                              'file': 'dependency-0.ndjson', 'ancestors': [], **({'legacy_disclosure': True} if legacy else {})}],
+        }
+        return audit_driver.run(plan, base=inp)
+
+    def test_legacy_disclosure_keeps_v6_trust_only_for_inherited_dependencies(self):
+        # Inherited policy<=6 dependency whose statement does not disclose a helper definition
+        # that a downstream statement mentions (the pr-10 / Bound24 and exact-52 A pattern).
+        self.temp_audit = tempfile.TemporaryDirectory(); self.addCleanup(self.temp_audit.cleanup)
+        inp = Path(self.temp_audit.name)
+        dep_prefix, root_prefix = 'B_' + 'b' * 64, 'B_' + 'a' * 64
+        helper = dep_prefix + '.Helper'
+        base = Fixture(); ty, proof = base.base(); prop = base.expr('sort', 0)
+        for ax in ALLOWED_AXIOMS:
+            base.rows.append({'axiom': {'name': base.name(ax), 'levelParams': [], 'type': ty, 'isUnsafe': False}})
+        dep = copy.deepcopy(base)
+        dep.rows.append({'def': {'name': dep.name(helper), 'levelParams': [], 'type': prop, 'value': ty,
+                                 'hints': 'abbrev', 'safety': 'safe', 'all': []}})
+        discard = dep.expr('lam', {'name': dep.name('u'), 'type': prop, 'body': proof, 'binderInfo': 'default'})
+        dep.thm(dep_prefix + '.Contribution.result', ty, dep.expr('app', {'fn': discard, 'arg': dep.const(helper)}))
+        cand = copy.deepcopy(dep)
+        stmt = cand.expr('forallE', {'name': cand.name('h'), 'type': cand.const(helper), 'body': ty, 'binderInfo': 'default'})
+        body = cand.expr('lam', {'name': cand.name('h'), 'type': cand.const(helper), 'body': proof, 'binderInfo': 'default'})
+        cand.thm(root_prefix + '.Contribution.result', stmt, body)
+        for fname, rows in [('baseline.ndjson', base.rows), ('dependency-0.ndjson', dep.rows), ('candidate.ndjson', cand.rows)]:
+            (inp / fname).write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        strict, legacy = self.legacy_audit(False), self.legacy_audit(True)
+        # Native v7 dependency: undisclosed helper is inlined into the root statement (strict disclosure).
+        self.assertIn(f'def {helper} : (Sort 0) := True', strict['formal_statement'])
+        # Inherited dependency: rendered by name exactly as policy 6 did.
+        self.assertNotIn(f'def {helper}', legacy['formal_statement'])
+        self.assertIn(helper, legacy['formal_statement'])
+        self.assertNotEqual(strict['statement_hash'], legacy['statement_hash'])
+        # The dependency's own statement hash is unchanged by the flag.
+        self.assertEqual(strict['dependency_statement_hashes'], legacy['dependency_statement_hashes'])
+        self.assertEqual(strict['dependency_export_closure_hashes'], legacy['dependency_export_closure_hashes'])
+        # Legacy v7 root statement == the policy-6 audit of the same exports (V5 statement_hash equality).
+        v6 = audit_driver.run({'theorem': root_prefix + '.Contribution.result', 'primitives': [], 'direct': [],
+                               'dependencies': [{'id': 'dep-0', 'theorem': dep_prefix + '.Contribution.result',
+                                                 'file': 'dependency-0.ndjson', 'ancestors': []}]}, base=inp)
+        self.assertEqual(legacy['statement_hash'], v6['statement_hash'])
+        self.assertEqual(legacy['formal_statement'], v6['formal_statement'])
+
+    def test_realization_runs_only_on_exports_naming_extra_dependency_declarations(self):
+        policy = {
+            'version': 7, 'problem': 'post-quantum-signatures', 'repository': 'MuncleUscles/post-quantum-signatures',
+            'branch': 'research', 'objective': 'Formal post-quantum signature security bounds over EthLib.',
+            'toolchain': 'lean4:4.36.0', 'allowed_axioms': ALLOWED_AXIOMS, 'admission': 'open',
+            'notes': 'Isolated serialized proof validation with pinned EthLib.',
+            'mathlib': {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
+            'libraries': copy.deepcopy(V7_LIBRARIES), 'checker': 'serialized-kernels-v1',
+        }
+        edges = {'pr-1-a': [], 'pr-2-b': []}
+        root, artifacts, order = self.load(edges, ['pr-1-a', 'pr-2-b'])
+        folder = Path(self.temp.name)
+        pol = folder / 'policy.json'; pol.write_text(json.dumps(policy, indent=2) + '\n')
+        root_file = folder / 'root.json'; root_file.write_bytes(root['bytes'])
+        manifest = folder / 'deps.json'
+        manifest.write_text(json.dumps({'version': 1, 'artifacts': [
+            {k: artifacts[key][k] for k in ('id', 'bundle_hash', 'artifact_hash', 'path')} for key in order]}, indent=2) + '\n')
+        prefix_a = 'B_' + artifacts['pr-1-a']['bundle_hash']
+
+        def export(names):
+            fx = Fixture(); ty, proof = fx.base()
+            for name in names: fx.thm(name, ty, proof)
+            return ''.join(json.dumps(r) + '\n' for r in fx.rows).encode()
+        own_a = export([prefix_a + '.Contribution.result'])
+        extra = prefix_a + '.Contribution.result.eq_1'
+        realized = []
+
+        def fake_run(directory, image, command, output, deadline, maximum=verifier.MAX_LOG, writable=False, trusted_code=False, policy_version=6):
+            if output.name == 'modules.frames':
+                with open(output, 'wb') as out:
+                    for line in (directory / 'run.sh').read_text().splitlines():
+                        if line.startswith('emit '):
+                            name = line.split()[1]
+                            data = b'olean' if name.endswith('.olean') else (own_a if name == f"dependency-{order.index('pr-1-a')}.ndjson" else export([]))
+                            out.write(name.encode() + b' ' + str(len(data)).encode() + b'\n' + data)
+            elif output.name == 'proof.ndjson':
+                output.write_bytes(export([prefix_a + '.Contribution.result', extra]))
+            elif output.name == 'realized.ndjson':
+                realized.append((sorted(p.name for p in directory.iterdir()), json.loads((directory / 'realize-plan.json').read_text())))
+                output.write_bytes(export([prefix_a + '.Contribution.result', extra]))
+            elif output.name == 'baseline.ndjson':
+                output.write_bytes(b'{}')
+            elif output.name == 'audit.json':
+                output.write_text(json.dumps({
+                    'formal_statement': 'theorem : True', 'statement_hash': '1' * 64, 'definition_closure_hash': '2' * 64,
+                    'canonical_semantics': {}, 'axioms': [], 'proof_body_uses': [], 'declaration_axioms': {},
+                    'export_closure_hash': '4' * 64, 'dependency_statement_hashes': {k: '5' * 64 for k in order},
+                    'dependency_export_closure_hashes': {k: '6' * 64 for k in order}}))
+        args = types.SimpleNamespace(policy=str(pol), policy_hash=sha(pol.read_bytes()), bundle=str(root_file),
+                                     dependencies=str(manifest), repository=policy['repository'], head='a' * 40,
+                                     base='b' * 40, protocol_commit='c' * 40, lean=None, syntax_only=False)
+        orig_run, orig_kernels, orig_env = verifier.run_container, verifier.verify_kernels, os.environ.get('TRUSTED_LEAN_IMAGE')
+        try:
+            verifier.run_container, verifier.verify_kernels = fake_run, lambda *a, **k: None
+            os.environ['TRUSTED_LEAN_IMAGE'] = 'sha256:' + 'e' * 64
+            verifier.verify(args)
+        finally:
+            verifier.run_container, verifier.verify_kernels = orig_run, orig_kernels
+            if orig_env is None: os.environ.pop('TRUSTED_LEAN_IMAGE', None)
+            else: os.environ['TRUSTED_LEAN_IMAGE'] = orig_env
+        # Exactly one realization (pr-1-a, whose eq_1 appears only in the candidate), on its own stage module,
+        # mounting only the candidate export: no own export, no sibling export, no root source.
+        self.assertEqual(len(realized), 1)
+        files, plan = realized[0]
+        self.assertEqual(files, ['modules', 'realize-plan.json', 'ref-0.ndjson'])
+        self.assertEqual(plan['prefix'], prefix_a)
+        self.assertEqual(plan['imports'], ['Dep_' + str(order.index('pr-1-a'))])
+        self.assertEqual(plan['search_paths'], ['/input/modules'])
+
+    def test_v7_deadline_is_raised_only_for_policy_v7(self):
+        self.assertEqual(verifier.TOTAL_TIMEOUT, 1100)
+        self.assertEqual(verifier.V7_TOTAL_TIMEOUT, 2400)
 
 
 @unittest.skipUnless(os.environ.get('RUN_FULL_LEAN_DOCKER_TESTS') == '1', 'Set RUN_FULL_LEAN_DOCKER_TESTS=1 for actual six-kernel Docker tests')
@@ -953,6 +1259,48 @@ end Contribution
         self.assertEqual(len(result['export_closure_hash']), 64)
         self.assertIn(dep_id, result['dependency_statement_hashes'])
         self.assertIn(dep_id, result['dependency_export_closure_hashes'])
+
+    def test_v7_modular_root_isolates_sibling_imports_and_realizes_equations(self):
+        # pnp.fun#148 shape: two independently credited bundles with different import sets.
+        # Each is compiled once in its own stage module; the root imports both modules and
+        # realizes a reserved equation of one dependency, which must match its own module.
+        a_source = '''namespace Contribution
+def twice : Nat → Nat
+  | 0 => 0
+  | n + 1 => twice n + 2
+
+private theorem twice_step (n : Nat) : twice (n + 1) = twice n + 2 := by simp [twice]
+
+theorem result (n : Nat) : twice (n + 1) = twice n + 2 := twice_step n
+end Contribution
+'''
+        b_source = '''namespace Contribution
+theorem result (xs : List Nat) : (xs ++ []).length = xs.length := by simp
+end Contribution
+'''
+        a_raw = bundle(a_source, imports=['Mathlib.Data.Nat.Basic'])
+        b_raw = bundle(b_source, imports=['EthLib.Cryptography.Xmss.Constants'])
+        a_hash, b_hash = sha(a_raw), sha(b_raw)
+        a_id, b_id = 'pr-3-' + 'a' * 12 + '-' + 'b' * 12, 'pr-4-' + 'c' * 12 + '-' + 'd' * 12
+        root_source = f'''namespace Contribution
+theorem result (n : Nat) (xs : List Nat) :
+    _root_.B_{a_hash}.Contribution.twice (n + 1) = _root_.B_{a_hash}.Contribution.twice n + 2 ∧
+    (xs ++ []).length = xs.length := by
+  have e := @_root_.B_{a_hash}.Contribution.twice.eq_def (n + 1)
+  exact ⟨_root_.B_{a_hash}.Contribution.result n, _root_.B_{b_hash}.Contribution.result xs⟩
+end Contribution
+'''
+        root_raw = bundle(root_source, dependencies=[{'id': a_id, 'bundle_hash': a_hash}, {'id': b_id, 'bundle_hash': b_hash}])
+        alone_a = self.run_v7_bundle(a_raw)
+        alone_b = self.run_v7_bundle(b_raw)
+        result = self.run_v7_bundle(root_raw, [(a_id, a_raw), (b_id, b_raw)])
+        self.assertTrue(result['production_verified'])
+        self.assertEqual(result['full_kernel']['checker_set'], verifier.CHECKERS)
+        self.assertEqual(sorted(result['proof_body_uses']), sorted([a_id, b_id]))
+        # Dependencies reproduce their stand-alone credited compiles bit for bit.
+        self.assertEqual(result['dependency_statement_hashes'], {a_id: alone_a['statement_hash'], b_id: alone_b['statement_hash']})
+        self.assertEqual(result['dependency_export_closure_hashes'],
+                         {a_id: alone_a['export_closure_hash'], b_id: alone_b['export_closure_hash']})
 
     def test_v7_rejects_cross_bundle_namespace_injection(self):
         dep_raw = bundle('namespace Contribution\ntheorem result : True := trivial\nend Contribution',

@@ -430,7 +430,7 @@ export async function verifierRun(problem,candidate,protocolRoot=PROTOCOL_ROOT){
   let output;
   try{
    output=await execVerifier(process.execPath,[OPEN_VERIFY_SCRIPT,file],{
-    cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version>=6?1620000:120000,maxBuffer:250000,
+    cwd:protocolRoot,encoding:'utf8',timeout:problem.policy.version>=7?2700000:problem.policy.version>=6?1620000:120000,maxBuffer:250000,
     env:{PATH:process.env.PATH,GITHUB_REF:process.env.GITHUB_REF,GITHUB_REPOSITORY:problem.deployment.repository,
      GITHUB_TOKEN:process.env.GITHUB_TOKEN,VERIFIER_SIGNING_KEY:process.env.VERIFIER_SIGNING_KEY,
      OPEN_MATH_PROBLEM_DIR:problem.root,OPEN_MATH_VERIFIER_DIR:protocolRoot,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE,TRUSTED_RATCHET_IMAGE:process.env.TRUSTED_RATCHET_IMAGE,
