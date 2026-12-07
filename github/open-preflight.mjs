@@ -384,7 +384,7 @@ async function main(){
    '--protocol-commit',problem.descriptor.protocol.commit,
   ],{
    cwd:PROTOCOL_ROOT,encoding:'utf8',
-   timeout:problem.policy.version>=6?1260000:120000,
+   timeout:problem.policy.version>=7?2520000:problem.policy.version>=6?1260000:120000,
    maxBuffer:250000,
    env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE},
   });

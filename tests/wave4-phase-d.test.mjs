@@ -97,14 +97,22 @@ function renderFor(version,t){
  return {out,read,dir};
 }
 
-test('Policy v8 renders a ratchet image step and a pinned preflight; v5-v7 render no ratchet or preflight workflow',t=>{
+test('Policy v8 renders a ratchet image step and a pinned preflight; v7 renders a Lean-only preflight; v5-v6 render no ratchet or preflight workflow',t=>{
  for(const version of [5,6,7]){
   const {out,read}=renderFor(version,t);
-  assert.deepEqual(out.files,['research.yml','federation.yml']);
+  assert.deepEqual(out.files,version===7?['research.yml','federation.yml','preflight.yml','preverify.yml','verify-readiness.yml']:['research.yml','federation.yml','preverify.yml','verify-readiness.yml']);
   assert.doesNotMatch(read('research.yml'),/ratchet/i);
+  if(version===7){
+   const v7preflight=read('preflight.yml');
+   assert.doesNotMatch(v7preflight,/ratchet/i);
+   assert.match(v7preflight,/timeout-minutes: 55/);
+   assert.match(v7preflight,/name: Free runner disk space\n[^]*?df -h \/\n      - name: Build or pull pinned isolated Lean image\n        if: steps\.prepare\.outputs\.ready == 'true' && steps\.prepare\.outputs\.needs_lean == 'true'\n        run: bash github\/build-full-lean-v7\.sh/);
+   assert.match(v7preflight,/name: Run isolated 6-kernel and 32 KB statement preflight\n        if: steps\.prepare\.outputs\.ready == 'true' && steps\.prepare\.outputs\.needs_lean == 'true'\n        run: node github\/open-preflight\.mjs --verify/);
+   assert.doesNotMatch(v7preflight,/secrets\./,'preflight never receives signing keys');
+  }
  }
  const {out,read}=renderFor(8,t);
- assert.deepEqual(out.files,['research.yml','federation.yml','preflight.yml']);
+ assert.deepEqual(out.files,['research.yml','federation.yml','preflight.yml','preverify.yml','verify-readiness.yml']);
  const research=read('research.yml');
  assert.match(research,/name: Build pinned isolated Lean\n        if: steps\.claim\.outputs\.comment_id != '' && steps\.claim\.outputs\.needs_lean != 'false'\n        run: bash github\/build-full-lean-v7\.sh/);
  assert.match(research,/name: Build pinned isolated ratchet checker\n        if: steps\.claim\.outputs\.comment_id != '' && steps\.claim\.outputs\.needs_ratchet != 'false'\n        run: bash github\/build-ratchet-v1\.sh\n        env:\n          RATCHET_V1_IMAGE: \$\{\{ vars\.RATCHET_V1_IMAGE \|\| '' \}\}\n      - name: Verify and implement/);
@@ -115,7 +123,7 @@ test('Policy v8 renders a ratchet image step and a pinned preflight; v5-v7 rende
  assert.match(preflight,/if: steps\.prepare\.outputs\.ready == 'true' && steps\.prepare\.outputs\.needs_lean == 'true'\n        run: bash github\/build-full-lean-v7\.sh/);
  assert.match(preflight,/if: steps\.prepare\.outputs\.ready == 'true' && steps\.prepare\.outputs\.needs_ratchet == 'true'\n        run: bash github\/build-ratchet-v1\.sh/);
  assert.match(preflight,/needs_lean == 'true' \|\| steps\.prepare\.outputs\.needs_ratchet == 'true'\)\n        run: node github\/open-preflight\.mjs --verify/);
- assert.match(preflight,/timeout-minutes: 35/);
+ assert.match(preflight,/timeout-minutes: 55/);
  assert.doesNotMatch(preflight,/secrets\./,'preflight never receives signing keys');
 });
 

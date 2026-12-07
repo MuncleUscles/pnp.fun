@@ -111,8 +111,13 @@ def load_closure(raw, manifest_raw, policy_version=6):
             and manifest['version'] == 1 and isinstance(manifest['artifacts'], list)
             and len(manifest['artifacts']) <= limits['max_imported'], 'Bounded trusted manifest required')
     artifacts, hashes = {}, set()
+    base_keys = {'id', 'bundle_hash', 'artifact_hash', 'path'}
     for item in manifest['artifacts']:
-        require(isinstance(item, dict) and set(item) == {'id', 'bundle_hash', 'artifact_hash', 'path'}
+        # Policy v7 only: the trusted caller marks a dependency credited on a predecessor
+        # ledger under an earlier policy (never set from bundle JSON; v6 manifests are exact).
+        legacy = (policy_version >= 7 and isinstance(item, dict) and set(item) == base_keys | {'legacy_disclosure'}
+                  and item['legacy_disclosure'] is True)
+        require(isinstance(item, dict) and (set(item) == base_keys or legacy)
                 and isinstance(item['id'], str) and ID.fullmatch(item['id'])
                 and isinstance(item['bundle_hash'], str) and HASH.fullmatch(item['bundle_hash'])
                 and item['artifact_hash'] == item['bundle_hash']
@@ -151,11 +156,15 @@ def load_closure(raw, manifest_raw, policy_version=6):
     return root, artifacts, order
 
 
-def assemble(items, policy_version=6):
+def _library_imports(items, policy_version):
     limits = policy_limits(policy_version)
     imports = sorted({module for item in items for module in item['bundle'].get('imports', [])})
     require(len(imports) <= limits['max_closure_imports'], 'Closure import bound')
-    source = 'import Init\n' + ''.join('import ' + module + '\n' for module in imports)
+    return imports
+
+
+def _bodies(items):
+    source = ''
     for item in items:
         if item['bundle']['version'] == 1:
             compiled, _ = compilation_bundle(item)
@@ -163,4 +172,153 @@ def assemble(items, policy_version=6):
         else:
             prefix = namespace(item['bundle_hash'])
             source += '\nnamespace ' + prefix + '\n' + item['bundle']['source'] + '\nend ' + prefix + '\n'
+    return source
+
+
+def assemble(items, policy_version=6):
+    imports = _library_imports(items, policy_version)
+    source = 'import Init\n' + ''.join('import ' + module + '\n' for module in imports) + _bodies(items)
     return source.encode('utf-8'), ['Init'] + imports
+
+
+# ---------------------------------------------------------------------------
+# Policy v7 stage modules (policy_version >= 7 only; v6 never calls these).
+#
+# A credited bundle's declarations are a function of the exact Lean module it
+# was elaborated in: the import header AND the earlier blocks of that same
+# module (Lean shares module-local caches such as abstracted `_proof_N`
+# auxiliary theorems across blocks). Every artifact credited before stage
+# modules existed was elaborated monolithically: `assemble(own closure + self)`.
+#
+# The canonical elaboration of a bundle X ("C(X)") is therefore:
+#   * monolithic  -- assemble(local DFS order of closure(X) + [X]) as ONE module,
+#     when X has at most one maximal direct dependency, or X is an inherited
+#     legacy record (credited under an earlier ledger/policy), or its maximal
+#     dependency modules would overlap;
+#   * modular     -- a module holding only X's block that imports C(m) for each
+#     maximal direct dependency m, when X has >= 2 maximal direct dependencies
+#     whose module closures are disjoint.
+# Every pre-existing credited record has <= 1 maximal direct dependency or is
+# inherited, so C(X) reproduces its credited compile. A new root combining
+# several independently credited bundles (pnp.fun#148, exact-52) no longer
+# re-elaborates them under the union of their imports next to each other.
+# Every module is compiled with main module name `Candidate`, so private names
+# (`_private.Candidate.0.B_<hash>...`) are identical to monolithic compiles.
+# ---------------------------------------------------------------------------
+
+def local_order(key, artifacts):
+    """The exact DFS post-order load_closure gives when `key` itself is the root."""
+    order, seen = [], set()
+
+    def visit(item):
+        for pin in sorted(item['bundle']['dependencies'], key=lambda p: p['id']):
+            if pin['id'] not in seen:
+                seen.add(pin['id']); visit(artifacts[pin['id']]); order.append(pin['id'])
+    visit(artifacts[key])
+    return order
+
+
+def _closure(item, artifacts):
+    found = set()
+
+    def collect(record):
+        for pin in record['bundle']['dependencies']:
+            if pin['id'] not in found:
+                found.add(pin['id']); collect(artifacts[pin['id']])
+    collect(item)
+    return found
+
+
+def maximal_dependencies(item, artifacts):
+    """Direct dependencies that are not ancestors of another direct dependency, in load_closure DFS order."""
+    direct = [pin['id'] for pin in sorted(item['bundle']['dependencies'], key=lambda p: p['id'])]
+    closures = {key: _closure(artifacts[key], artifacts) for key in direct}
+    return [key for key in direct if not any(key in closures[other] for other in direct if other != key)]
+
+
+def module_plan(root, artifacts, order, policy_version=7):
+    """Deterministic stage-module plan for a policy v7 closure (data only, never executes Lean).
+
+    Returns {'modules': [...topological...], 'hosting': {id: module name}, 'root': {...}} where each
+    module is {'name', 'head', 'kind': 'monolithic'|'modular', 'local': [ids], 'imports': [module names]}
+    and 'root' is {'kind', 'imports'}. Module names are `Dep_<index of head in order>`.
+    """
+    require(type(policy_version) is int and policy_version >= 7, 'Stage modules are policy v7 only')
+    index = {key: i for i, key in enumerate(order)}
+    modules = {}
+
+    def transitive(names):
+        seen, todo = [], list(names)
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.append(name); todo.extend(modules[name]['imports'])
+        return seen
+
+    def disjoint(names):
+        claimed = set()
+        for name in transitive(names):
+            local = set(modules[name]['local'])
+            if claimed & local: return False
+            claimed |= local
+        return True
+
+    def scheme(item, legacy):
+        maximal = maximal_dependencies(item, artifacts)
+        if legacy or len(maximal) <= 1:
+            return 'monolithic', []
+        imports = [build(key) for key in maximal]
+        return ('modular', imports) if disjoint(imports) else ('monolithic', [])
+
+    def build(key):
+        name = 'Dep_' + str(index[key])
+        if name in modules: return name
+        item = artifacts[key]
+        kind, imports = scheme(item, item.get('legacy_disclosure') is True)
+        local = (local_order(key, artifacts) if kind == 'monolithic' else []) + [key]
+        modules[name] = {'name': name, 'head': key, 'kind': kind, 'local': local, 'imports': imports}
+        return name
+
+    root_kind, root_imports = scheme(root, False)
+    for key in maximal_dependencies(root, artifacts):
+        build(key)
+    # Topological (imports first), deterministic by order index of each module head.
+    ordered, placed = [], set()
+
+    def place(name):
+        if name in placed: return
+        for dep in modules[name]['imports']: place(dep)
+        placed.add(name); ordered.append(modules[name])
+    for name in sorted(modules, key=lambda n: index[modules[n]['head']]):
+        place(name)
+    hosting = {}
+    for module in ordered:
+        for key in module['local']:
+            hosting.setdefault(key, module['name'])
+    require(set(hosting) == set(order), 'Stage modules must host every accepted dependency')
+    return {'modules': ordered, 'hosting': hosting, 'root': {'kind': root_kind, 'imports': root_imports}}
+
+
+def assemble_module(item_key, module, artifacts, policy_version=7):
+    """Lean source of one stage module. Monolithic modules are byte-identical to assemble()."""
+    require(type(policy_version) is int and policy_version >= 7, 'Stage modules are policy v7 only')
+    items = [artifacts[key] for key in module['local']]
+    if module['kind'] == 'monolithic':
+        return assemble(items, policy_version=policy_version)[0]
+    closure_items = [artifacts[key] for key in local_order(item_key, artifacts)] + items
+    return _modular_source(closure_items, items, module['imports'], policy_version)
+
+
+def assemble_root_module(root, artifacts, order, imports, policy_version=7):
+    """Lean source of a modular root Candidate importing its maximal dependency stage modules."""
+    require(type(policy_version) is int and policy_version >= 7, 'Stage modules are policy v7 only')
+    return _modular_source([artifacts[key] for key in order] + [root], [root], imports, policy_version)
+
+
+def _modular_source(closure_items, items, module_imports, policy_version):
+    # Same library header as the monolithic closure compile, then the stage modules.
+    libraries = _library_imports(closure_items, policy_version)
+    require(all(re.fullmatch(r'Dep_[0-9]{1,3}', name) for name in module_imports), 'Invalid stage module name')
+    source = ('import Init\n' + ''.join('import ' + module + '\n' for module in libraries)
+              + ''.join('import ' + module + '\n' for module in module_imports) + _bodies(items))
+    return source.encode('utf-8')

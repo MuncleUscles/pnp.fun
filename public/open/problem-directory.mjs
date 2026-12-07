@@ -1,6 +1,6 @@
 import allInitiativeTracks from './ethereum-pq.json' with {type:'json'};
 import deployments from './wallet-tracks.json' with {type:'json'};
-import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord, readOpenRecordInheritance} from '../../src/open-snapshot.mjs';
+import {SNAPSHOT_RECORD_LIMIT, validatePoints, validateSnapshotRecord, readOpenRecordInheritance, normalizeOpenRead} from '../../src/open-snapshot.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
 import {siteFile} from './initiative-origin.mjs';
 
@@ -26,6 +26,22 @@ export function trackResources(id, ledger = deployments[id].ledger) {
   };
 }
 
+// ResearchV6 get_config().paged_predecessor is {chain_id, address, count, pages, root}, the same shape as
+// deployment.pagedPredecessor. A reviewed deployment entry wins; the chain must agree with it.
+function pagedPredecessorOf(id, config) {
+  const onChain = config.paged_predecessor === undefined || config.paged_predecessor === null ? undefined : normalizeOpenRead(config.paged_predecessor);
+  const normal = p => p && typeof p === 'object' ? {chain_id:Number(p.chain_id), address:String(p.address).toLowerCase(), count:Number(p.count), pages:Number(p.pages), root:p.root} : p;
+  const shape = p => p && typeof p === 'object' && Object.keys(p).sort().join() === 'address,chain_id,count,pages,root' &&
+    /^0x[a-fA-F0-9]{40}$/.test(p.address) && Number.isSafeInteger(Number(p.count)) && Number.isSafeInteger(Number(p.pages)) && Number.isSafeInteger(Number(p.chain_id)) && /^[a-f0-9]{64}$/.test(p.root);
+  const configured = deployments[id].pagedPredecessor;
+  if (onChain !== undefined && !shape(onChain)) throw Error('Invalid paged predecessor for ' + id);
+  if (configured !== undefined) {
+    if (onChain !== undefined && JSON.stringify(Object.entries(normal(onChain)).sort()) !== JSON.stringify(Object.entries(normal(configured)).sort())) throw Error('Ledger configuration mismatch for ' + id);
+    return configured;
+  }
+  return onChain === undefined ? undefined : normal(onChain);
+}
+
 export async function readTrackActivity(id, read) {
   const {ledger, policy} = deployments[id];
   const config = await read('get_config', []);
@@ -41,7 +57,8 @@ export async function readTrackActivity(id, read) {
   // ResearchV6 ledgers return compact record headers; their pages validate under v6 rules.
   const version = config.version === undefined ? 5 : Number(config.version);
   if (version !== 5 && version !== 6) throw Error('Unknown ledger version for ' + id);
-  return {ledger, ...(version === 6 ? {protocolVersion: 6} : {}), count: String(count), points, earned: String(points.total_awarded),
+  const pagedPredecessor = version === 6 ? pagedPredecessorOf(id, config) : undefined;
+  return {ledger, ...(version === 6 ? {protocolVersion: 6} : {}), ...(pagedPredecessor === undefined ? {} : {pagedPredecessor}), count: String(count), points, earned: String(points.total_awarded),
     upstream: String(points.total_impact_points), checkedAt: new Date().toISOString()};
 }
 
@@ -57,9 +74,14 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
       new Set(items).size !== size || !items.every(key => typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(key))) {
     throw Error('Ledger changed or returned an invalid contribution page');
   }
-  const problem = options.problem ?? {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
+  const pagedPredecessor = deployments[id].pagedPredecessor ?? summary.pagedPredecessor;
+  const supplied = options.problem;
+  const problem = supplied ? (supplied.deployment?.protocolVersion === 6 && supplied.deployment.pagedPredecessor === undefined && pagedPredecessor !== undefined
+    ? {...supplied, deployment: {...supplied.deployment, pagedPredecessor}} : supplied)
+    : {deployment: {problem: id, repository: 'MuncleUscles/' + id, branch: 'research',
     contract: deployments[id].ledger, ...(deployments[id].priorPolicyHashes || summary.protocolVersion === 6 ? {protocolVersion: 6} : {}),
-    ...(deployments[id].priorPolicyHashes ? {priorPolicyHashes: deployments[id].priorPolicyHashes} : {})},
+    ...(deployments[id].priorPolicyHashes ? {priorPolicyHashes: deployments[id].priorPolicyHashes} : {}),
+    ...(pagedPredecessor !== undefined && (deployments[id].priorPolicyHashes || summary.protocolVersion === 6) ? {pagedPredecessor} : {})},
     policyHash: deployments[id].policy};
   const reused = new Map(), records = [], impacts = [];
   const settled = row => row?.evidence && (row.status === 'rejected' || (row.status === 'credited' && row.reservePoints === '0'));

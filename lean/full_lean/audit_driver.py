@@ -95,6 +95,12 @@ def run(plan, base=Path('/input')):
             stage_semantic_trusted |= dep_disclosed[key]
         disclosed = set()
         _, dep_stmt_hash, _, _ = semantics(own_env, item['theorem'], stage_semantic_trusted, disclosed_out=disclosed)
+        if item.get('legacy_disclosure') is True:
+            # Inherited record credited under policy <= 6 on a predecessor ledger: keep the
+            # v6 trust it was credited with (every own dependency constant renders by name),
+            # so its statement_hash stays equal to the predecessor's. Native v7 bundles keep
+            # strict disclosed-only rendering.
+            disclosed = disclosed | set(own_env.constants)
         dep_disclosed[item['id']] = disclosed
         dep_statement_hashes[item['id']] = dep_stmt_hash
         # Commit export_closure_hash to own_env so saved reports/<id>.json attestations match!
