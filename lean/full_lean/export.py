@@ -259,6 +259,10 @@ class Export:
             seen.add(name); todo.extend(self.references(self.constants[name]) - seen)
         return seen
 
+    def statement_constants(self, target):
+        require(target in self.constants, 'Missing declaration in exported closure: ' + display_name(target))
+        return self.closure(self.expression_constants(self.constants[target]['type']))
+
 
 _NON_DECLARATION_KEYS = frozenset({
     'ie', 'il', 'app', 'bvar', 'const', 'forallE', 'lam', 'letE', 'mdata', 'natVal', 'proj', 'sort',
@@ -324,6 +328,21 @@ def in_bundle_namespace(name, prefix):
             and isinstance(name[3], str) and name[3] == prefix):
         return True
     return False
+
+
+def require_no_self_defs_in_statement(env, theorem, prefix):
+    require(isinstance(prefix, str) and BUNDLE_NAMESPACE.fullmatch(prefix), 'Exact bundle namespace prefix required')
+    target = qualified(theorem)
+    offending = sorted(
+        display_name(name)
+        for name in env.statement_constants(target)
+        if in_bundle_namespace(name, prefix)
+    )
+    require(
+        not offending,
+        'Theorem statement references candidate-defined declaration(s) forbidden by no_self_defs_in_statement: '
+        + ', '.join(offending[:8]),
+    )
 
 
 def serialize_declaration(info):

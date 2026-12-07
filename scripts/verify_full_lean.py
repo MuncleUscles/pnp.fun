@@ -22,9 +22,10 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / 'lean'))
 from problem_check import COMMIT, REPOSITORY, SLUG, require, sha, parse_policy, stable_json
 from open_check import bounded_file, namespace, MAX_BUNDLE
-from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, V7_LIBRARIES,
-                              V7_MANIFEST_PINS, ALLOWED_AXIOMS, load_closure, assemble, theorem,
-                              module_plan, assemble_module, assemble_root_module)
+from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, LEGACY_ETHLIB_COMMIT,
+                              V7_LIBRARIES, LEGACY_V7_LIBRARIES, V7_MANIFEST_PINS,
+                              LEGACY_V7_MANIFEST_PINS, V7_EXTRA_REPO_PINS, ALLOWED_AXIOMS,
+                              load_closure, assemble, theorem, module_plan, assemble_module, assemble_root_module)
 from full_lean.legacy_adapters import applied_adapters
 from full_lean.export import MAX_EXPORT, V7_MAX_EXPORT, unique, declaration_names, in_bundle_namespace
 
@@ -51,6 +52,10 @@ IMAGE_V6 = re.compile(r'sha256:[a-f0-9]{64}')
 IMAGE_V7 = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}')
 
 
+def policy_no_self_defs(policy):
+    return policy.get('noSelfDefsInStatement') is True or policy.get('no_self_defs_in_statement') is True
+
+
 def policy_input(args):
     raw = bounded_file(args.policy, 65536)
     require(sha(raw) == args.policy_hash, 'Full Lean policy hash mismatch')
@@ -59,9 +64,17 @@ def policy_input(args):
     base_keys = {'version', 'problem', 'repository', 'branch', 'objective', 'toolchain',
                  'allowed_axioms', 'admission', 'notes', 'mathlib', 'checker'}
     has_image = version == 7 and 'image' in policy
-    expected_keys = base_keys | ({'libraries'} if version == 7 else set()) | ({'image'} if has_image else set())
+    has_no_self_camel = version == 7 and 'noSelfDefsInStatement' in policy
+    has_no_self_snake = version == 7 and 'no_self_defs_in_statement' in policy
+    require(not (has_no_self_camel and has_no_self_snake),
+            'Specify at most one of noSelfDefsInStatement or no_self_defs_in_statement')
+    no_self_keys = ({'noSelfDefsInStatement'} if has_no_self_camel
+                    else {'no_self_defs_in_statement'} if has_no_self_snake else set())
+    expected_keys = base_keys | ({'libraries'} if version == 7 else set()) | ({'image'} if has_image else set()) | no_self_keys
     require(type(version) is int and version in (6, 7) and set(policy) == expected_keys,
             'Exact v6 or v7 policy required')
+    for key in no_self_keys:
+        require(type(policy[key]) is bool, f'Boolean {key} policy flag required')
     require(isinstance(policy['problem'], str) and SLUG.fullmatch(policy['problem'])
             and policy['repository'] == args.repository and policy['branch'] == 'research'
             and policy['admission'] == 'open', 'Open policy identity mismatch')
@@ -70,7 +83,7 @@ def policy_input(args):
             and policy['mathlib'] == {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
             'Pinned compiler, Mathlib, axioms and kernel pipeline required')
     if version == 7:
-        require(policy['libraries'] == V7_LIBRARIES, 'Pinned v7 upstream libraries required')
+        require(policy['libraries'] in (V7_LIBRARIES, LEGACY_V7_LIBRARIES), 'Pinned v7 upstream libraries required')
         if has_image:
             require(isinstance(policy['image'], str) and IMAGE_V7.fullmatch(policy['image']),
                     'Pinned v7 Docker image digest required')
@@ -191,11 +204,19 @@ def export_candidate(items, image, directory, deadline, maximum=None, policy_ver
     write_input(inputs, 'Candidate.lean', source)
     targets = [theorem(item) for item in items] + PRIMITIVES + ALLOWED_AXIOMS
     # Every interpolated argument is generated from strict identifier/hash data.
-    script = ('cd /opt/full-lean\n'
-              'lake env lean --root=/input --trust=0 -DmaxHeartbeats=2000000 '
-              '-o /workspace/Candidate.olean /input/Candidate.lean >&2\n'
-              'lake env sh -eu -c \'export LEAN_PATH="/workspace:$LEAN_PATH"; '
-              'exec /opt/lean/bin/leanexport Candidate -- ' + ' '.join(targets) + "'\n")
+    if policy_version >= 7:
+        script = ('cd /opt/full-lean\n'
+                  'lake env sh -eu -c \'export LEAN_PATH="$LEAN_PATH:/opt/extra-lean/lib"; '
+                  'lean --root=/input --trust=0 -DmaxHeartbeats=2000000 '
+                  '-o /workspace/Candidate.olean /input/Candidate.lean >&2; '
+                  'export LEAN_PATH="/workspace:$LEAN_PATH"; '
+                  'exec /opt/lean/bin/leanexport Candidate -- ' + ' '.join(targets) + "'\n")
+    else:
+        script = ('cd /opt/full-lean\n'
+                  'lake env lean --root=/input --trust=0 -DmaxHeartbeats=2000000 '
+                  '-o /workspace/Candidate.olean /input/Candidate.lean >&2\n'
+                  'lake env sh -eu -c \'export LEAN_PATH="/workspace:$LEAN_PATH"; '
+                  'exec /opt/lean/bin/leanexport Candidate -- ' + ' '.join(targets) + "'\n")
     output = directory / 'proof.ndjson'
     try:
         run_container(inputs, image, ['sh', '-eu', '-c', script], output, deadline, min(stage_max, maximum), writable=True, policy_version=policy_version)
@@ -244,7 +265,7 @@ def compile_stage_modules(plan, artifacts, order, image, directory, deadline, ex
     sources = inputs / 'src'; sources.mkdir(mode=0o755)
     expected = []
     # Every interpolated argument is generated from strict identifier/hash data.
-    lines = ['set -eu', 'export LEAN_PATH="/workspace:$LEAN_PATH"',
+    lines = ['set -eu', 'export LEAN_PATH="/workspace:$LEAN_PATH:/opt/extra-lean/lib"',
              'emit() { printf "%s %s\\n" "$1" "$(wc -c < "$2" | tr -d " ")"; cat "$2"; }']
     for module in plan['modules']:
         name = module['name']
@@ -301,7 +322,7 @@ def export_modular_candidate(root, artifacts, order, plan, oleans, image, direct
     mount_modules(inputs, oleans, module_closure(plan, plan['root']['imports']))
     targets = [theorem(artifacts[key]) for key in order] + [theorem(root)] + PRIMITIVES + ALLOWED_AXIOMS
     script = ('cd /opt/full-lean\n'
-              'lake env sh -eu -c \'export LEAN_PATH="/input/modules:/workspace:$LEAN_PATH"; '
+              'lake env sh -eu -c \'export LEAN_PATH="/input/modules:/workspace:$LEAN_PATH:/opt/extra-lean/lib"; '
               'lean --root=/input --trust=0 -DmaxHeartbeats=2000000 -o /workspace/Candidate.olean /input/Candidate.lean >&2; '
               'exec /opt/lean/bin/leanexport Candidate -- ' + ' '.join(targets) + "'\n")
     output = directory / 'proof.ndjson'
@@ -331,8 +352,9 @@ def realize_from_module(items, item_prefix, module_name, plan, oleans, reference
     write_input(inputs, 'realize-plan.json', stable_json(plan_json).encode())
     output = directory / 'realized.ndjson'
     try:
-        run_container(inputs, image, ['sh', '-eu', '-c', 'cd /opt/full-lean; exec lake env lean --run '
-                                      '/trusted/full_lean/ExportBaseline.lean /input/realize-plan.json'],
+        run_container(inputs, image, ['sh', '-eu', '-c', 'cd /opt/full-lean; exec lake env sh -eu -c '
+                                      '\'export LEAN_PATH="$LEAN_PATH:/opt/extra-lean/lib"; '
+                                      'exec lean --run /trusted/full_lean/ExportBaseline.lean /input/realize-plan.json\''],
                       output, deadline, min(V7_MAX_EXPORT, maximum), trusted_code=True, policy_version=policy_version)
     except ValueError as error:
         raise ValueError('Dependency realization rejected source: ' + str(error)) from error
@@ -475,18 +497,35 @@ def verify(args):
         write_input(audit_inputs, 'baseline-plan.json', stable_json(baseline_plan).encode())
         baseline_path = directory / 'baseline.ndjson'
         pin_check = ''
+        baseline_cmd = 'cd /opt/full-lean; exec lake env lean --run /trusted/full_lean/ExportBaseline.lean /input/baseline-plan.json'
         if version == 7:
-            pin_check = f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {ETHLIB_COMMIT}; ' + ''.join(
-                f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
-                for pkg, rev in V7_MANIFEST_PINS
-            )
-        run_container(audit_inputs, image, ['sh', '-eu', '-c',
-                      pin_check + 'cd /opt/full-lean; exec lake env lean --run /trusted/full_lean/ExportBaseline.lean /input/baseline-plan.json'],
+            if policy['libraries'] == LEGACY_V7_LIBRARIES:
+                pin_check = f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {LEGACY_ETHLIB_COMMIT}; ' + ''.join(
+                    f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
+                    for pkg, rev in LEGACY_V7_MANIFEST_PINS
+                )
+            else:
+                pin_check = (
+                    f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {ETHLIB_COMMIT}; '
+                    + ''.join(
+                        f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
+                        for pkg, rev in V7_MANIFEST_PINS
+                    )
+                    + ''.join(
+                        f'test "$(git -C {repo_dir} rev-parse HEAD)" = {rev}; '
+                        for repo_dir, rev in V7_EXTRA_REPO_PINS
+                    )
+                )
+                baseline_cmd = ('cd /opt/full-lean; exec lake env sh -eu -c '
+                                '\'export LEAN_PATH="$LEAN_PATH:/opt/extra-lean/lib"; '
+                                'exec lean --run /trusted/full_lean/ExportBaseline.lean /input/baseline-plan.json\'')
+        run_container(audit_inputs, image, ['sh', '-eu', '-c', pin_check + baseline_cmd],
                       baseline_path, deadline, stage_max_export, trusted_code=True, policy_version=version)
         link_readonly(baseline_path, audit_inputs / 'baseline.ndjson')
         direct = root['bundle']['dependencies']
         audit_plan = {
             **({'policy_version': version, 'bundle_hash': root['bundle_hash']} if version >= 7 else {}),
+            **({'no_self_defs_in_statement': True} if policy_no_self_defs(policy) else {}),
             'theorem': theorem(root), 'primitives': PRIMITIVES, 'dependencies': dependency_plans,
             'direct': [{'id': pin['id'], 'theorem': theorem(artifacts[pin['id']])} for pin in direct],
         }

@@ -16,7 +16,7 @@ jobs:
   publish:
     name: Build and push pinned Lean 4.36 + EthLib v7 image
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -24,7 +24,7 @@ jobs:
       - name: Free runner disk space for EthLib + Proofs build
         run: |
           df -h /
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/julia* /usr/local/sqlpackage /usr/local/share/powershell
           df -h /
       - name: Log in to GitHub Container Registry
         env:

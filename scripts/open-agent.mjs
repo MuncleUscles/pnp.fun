@@ -12,7 +12,7 @@ import {normalize} from '../src/studio.mjs';
 import {loadLocalSigner,publicEnvelope} from './problem-agent.mjs';import {contributorPath} from './agent.mjs';
 import {createStudioClient} from '../src/studio-client.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from '../github/open-verify.mjs';
-import {estimateBundleRisks} from '../src/full-lean.mjs';
+import {estimateBundleRisks,policyNoSelfDefsInStatement} from '../src/full-lean.mjs';
 import {resolveContributorGitHubToken,createLocalWallet,localWalletAddress} from './contributor-local.mjs';
 import {sendResearchRequest} from './research-request.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
@@ -46,7 +46,7 @@ export function submissionTemplate(slug,wallet,{kind='formal',problem='p-vs-np'}
 export function formalBundleTemplate({policyVersion=6}={}){
  if(policyVersion===8)policyVersion=7;
  if(policyVersion===5)return {version:1,definitions:[],statement:'REPLACE: Your precise Lean proposition',proof:'by\n  REPLACE',dependencies:[]};
- if(policyVersion===7)return {version:2,imports:['EthLib.Cryptography.Xmss.Constants','Mathlib.Tactic.NormNum'],source:'namespace Contribution\n\n-- Format example over EthLib constants, not a new research result.\ntheorem result : EthLib.Cryptography.Xmss.Constants.LOG_LIFETIME = 32 := by\n  decide\n\nend Contribution\n',theorem:'Contribution.result',dependencies:[]};
+ if(policyVersion===7)return {version:2,imports:['EthLib.Cryptography.Xmss.Types','Mathlib.Tactic.NormNum'],source:'namespace Contribution\n\n-- Format example over EthLib constants, not a new research result.\ntheorem result : EthLib.Cryptography.Xmss.XMSS_SIGNATURE_SIZE = 1556 := by\n  decide\n\nend Contribution\n',theorem:'Contribution.result',dependencies:[]};
  if(policyVersion!==6)throw Error('Unsupported formal policy version');
  return {version:2,imports:['Mathlib.Data.Int.Basic','Mathlib.Tactic.Ring'],source:'namespace Contribution\n\n-- Textbook identity: an example of the format, not a new research result.\ntheorem result (x y : Int) :\n    (x + y) ^ 2 = x ^ 2 + 2 * x * y + y ^ 2 := by\n  ring\n\nend Contribution\n',theorem:'Contribution.result',dependencies:[]};
 }
@@ -57,10 +57,10 @@ export function formalReuseReference(evidence,{policyVersion=6}={}){
  const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${bundle.version===2?bundle.theorem:'result'}`;
  return {version:bundle.version,namespace,theorem,reference:`_root_.${theorem}`};
 }
-export function localCheckResult(result,{lean=false,bundle=null,policyVersion=6}={}){
+export function localCheckResult(result,{lean=false,bundle=null,policyVersion=6,noSelfDefsInStatement=false}={}){
  const expected=lean?{result:'pass',mode:'isolated',verified:true,production_verified:true,verification:'verified'}:{result:'syntax-pass',mode:'syntax-only',verified:false,production_verified:false,verification:'syntax-only'};
  if(!result||typeof result!=='object'||Array.isArray(result)||Object.entries(expected).some(([key,value])=>result[key]!==value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
- const diagnostics=bundle?.version===2?estimateBundleRisks(bundle,{policyVersion}):null;
+ const diagnostics=bundle?.version===2?estimateBundleRisks(bundle,{policyVersion,noSelfDefsInStatement}):null;
  return {...result,local_check:true,...(diagnostics?{diagnostics}:{}),assessment:lean?'Isolated proof check of these local files. The worker must independently check the exact signed PR; this is not a merit decision or an award.':'Format and dependency-manifest check only. Lean has not parsed, typechecked or proved this source. Run check with --lean for isolated proof verification, or open a PR and run "pnp preflight PR_NUMBER --wait" (Open-Mathematics-Check) to run the hosted 6-checker checker before signing a claim.'};
 }
 export function artifactLimit(kind){return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='formal'?32768:12000;}
@@ -580,7 +580,7 @@ export async function run(argv=process.argv.slice(2)){
     const artifact=path.join(temp,'candidate.json');fs.writeFileSync(artifact,artifactBytes,{mode:0o600,flag:'wx'});
     const manifest=writeOpenDependencyManifest(temp,resolved);
     const run=spawnSync('python3',['-B',path.join(verifierRoot,'scripts/verify_open.py'),'--bundle',artifact,'--dependencies',manifest,'--policy',path.join(problem.root,problem.descriptor.policy.path),'--policy-hash',problem.policyHash,'--repository',d.repository,'--head','1'.repeat(40),'--base','2'.repeat(40),'--protocol-commit',problem.descriptor.protocol.commit,...(rest.includes('--lean')?[]:['--syntax-only'])],{cwd:verifierRoot,encoding:'utf8',timeout:problem.policy.version===7?2520000:problem.policy.version===6?1260000:120000,maxBuffer:150000,env:{PATH:process.env.PATH,TRUSTED_LEAN_IMAGE:process.env.TRUSTED_LEAN_IMAGE}});
-    if(run.status!==0)throw Error(openVerifierFailure(run));out(localCheckResult(JSON.parse(run.stdout),{lean:rest.includes('--lean'),bundle,policyVersion:problem.policy.version}));
+    if(run.status!==0)throw Error(openVerifierFailure(run));out(localCheckResult(JSON.parse(run.stdout),{lean:rest.includes('--lean'),bundle,policyVersion:problem.policy.version,noSelfDefsInStatement:policyNoSelfDefsInStatement(problem.policy)}));
    }finally{fs.rmSync(temp,{recursive:true,force:true});}
   }else if(command==='preflight'){
    const waitForResult=rest.includes('--wait'),positional=rest.filter(x=>x!=='--wait');

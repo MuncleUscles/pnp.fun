@@ -7,7 +7,8 @@ import {validateClaim} from './security.mjs';
 import {validateProvenance} from './submission.mjs';
 import {readProblemFile,parseProblemJSON,sha256,stableJSON,isHash,isCommit} from './problem.mjs';
 import {validateOpenPredecessor} from './open-snapshot.mjs';
-import {FULL_LEAN,validateFullLeanBundle} from './full-lean.mjs';
+import {FULL_LEAN,isReviewedV7Libraries,policyNoSelfDefsInStatement,validateFullLeanBundle} from './full-lean.mjs';
+export {policyNoSelfDefsInStatement};
 import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
 import {migrationSeed} from './open-v6-migration.mjs';
 export {readProblemFile,parseProblemJSON,sha256,stableJSON};
@@ -40,13 +41,18 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  need(policyHash===descriptor.policy.sha256,'evaluation policy bytes changed');
  const v6=policy.version===6,v7=policy.version===7,v8=policy.version===8,modern=v6||v7||v8,libraries=v7||v8;
  const hasImage=libraries&&Object.hasOwn(policy,'image'),hasRatchets=v8&&Object.hasOwn(policy,'ratchets');
- need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(hasRatchets?['ratchets']:[])])&&(modern||policy.version===5),'exact open policy required');
+ const hasNoSelfCamel=libraries&&Object.hasOwn(policy,'noSelfDefsInStatement');
+ const hasNoSelfSnake=libraries&&Object.hasOwn(policy,'no_self_defs_in_statement');
+ need(!(hasNoSelfCamel&&hasNoSelfSnake),'specify at most one of noSelfDefsInStatement or no_self_defs_in_statement');
+ const noSelfKey=hasNoSelfCamel?'noSelfDefsInStatement':hasNoSelfSnake?'no_self_defs_in_statement':null;
+ need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(noSelfKey?[noSelfKey]:[]),...(hasRatchets?['ratchets']:[])])&&(modern||policy.version===5),'exact open policy required');
+ if(noSelfKey)need(typeof policy[noSelfKey]==='boolean',`${noSelfKey} must be a boolean`);
  need(policy.problem===descriptor.id&&policy.repository===descriptor.repository&&policy.branch===descriptor.branch&&policy.admission==='open','policy identity or admission mismatch');
  need(str(policy.objective,30,2000)&&str(policy.notes,30,2000)&&policy.toolchain===(modern?FULL_LEAN.toolchain:'lean4:4.19.0')&&stableJSON(policy.allowed_axioms)===stableJSON(modern?FULL_LEAN.axioms:['propext','Quot.sound']),'objective, pinned Lean and axiom policy required');
  if(modern)need(exact(policy.mathlib,['repository','commit'])&&policy.mathlib.repository==='leanprover-community/mathlib4'&&policy.mathlib.commit===FULL_LEAN.mathlibCommit&&(v8||policy.checker===FULL_LEAN.checker),'reviewed Mathlib and serialized proof checker pins required');
  // Policy v8 keeps the v7 Lean pins and may enroll quantitative ratchets.
  if(v8)validatePolicyV8Ratchets(policy);
- if(libraries)need(Array.isArray(policy.libraries)&&stableJSON(policy.libraries)===stableJSON(FULL_LEAN.v7Libraries),'reviewed v7 upstream library pins required');
+ if(libraries)need(isReviewedV7Libraries(policy.libraries),'reviewed v7 upstream library pins required');
  if(hasImage)need(typeof policy.image==='string'&&/^(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/.test(policy.image),'pinned v7 Docker image digest required');
  let deployment=null;
  if(requireDeployment){

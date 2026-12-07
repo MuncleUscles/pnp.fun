@@ -3,6 +3,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import types
@@ -11,9 +12,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'lean'), str(ROOT / 'scripts')]
 from problem_check import sha, stable_json
-from full_lean.bundle import parse_bundle, load_closure, assemble, theorem, ALLOWED_AXIOMS, MATHLIB_COMMIT, V7_LIBRARIES, V7_MANIFEST_PINS
+from full_lean.bundle import (
+    parse_bundle, load_closure, assemble, theorem, ALLOWED_AXIOMS, MATHLIB_COMMIT, LEGACY_ETHLIB_COMMIT,
+    V7_LIBRARIES, LEGACY_V7_LIBRARIES, V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS, V7_EXTRA_REPO_PINS,
+)
 from full_lean.export import (Export, MAX_EXPORT, MAX_NODES, V7_MAX_EXPORT, V7_MAX_NODES,
-                              audit, bundle_closure_hash, semantics, qualified, proof_references, compare_baseline, display_name)
+                              audit, bundle_closure_hash, require_no_self_defs_in_statement,
+                              semantics, qualified, proof_references, compare_baseline, display_name)
 import full_lean.audit_driver as audit_driver
 from full_lean.legacy_adapters import compilation_bundle, applied_adapters, MANIFEST_HASH
 import verify_full_lean as verifier
@@ -364,6 +369,16 @@ class FullLeanDataTests(unittest.TestCase):
             'VCVio.OracleComp.QueryBound',
             'QuantumFoundations.Basic',
             'PolyFun.Basic',
+            'CompPoly.Fields.Binary.BF64',
+            'FastFields.FieldWords',
+            'Statement.Theorems',
+            'Common.Transfer',
+            'LeanXmss.Codec',
+            'XmssSecurity.Rpm',
+            'Sphincs.Security',
+            'FORS.Scheme.RandomOracle',
+            'LeanDa.End',
+            'OptimalOTS.OracleAlgorithm',
             'PnpTrunk.Epoch_1.B_' + 'a' * 64,
         ]
         raw_v7 = bundle(imports=v7_imports)
@@ -371,12 +386,15 @@ class FullLeanDataTests(unittest.TestCase):
             parse_bundle(raw_v7)
         self.assertEqual(parse_bundle(raw_v7, policy_version=7)['imports'], v7_imports)
 
+        extra_v7 = ['PqDas.Defs', 'LeanVM.Parameters.Field', 'RiscvZkvm.Rv64']
+        self.assertEqual(parse_bundle(bundle(imports=extra_v7), policy_version=7)['imports'], extra_v7)
+
         sixteen = [f'EthLib.Mod{i}' for i in range(16)]
         self.assertEqual(len(parse_bundle(bundle(imports=sixteen), policy_version=7)['imports']), 16)
         with self.assertRaisesRegex(ValueError, 'sixteen'):
             parse_bundle(bundle(imports=sixteen + ['EthLib.Mod16']), policy_version=7)
 
-        for forbidden in ['EthLib', 'VCVio', 'PnpTrunk', 'Lean.Expr', 'System.IO', 'Extern.SHA256', 'Statement.Theorems', 'Cslib.Basic']:
+        for forbidden in ['EthLib', 'VCVio', 'PnpTrunk', 'Statement', 'OptimalOTS', 'Lean.Expr', 'System.IO', 'Extern.SHA256', 'Cslib.Basic']:
             with self.assertRaises(ValueError):
                 parse_bundle(bundle(imports=[forbidden]), policy_version=7)
 
@@ -722,6 +740,8 @@ class FullLeanDataTests(unittest.TestCase):
                             self.assertIn(verifier.ETHLIB_COMMIT, command[-1])
                             for pkg, rev in V7_MANIFEST_PINS:
                                 self.assertIn(f'.lake/packages/{pkg} rev-parse HEAD)" = {rev}', command[-1])
+                            for repo_dir, rev in V7_EXTRA_REPO_PINS:
+                                self.assertIn(f'git -C {repo_dir} rev-parse HEAD)" = {rev}', command[-1])
                         else:
                             self.assertNotIn(verifier.ETHLIB_COMMIT, command[-1])
                         output.write_bytes(b'{}')
@@ -802,6 +822,149 @@ class FullLeanDataTests(unittest.TestCase):
             self.assertEqual(res['export_closure_hash'], '4' * 64)
             self.assertNotIn('libraries', res_v6['full_kernel'])
             self.assertNotIn('export_closure_hash', res_v6)
+
+            # Reviewed legacy 4-library v7 policy remains valid while tampered commits still fail closed.
+            legacy_policy = copy.deepcopy(policy)
+            legacy_policy['libraries'] = copy.deepcopy(LEGACY_V7_LIBRARIES)
+            legacy_file = root_dir / 'legacy-v7-policy.json'
+            legacy_file.write_text(json.dumps(legacy_policy, indent=2) + '\n')
+            legacy_args = copy.copy(args); legacy_args.policy = str(legacy_file); legacy_args.policy_hash = sha(legacy_file.read_bytes())
+            _, parsed_legacy = verifier.policy_input(legacy_args)
+            self.assertEqual(parsed_legacy['libraries'], LEGACY_V7_LIBRARIES)
+
+    def test_no_self_defs_in_statement_rejects_candidate_type_defs_and_allows_proof_helpers_and_deps(self):
+        with tempfile.TemporaryDirectory() as temp:
+            inp = Path(temp)
+            dep_hash = 'b' * 64
+            root_hash = 'a' * 64
+            dep_prefix = 'B_' + dep_hash
+            root_prefix = 'B_' + root_hash
+            dep_thm = dep_prefix + '.Contribution.result'
+            root_thm = root_prefix + '.Contribution.result'
+
+            base = Fixture(); ty, proof = base.base()
+            prop = base.expr('sort', 0)
+            for ax in ALLOWED_AXIOMS:
+                base.rows.append({'axiom': {'name': base.name(ax), 'levelParams': [], 'type': ty, 'isUnsafe': False}})
+
+            dep = copy.deepcopy(base)
+            dep_def = dep_prefix + '.CreditedGoal'
+            dep.rows.append({'def': {'name': dep.name(dep_def), 'levelParams': [], 'type': prop,
+                                     'value': ty, 'hints': 'abbrev', 'safety': 'safe', 'all': []}})
+            dep.thm(dep_thm, dep.const(dep_def), proof)
+
+            def write_plan_files(cand_fixture):
+                for fname, rows in [('baseline.ndjson', base.rows), ('dependency-0.ndjson', dep.rows), ('candidate.ndjson', cand_fixture.rows)]:
+                    (inp / fname).write_text(''.join(json.dumps(r) + '\n' for r in rows))
+
+            def make_plan(**extra):
+                return {
+                    'policy_version': 7,
+                    'bundle_hash': root_hash,
+                    'theorem': root_thm,
+                    'primitives': [],
+                    'dependencies': [{'id': 'dep-0', 'bundle_hash': dep_hash, 'theorem': dep_thm, 'file': 'dependency-0.ndjson', 'ancestors': []}],
+                    'direct': [{'id': 'dep-0', 'theorem': dep_thm}],
+                    **extra,
+                }
+
+            # Case 1: Public helper def, private helper def, and helper lemma used ONLY in proof value,
+            # while statement references upstream `True` and credited dependency `B_<dep>.CreditedGoal`.
+            ok_cand = copy.deepcopy(dep)
+            pub_helper_def = root_prefix + '.Contribution.helperDef'
+            ok_cand.rows.append({'def': {'name': ok_cand.name(pub_helper_def), 'levelParams': [], 'type': ty,
+                                         'value': proof, 'hints': {'regular': 1}, 'safety': 'safe', 'all': []}})
+            priv_helper_name = ('_private', 'Candidate', 0, root_prefix, 'Contribution', 'privLemma')
+            priv_idx = ok_cand.name(priv_helper_name)
+            dep_def_const = ok_cand.const(dep_def)
+            ok_cand.rows.append({'thm': {'name': priv_idx, 'levelParams': [], 'type': dep_def_const,
+                                         'value': ok_cand.const(dep_thm), 'all': []}})
+            discard = ok_cand.expr('lam', {'name': ok_cand.name('u'), 'type': ty,
+                                           'body': ok_cand.expr('const', {'name': priv_idx, 'us': []}), 'binderInfo': 'default'})
+            proof_val = ok_cand.expr('app', {'fn': discard, 'arg': ok_cand.const(pub_helper_def)})
+            ok_cand.thm(root_thm, dep_def_const, proof_val)
+            write_plan_files(ok_cand)
+            report_ok = audit_driver.run(make_plan(no_self_defs_in_statement=True), base=inp)
+            self.assertEqual(report_ok['proof_body_uses'], ['dep-0'])
+
+            # Case 2: Candidate public `def`/`abbrev` in statement type -> allowed when omitted/False, rejected when True.
+            bad_def_cand = copy.deepcopy(dep)
+            self_prop = root_prefix + '.Contribution.MyWrapperProp'
+            bad_def_cand.rows.append({'def': {'name': bad_def_cand.name(self_prop), 'levelParams': [], 'type': prop,
+                                              'value': ty, 'hints': 'abbrev', 'safety': 'safe', 'all': []}})
+            bad_def_cand.thm(root_thm, bad_def_cand.const(self_prop), proof)
+            write_plan_files(bad_def_cand)
+            # Default omitted preserves backward compatibility:
+            default_report = audit_driver.run(make_plan(), base=inp)
+            self.assertIn('def SELF.Contribution.MyWrapperProp', default_report['formal_statement'])
+            false_report = audit_driver.run(make_plan(no_self_defs_in_statement=False), base=inp)
+            self.assertEqual(default_report['statement_hash'], false_report['statement_hash'])
+            with self.assertRaisesRegex(ValueError, 'no_self_defs_in_statement.*MyWrapperProp'):
+                audit_driver.run(make_plan(no_self_defs_in_statement=True), base=inp)
+
+            # Case 3: Candidate private definition referenced in statement type -> rejected when True.
+            bad_priv_cand = copy.deepcopy(dep)
+            priv_prop_name = ('_private', 'Candidate', 0, root_prefix, 'Contribution', 'SecretSpec')
+            priv_prop_idx = bad_priv_cand.name(priv_prop_name)
+            bad_priv_cand.rows.append({'def': {'name': priv_prop_idx, 'levelParams': [], 'type': prop,
+                                               'value': ty, 'hints': 'abbrev', 'safety': 'safe', 'all': []}})
+            bad_priv_cand.thm(root_thm, bad_priv_cand.expr('const', {'name': priv_prop_idx, 'us': []}), proof)
+            write_plan_files(bad_priv_cand)
+            with self.assertRaisesRegex(ValueError, 'no_self_defs_in_statement.*SecretSpec'):
+                audit_driver.run(make_plan(no_self_defs_in_statement=True), base=inp)
+
+            # Case 4: Candidate structure/inductive/projection in statement type -> rejected when True.
+            bad_ind_cand = copy.deepcopy(dep)
+            ind_name = bad_ind_cand.name(root_prefix + '.Contribution.Box')
+            ctor_name = bad_ind_cand.name(root_prefix + '.Contribution.Box.mk')
+            box_const = bad_ind_cand.const(root_prefix + '.Contribution.Box')
+            ctor_ty = bad_ind_cand.expr('forallE', {'name': bad_ind_cand.name('p'), 'type': prop, 'body': box_const, 'binderInfo': 'default'})
+            bad_ind_cand.rows.append({'inductive': {
+                'types': [{'name': ind_name, 'levelParams': [], 'type': prop, 'numParams': 0, 'numIndices': 0,
+                           'all': [ind_name], 'ctors': [ctor_name], 'numNested': 0,
+                           'isRec': False, 'isUnsafe': False, 'isReflexive': False}],
+                'ctors': [{'name': ctor_name, 'levelParams': [], 'type': ctor_ty, 'induct': ind_name, 'cidx': 0,
+                           'numParams': 0, 'numFields': 1, 'isUnsafe': False}],
+                'recs': [],
+            }})
+            mk_box = bad_ind_cand.expr('app', {'fn': bad_ind_cand.const(root_prefix + '.Contribution.Box.mk'), 'arg': ty})
+            proj_expr = bad_ind_cand.expr('proj', {'typeName': ind_name, 'idx': 0, 'struct': mk_box})
+            bad_ind_cand.thm(root_thm, proj_expr, proof)
+            write_plan_files(bad_ind_cand)
+            with self.assertRaisesRegex(ValueError, 'no_self_defs_in_statement.*Box'):
+                audit_driver.run(make_plan(no_self_defs_in_statement=True), base=inp)
+
+            # Non-boolean no_self_defs_in_statement in plan fails closed.
+            with self.assertRaisesRegex(ValueError, 'Boolean no_self_defs_in_statement'):
+                audit_driver.run(make_plan(no_self_defs_in_statement=1), base=inp)
+
+            # policy_input accepts camelCase or snake_case boolean and rejects invalid shapes.
+            base_pol = {
+                'version': 7, 'problem': 'post-quantum-signatures',
+                'repository': 'MuncleUscles/post-quantum-signatures', 'branch': 'research',
+                'objective': 'Formal post-quantum signature security bounds over EthLib.',
+                'toolchain': 'lean4:4.36.0', 'allowed_axioms': ALLOWED_AXIOMS, 'admission': 'open',
+                'notes': 'Isolated serialized proof validation with pinned EthLib.',
+                'mathlib': {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
+                'libraries': copy.deepcopy(V7_LIBRARIES),
+                'checker': 'serialized-kernels-v1',
+            }
+            for extra, expected in [({'noSelfDefsInStatement': True}, True),
+                                    ({'no_self_defs_in_statement': True}, True),
+                                    ({'noSelfDefsInStatement': False}, False),
+                                    ({}, False)]:
+                pf = inp / 'pol.json'
+                pf.write_text(json.dumps({**base_pol, **extra}, indent=2) + '\n')
+                _, loaded = verifier.policy_input(types.SimpleNamespace(
+                    policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
+                self.assertIs(verifier.policy_no_self_defs(loaded), expected)
+            for bad_extra in [{'noSelfDefsInStatement': 'true'},
+                              {'noSelfDefsInStatement': True, 'no_self_defs_in_statement': True}]:
+                pf = inp / 'bad-pol.json'
+                pf.write_text(json.dumps({**base_pol, **bad_extra}, indent=2) + '\n')
+                with self.assertRaisesRegex(ValueError, 'Boolean|at most one'):
+                    verifier.policy_input(types.SimpleNamespace(
+                        policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
 
 
 
@@ -1186,6 +1349,23 @@ end Contribution
 
 @unittest.skipUnless(os.environ.get('RUN_FULL_LEAN_V7_DOCKER_TESTS') == '1', 'Set RUN_FULL_LEAN_V7_DOCKER_TESTS=1 for actual v7 six-kernel Docker tests')
 class FullLeanV7DockerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        image = os.environ.get('TRUSTED_LEAN_IMAGE', '')
+        ethlib_head = subprocess.check_output(
+            ['docker', 'run', '--rm', '--network=none', image, 'git', '-c', 'safe.directory=*', '-C', '/opt/full-lean', 'rev-parse', 'HEAD'],
+            text=True,
+        ).strip()
+        cls.is_legacy = (ethlib_head == LEGACY_ETHLIB_COMMIT)
+        cls.libraries = LEGACY_V7_LIBRARIES if cls.is_legacy else V7_LIBRARIES
+        cls.xmss_import = 'EthLib.Cryptography.Xmss.Constants' if cls.is_legacy else 'EthLib.Cryptography.Xmss.Types'
+        cls.xmss_prop = (
+            'EthLib.Cryptography.Xmss.Constants.LOG_LIFETIME = 32'
+            if cls.is_legacy
+            else 'EthLib.Cryptography.Xmss.XMSS_SIGNATURE_SIZE = 1556'
+        )
+
     def run_v7_bundle(self, raw, dependencies_raw=None):
         with tempfile.TemporaryDirectory() as temp:
             temp = Path(temp)
@@ -1196,7 +1376,7 @@ class FullLeanV7DockerTests(unittest.TestCase):
                 'toolchain': 'lean4:4.36.0', 'allowed_axioms': ALLOWED_AXIOMS, 'admission': 'open',
                 'notes': 'Policy v7 pinned EthLib single-workspace baseline with six serialized kernels.',
                 'mathlib': {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
-                'libraries': copy.deepcopy(V7_LIBRARIES),
+                'libraries': copy.deepcopy(self.libraries),
                 'checker': 'serialized-kernels-v1',
             }
             p = temp / 'policy.json'; p.write_text(json.dumps(policy, indent=2) + '\n')
@@ -1223,24 +1403,24 @@ class FullLeanV7DockerTests(unittest.TestCase):
             return result
 
     def test_v7_ethlib_and_reserved_equations_with_dependency_closure(self):
-        dep_source = '''namespace Contribution
+        dep_source = f'''namespace Contribution
 def depRec : Nat → Nat
   | 0 => 0
   | n + 1 => depRec n
 
 theorem result (xs acc : List Nat) :
-    EthLib.Cryptography.Xmss.Constants.LOG_LIFETIME = 32 ∧
+    {self.xmss_prop} ∧
     List.reverseAux xs acc = List.reverseAux xs acc := by
   have h := @List.reverseAux.eq_def Nat xs acc
   exact ⟨by decide, h.trans h.symm⟩
 end Contribution
 '''
-        dep_raw = bundle(dep_source, imports=['EthLib.Cryptography.Xmss.Constants'])
+        dep_raw = bundle(dep_source, imports=[self.xmss_import])
         dep_hash = sha(dep_raw)
         dep_id = 'pr-1-' + 'a' * 12 + '-' + 'b' * 12
         root_source = f'''namespace Contribution
 theorem result (n : Nat) :
-    EthLib.Cryptography.Xmss.Constants.LOG_LIFETIME = 32 ∧
+    {self.xmss_prop} ∧
     _root_.B_{dep_hash}.Contribution.depRec 1 = 0 ∧
     _root_.B_{dep_hash}.Contribution.depRec n = _root_.B_{dep_hash}.Contribution.depRec n := by
   have hd := @_root_.B_{dep_hash}.Contribution.depRec.eq_def n
@@ -1249,12 +1429,12 @@ theorem result (n : Nat) :
          hd.trans hd.symm⟩
 end Contribution
 '''
-        root_raw = bundle(root_source, imports=['EthLib.Cryptography.Xmss.Constants'],
+        root_raw = bundle(root_source, imports=[self.xmss_import],
                           dependencies=[{'id': dep_id, 'bundle_hash': dep_hash}])
         result = self.run_v7_bundle(root_raw, [(dep_id, dep_raw)])
         self.assertTrue(result['production_verified'])
         self.assertEqual(result['full_kernel']['checker_set'], verifier.CHECKERS)
-        self.assertEqual(result['full_kernel']['libraries'], V7_LIBRARIES)
+        self.assertEqual(result['full_kernel']['libraries'], self.libraries)
         self.assertEqual(result['proof_body_uses'], [dep_id])
         self.assertEqual(len(result['export_closure_hash']), 64)
         self.assertIn(dep_id, result['dependency_statement_hashes'])
@@ -1279,7 +1459,7 @@ theorem result (xs : List Nat) : (xs ++ []).length = xs.length := by simp
 end Contribution
 '''
         a_raw = bundle(a_source, imports=['Mathlib.Data.Nat.Basic'])
-        b_raw = bundle(b_source, imports=['EthLib.Cryptography.Xmss.Constants'])
+        b_raw = bundle(b_source, imports=[self.xmss_import])
         a_hash, b_hash = sha(a_raw), sha(b_raw)
         a_id, b_id = 'pr-3-' + 'a' * 12 + '-' + 'b' * 12, 'pr-4-' + 'c' * 12 + '-' + 'd' * 12
         root_source = f'''namespace Contribution
@@ -1304,7 +1484,7 @@ end Contribution
 
     def test_v7_rejects_cross_bundle_namespace_injection(self):
         dep_raw = bundle('namespace Contribution\ntheorem result : True := trivial\nend Contribution',
-                         imports=['EthLib.Cryptography.Xmss.Constants'])
+                         imports=[self.xmss_import])
         dep_hash = sha(dep_raw)
         dep_id = 'pr-2-' + 'a' * 12 + '-' + 'b' * 12
         evil_source = f'''def _root_.B_{dep_hash}.InjectedProp : Prop := True
@@ -1313,7 +1493,7 @@ theorem result : _root_.B_{dep_hash}.InjectedProp :=
   _root_.B_{dep_hash}.Contribution.result
 end Contribution
 '''
-        evil_raw = bundle(evil_source, imports=['EthLib.Cryptography.Xmss.Constants'],
+        evil_raw = bundle(evil_source, imports=[self.xmss_import],
                           dependencies=[{'id': dep_id, 'bundle_hash': dep_hash}])
         with self.assertRaisesRegex(ValueError, 'Untrusted declaration outside bundle namespace'):
             self.run_v7_bundle(evil_raw, [(dep_id, dep_raw)])
