@@ -161,3 +161,34 @@ test('initiative activity counts ratchet records instead of failing the whole tr
  const activity=await collectInitiativeActivity(readers);
  assert.deepEqual(activity.tracks[track].rows.map(row=>[row.id,row.creditedProof,row.final]),[['key-0',false,true]]);
 });
+
+test('initiative activity counts a record the ledger inherited from its paged predecessor, and no other foreign record',async()=>{
+ // keccak-proving moved to a ResearchV6 ledger that imported the earlier ledger's records as filed:
+ // they name the earlier contract and its policy. An expired one is read again on every build.
+ const track=initiativeIds.find(id=>deployments[id].pagedPredecessor);
+ assert.ok(track,'a track with a paged predecessor');
+ const from=deployments[track].pagedPredecessor.address,earlierPolicy='2'.repeat(64),calls=[];
+ const readersFor=(contract,origin)=>Object.fromEntries(initiativeIds.map(id=>[id,async(method,args)=>{
+  const count=id===track?1:0;
+  if(method==='list_contributions')return {total:count,items:Array.from({length:count},(_,n)=>'key-'+n).slice(args[0],args[0]+args[1])};
+  if(method==='get_inheritance'){calls.push(args[0]);return origin;}
+  return {status:'expired',evidence:{id:args[0],repository:'MuncleUscles/'+id,problem:id,branch:'research',contract,
+   policy:earlierPolicy,evidence_kind:'formal',verification:'verified',github_author_id:'7'}};
+ }]));
+ const page={inherited:true,predecessor:from.toLowerCase(),page:3,original_record_hash:'a'.repeat(64),original_impact_hash:'b'.repeat(64),record_hash:'c'.repeat(64)};
+ const activity=await collectInitiativeActivity(readersFor(from,page));
+ assert.deepEqual(activity.tracks[track].rows.map(row=>[row.id,row.creditedProof,row.final]),[['key-0',false,false]]);
+ assert.deepEqual(calls,['key-0']);
+ // The RPC may hand the answer back as a map.
+ assert.equal((await collectInitiativeActivity(readersFor(from,new Map(Object.entries(page))))).tracks[track].rows.length,1);
+ // Not when the ledger does not vouch for it, names another predecessor, or the record names a third contract.
+ const rejected=/belongs to another ledger/;
+ await assert.rejects(collectInitiativeActivity(readersFor(from,{inherited:false})),rejected);
+ await assert.rejects(collectInitiativeActivity(readersFor(from,{...page,predecessor:'0x'+'9'.repeat(40)})),rejected);
+ await assert.rejects(collectInitiativeActivity(readersFor(from,undefined)),rejected);
+ calls.length=0;
+ await assert.rejects(collectInitiativeActivity(readersFor('0x'+'8'.repeat(40),page)),rejected);
+ assert.deepEqual(calls,[]);
+ // A record on the track's own ledger still needs one of its own policies.
+ await assert.rejects(collectInitiativeActivity(readersFor(deployments[track].ledger,page)),rejected);
+});
