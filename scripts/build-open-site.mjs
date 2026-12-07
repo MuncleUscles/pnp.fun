@@ -314,7 +314,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '',
    '## Featured Flagship Challenge (Highest Priority)',
    '',
-   '- [★ Recommended #1 · ' + recommendedTarget.title + ' (`' + recommendedTarget.repository + '` · Problem ' + recommendedTarget.id + ')](https://raw.githubusercontent.com/MuncleUscles/keccak-proving/main/README.md): ' + recommendedTarget.why + ' ' + recommendedTarget.requirements,
+   '- [★ Recommended #1 · ' + recommendedTarget.title + ' (`' + recommendedTarget.repository + '` · Problem ' + recommendedTarget.id + ')](https://raw.githubusercontent.com/' + recommendedTarget.repository + '/main/README.md): ' + recommendedTarget.why + ' ' + recommendedTarget.requirements,
    '- [Exact Proven SPHINCS- Signature-Size Floor (`MuncleUscles/post-quantum-signatures` · Challenge III-C)](https://raw.githubusercontent.com/MuncleUscles/post-quantum-signatures/main/README.md): Constructive 6-checker parameter set at `N*` bytes + universal impossibility proof below `N*` across the full `nconsigny/EVM-SPHINCs-Parameters@00d42449` search space (`d >= 1`, `FORS+C`, `WOTS+C`, `q_s in {2^16, 2^20}`, `ethresear.ch/t/25165`).',
    '',
    '- [Technical Brief for Researchers & Maintainers](https://ethpq.org/research/): Verification tiers (revm + Z3 equivalence, upstream-anchored 6-checker Lean, self-contained models), measured equivalence-checked kernels, open targets with who they help, and how to flag, review or fund a target.',

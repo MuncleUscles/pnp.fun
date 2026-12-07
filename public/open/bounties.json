@@ -17,7 +17,7 @@
     "trunkCheckpointSchema": "trunk-checkpoint.v1",
     "blueprintDagSchema": "blueprint-dag.v1",
     "policyVersion": 7,
-    "pqEvmBlueprintsPolicySha256": "8349556fd9f8a5d61b48bf9bd1ed0604230ecf10564ccca318a6d2383c311d0a",
+    "pqEvmBlueprintsPolicySha256": "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7",
     "leanToolchain": "lean4:4.36.0",
     "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
     "allowedAxioms": [
@@ -523,7 +523,7 @@
             "provers",
             "validators"
           ],
-          "priorityRank": 17,
+          "priorityRank": 18,
           "whyItMatters": "Every Ethereum block, state proof and hash-based signature leans on Keccak, and AND gates are what make a hash expensive to prove. A full 24-round circuit with fewer gates means cheaper real-time proving of L1 blocks and of the signatures that replace ECDSA.",
           "beneficiaries": [
             "EF leanVM",
@@ -552,7 +552,7 @@
           "audiences": [
             "provers"
           ],
-          "priorityRank": 18,
+          "priorityRank": 19,
           "whyItMatters": "A proven floor tells prover teams when to stop hunting for a cheaper Keccak circuit and change strategy instead. For three rounds or more the proven floor sits barely above one round, so nobody knows how much headroom is left.",
           "beneficiaries": [
             "EF leanVM",
@@ -595,7 +595,7 @@
           "audiences": [
             "provers"
           ],
-          "priorityRank": 14,
+          "priorityRank": 15,
           "whyItMatters": "leanVM packs many small binary Keccak values into one larger field element, and the packing width sets how much prover work each hash costs. Pinning d*(32) to 51 or 52 settles the question open in leanVM#721 and fixes the best possible 32-lane packing.",
           "beneficiaries": [
             "EF leanVM (#721)",
@@ -622,10 +622,7 @@
             "provers",
             "validators"
           ],
-          "priorityRank": 1,
-          "priorityTag": "Recommended #1",
-          "plainTitle": "Check the math inside Ethereum’s post-quantum proofs.",
-          "plainLine": "Every proof that merges validator signatures runs through one new reduction in leanVM. Its soundness bound still needs an independent check.",
+          "priorityRank": 3,
           "whyItMatters": "Every consensus proof that aggregates thousands of post-quantum validator signatures runs through leanVM Annex C’s Keccak-to-KoalaBear^5 packing and GKR/sumcheck reduction. That derivation is original, and its concrete soundness bound is flagged by the leanVM team for independent verification: confirming or correcting the Annex C constant goes straight into the spec.",
           "beneficiaries": [
             "EF leanVM",
@@ -652,7 +649,7 @@
           "audiences": [
             "provers"
           ],
-          "priorityRank": 13,
+          "priorityRank": 14,
           "whyItMatters": "Extends leanVM#721 binary RMFE packing from k = 32 to full 64-bit lane width k = 64 directly over Mathlib.FieldTheory.Finite.GaloisField with zero contributor-defined types in the theorem statement.",
           "beneficiaries": [
             "EF leanVM",
@@ -723,7 +720,7 @@
             "rollups",
             "bridges"
           ],
-          "priorityRank": 3,
+          "priorityRank": 5,
           "whyItMatters": "Ethereum needs a post-quantum proof verifier that runs as an L1 contract. This proves the WHIR verifier is 128-bit sound and that its bytecode does what its specification says, so a contract can accept aggregated post-quantum signatures.",
           "beneficiaries": [
             "EIP-8288 (LEANSTARK 0x11)",
@@ -771,7 +768,7 @@
             "wallets",
             "rollups"
           ],
-          "priorityRank": 8,
+          "priorityRank": 9,
           "whyItMatters": "At 6.6M gas, checking one aggregated post-quantum proof only pays off for very large batches. At 1.5M gas the cost per signature drops below 25k gas at batches of about 64, the scale real wallets and rollups produce.",
           "beneficiaries": [
             "EIP-8288 aggregation",
@@ -824,7 +821,7 @@
             "rollups",
             "bridges"
           ],
-          "priorityRank": 9,
+          "priorityRank": 10,
           "whyItMatters": "The same gas ladder, but with soundness resting only on proven list-decoding bounds rather than conjectures about Reed–Solomon codes. This is the configuration a conservative L1 or bridge deployment would pick.",
           "beneficiaries": [
             "EIP-8288 aggregation",
@@ -868,7 +865,7 @@
           "audiences": [
             "privacy"
           ],
-          "priorityRank": 10,
+          "priorityRank": 11,
           "whyItMatters": "Privacy pools and BN254-wrapped rollups verify Groth16 over BN254, which a quantum computer breaks. One hash-based withdrawal proof verified on today’s EVM for at most 600,000 gas lets them migrate before any post-quantum precompile or hardfork ships.",
           "beneficiaries": [
             "Privacy Pools",
@@ -1058,8 +1055,7 @@
           "audiences": [
             "validators"
           ],
-          "priorityRank": 2,
-          "priorityTag": "Runner-up",
+          "priorityRank": 4,
           "whyItMatters": "leanXMSS is the hash-based signature planned for Ethereum validators. Its EthLib security proof covers classical attackers only; this extends it to quantum attackers who query the hash in superposition (QROM), across many keys at once.",
           "beneficiaries": [
             "ethereum/EthLib leanXMSS",
@@ -1088,7 +1084,7 @@
             "wallets",
             "validators"
           ],
-          "priorityRank": 5,
+          "priorityRank": 6,
           "whyItMatters": "leanSPHINCS and SPHINCS- are the stateless hash-based signatures proposed for post-quantum accounts. Their grinding steps (WOTS+C, FORS+C) have no proof against a quantum attacker yet; this closes that gap before wallets depend on them.",
           "beneficiaries": [
             "ethereum/EthLib leanSPHINCS",
@@ -1117,7 +1113,7 @@
           "audiences": [
             "wallets"
           ],
-          "priorityRank": 6,
+          "priorityRank": 7,
           "whyItMatters": "Under EIP-7623 calldata pricing, signature bytes are what users pay for. Proving the exact minimum size and gas for SPHINCS- tells wallet and EIP authors which parameter set to standardise, and ends the search once the floor is known.",
           "beneficiaries": [
             "nconsigny/EVM-SPHINCs-Parameters",
@@ -1239,7 +1235,7 @@
             "provers",
             "validators"
           ],
-          "priorityRank": 11,
+          "priorityRank": 12,
           "whyItMatters": "Directly advances leanEthereum's ots.golf benchmark over the exact upstream OptimalOTS.{WholeWords,OracleAlgorithm,Riscv,RiscvHint} specifications.",
           "beneficiaries": [
             "EF ots.golf / leanEthereum",
@@ -1315,7 +1311,7 @@
             }
           ],
           "status": "closed",
-          "statusNote": "Retired free-form draft-EIP hand-transcription pool; verify execution/consensus theorems strictly over pinned ethereum/EthLib@7e6e4b91 (pq) types with 0 contributor-defined statement structs (see IV-G)."
+          "statusNote": "Retired free-form draft-EIP hand-transcription pool; verify execution/consensus theorems strictly over pinned ethereum/EthLib@7e6e4b91 (pq) types with 0 contributor-defined statement structs (see IV-G and IV-H)."
         },
         {
           "id": "IV-B",
@@ -1349,7 +1345,7 @@
             }
           ],
           "status": "closed",
-          "statusNote": "Retired free-form draft-EIP hand-transcription pool; verify execution/consensus theorems strictly over pinned ethereum/EthLib@7e6e4b91 (pq) types with 0 contributor-defined statement structs (see IV-G)."
+          "statusNote": "Retired free-form draft-EIP hand-transcription pool; verify execution/consensus theorems strictly over pinned ethereum/EthLib@7e6e4b91 (pq) types with 0 contributor-defined statement structs (see IV-G and IV-H)."
         },
         {
           "id": "IV-C",
@@ -1363,7 +1359,7 @@
             "rollups",
             "validators"
           ],
-          "priorityRank": 12,
+          "priorityRank": 13,
           "whyItMatters": "Rollups post their data as blobs checked against KZG commitments, which a quantum computer breaks. This proves a hash-based PeerDAS design (EIP-8479 / LeanDA) and an L1 blob-opening verifier match their specification, giving rollups a replacement for the 0x0a precompile.",
           "beneficiaries": [
             "Arbitrum / ZKsync / OP Stack",
@@ -1405,7 +1401,7 @@
             "validators",
             "provers"
           ],
-          "priorityRank": 7,
+          "priorityRank": 8,
           "whyItMatters": "leanVM’s guest program and EIP-8288 each define what an aggregated block proof commits to. If the two drift apart, a valid-looking proof could attest to the wrong signatures; this proves they agree.",
           "beneficiaries": [
             "EF leanVM",
@@ -1427,7 +1423,7 @@
           "audiences": [
             "rollups"
           ],
-          "priorityRank": 16,
+          "priorityRank": 17,
           "whyItMatters": "Rollups that elect sequencers or committees take randomness from L1, which a proposer can bias. This bounds that bias and compares a ~12.8k-gas hash-onion seed ratchet with a stateless post-quantum VRF, so leader election and committee votes survive the migration.",
           "beneficiaries": [
             "Arbitrum / ZKsync / OP Stack",
@@ -1471,7 +1467,7 @@
           "audiences": [
             "wallets"
           ],
-          "priorityRank": 15,
+          "priorityRank": 16,
           "whyItMatters": "Wallets can protect users today with an account that accepts both ECDSA and a 3,204-byte SPHINCS- signature, then drops ECDSA for good when the network says so. This proves the Yul verifier correct and that nothing can bypass the sunset once it fires.",
           "beneficiaries": [
             "Safe & ERC-4337 wallets",
@@ -1494,9 +1490,9 @@
         },
         {
           "id": "IV-G",
-          "title": "Pinned ethereum/EthLib@pq Open Proof Issues (#5627 PQ Vote Gathering & Cross-Fork XMSS Leaves, #3738 Gloas/Heze Plausible Liveness, #2060 PQ Quorum Drift)",
-          "shortTitle": "Open consensus and XMSS theorems in ethereum/EthLib",
-          "shortLine": "Resolves open upstream theorem issues directly over imported EthLib@pq types (0 custom defs in statement).",
+          "title": "Pinned ethereum/EthLib@pq Consensus Layer Proofs (#5566 & #5627 Post-Quantum Gasper & leanXMSS on pq@7e6e4b91: CL-A1 applySignedBlock_of_processBlock_pq, CL-A2 honestSlotAggregate_exists_ok_pq, CL-A3 xmssDuty_signingData_domain_ne_of_ctorIdx_ne, CL-A4 processExecutionPayloadBid_external_pq_exists_ok, CL-B1 EIP-8483 parentRequests, and #2060 quorumDriftWithin_pq)",
+          "shortTitle": "Post-quantum Gasper and leanXMSS proofs in ethereum/EthLib",
+          "shortLine": "Proves open post-quantum consensus and leanXMSS theorems in ethereum/EthLib#5566, #5627 and #2060 directly over EthLib@7e6e4b91 types.",
           "targets": [
             "EthLib",
             "XMSS · leanSig"
@@ -1504,15 +1500,56 @@
           "audiences": [
             "validators"
           ],
-          "priorityRank": 4,
-          "whyItMatters": "Proves exact open theorem issues tracked in ethereum/EthLib (#5627, #3738, #2060) directly over EthLib@7e6e4b91 types with no_self_defs_in_statement enforced, so every accepted proof translates directly into an upstream EthLib PR.",
+          "priorityRank": 1,
+          "priorityTag": "Recommended #1",
+          "plainTitle": "Prove post-quantum consensus in Ethereum’s Lean library.",
+          "plainLine": "Honest block signing, slot aggregation and builder bids on the EthLib pq branch need machine-checked proofs that merge straight upstream.",
+          "whyItMatters": "Proves open post-quantum Gasper and leanXMSS theorems in ethereum/EthLib#5566, #5627 and #2060 on pq@7e6e4b91 (CL-A1 in HonestBlock.lean, CL-A2 in HonestSlotAggregate.lean, CL-A3 in XmssLeaves.lean, CL-A4 in HonestBlockInput.lean, CL-B1 EIP-8483 parentRequests, and quorumDriftWithin_pq in QuorumDrift.lean). Every proof passes Policy v7 ethlibLint and translates into an upstream EthLib PR.",
+          "acceptanceCriteria": [
+            "Prove an unclaimed Shape A theorem over EthLib@7e6e4b9152 with 0 custom statement definitions: CL-A1 (applySignedBlock_of_processBlock_pq in HonestBlock.lean), CL-A2 (honestSlotAggregate_exists_ok_pq in HonestSlotAggregate.lean), CL-A3 (xmssDuty_signingData_domain_ne_of_ctorIdx_ne in XmssLeaves.lean), CL-A4 (processExecutionPayloadBid_external_pq_exists_ok in HonestBlockInput.lean), or #2060 (quorumDriftWithin_pq in QuorumDrift.lean).",
+            "Or prove Shape B CL-B1 in HonestBlockInput.lean and HonestBlock.lean, relaxing AttestationReadsKept.validators so processParentExecutionPayload accepts non-empty EIP-8483 parentRequests using Lean 4.36 core spec definitions only.",
+            "Satisfy ethlibLint: true (zero mentions or links to consensus-specs, execution-specs or pyspec anywhere in Lean text or comments) and do not submit already-merged (#5651, #5585), upstream-blocked (#5591), or in-flight (#3738 DirectSafety/Apriori*) items."
+          ],
           "beneficiaries": [
-            "ethereum/EthLib (#5627, #3738, #2060)",
-            "Post-quantum Gasper & fast confirmation"
+            "ethereum/EthLib (#5566, #5627, #2060)",
+            "Post-quantum Gasper & fast confirmation",
+            "leanXMSS validator & builder clients"
           ],
           "payoutModel": "open-goal-unfunded",
           "funding": "Open research goal; no allocation is attached.",
-          "goalId": "EthLib5627_HonestBlockVotesPq",
+          "goalId": "EthLib5566_HonestBlockSignedPq",
+          "track": "pq-evm-blueprints"
+        },
+        {
+          "id": "IV-H",
+          "title": "Pinned ethereum/EthLib@pq Execution Layer Proofs (#5604 & #5689 EIP-8141 PROOF Frames, Protocol Verifiers 0x81a1..0x81a3, & EIP-8483 Predeploys on pq@7e6e4b91: EL-A1 proveWithProtocolVerifier_secp256k1_of_sign, EL-A2 frameTransactionHash_injective_or_keccak_collision, EL-A3 validateFrameTransaction_proofFrame_prefix_invariants, EL-A4 hasClaim_and_defaultVerifyCode_of_secp256k1_proofFrame, and EL-B2 #5689 SystemContracts.lean)",
+          "shortTitle": "Bogota and Hegota EIP-8141 frame proofs in ethereum/EthLib",
+          "shortLine": "Proves EIP-8141 PROOF frame, protocol verifier 0x81a1..0x81a3 and EIP-8483 predeploy theorems in ethereum/EthLib#5604 and #5689 over EthLib@7e6e4b91.",
+          "targets": [
+            "EthLib",
+            "EIP-8141 · 8298",
+            "EIP-8504"
+          ],
+          "audiences": [
+            "wallets",
+            "validators"
+          ],
+          "priorityRank": 2,
+          "priorityTag": "Runner-up",
+          "whyItMatters": "Proves open EIP-8141 PROOF frame, protocol verifier (0x81a1..0x81a3) and EIP-8483 predeploy theorems in ethereum/EthLib#5604 and #5689 on pq@7e6e4b91 (EL-A1 in ProtocolVerifiers.lean, EL-A2 in Envelope.lean, EL-A3 in FrameValidity.lean, EL-A4 in ProofFrame.lean, and EL-B2 in SystemContracts.lean). Every proof is independent of #5690-#5692 and ready for an upstream EthLib PR.",
+          "acceptanceCriteria": [
+            "Prove an unclaimed Shape A theorem over EthLib@7e6e4b9152 with 0 custom statement definitions: EL-A1 (proveWithProtocolVerifier_secp256k1_of_sign in ProtocolVerifiers.lean), EL-A2 (frameTransactionHash_injective_or_keccak_collision in Envelope.lean), EL-A3 (validateFrameTransaction_proofFrame_prefix_invariants in FrameValidity.lean), or EL-A4 (hasClaim_and_defaultVerifyCode_of_secp256k1_proofFrame in ProofFrame.lean).",
+            "Or prove Shape B EL-B2 (#5689) adding EIP-8483 PQ validator (0x05) and builder (0x06) registration request predeploys at .hegota in SystemContracts.lean (Lean 4.36 core spec definitions only) with sorted EIP-7685 request-type and protocol-verifier disjointness proofs.",
+            "Satisfy ethlibLint: true (zero mentions or links to consensus-specs, execution-specs or pyspec in Lean text or comments) and keep proofs independent of the gated #5690-#5692 Bogotá EIPs."
+          ],
+          "beneficiaries": [
+            "ethereum/EthLib (#5604, #5689)",
+            "EIP-8141 frame transactions & protocol verifiers",
+            "EIP-8483 PQ registration predeploys"
+          ],
+          "payoutModel": "open-goal-unfunded",
+          "funding": "Open research goal; no allocation is attached.",
+          "goalId": "EthLib5604_ProtocolVerifierSecp256k1",
           "track": "pq-evm-blueprints"
         }
       ]

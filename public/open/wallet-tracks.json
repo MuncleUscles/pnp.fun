@@ -36,7 +36,7 @@
   "pq-evm-blueprints": {
     "ledger": "0x7529Ac80cf3e6F4E24525C6627512dEbB7bD81C4",
     "intake": "0xF57518B5682a029664B3156a1c137268Fd412C5c",
-    "policy": "8349556fd9f8a5d61b48bf9bd1ed0604230ecf10564ccca318a6d2383c311d0a",
+    "policy": "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7",
     "origin": "https://pnp.fun"
   },
   "pq-ratchets": {

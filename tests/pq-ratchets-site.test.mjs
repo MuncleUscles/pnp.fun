@@ -112,8 +112,15 @@ test('post-quantum-signatures retires the study-model hardware-wallet envelope a
   assert.ok(pool && pool.status === 'closed');
   assert.ok(!openProblems(bounties).some(c => c.problems.some(p => p.id === pool.id)));
   const bp = goals.tracks.find(t => t.id === 'pq-evm-blueprints');
-  for (const id of ['EthLib5627_HonestBlockVotesPq', 'EthLib5627_XmssDutyAcrossForks', 'EthLib3738_QuorumBeforePq', 'EthLib3738_PlausibleLivenessBeforePq', 'EthLib2060_QuorumDriftWithinPq'])
-    assert.equal(bp.goals.find(g => g.id === id)?.state, 'open', id);
+  assert.equal(bp.openDirections, bp.goals.filter(g => g.state === 'open').length);
+  for (const id of [
+    'EthLib5566_HonestBlockSignedPq', 'EthLib5566_HonestSlotAggregatePq', 'EthLib5566_XmssDutyDomainSep',
+    'EthLib5566_ExternalBuilderBidPq', 'EthLib5566_ParentRequestsKeepReads', 'EthLib2060_QuorumDriftWithinPq',
+    'EthLib5604_ProtocolVerifierSecp256k1', 'EthLib5604_FrameTxHashInjective', 'EthLib5604_ProofFramePrefixInvariants',
+    'EthLib5604_ProofFrameDefaultVerify', 'EthLib5689_Eip8483Predeploys',
+  ]) assert.equal(bp.goals.find(g => g.id === id)?.state, 'open', id);
+  for (const dropped of ['EthLib3738_QuorumBeforePq', 'EthLib3738_PlausibleLivenessBeforePq', 'EthLib5627_HonestBlockVotesPq'])
+    assert.equal(bp.goals.find(g => g.id === dropped), undefined, dropped);
   const kp = goals.tracks.find(t => t.id === 'keccak-proving');
   for (const id of ['GoalRmfe64_Upper114', 'GoalRmfe64_Lower105', 'GoalOts_LowerGenerality1_91', 'GoalOts_UpperCompressions_84', 'GoalOts_UpperRiscv_686', 'GoalOts_UpperRiscvHint_500'])
     assert.equal(kp.goals.find(g => g.id === id)?.state, 'open', id);

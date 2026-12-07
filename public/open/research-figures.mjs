@@ -184,8 +184,9 @@ export const priorityMarkup = problem => isRanked(problem)
   : '';
 
 // The open problems in suggested order of impact (priorityRank in bounties.json), then the largest
-// allocation first (featured problems lead ties).
-const ranked = bounties => openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
+// allocation first (featured problems lead ties). A problem that names its own track links there directly.
+const problemTracks = (problem, fallback) => typeof problem?.track === 'string' && problem.track.trim() ? [problem.track.trim()] : fallback;
+const ranked = bounties => openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: problemTracks(problem, challenge.tracks)})))
   .sort((a, b) => byPriority(a.problem, b.problem));
 const feedbackLink = problem => `<a class="problem-feedback" href="${escape(reviewUrl(problem.id))}">Flag useful / critique spec</a>`;
 
