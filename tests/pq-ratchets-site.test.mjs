@@ -118,6 +118,8 @@ test('post-quantum-signatures retires the study-model hardware-wallet envelope a
     'EthLib5566_ExternalBuilderBidPq', 'EthLib5566_ParentRequestsKeepReads', 'EthLib2060_QuorumDriftWithinPq',
     'EthLib5604_ProtocolVerifierSecp256k1', 'EthLib5604_FrameTxHashInjective', 'EthLib5604_ProofFramePrefixInvariants',
     'EthLib5604_ProofFrameDefaultVerify', 'EthLib5689_Eip8483Predeploys',
+    'LeanSphincsEvm_M1_AdrsEncodingMutation', 'LeanSphincsEvm_M2_HmsgDigestExtraction', 'LeanSphincsEvm_M3_ForsRootRecovery',
+    'LeanSphincsEvm_M4_WotsCHypertreeLayer', 'LeanSphincsEvm_M5_EvmVerifyEquivalence',
   ]) assert.equal(bp.goals.find(g => g.id === id)?.state, 'open', id);
   for (const dropped of ['EthLib3738_QuorumBeforePq', 'EthLib3738_PlausibleLivenessBeforePq', 'EthLib5627_HonestBlockVotesPq'])
     assert.equal(bp.goals.find(g => g.id === dropped), undefined, dropped);

@@ -106,7 +106,7 @@ function declaredDependencies(submission){
 }
 
 function parseBundle(artifactText,policyVersion=6){
- const bundle=parseProblemJSON(Buffer.from(artifactText));
+ const bundle=parseProblemJSON(Buffer.from(artifactText),'Submission artifact JSON');
  if(bundle.version===2)return validateFullLeanBundle(bundle,{policyVersion:policyVersion>=7?7:6});
  ensure(object(bundle)&&Object.keys(bundle).length===5&&bundle.version===1&&
   Array.isArray(bundle.definitions)&&Array.isArray(bundle.dependencies)&&

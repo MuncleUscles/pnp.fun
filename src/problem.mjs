@@ -21,9 +21,10 @@ export function readProblemFile(directory,relative,maximum=65536){
  const stat=fs.statSync(file);need(stat.isFile()&&stat.size<=maximum,'bounded regular file required');
  const bytes=fs.readFileSync(file);need(bytes.length<=maximum,'file grew beyond bound');return bytes;
 }
-export function parseProblemJSON(bytes){
+export function parseProblemJSON(bytes,label='Problem configuration'){
  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),value=JSON.parse(text);
- need(text.trimEnd()===JSON.stringify(value,null,2),'normalized JSON required; duplicate keys forbidden');return value;
+ if(text.trimEnd()!==JSON.stringify(value,null,2))throw Error(`${label}: normalized JSON required (format with 2-space JSON.stringify(x, null, 2) or pnp pack); duplicate keys forbidden`);
+ return value;
 }
 export function goalCommitment(id,goal,files){
  const {goal_hash,...fields}=goal;

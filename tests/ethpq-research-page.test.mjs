@@ -27,13 +27,13 @@ const rendered = (options) => {
 };
 
 test('every open problem and live ratchet says why it matters and who it helps', () => {
-  assert.equal(pools.length, 19);
-  assert.equal(allPools.length, 22);
+  assert.equal(pools.length, 20);
+  assert.equal(allPools.length, 23);
   assert.equal(targets.length, 18);   // 7 Epoch 1 + 4 Epoch 2 + 7 active-main Epoch 3, all enrolled
-  // Every open problem carries a unique suggested rank 1..19: IV-G (#5566 CL) first, IV-H (#5604 EL) runner-up, I-D third.
+  // Every open problem carries a unique suggested rank 1..20: IV-G (#5566 CL) first, IV-H (#5604 EL) runner-up, I-D third, IV-I fourth.
   assert.deepEqual(pools.map(p => p.priorityRank).sort((a, b) => a - b), pools.map((_, i) => i + 1));
   const ranked = [...pools].sort((a, b) => a.priorityRank - b.priorityRank).map(p => p.id);
-  assert.deepEqual(ranked, ['IV-G', 'IV-H', 'I-D', 'III-A', 'II-A', 'III-B', 'III-C', 'IV-D', 'II-B', 'II-C', 'II-D', 'III-E', 'IV-C', 'I-E', 'I-C', 'IV-F', 'IV-E', 'I-A', 'I-B']);
+  assert.deepEqual(ranked, ['IV-G', 'IV-H', 'I-D', 'IV-I', 'III-A', 'II-A', 'III-B', 'III-C', 'IV-D', 'II-B', 'II-C', 'II-D', 'III-E', 'IV-C', 'I-E', 'I-C', 'IV-F', 'IV-E', 'I-A', 'I-B']);
   assert.deepEqual(pools.filter(p => p.priorityTag).map(p => [p.id, p.priorityTag]).sort(), [['IV-G', 'Recommended #1'], ['IV-H', 'Runner-up']]);
   const top = pools.find(p => p.id === 'IV-G'), second = pools.find(p => p.id === 'IV-H'), keccakTop = pools.find(p => p.id === 'I-D');
   assert.equal(top.acceptanceCriteria.length, 3);
@@ -42,6 +42,9 @@ test('every open problem and live ratchet says why it matters and who it helps',
   assert.ok(top.acceptanceCriteria[0].includes('applySignedBlock_of_processBlock_pq') && top.acceptanceCriteria[2].includes('ethlibLint: true'));
   assert.ok(second.acceptanceCriteria[0].includes('proveWithProtocolVerifier_secp256k1_of_sign') && second.acceptanceCriteria[1].includes('SystemContracts.lean'));
   assert.ok(keccakTop.acceptanceCriteria[0].includes('24 rounds') && keccakTop.acceptanceCriteria[1].includes('leanEthereum/leanVM@d3228718'));
+  const fourth = pools.find(p => p.id === 'IV-I');
+  assert.equal(fourth.acceptanceCriteria.length, 3);
+  assert.ok(fourth.acceptanceCriteria[1].includes('leanSphincs_evm_processMessage_iff_verify') && fourth.acceptanceCriteria[2].includes('ethlibLint: true'));
   for (const item of [...pools, ...targets]) {
     assert.equal(typeof item.whyItMatters, 'string', item.id);
     assert.ok(item.whyItMatters.length >= 60 && item.whyItMatters.length <= 400, item.id);
@@ -90,7 +93,7 @@ test('ethpq.org home names one problem in plain words; researchers leave for the
   const top = openProblems(bounties).flatMap(challenge => challenge.problems).find(problem => problem.priorityRank === 1);
   assert.ok(top.plainTitle.length < 70 && top.plainLine.length < 170 && !/[\^\[\]]|->/.test(top.plainTitle + top.plainLine));
   assert.ok(next.includes('<h2>' + top.plainTitle + '</h2>') && next.includes(top.plainLine) && !next.includes(top.title.slice(0, 30)));
-  assert.ok(next.includes('<a class="text-link" href="research/#directory">All 19 open problems, ranked</a>'));
+  assert.ok(next.includes('<a class="text-link" href="research/#directory">All 20 open problems, ranked</a>'));
   assert.ok(!next.includes('href="research/"'), 'the brief has two ways in, the header and the hero');
   assert.ok(home.indexOf('class="track-strip"') < home.indexOf('id="record"') && home.indexOf('id="record"') < home.indexOf('id="next"') && home.indexOf('id="next"') < home.indexOf('id="agent"'));
   // The home page carries no problem specifications: those are the brief's.
@@ -241,7 +244,7 @@ test('the open list has every open problem once, with prefilled review links, an
     assert.ok(directory.includes(reviewUrl(id, 'spec').replaceAll('&', '&amp;') + '">Tighten spec / review</a>'), id);
   }
   assert.equal(directory.split('<p class="problem-why">').length - 1, pools.length);
-  // Problems run #1..#19 in suggested order of impact.
+  // Problems run #1..#20 in suggested order of impact.
   const problemsPart = directory.slice(directory.indexOf('class="problem-list open-list"'));
   const ids = [...problemsPart.matchAll(/<li class="problem open"[^>]*>[\s\S]*?<code class="problem-id">([^<]+)<\/code>/g)].map(m => m[1]);
   assert.ok(!problemsPart.includes('class="problem-feedback"') && !directory.includes('href="#record"'));
