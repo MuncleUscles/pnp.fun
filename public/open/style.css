@@ -929,6 +929,16 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .why-points p { grid-column: 2; max-width: 48ch; margin: 0; font-size: .95rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .why-points a { color: var(--cream); text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .why-points a:hover { text-decoration-color: currentColor; }
+/* Under the heading: the size of a signature today and of a hash-based one, one dot per byte. */
+.size-figure { max-width: 30rem; margin: clamp(1.4rem,3vw,2rem) 0 clamp(1.6rem,3vw,2rem); }
+.size-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .45rem; font-size: .875rem; line-height: 1.3; color: var(--muted); }
+.size-row b { font-weight: 500; color: var(--cream); font-variant-numeric: tabular-nums; }
+.size-figure svg { display: block; width: 100%; height: auto; margin-bottom: 1.05rem; }
+.size-figure .bytes-now { color: var(--cream); }
+.size-figure .bytes-hash { color: var(--gold); margin-bottom: .75rem; }
+.size-figure figcaption { font-size: .8125rem; line-height: 1.45; color: var(--muted); }
+.size-figure a { color: inherit; text-decoration-color: currentColor; text-underline-offset: 3px; }
+.size-figure a:hover { color: var(--cream); }
 .initiative-proof { margin-top: clamp(3.5rem,8vw,6.5rem); scroll-margin-top: 1.5rem; }
 .initiative-proof > h2 { margin-bottom: clamp(1.4rem,3vw,2.2rem); }
 .initiative-proof h3 { font: 500 clamp(1.3rem,2.2vw,1.7rem)/1.15 var(--serif); letter-spacing: -.015em; margin: 0 0 .35rem; }
@@ -970,8 +980,11 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
   .initiative-why { align-items: end; }
   .initiative-page .initiative-why > h2 { margin-bottom: 0; }
   .initiative-why > p { padding-bottom: .35rem; }
-  .initiative-why:has(> .why-points) { align-items: start; }
-  .initiative-why > .why-points { margin-top: .55rem; }
+  .initiative-why:has(> .why-points) { align-items: start; grid-template-rows: auto 1fr auto; }
+  .initiative-why:has(> .why-points) > h2 { grid-column: 1; grid-row: 1; }
+  .initiative-why > .size-figure { grid-column: 1; grid-row: 2; align-self: end; margin-bottom: 0; }
+  .initiative-why > .why-points { grid-column: 2; grid-row: 1 / span 2; margin-top: .55rem; }
+  .initiative-why:has(> .why-points) > .track-strip { grid-row: 3; }
   .initiative-why > .track-strip, .initiative-next > .next-label { grid-column: 1 / -1; }
   .initiative-next { grid-template-rows: auto auto 1fr; }
   .initiative-page .initiative-next > h2 { grid-column: 1; grid-row: 2 / span 2; margin-bottom: 0; }

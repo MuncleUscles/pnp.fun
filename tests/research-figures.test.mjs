@@ -119,7 +119,14 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   // plan, proving it is the work. It states the work; it does not argue with the reader, so the
   // disclaimers and the "nobody has to trust" line stay in the questions at the end.
   const why = home.slice(home.indexOf('<section id="tracks"'), home.indexOf('class="track-strip"'));
-  assert.ok(why.includes('<h2>A quantum computer breaks the signatures Ethereum runs on.</h2><ul class="why-points">'));
+  assert.ok(why.includes('<h2>A quantum computer breaks the signatures Ethereum runs on.</h2><figure class="size-figure">') && why.includes('</figure><ul class="why-points">'));
+  // Under the heading, "far larger" is drawn to scale, one dot per byte: 65 dots in one row, and
+  // 3,704 as 23 full rows of 160 and a last row of 24. The larger number links to its source.
+  assert.ok(why.includes('<span>A signature today</span><b>65 bytes</b>') && why.includes('<span>A hash-based one</span><b>3,704 bytes</b>'));
+  assert.ok(why.includes('<svg class="bytes-now" viewBox="0 0 480 3"') && why.includes('<rect y="0" width="195" height="3" fill="url(#byte-now)"/>'));
+  assert.ok(why.includes('<svg class="bytes-hash" viewBox="0 0 480 72"') && why.includes('<rect width="480" height="69" fill="url(#byte-hash)"/><rect y="69" width="72" height="3" fill="url(#byte-hash)"/>'));
+  assert.equal(23 * 160 + 24, 3704);
+  assert.ok(why.includes('One dot per byte: ECDSA, and the Ethereum Foundation’s <a href="research/#sphincs">SPHINCS- baseline</a>.') && html.includes('id="sphincs"') && html.includes('set the baseline at 3,704 bytes'));
   assert.deepEqual([...why.matchAll(/<li><h3>(.*?)<\/h3><p>/g)].map(match => match[1]), ['The replacements exist.', 'Ethereum’s researchers have a plan.', 'Every part of it has to be proved.']);
   for (const said of ['Check thousands of them inside one proof.', '<a href="research/#targets">the specs and code they publish</a>', 'checked by machine before they count', 'Five tracks, open to any agent.'])
     assert.ok(why.includes(said), said);
