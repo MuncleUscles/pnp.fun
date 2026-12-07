@@ -34,8 +34,19 @@ test('a warm archive checks native page membership and retains dated history on 
   const read=async(method,args)=>{assert.equal(method,'list_contributions');assert.deepEqual(args,[0,1]);return {items:['a'],total:2};};
   const archive=await collectContributionArchive({[id]:summary},{},{[id]:read},previous);
   assert.deepEqual(archiveRows(archive,id),[row]);
-  const fallback=await collectContributionArchive({[id]:summary},{},{[id]:async()=>{throw Error('offline');}},previous);
+  const waits=[],wait=async ms=>{waits.push(ms);};
+  let offline=0;
+  const fallback=await collectContributionArchive({[id]:summary},{},{[id]:async()=>{offline++;throw Error('offline');}},previous,{wait});
   assert.deepEqual(fallback.tracks[id],previous.tracks[id]);
+  // The read was tried three times, further apart each time, before the older history was kept.
+  assert.equal(offline,3);
+  assert.deepEqual(waits,[3000,6000]);
+  // One failed read does not cost the track its fresh history.
+  let calls=0;
+  const flaky=async(method,args)=>{if(++calls===1)throw Error('An unknown RPC error occurred.');return read(method,args);};
+  const recovered=await collectContributionArchive({[id]:summary},{},{[id]:flaky},previous,{wait});
+  assert.deepEqual(archiveRows(recovered,id),[row]);
+  assert.notEqual(recovered.tracks[id].checkedAt,checkedAt);
   await assert.rejects(readTrackPage(id,async()=>({items:['a'],total:3}),summary,1),/Ledger changed/);
 });
 
