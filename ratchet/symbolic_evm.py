@@ -23,6 +23,7 @@ CALLVALUE is the constant 0 (STATICCALL semantics).
 import z3
 
 from . import evm_disasm as D
+from .bitcanon import Canon
 from .common import RatchetError, require
 from .keccak_ref import keccak256
 
@@ -38,6 +39,9 @@ MAX_STACK = 1024
 MAX_STEPS_PATH = 200_000
 MAX_STEPS_TOTAL = 2_000_000
 MAX_PATHS = 1024
+# Per-target overrides (target.json `limits`, bound into that target's reference_hash) may only
+# raise these budgets, never above the hard caps below. Targets without `limits` use the defaults.
+LIMIT_CAPS = {'steps_path': 2_000_000, 'steps_total': 8_000_000, 'hash': 16384, 'memory': 1 << 22}
 BRANCH_RLIMIT = 2_000_000
 LIFTED_RLIMIT = 20_000_000
 # Verdicts are bounded by deterministic rlimits; this wall-clock backstop can only
@@ -238,6 +242,27 @@ class Shared:
         self.sym_hashes = []      # (size, tuple(byte terms), digest var)
         self.sym_index = {}
         self.const_hashes = {}    # (size, bytes) -> digest int
+        self.sym_canon = []       # canonical byte forms (ints or terms), parallel to sym_hashes
+        self.canon = Canon()
+        self.canon_simp = {}
+
+    def canon_byte(self, entry, b):
+        """An int or term equal to byte `b` (from memory `entry`) under every assignment, in a
+        normal form shared by differently-built but equal bytes (bitcanon.Canon, then
+        z3.simplify, a deterministic function of the AST). Over budget: `b` itself."""
+        if isinstance(b, int):
+            return b
+        if isinstance(entry, tuple):
+            c = self.canon.term(entry[0], 255 - 8 * entry[1], 248 - 8 * entry[1])
+        else:
+            c = self.canon.term(b)
+        if c is None:
+            return b
+        hit = self.canon_simp.get(c.get_id())
+        if hit is None:
+            out = z3.simplify(c, bv_le2extract=False)
+            hit = self.canon_simp[c.get_id()] = (c, out.as_long() if z3.is_bv_value(out) else out)
+        return hit[1]
 
     def keccak(self, entries):
         byts = [byte_term(e) for e in entries]
@@ -246,15 +271,39 @@ class Shared:
             digest = int.from_bytes(keccak256(data), 'big')
             self.const_hashes[(len(data), data)] = digest
             return digest
-        key = tuple(('c', b) if isinstance(b, int) else ('s', b.get_id()) for b in byts)
+        # Key by canonical bytes: equal canonical ASTs mean equal preimages in every model,
+        # so they share one digest variable and need no congruence axiom.
+        canon = [self.canon_byte(e, b) for e, b in zip(entries, byts)]
+        if all(isinstance(c, int) for c in canon):
+            data = bytes(canon)
+            digest = int.from_bytes(keccak256(data), 'big')
+            self.const_hashes[(len(data), data)] = digest
+            return digest
+        key = tuple(('c', c) if isinstance(c, int) else ('s', c.get_id()) for c in canon)
         hit = self.sym_index.get(key)
         if hit is not None:
             return hit
         var = z3.BitVec('keccak_%d' % len(self.sym_hashes), 256)
         terms = tuple(z3.BitVecVal(b, 8) if isinstance(b, int) else b for b in byts)
         self.sym_hashes.append((len(byts), terms, var))
+        self.sym_canon.append(tuple(canon))      # also keeps the key's ASTs alive (ids stay unique)
         self.sym_index[key] = var
         return var
+
+    @staticmethod
+    def _premise(bytes_i, canon_i, other, canon_o):
+        """Byte equalities of an axiom premise; pairs with identical canonical forms are valid
+        and dropped; None when two canonical bytes are different constants (premise false)."""
+        eqs = []
+        for a, b, ca, cb in zip(bytes_i, other, canon_i, canon_o):
+            if isinstance(ca, int) and isinstance(cb, int):
+                if ca != cb:
+                    return None
+                continue
+            if not isinstance(ca, int) and not isinstance(cb, int) and ca.eq(cb):
+                continue
+            eqs.append(a == b)
+        return eqs
 
     def axioms(self):
         """Ackermann congruence for an uninterpreted KECCAK256 (sound and complete)."""
@@ -262,14 +311,18 @@ class Shared:
         sym = self.sym_hashes
         for i in range(len(sym)):
             size_i, bytes_i, k_i = sym[i]
+            canon_i = self.sym_canon[i]
             for j in range(i + 1, len(sym)):
                 size_j, bytes_j, k_j = sym[j]
                 if size_i == size_j:
-                    out.append(z3.Implies(z3.And([a == b for a, b in zip(bytes_i, bytes_j)]) if size_i else z3.BoolVal(True), k_i == k_j))
+                    eqs = self._premise(bytes_i, canon_i, bytes_j, self.sym_canon[j])
+                    if eqs is not None:
+                        out.append(z3.Implies(z3.And(eqs) if eqs else z3.BoolVal(True), k_i == k_j))
             for (size_c, data), digest in self.const_hashes.items():
                 if size_c == size_i:
-                    out.append(z3.Implies(z3.And([a == z3.BitVecVal(c, 8) for a, c in zip(bytes_i, data)]),
-                                          k_i == z3.BitVecVal(digest, 256)))
+                    eqs = self._premise(bytes_i, canon_i, [z3.BitVecVal(c, 8) for c in data], data)
+                    if eqs is not None:
+                        out.append(z3.Implies(z3.And(eqs) if eqs else z3.BoolVal(True), k_i == z3.BitVecVal(digest, 256)))
         return out
 
 
@@ -464,8 +517,23 @@ def feasible(path, cond):
     return decide(relevant(path, cond) + [cond])[0] != z3.unsat     # unknown => explore (sound over-approximation)
 
 
+def resolve_limits(limits):
+    """Default budgets updated with a validated per-target override (None: defaults)."""
+    defaults = {'steps_path': MAX_STEPS_PATH, 'steps_total': MAX_STEPS_TOTAL, 'hash': MAX_HASH, 'memory': MAX_MEMORY}
+    out = dict(defaults)
+    for key, value in (limits or {}).items():
+        require(key in LIMIT_CAPS, 'Unknown symbolic limit ' + repr(key))
+        require(type(value) is int and defaults[key] <= value <= LIMIT_CAPS[key],
+                'Symbolic limit %s must be an integer in %d..%d' % (key, defaults[key], LIMIT_CAPS[key]))
+        out[key] = value
+    return out
+
+
 class Machine:
-    def __init__(self, code, shared, label):
+    def __init__(self, code, shared, label, limits=None):
+        self.limits = resolve_limits(limits)
+        self.max_memory, self.max_hash = self.limits['memory'], self.limits['hash']
+        self.max_steps_path, self.max_steps_total = self.limits['steps_path'], self.limits['steps_total']
         self.code = bytes(code)
         self.instrs, self.jumpdests = D.disassemble(self.code)
         self.at = {pc: i for i, (pc, _, _) in enumerate(self.instrs)}
@@ -478,7 +546,7 @@ class Machine:
         if size == 0:
             return
         end = offset + size
-        require(end <= MAX_MEMORY, '%s: memory access beyond %d bytes' % (self.label, MAX_MEMORY))
+        require(end <= self.max_memory, '%s: memory access beyond %d bytes' % (self.label, self.max_memory))
         w = words(end)
         if w > st.msize:
             st.gas += mem_cost(w) - mem_cost(st.msize)
@@ -538,8 +606,8 @@ class Machine:
         while True:
             st.steps += 1
             self.total_steps += 1
-            require(st.steps <= MAX_STEPS_PATH, '%s: per-path step budget exhausted (unbounded loop?)' % self.label)
-            require(self.total_steps <= MAX_STEPS_TOTAL, '%s: total step budget exhausted' % self.label)
+            require(st.steps <= self.max_steps_path, '%s: per-path step budget exhausted (unbounded loop?)' % self.label)
+            require(self.total_steps <= self.max_steps_total, '%s: total step budget exhausted' % self.label)
             index = self.at.get(st.pc)
             if index is None:
                 require(st.pc >= len(code), '%s: pc %d inside PUSH data' % (self.label, st.pc))
@@ -584,7 +652,7 @@ class Machine:
             elif op == 0x20:
                 off, size = self.pop(st, 2)
                 size = concretize(size, st.path, 'KECCAK256 size')
-                require(size <= MAX_HASH, '%s: KECCAK256 over more than %d bytes' % (self.label, MAX_HASH))
+                require(size <= self.max_hash, '%s: KECCAK256 over more than %d bytes' % (self.label, self.max_hash))
                 off = concretize(off, st.path, 'KECCAK256 offset') if size else 0
                 st.gas += 30 + 6 * words(size)
                 self.expand(st, off, size)
@@ -739,15 +807,15 @@ class Machine:
         return simp(z3.Concat([z3.BitVecVal(p, 8) if isinstance(p, int) else p for p in parts]))
 
 
-def execute(code, shared, label):
+def execute(code, shared, label, limits=None):
     _VARS.clear()          # a per-run performance cache only; keep a long-lived process bounded
-    return Machine(code, shared, label).run()
+    return Machine(code, shared, label, limits).run()
 
 
-def run_concrete(code, calldata):
+def run_concrete(code, calldata, limits=None):
     """Concrete execution through the same interpreter; returns (ok, return_bytes, gas, reason)."""
     shared = Shared(Calldata(calldata))
-    outcomes = execute(code, shared, 'concrete')
+    outcomes = execute(code, shared, 'concrete', limits)
     require(len(outcomes) == 1, 'Concrete execution forked')
     o = outcomes[0]
     data = [byte_term(e) for e in o.ret]

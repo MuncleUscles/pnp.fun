@@ -31,6 +31,11 @@ outcome, return data and gas for both programs, and no revm measurement may
 exceed the witnessed worst case.
 """
 import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -59,6 +64,16 @@ P_KOALA = 2130706433
 # Optional per-target `max_codesize` (runtime bytes): blocks straight-line unrolling of looped baselines.
 MIN_CODESIZE_CAP = 64
 EIP170_CODESIZE = 24576
+# Epoch 2 (`require_source: true`): the candidate's bytecode must be reproduced byte-for-byte from its
+# Solidity/Yul source by this exact compiler. The pin joins TOOL_PINS in reference_hash only for such
+# targets, so every Epoch 1 target keeps its reference_hash bit-for-bit.
+SOLC_PIN = '0.8.37+commit.f401782d'
+SOLC_TIMEOUT = 120
+MAX_SOURCE = 65536
+MAX_SOLC_OUTPUT = 8 * 1024 * 1024
+SOURCE_LANGUAGES = ('Solidity', 'Yul')
+HEX40 = re.compile(r'[0-9a-f]{40}')
+IDENT = re.compile(r'[A-Za-z_$][A-Za-z0-9_$]{0,127}')
 
 
 # ----------------------------------------------------------------------------- corpora
@@ -119,7 +134,17 @@ def _wave41_generators():
     return merged
 
 
-GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS, **_wave41_generators()}
+def _epoch2_generators():
+    # Epoch 2 upstream-pinned targets (require_source): one module per upstream family.
+    from . import corpus_mldsa_packed
+    taken = set(C.GENERATORS) | set(_wave41_generators()) | {'koalabear-ext5-v1', 'tweakable-hash-chain-v1'}
+    for name in corpus_mldsa_packed.GENERATORS:
+        require(name not in taken, 'Duplicate corpus generator ' + name)
+    return dict(corpus_mldsa_packed.GENERATORS)
+
+
+GENERATORS = {'koalabear-ext5-v1': corpus_koalabear, 'tweakable-hash-chain-v1': corpus_hash_chain, **C.GENERATORS, **_wave41_generators(),
+              **_epoch2_generators()}
 
 
 # ----------------------------------------------------------------------------- targets
@@ -133,12 +158,14 @@ def load_target(target_id):
     raw = (folder / 'target.json').read_bytes()
     target = strict_json(raw, 65536)
     exact_keys(target, {'id', 'checker', 'metric', 'direction', 'abi', 'selector', 'hardfork', 'reference', 'corpus',
-                        'baseline_value', 'min_step_delta', 'hard_bound', 'description'}, {'max_codesize'})
+                        'baseline_value', 'min_step_delta', 'hard_bound', 'description'},
+               {'max_codesize', 'require_source', 'upstream', 'limits'})
     require(target['id'] == target_id and target['checker'] == CHECKER and target['metric'] == METRIC
             and target['direction'] == 'minimize' and target['hardfork'] == TOOL_PINS['hardfork'], 'Target identity mismatch')
     if 'max_codesize' in target:
         require(is_int(target['max_codesize']) and MIN_CODESIZE_CAP <= target['max_codesize'] <= EIP170_CODESIZE,
                 'max_codesize must be an integer in %d..%d' % (MIN_CODESIZE_CAP, EIP170_CODESIZE))
+    check_epoch2_fields(target)
     ref_hex = (folder / target['reference']['file']).read_text().strip()
     code = D.parse_hex(ref_hex)
     require(sha256_hex(code) == target['reference']['sha256'], 'Reference bytecode does not match its pin')
@@ -147,6 +174,27 @@ def load_target(target_id):
     valid, behavior = GENERATORS[target['corpus']['generator']](target)
     require(len(valid) == target['corpus']['valid'] and len(behavior) == target['corpus']['behavior'], 'Corpus size mismatch')
     return {'target': target, 'target_bytes': raw, 'reference': code, 'valid': valid, 'behavior': behavior}
+
+
+def check_epoch2_fields(target):
+    """Optional Epoch 2 fields: `require_source`, `upstream` provenance and bounded `limits` overrides."""
+    if 'require_source' in target:
+        require(target['require_source'] is True, 'require_source must be true when present')
+    if 'upstream' in target:
+        up = target['upstream']
+        exact_keys(up, {'repository', 'commit', 'path', 'function', 'license'})
+        require(all(isinstance(up[k], str) and 0 < len(up[k]) <= 256 for k in up), 'upstream fields must be short strings')
+        require(HEX40.fullmatch(up['commit']) is not None, 'upstream.commit must be a full 40-hex commit SHA')
+        require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', up['repository']) is not None, 'upstream.repository must be owner/name')
+        require(target.get('require_source') is True, 'An upstream-pinned target must set require_source')
+    if 'limits' in target:
+        require(isinstance(target['limits'], dict) and target['limits'], 'limits must be a non-empty object')
+        S.resolve_limits(target['limits'])
+
+
+def target_limits(target):
+    """Per-target symbolic budgets (None: the module defaults every Epoch 1 target uses)."""
+    return target.get('limits')
 
 
 def check_codesize(target, code, label):
@@ -167,11 +215,21 @@ def corpus_hash(valid, behavior):
 
 def reference_hash(loaded):
     t = loaded['target']
+    limits = {'memory': S.MAX_MEMORY, 'hash': S.MAX_HASH, 'return': S.MAX_RETURN, 'steps_path': S.MAX_STEPS_PATH,
+              'steps_total': S.MAX_STEPS_TOTAL, 'paths': S.MAX_PATHS, 'bv_rlimit': EQ_BV_RLIMIT, 'int_rlimit': EQ_INT_RLIMIT}
+    tools = TOOL_PINS
+    # Epoch 1 descriptors are byte-identical to the live ledger: the two branches below only fire for
+    # targets that opt in to `limits` / `require_source` (both already bound by target_json_sha256).
+    if t.get('limits'):
+        limits = {**limits, **S.resolve_limits(t['limits'])}
+    if t.get('require_source') is True:
+        tools = {**TOOL_PINS, 'solc': SOLC_PIN}
     descriptor = {'checker': CHECKER, 'target': t['id'], 'metric': METRIC, 'target_json_sha256': sha256_hex(loaded['target_bytes']),
                   'reference_bytecode_sha256': sha256_hex(loaded['reference']), 'corpus_sha256': corpus_hash(loaded['valid'], loaded['behavior']),
-                  'tools': TOOL_PINS, 'theorem': 'all calldata < 2^32 bytes, value 0: ok and success returndata equal', 'metric_rule': 'exact worst case over feasible successful symbolic paths, witnessed concretely and on revm',
-                  'limits': {'memory': S.MAX_MEMORY, 'hash': S.MAX_HASH, 'return': S.MAX_RETURN, 'steps_path': S.MAX_STEPS_PATH,
-                             'steps_total': S.MAX_STEPS_TOTAL, 'paths': S.MAX_PATHS, 'bv_rlimit': EQ_BV_RLIMIT, 'int_rlimit': EQ_INT_RLIMIT}}
+                  'tools': tools, 'theorem': 'all calldata < 2^32 bytes, value 0: ok and success returndata equal', 'metric_rule': 'exact worst case over feasible successful symbolic paths, witnessed concretely and on revm',
+                  'limits': limits}
+    if t.get('require_source') is True:
+        descriptor['source_rule'] = 'candidate bytecode == solc %s output of the artifact source, byte for byte' % SOLC_PIN
     return sha256_hex(canonical(descriptor))
 
 
@@ -223,9 +281,9 @@ def _model_calldata(model, lifter, shared):
     return bytes(value(i) & 0xff for i in range(size))
 
 
-def _replay(ref_code, cand_code, calldata, anvil=None):
-    r = S.run_concrete(ref_code, calldata)
-    c = S.run_concrete(cand_code, calldata)
+def _replay(ref_code, cand_code, calldata, anvil=None, limits=None):
+    r = S.run_concrete(ref_code, calldata, limits)
+    c = S.run_concrete(cand_code, calldata, limits)
     differs = r[0] != c[0] or (r[0] and r[1] != c[1])
     revm = None
     if anvil is not None:
@@ -242,12 +300,12 @@ def _raise_counterexample(calldata, rr, cc, revm, how):
         calldata=calldata, reference=rr, candidate=cc, revm=revm)
 
 
-def _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, how):
+def _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, how, limits=None):
     calldata = _model_calldata(model, lifter, shared)
     if calldata is None or calldata in tried:
         return
     tried.add(calldata)
-    differs, rr, cc, revm = _replay(ref_code, cand_code, calldata, anvil)
+    differs, rr, cc, revm = _replay(ref_code, cand_code, calldata, anvil, limits)
     if differs:
         _raise_counterexample(calldata, rr, cc, revm, how)
 
@@ -365,20 +423,20 @@ def _slices_unsat(conds, seeds, axioms):
     return False
 
 
-def corpus_precheck(ref_code, cand_code, vectors, anvil=None):
+def corpus_precheck(ref_code, cand_code, vectors, anvil=None, limits=None):
     """Fast, sound bug finding: any corpus discrepancy is a real counterexample."""
     for calldata in vectors:
-        differs, rr, cc, revm = _replay(ref_code, cand_code, calldata, anvil)
+        differs, rr, cc, revm = _replay(ref_code, cand_code, calldata, anvil, limits)
         if differs:
             _raise_counterexample(calldata, rr, cc, revm, 'corpus vector')
 
 
-def prove_equivalent(ref_code, cand_code, anvil=None):
+def prove_equivalent(ref_code, cand_code, anvil=None, limits=None):
     """UNSAT for every observably-different path pair, or Counterexample / RatchetError."""
     t0 = time.monotonic()
     shared = S.Shared(S.Calldata())
-    ref = S.execute(ref_code, shared, 'reference')
-    cand = S.execute(cand_code, shared, 'candidate')
+    ref = S.execute(ref_code, shared, 'reference', limits)
+    cand = S.execute(cand_code, shared, 'candidate', limits)
     t1 = time.monotonic()
     axioms = shared.axioms()
     pairs = {'bv': 0, 'int': 0, 'skipped': 0, 'refined': 0}
@@ -423,7 +481,7 @@ def prove_equivalent(ref_code, cand_code, anvil=None):
                 result, model, lifter = _sample(light + [bound], seed, shared)
                 if result != z3.sat:
                     break
-                _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 path sample')
+                _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 path sample', limits)
             if seed:
                 break
     # 3. full decision: bit-vectors, then the exact Int lifting, with lazy KECCAK256
@@ -436,7 +494,7 @@ def prove_equivalent(ref_code, cand_code, anvil=None):
             result, model, lifter = S.decide(formulas, EQ_BV_RLIMIT, EQ_INT_RLIMIT)
             if result != z3.sat or refinements >= REFINE_ROUNDS:
                 break
-            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample')
+            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample', limits)
             facts = _hash_instances(model, lifter, shared)
             if not facts:
                 break
@@ -447,16 +505,16 @@ def prove_equivalent(ref_code, cand_code, anvil=None):
             pairs['refined'] += 1 if refinements else 0
             continue
         if result == z3.sat:
-            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample')
+            _try_calldata(ref_code, cand_code, model, lifter, shared, tried, anvil, 'Z3 counterexample', limits)
             for bound in (small, witness):
                 again = S.decide(formulas + [bound], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
                 if again[0] == z3.sat:
-                    _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample')
+                    _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample', limits)
             # A real difference may need up to MAX_REPLAY_CALLDATA bytes: retry within the replay bound.
             replayable = z3.ULE(shared.calldata.size32, z3.BitVecVal(MAX_REPLAY_CALLDATA, 32))
             again = S.decide(formulas + [replayable], EQ_BV_RLIMIT, EQ_INT_RLIMIT // 4)
             if again[0] == z3.sat:
-                _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample')
+                _try_calldata(ref_code, cand_code, again[1], again[2], shared, tried, anvil, 'Z3 counterexample', limits)
             failures.append('Z3 found a model that does not replay (uninterpreted KECCAK256 collision or model artefact) '
                             'for path pair (%s / %s); failing closed' % (r.reason, c.reason))
         else:
@@ -464,8 +522,8 @@ def prove_equivalent(ref_code, cand_code, anvil=None):
     if failures:
         raise RatchetError(failures[0] + (' (+%d more)' % (len(failures) - 1) if len(failures) > 1 else ''))
     t2 = time.monotonic()
-    ref_worst = worst_case_gas(ref_code, ref, axioms, shared, 'reference', anvil)
-    cand_worst = worst_case_gas(cand_code, cand, axioms, shared, 'candidate', anvil)
+    ref_worst = worst_case_gas(ref_code, ref, axioms, shared, 'reference', anvil, limits)
+    cand_worst = worst_case_gas(cand_code, cand, axioms, shared, 'candidate', anvil, limits)
     t3 = time.monotonic()
     return {'reference_paths': len(ref), 'candidate_paths': len(cand), 'symbolic_hashes': len(shared.sym_hashes),
             'reference_worst_gas': ref_worst['gas'], 'candidate_worst_gas': cand_worst['gas'],
@@ -492,7 +550,7 @@ def _decide_path(formulas, small):
     return S.decide(formulas, EQ_BV_RLIMIT, EQ_INT_RLIMIT)
 
 
-def worst_case_gas(code, outcomes, axioms, shared, label, anvil=None):
+def worst_case_gas(code, outcomes, axioms, shared, label, anvil=None, limits=None):
     """Exact worst-case gas over the feasible successful paths of `code`, with a witness.
 
     Every explored path carries an exact integer gas cost, and the explored paths cover
@@ -524,7 +582,7 @@ def worst_case_gas(code, outcomes, axioms, shared, label, anvil=None):
                                    % (label, o.gas, o.reason))
             calldata = _model_calldata(model, lifter, shared)
             if calldata is not None:
-                ok_c, ret, gas, _ = S.run_concrete(code, calldata)
+                ok_c, ret, gas, _ = S.run_concrete(code, calldata, limits)
                 if ok_c and gas == o.gas:
                     revm_gas = None
                     if anvil is not None:
@@ -550,6 +608,7 @@ def worst_case_gas(code, outcomes, axioms, shared, label, anvil=None):
 
 def measure_gas(loaded, cand_code, anvil):
     ref_code = loaded['reference']
+    limits = target_limits(loaded['target'])
     vectors = [(True, cd) for cd in loaded['valid']] + [(False, cd) for cd in loaded['behavior']]
     runs = []
     for _ in range(2):
@@ -557,7 +616,7 @@ def measure_gas(loaded, cand_code, anvil):
         for valid, cd in vectors:
             rr, cc = anvil.measure(ref_code, cd), anvil.measure(cand_code, cd)
             for label, code, revm in (('reference', ref_code, rr), ('candidate', cand_code, cc)):
-                ok, ret, gas, reason = S.run_concrete(code, cd)
+                ok, ret, gas, reason = S.run_concrete(code, cd, limits)
                 require(revm[0] == ok and (not ok or revm[1] == ret), 'revm and the symbolic model disagree on %s outcome' % label)
                 if reason != 'INVALID' and not reason.startswith('stack') and reason != 'invalid jump destination':
                     require(revm[2] == gas, 'revm gas %d differs from model gas %d on %s' % (revm[2], gas, label))
@@ -573,23 +632,132 @@ def measure_gas(loaded, cand_code, anvil):
 # ----------------------------------------------------------------------------- entry point
 
 
+def check_compiler(compiler):
+    """Optional artifact `compiler` block: how `source` reproduces `bytecode` under solc SOLC_PIN."""
+    exact_keys(compiler, {'language', 'optimize', 'optimize_runs', 'via_ir'}, {'contract'})
+    require(compiler['language'] in SOURCE_LANGUAGES, 'compiler.language must be Solidity or Yul')
+    require(type(compiler['optimize']) is bool and type(compiler['via_ir']) is bool, 'compiler.optimize and compiler.via_ir must be booleans')
+    require(is_int(compiler['optimize_runs']) and 1 <= compiler['optimize_runs'] <= 1_000_000, 'compiler.optimize_runs must be an integer in 1..1000000')
+    if compiler['language'] == 'Yul':
+        require(not compiler['via_ir'], 'compiler.via_ir does not apply to Yul (use false)')
+        require('contract' not in compiler, 'compiler.contract does not apply to Yul')
+    if 'contract' in compiler:
+        require(isinstance(compiler['contract'], str) and IDENT.fullmatch(compiler['contract']) is not None, 'compiler.contract must be an identifier')
+
+
 def parse_artifact(artifact):
-    exact_keys(artifact, {'format', 'target', 'bytecode'}, {'source'})
+    exact_keys(artifact, {'format', 'target', 'bytecode'}, {'source', 'compiler'})
     require(artifact['format'] == FORMAT, 'Unsupported EVM artifact format')
     if 'source' in artifact:
-        require(isinstance(artifact['source'], str) and len(artifact['source']) <= 65536, 'Bounded source text required')
+        require(isinstance(artifact['source'], str) and len(artifact['source'].encode('utf-8', 'surrogatepass')) <= MAX_SOURCE,
+                'Bounded source text required')
+    if 'compiler' in artifact:
+        check_compiler(artifact['compiler'])
     code = D.parse_hex(artifact['bytecode'])
     D.disassemble(code)
     return artifact['target'], code
 
 
+# ----------------------------------------------------------------------------- reproducible source
+
+
+def solc_path():
+    return os.environ.get('RATCHET_SOLC') or ('/opt/foundry/bin/solc' if os.path.isfile('/opt/foundry/bin/solc') else shutil.which('solc'))
+
+
+def _run_solc(binary, args, stdin):
+    try:
+        done = subprocess.run([binary] + args, input=stdin, capture_output=True, timeout=SOLC_TIMEOUT, check=False,
+                              env={'PATH': '/usr/bin:/bin', 'HOME': '/tmp', 'LC_ALL': 'C'}, cwd='/')
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RatchetError('solc %s could not run: %s' % (SOLC_PIN, type(error).__name__)) from error
+    require(len(done.stdout) <= MAX_SOLC_OUTPUT, 'solc output exceeds bound')
+    return done
+
+
+def solc_input(source, compiler):
+    """solc --standard-json input equivalent to the CLI flags in `solc_cli_flags` (no file system, no imports)."""
+    language = compiler['language']
+    settings = {'evmVersion': TOOL_PINS['hardfork'],
+                'optimizer': {'enabled': compiler['optimize'], 'runs': compiler['optimize_runs']},
+                'outputSelection': {'*': {'*': ['evm.bytecode.object', 'evm.deployedBytecode.object']}}}
+    if language == 'Solidity':
+        settings['viaIR'] = compiler['via_ir']
+        settings['metadata'] = {'bytecodeHash': 'none', 'appendCBOR': False}
+    name = 'Candidate.sol' if language == 'Solidity' else 'Candidate.yul'
+    return {'language': language, 'sources': {name: {'content': source}}, 'settings': settings}
+
+
+def solc_cli_flags(compiler):
+    """The equivalent `solc` command line (documentation for contributors and upstream PRs)."""
+    optimize = ['--optimize', '--optimize-runs', str(compiler['optimize_runs'])] if compiler['optimize'] else []
+    if compiler['language'] == 'Yul':      # Yul objects carry no metadata; solc rejects the metadata flags here
+        return ['--strict-assembly', '--evm-version', TOOL_PINS['hardfork']] + optimize + ['--bin']
+    return (['--evm-version', TOOL_PINS['hardfork'], '--metadata-hash', 'none', '--no-cbor-metadata'] + optimize
+            + (['--via-ir'] if compiler['via_ir'] else []) + ['--bin-runtime'])
+
+
+def compile_source(source, compiler, binary=None):
+    """Runtime bytecode that solc SOLC_PIN produces for `source` (Solidity: the deployed code of the one
+    contract, or `compiler.contract`; Yul: the code of the top-level object). RatchetError on any failure."""
+    check_compiler(compiler)
+    require(isinstance(source, str) and source.strip() and len(source.encode('utf-8', 'surrogatepass')) <= MAX_SOURCE,
+            'Non-empty bounded source text required')
+    try:
+        source.encode('utf-8', 'strict')
+    except UnicodeEncodeError as error:
+        raise RatchetError('Source must be valid UTF-8') from error
+    binary = binary or solc_path()
+    require(binary is not None and os.path.isfile(binary), 'solc %s is required for require_source targets' % SOLC_PIN)
+    version = _run_solc(binary, ['--version'], b'')
+    require(version.returncode == 0 and ('Version: ' + SOLC_PIN) in version.stdout.decode('utf-8', 'replace'),
+            'solc version differs from the pinned %s' % SOLC_PIN)
+    done = _run_solc(binary, ['--standard-json'], canonical(solc_input(source, compiler)))
+    try:
+        output = json.loads(done.stdout.decode('utf-8', 'strict'))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise RatchetError('solc returned malformed JSON') from error
+    errors = [e for e in output.get('errors', []) if e.get('severity') == 'error']
+    if errors:
+        raise RatchetError('Source does not compile: ' + (errors[0].get('formattedMessage') or errors[0].get('message') or '?')[:600])
+    contracts = output.get('contracts', {}).get('Candidate.sol' if compiler['language'] == 'Solidity' else 'Candidate.yul', {})
+    key = 'deployedBytecode' if compiler['language'] == 'Solidity' else 'bytecode'
+    built = {name: c.get('evm', {}).get(key, {}).get('object', '') for name, c in contracts.items()}
+    if compiler['language'] == 'Solidity' and 'contract' in compiler:
+        require(compiler['contract'] in built, 'compiler.contract not found in source')
+        chosen = built[compiler['contract']]
+    else:
+        nonempty = [obj for obj in built.values() if obj]
+        require(len(nonempty) == 1, 'Source must define exactly one contract with runtime code (or name compiler.contract)')
+        chosen = nonempty[0]
+    require(isinstance(chosen, str) and re.fullmatch(r'(?:[0-9a-f]{2})+', chosen) is not None,
+            'solc produced no linkable runtime bytecode (unlinked libraries are not allowed)')
+    return bytes.fromhex(chosen)
+
+
+def check_source(target, artifact, cand_code, binary=None):
+    """On `require_source` targets the artifact must carry source + compiler reproducing its bytecode exactly."""
+    if target.get('require_source') is not True:
+        return None
+    require(isinstance(artifact.get('source'), str) and artifact['source'].strip(), 'This target requires the candidate source (artifact.source)')
+    require('compiler' in artifact, 'This target requires artifact.compiler (language, optimize, optimize_runs, via_ir)')
+    built = compile_source(artifact['source'], artifact['compiler'], binary)
+    if built != cand_code:
+        raise RatchetError('Source does not reproduce the bytecode under solc %s (compiled %d bytes sha256 %s, artifact %d bytes sha256 %s)'
+                           % (SOLC_PIN, len(built), sha256_hex(built)[:16], len(cand_code), sha256_hex(cand_code)[:16]))
+    return {'solc': SOLC_PIN, 'language': artifact['compiler']['language'], 'source_sha256': sha256_hex(artifact['source'].encode()),
+            'cli': ['solc'] + solc_cli_flags(artifact['compiler'])}
+
+
 def verify_artifact(artifact, anvil):
     target_id, cand_code = parse_artifact(artifact)
     loaded = load_target(target_id)
+    limits = target_limits(loaded['target'])
     check_codesize(loaded['target'], cand_code, 'Candidate')
+    source_report = check_source(loaded['target'], artifact, cand_code)
     require(anvil is not None, 'revm (anvil) is required for the gas metric')
-    corpus_precheck(loaded['reference'], cand_code, loaded['valid'] + loaded['behavior'], anvil)
-    proof = prove_equivalent(loaded['reference'], cand_code, anvil)
+    corpus_precheck(loaded['reference'], cand_code, loaded['valid'] + loaded['behavior'], anvil, limits)
+    proof = prove_equivalent(loaded['reference'], cand_code, anvil, limits)
     ref_corpus, cand_corpus = measure_gas(loaded, cand_code, anvil)
     # The metric is the witnessed worst case over ALL feasible successful executions, not
     # over the public corpus (see worst_case_gas), so input-specialised fast paths and
@@ -602,7 +770,7 @@ def verify_artifact(artifact, anvil):
             'Reference worst-case gas %d differs from the pinned baseline %d; not judged' % (ref_gas, loaded['target']['baseline_value']))
     return {'checker': CHECKER, 'metric': METRIC, 'metric_value': cand_gas, 'baseline_value': ref_gas,
             'reference_hash': reference_hash(loaded), 'target': target_id, 'bytecode_sha256': sha256_hex(cand_code),
-            'report': {**proof, 'anvil': anvil.version}}
+            'report': {**proof, 'anvil': anvil.version, **({'source': source_report} if source_report else {})}}
 
 
 def verify_bytes(raw, anvil):

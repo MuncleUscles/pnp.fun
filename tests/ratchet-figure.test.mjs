@@ -22,6 +22,9 @@ test('the published ratchet targets parse into one series each, at their referen
     ['keccak24', 38400, 64, 'AND gates', 38400, 0],
     ['whir-johnson128-coset8-evm', 62699, 630, 'gas', 62699, 0],
     ['shake256-keccak-perm-evm', 71420, 720, 'gas', 71420, 0],
+    ['mldsa-nttfw256-packed-evm', 48810, 490, 'gas', 48810, 0],
+    ['mldsa-nttinv256-packed-evm', 52828, 530, 'gas', 52828, 0],
+    ['mldsa-unpackz256-packed-evm', 76592, 770, 'gas', 76592, 0],
   ]);
   assert.ok(Number.isFinite(opened));
   assert.equal(ratchetSeries([]), null);
@@ -35,7 +38,7 @@ test('before the ledger answers the figure shows references only and says why', 
     assert.ok(html.includes(words), status);
     assert.ok(!html.includes('no record yet') && !html.includes('No record yet') && !html.includes('ratchet-axis'), status);
     assert.equal(html.split('class="ratchet-row"').length - 1, track.ratchets.length);
-    assert.equal(track.ratchets.length, 7);
+    assert.equal(track.ratchets.length, 10);
     assert.ok(html.includes('A first record needs 361,618 or less.') && html.includes('A first record needs 38,336 or less.'));
   }
   // Records handed over with a non-live status are not drawn.

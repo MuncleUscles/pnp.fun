@@ -1,0 +1,32 @@
+{
+  "id": "mldsa-unpackz256-packed-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "unpackZ(bytes32[72])",
+  "selector": "7bdef709",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "aba52c17014718b1fcc4e7bab71541808bc2572732becbb652e31f7bc27cbf64",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --via-ir --optimize --optimize-runs 1000000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "mldsa-unpackz256-packed-v1",
+    "valid": 13,
+    "behavior": 6
+  },
+  "baseline_value": 76592,
+  "min_step_delta": 770,
+  "hard_bound": 6000,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHDILITHIUM",
+    "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+    "path": "src/ZKNOX_dilithium_core_packed.sol",
+    "function": "unpackZPacked",
+    "license": "MIT"
+  },
+  "description": "Epoch 2, upstream-pinned: ZKNox ETHDILITHIUM (exp/packed-verifier) ML-DSA-44 response decoder, copied verbatim, as its verifier calls it once per verify: the 2,304-byte z encoding (FIPS 204 BitPack, 18 bits per coefficient) is decoded nine bytes per four coefficients by byte reversal and two lane-spreading multiplies into 4 x 64 packed words of four canonical 64-bit lanes (z mod q), with the strict norm check ||z||_inf < gamma1 - beta folded in branch-free. Returns the 256 packed words then normOk (1 iff every field f = gamma1 - z lies in [79, 262065]), raw 8,224 bytes; every 2,304-byte input succeeds. Candidates must be reproducible Solidity/Yul source (require_source)."
+}

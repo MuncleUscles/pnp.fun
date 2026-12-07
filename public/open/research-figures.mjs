@@ -263,7 +263,7 @@ ${bounds.rows.map(row => boundsRow(track, row, scale, row.rounds === bounds.figu
 }
 
 // The ratchet records: one row per target, its best checked result stepping down from the reference.
-export const ratchetNames = {'ethfalcon-ntt64-norm-evm':'ETHFALCON kernel', 'mldsa-ntt64-norm-evm':'ML-DSA kernel', 'sphincs-fors-wots-evm':'SPHINCS+-style kernel', 'whir-pcs-fold-evm':'WHIR folding round', keccak24:'Keccak-f[1600], 24 rounds', 'whir-johnson128-coset8-evm':'Johnson-128 WHIR coset-8 fold', 'shake256-keccak-perm-evm':'SHAKE256 Keccak-f[1600] 3-round slice'};
+export const ratchetNames = {'ethfalcon-ntt64-norm-evm':'ETHFALCON kernel', 'mldsa-ntt64-norm-evm':'ML-DSA kernel', 'sphincs-fors-wots-evm':'SPHINCS+-style kernel', 'whir-pcs-fold-evm':'WHIR folding round', keccak24:'Keccak-f[1600], 24 rounds', 'whir-johnson128-coset8-evm':'Johnson-128 WHIR coset-8 fold', 'shake256-keccak-perm-evm':'SHAKE256 Keccak-f[1600] 3-round slice', 'mldsa-nttfw256-packed-evm':'ZKNox ML-DSA forward NTT (n = 256)', 'mldsa-nttinv256-packed-evm':'ZKNox ML-DSA inverse NTT (n = 256)', 'mldsa-unpackz256-packed-evm':'ZKNox ML-DSA z decoder (n = 256)'};
 const ratchetUnits = {exec_gas:'gas', and_gates:'AND gates'};
 // A count as the ledger gives it (number, bigint or digits) or as the site prints it ("365,268 gas").
 const whole = value => {

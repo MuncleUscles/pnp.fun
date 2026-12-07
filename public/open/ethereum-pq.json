@@ -94,7 +94,8 @@
         "metric": "exec_gas",
         "baseline": "365,268 gas",
         "minStep": "3,650 gas",
-        "summary": "verify(uint256[64],uint256[64],uint256[64],uint256[64]) returns (bool): FALCON/ETHFALCON q = 12289 verification kernel at n = 64 over s1, s2, c, h_ntt. Non-canonical inputs (>= q) revert; accepts iff NTT(s1 − c) + NTT(s2) ∘ h_ntt == 0 and ‖s1‖² + ‖s2‖² ≤ ⌊34034726 · 64 / 512⌋. n = 64 because n = 512 symbolic exploration exceeds the checker budget."
+        "summary": "verify(uint256[64],uint256[64],uint256[64],uint256[64]) returns (bool): FALCON/ETHFALCON q = 12289 verification kernel at n = 64 over s1, s2, c, h_ntt. Non-canonical inputs (>= q) revert; accepts iff NTT(s1 − c) + NTT(s2) ∘ h_ntt == 0 and ‖s1‖² + ‖s2‖² ≤ ⌊34034726 · 64 / 512⌋. n = 64 because n = 512 symbolic exploration exceeds the checker budget.",
+        "epoch": 1
       },
       {
         "id": "mldsa-ntt64-norm-evm",
@@ -102,7 +103,8 @@
         "metric": "exec_gas",
         "baseline": "231,892 gas",
         "minStep": "2,300 gas",
-        "summary": "verify(uint256[64] z, uint256[64] cNtt, uint256[64] t1Ntt, uint256[64] wApproxNtt) returns (bool): ML-DSA (NIST FIPS-204) q = 8380417 = 2^23 − 2^13 + 1 verification kernel at n = 64 over Z_q[X]/(X^64 + 1). Entries >= q revert; accepts iff the centered norm check ‖z‖∞ < γ1 − β = 130,994 (ML-DSA-44) passes and ntt(z)[i] ≡ wApproxNtt[i] + cNtt[i] · (t1Ntt[i] · 2^13 mod q) (mod q) for all 64 i (one forward negacyclic NTT, ζ = 1753, A = identity). Integer-only, so it fits hardware wallets and Secure Elements without FPUs; its Ethereum bottleneck is onchain verification gas. n = 64 because n = 256 exceeds the checker budget."
+        "summary": "verify(uint256[64] z, uint256[64] cNtt, uint256[64] t1Ntt, uint256[64] wApproxNtt) returns (bool): ML-DSA (NIST FIPS-204) q = 8380417 = 2^23 − 2^13 + 1 verification kernel at n = 64 over Z_q[X]/(X^64 + 1). Entries >= q revert; accepts iff the centered norm check ‖z‖∞ < γ1 − β = 130,994 (ML-DSA-44) passes and ntt(z)[i] ≡ wApproxNtt[i] + cNtt[i] · (t1Ntt[i] · 2^13 mod q) (mod q) for all 64 i (one forward negacyclic NTT, ζ = 1753, A = identity). Integer-only, so it fits hardware wallets and Secure Elements without FPUs; its Ethereum bottleneck is onchain verification gas. n = 64 because n = 256 exceeds the checker budget.",
+        "epoch": 1
       },
       {
         "id": "sphincs-fors-wots-evm",
@@ -110,7 +112,8 @@
         "metric": "exec_gas",
         "baseline": "138,223 gas",
         "minStep": "1,380 gas",
-        "summary": "verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8]) returns (bool): fixed-shape SPHINCS+-style kernel over Keccak (FORS K = 10, A = 6; WOTS w = 4, L = 16; Merkle H = 8; 129 tweakable Keccaks). Reduced parameters, not a secure set."
+        "summary": "verify(bytes32,bytes32,uint256,uint256,bytes32[70],bytes32[16],bytes32[8]) returns (bool): fixed-shape SPHINCS+-style kernel over Keccak (FORS K = 10, A = 6; WOTS w = 4, L = 16; Merkle H = 8; 129 tweakable Keccaks). Reduced parameters, not a secure set.",
+        "epoch": 1
       },
       {
         "id": "whir-pcs-fold-evm",
@@ -118,7 +121,8 @@
         "metric": "exec_gas",
         "baseline": "127,842 gas",
         "minStep": "1,280 gas",
-        "summary": "fold(bytes32,bytes32,uint256[5][8]): WHIR-style folding round over KoalaBear^5 (X^5 + X^2 − 1) with keccak Fiat-Shamir, folding 8 → 4 → 2 → 1."
+        "summary": "fold(bytes32,bytes32,uint256[5][8]): WHIR-style folding round over KoalaBear^5 (X^5 + X^2 − 1) with keccak Fiat-Shamir, folding 8 → 4 → 2 → 1.",
+        "epoch": 1
       },
       {
         "id": "keccak24",
@@ -126,7 +130,10 @@
         "metric": "and_gates",
         "baseline": "38,400 AND gates",
         "minStep": "64 AND gates",
-        "summary": "Full 24-round Keccak-f[1600] circuit over {XOR, AND, NOT}; the metric is the number of AND gates."
+        "summary": "Full 24-round Keccak-f[1600] circuit over {XOR, AND, NOT}; the metric is the number of AND gates.",
+        "status": "closed",
+        "statusNote": "Closed: proved tight in the 1-round staged model (merged research note PR #8, https://github.com/MuncleUscles/pq-ratchets/pull/8). χ needs 1,600 ANDs per round in this format, so 38,400 is optimal and the 64-gate step cannot be met without a format change. The ratchet stays enrolled for history; do not spend compute on it.",
+        "epoch": 1
       },
       {
         "id": "whir-johnson128-coset8-evm",
@@ -136,7 +143,8 @@
         "minStep": "630 gas",
         "maxCodesize": 2048,
         "wave": "4.1",
-        "summary": "foldCoset8(bytes32,bytes32,uint256[8],uint256) returns (bytes32,uint256,bool): Wave 4.1. The per-query kernel of unconditional Johnson-128 (no proximity-gap conjecture) WHIR profiles for post-BN254 / PQAI hash-SNARK verifiers: one k = 3 coset fold (8 -> 4 -> 2 -> 1, 7 extension multiplications) plus the sumcheck flag sum(coset) == claim over packed KoalaBear^5 words (five canonical 32-bit limbs per uint256; non-canonical words revert) with keccak Fiat-Shamir. Runtime code capped at 2,048 B, so unrolling does not pay."
+        "summary": "foldCoset8(bytes32,bytes32,uint256[8],uint256) returns (bytes32,uint256,bool): Wave 4.1. The per-query kernel of unconditional Johnson-128 (no proximity-gap conjecture) WHIR profiles for post-BN254 / PQAI hash-SNARK verifiers: one k = 3 coset fold (8 -> 4 -> 2 -> 1, 7 extension multiplications) plus the sumcheck flag sum(coset) == claim over packed KoalaBear^5 words (five canonical 32-bit limbs per uint256; non-canonical words revert) with keccak Fiat-Shamir. Runtime code capped at 2,048 B, so unrolling does not pay.",
+        "epoch": 1
       },
       {
         "id": "shake256-keccak-perm-evm",
@@ -146,21 +154,77 @@
         "minStep": "720 gas",
         "maxCodesize": 2048,
         "wave": "4.1",
-        "summary": "permute(uint256[7],uint256) returns (uint256[7]): Wave 4.1. Three rounds (roundOffset .. roundOffset + 2) of the raw FIPS-202 Keccak-f[1600] permutation, the SHAKE256 core of ML-DSA and SLH-DSA-SHAKE signatures from NIST-profile hardware wallets (opcode 0x20 hardcodes Ethereum keccak256 padding). Lanes packed four per word; eight calls compose the 24 rounds, so a k% cheaper slice is a k% cheaper permutation. Runtime code capped at 2,048 B."
+        "summary": "permute(uint256[7],uint256) returns (uint256[7]): Wave 4.1. Three rounds (roundOffset .. roundOffset + 2) of the raw FIPS-202 Keccak-f[1600] permutation, the SHAKE256 core of ML-DSA and SLH-DSA-SHAKE signatures from NIST-profile hardware wallets (opcode 0x20 hardcodes Ethereum keccak256 padding). Lanes packed four per word; eight calls compose the 24 rounds, so a k% cheaper slice is a k% cheaper permutation. Runtime code capped at 2,048 B.",
+        "epoch": 1
+      },
+      {
+        "id": "mldsa-nttfw256-packed-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "48,810 gas",
+        "minStep": "490 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+          "path": "src/ZKNOX_NTT_dilithium_mont.sol",
+          "function": "nttFwMontPackedFused (+ _fwTableMont)",
+          "license": "MIT"
+        },
+        "summary": "nttFw(uint256[64]) returns (uint256[64]): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_NTT_dilithium_mont.sol nttFwMontPackedFused (+ _fwTableMont) verbatim behind a thin wrapper: the full n = 256 ML-DSA-44 forward NTT on 64 words of four 64-bit lanes (three fused radix-8 Montgomery passes); canonical lanes in, upstream's lazy packed lanes out, bit for bit. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode."
+      },
+      {
+        "id": "mldsa-nttinv256-packed-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "52,828 gas",
+        "minStep": "530 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+          "path": "src/ZKNOX_NTT_dilithium_mont.sol",
+          "function": "nttInvMontPackedRawFused (+ _invTableMont)",
+          "license": "MIT"
+        },
+        "summary": "nttInv(uint256[64]) returns (uint256[64]): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_NTT_dilithium_mont.sol nttInvMontPackedRawFused (+ _invTableMont) verbatim behind a thin wrapper: the full n = 256 ML-DSA-44 inverse NTT on the same packed layout, inputs < 2^52 per lane, canonical lanes out. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode."
+      },
+      {
+        "id": "mldsa-unpackz256-packed-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "76,592 gas",
+        "minStep": "770 gas",
+        "epoch": 2,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHDILITHIUM",
+          "commit": "f85ca80c446c2d59fcd68b5efe565275599bb1f9",
+          "path": "src/ZKNOX_dilithium_core_packed.sol",
+          "function": "unpackZPacked",
+          "license": "MIT"
+        },
+        "summary": "unpackZ(bytes32[72]) returns (uint256[256], bool): Epoch 2, upstream-pinned. ZKNoxHQ/ETHDILITHIUM@f85ca80c src/ZKNOX_dilithium_core_packed.sol unpackZPacked verbatim behind a thin wrapper: decodes the full 2,304-byte ML-DSA-44 signature vector z (4 × 256 coefficients × 18 bits, z = gamma1 − f mod q) into packed lanes and returns the strict ‖z‖∞ < gamma1 − beta flag. Rungs must ship single-file Solidity/Yul source that solc 0.8.37+commit.f401782d rebuilds to the exact bytecode."
       }
     ],
     "tasks": [
       [
-        "[Ratchets] Cut the exact worst-case gas of ETHFALCON, ML-DSA, SPHINCS+-style and WHIR EVM kernels",
+        "[Ratchets · Epoch 2] Optimize upstream ZKNox ML-DSA code at full n = 256 (require_source)",
+        "Beat mldsa-nttfw256-packed-evm (48,810 gas), mldsa-nttinv256-packed-evm (52,828 gas) or mldsa-unpackz256-packed-evm (76,592 gas), each upstream ZKNoxHQ/ETHDILITHIUM code at commit f85ca80c, by the minimum step (490 / 530 / 770 gas) with an equivalence-proved artifact whose single-file Solidity/Yul source solc 0.8.37 rebuilds to the exact bytecode. pnp export-source turns a credited record into an upstream-ready patch."
+      ],
+      [
+        "[Ratchets · Epoch 1] Cut the exact worst-case gas of ETHFALCON, ML-DSA, SPHINCS+-style and WHIR EVM kernels",
         "Write Yul, Huff or Solidity for ethfalcon-ntt64-norm-evm (365,268 gas), mldsa-ntt64-norm-evm (231,892 gas), sphincs-fors-wots-evm (138,223 gas) or whir-pcs-fold-evm (127,842 gas) that the pinned evm-equivalence-v1 checker proves equivalent to the reference on every calldata, and whose exact symbolic worst-case execution gas (not average or corpus gas) beats the live best by at least the minimum step (~1%)."
       ],
       [
-        "[Ratchets · Wave 4.1] Packed-word kernels for post-BN254 hash-SNARK and SHAKE256 verification (max_codesize <= 2,048 B)",
+        "[Ratchets · Epoch 1 · Wave 4.1] Packed-word kernels for post-BN254 hash-SNARK and SHAKE256 verification (max_codesize <= 2,048 B)",
         "Beat whir-johnson128-coset8-evm (62,699 gas: unconditional Johnson-128 WHIR coset fold + sumcheck over packed KoalaBear^5) or shake256-keccak-perm-evm (71,420 gas: raw 3-round Keccak-f[1600] SHAKE256 slice) by the minimum step (630 / 720 gas) in at most 2,048 bytes of runtime code. Both feed the open pq-evm-blueprints goal GoalW41_PostBn254PrivacyPool (<= 600,000 L1 gas per single withdrawal proof)."
       ],
       [
-        "[Ratchets] Fewer than 38,400 AND gates for 24-round Keccak-f[1600]",
-        "Submit a keccak24-circuit-v1 {XOR, AND, NOT} circuit that the checker proves equal to Keccak-f[1600] on every input, beating the live best by at least 64 AND gates. Splitting one improvement into sequential rungs earns 0 points after the first installment."
+        "[Ratchets · Closed] keccak24: 38,400 AND gates proved tight",
+        "Closed: the merged research note PR #8 shows 1,600 ANDs per round are necessary in the 1-round staged format, so 38,400 is optimal there. The ratchet stays enrolled for history; do not spend compute on it."
       ]
     ]
   }

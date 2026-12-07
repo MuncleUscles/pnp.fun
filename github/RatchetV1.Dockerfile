@@ -10,6 +10,8 @@
 # are bound into every reference_hash, so changing a pin requires a new ratchet config):
 #   python3 3.12 (Ubuntu 24.04), z3-solver 5.5.0.0, python-sat 1.9.dev25 (CaDiCaL 1.9.5),
 #   six 1.17.0, Foundry v1.7.1 (anvil/forge/cast, commit 4072e48705af9d93e3c0f6e29e93b5e9a40caed8).
+#   solc 0.8.37+commit.f401782d (static linux-amd64 build). Used only by Epoch 2 targets with
+#   `require_source: true` (evm_miter.SOLC_PIN joins their reference_hash); Epoch 1 hashes ignore it.
 FROM ubuntu@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3 python3-pip \
@@ -22,6 +24,14 @@ RUN curl --fail --location --retry 3 -o /tmp/foundry.tar.gz \
     && mkdir -p /opt/foundry/bin && tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin anvil forge cast \
     && rm /tmp/foundry.tar.gz \
     && /opt/foundry/bin/anvil --version | grep -q '1.7.1'
+
+# solc static binary (sha256 from binaries.soliditylang.org/linux-amd64/list.json). Runs offline,
+# reading candidate source from stdin (--standard-json); see evm_miter.compile_source().
+RUN curl --fail --location --retry 3 -o /opt/foundry/bin/solc \
+      'https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.37+commit.f401782d' \
+    && echo '5de843c2c93563cc66425c99a4fb13fdbf32b4c4ae07469480faaf126e14404a  /opt/foundry/bin/solc' | sha256sum --check \
+    && chmod 0755 /opt/foundry/bin/solc \
+    && /opt/foundry/bin/solc --version | grep -q '0.8.37+commit.f401782d'
 
 # Exact wheels, hash-locked (pip --require-hashes refuses anything else).
 RUN mkdir -p /tmp/wheels && cd /tmp/wheels \
@@ -38,6 +48,6 @@ RUN mkdir -p /tmp/wheels && cd /tmp/wheels \
     && rm -rf /tmp/wheels \
     && python3 -c "import z3, pysat; from pysat.solvers import Cadical195; Cadical195().delete(); assert z3.get_version_string() == '5.5.0'"
 
-ENV PATH="/opt/foundry/bin:${PATH}" RATCHET_ANVIL=/opt/foundry/bin/anvil HOME=/tmp
+ENV PATH="/opt/foundry/bin:${PATH}" RATCHET_ANVIL=/opt/foundry/bin/anvil RATCHET_SOLC=/opt/foundry/bin/solc HOME=/tmp
 USER 65534:65534
 WORKDIR /tmp

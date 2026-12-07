@@ -14,7 +14,9 @@ import {agentTracks, initiativeAgentPrompt, pendingAgentTracks, ratchetWorkflow}
 import {openProblems} from '../public/open/research-figures.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
-const ids = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];
+const epoch1 = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-fors-wots-evm', 'whir-pcs-fold-evm', 'keccak24', 'whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm'];
+const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];
+const ids = [...epoch1, ...epoch2];
 const live = tracks.find(t => t.id === 'pq-ratchets');
 const LEDGER = '0xb8b9102Db3777C43113046E4470e33e5fa358A53', INTAKE = '0xd86C7C05D8194fdDBa332fcC5F7890C4AE1ba2c8';
 const POLICY = '50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70';
@@ -32,7 +34,19 @@ test('pq-ratchets lists its five live targets then the two Wave 4.1 max_codesize
   const listed = goals.tracks.find(t => t.id === 'pq-ratchets');
   assert.equal(Object.hasOwn(listed, 'status'), false);
   assert.deepEqual(listed.goals.map(g => g.id), ids);
-  assert.ok(listed.goals.every(g => g.state === 'open' && !Object.hasOwn(g, 'pr') && !/Launch pending/.test(g.plain)));
+  assert.ok(listed.goals.every(g => (g.id === 'keccak24' ? g.state === 'refuted' && g.pr === 8 : g.state === 'open' && !Object.hasOwn(g, 'pr')) && !/Launch pending/.test(g.plain)));
+  assert.equal(listed.openDirections, listed.goals.filter(g => g.state === 'open').length);
+  assert.match(listed.goals.find(g => g.id === 'keccak24').plain, /proved tight.*PR #8/);
+  // Epoch 2: upstream-pinned, require_source; Epoch 1 entries keep their numbers and say so.
+  for (const id of epoch2) {
+    const r = live.ratchets.find(x => x.id === id);
+    assert.equal(r.epoch, 2); assert.equal(r.requireSource, true);
+    assert.deepEqual(Object.keys(r.upstream), ['repository', 'commit', 'path', 'function', 'license']);
+    assert.equal(r.upstream.repository, 'ZKNoxHQ/ETHDILITHIUM'); assert.match(r.upstream.commit, /^f85ca80c[0-9a-f]{32}$/);
+    assert.match(listed.goals.find(g => g.id === id).plain, /^Epoch 2 \(upstream-pinned/);
+  }
+  for (const id of epoch1) assert.equal(live.ratchets.find(x => x.id === id).epoch, 1);
+  assert.equal(live.ratchets.find(r => r.id === 'keccak24').status, 'closed');
   assert.equal(live.ratchets.find(r => r.id === 'keccak24').minStep, '64 AND gates');
   assert.equal(live.ratchets.find(r => r.id === 'mldsa-ntt64-norm-evm').baseline, '231,892 gas');
   for (const [id, baseline] of [['whir-johnson128-coset8-evm', '62,699 gas'], ['shake256-keccak-perm-evm', '71,420 gas']]) {

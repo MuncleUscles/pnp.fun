@@ -26,6 +26,10 @@ export const ratchetResults = [
   // Enrolled with max_codesize ≤ 2,048 B of runtime code; no record yet, so best is the reference.
   {id:'whir-johnson128-coset8-evm', what:'Johnson-128 WHIR coset-8 fold + sumcheck, max_codesize ≤ 2,048 B', reference:62699, best:62699, unit:'gas'},
   {id:'shake256-keccak-perm-evm', what:'Raw 3-round Keccak-f[1600] SHAKE256 slice, max_codesize ≤ 2,048 B', reference:71420, best:71420, unit:'gas'},
+  // Epoch 2: upstream ZKNoxHQ/ETHDILITHIUM@f85ca80c code at n = 256 (require_source); no record yet.
+  {id:'mldsa-nttfw256-packed-evm', what:'Upstream ZKNox ML-DSA forward NTT, n = 256, packed lanes (Epoch 2)', reference:48810, best:48810, unit:'gas'},
+  {id:'mldsa-nttinv256-packed-evm', what:'Upstream ZKNox ML-DSA inverse NTT, n = 256, packed lanes (Epoch 2)', reference:52828, best:52828, unit:'gas'},
+  {id:'mldsa-unpackz256-packed-evm', what:'Upstream ZKNox ML-DSA z decoder + norm flag (Epoch 2)', reference:76592, best:76592, unit:'gas'},
 ];
 const count = n => n.toLocaleString('en-US');
 const cut = (reference, best) => (reference / best).toFixed(1) + '×';

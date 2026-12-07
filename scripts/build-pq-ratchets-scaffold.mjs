@@ -23,7 +23,8 @@ export const PQ_RATCHET_TARGETS=Object.freeze([
  {id:'whir-pcs-fold-evm',name:'WHIR-style folding round over KoalaBear^5',
   brief:'One WHIR-style folding round over KoalaBear^5 = F_p[X]/(X^5 + X^2 − 1), p = 2^31 − 2^24 + 1 (the LeanPcs8288 extension): canonical evaluations (any limb `>= p` reverts), Fiat–Shamir challenges squeezed with `keccak256`, an 8 → 4 → 2 → 1 multilinear fold (7 extension multiplications) and a transcript absorb.'},
  {id:'keccak24',name:'Full 24-round Keccak-f[1600] {XOR, AND, NOT} circuit',
-  brief:'Keccak-f[1600] (FIPS 202, 24 rounds) as an {XOR, AND, NOT} circuit in 24 one-round stages, with optional invertible GF(2) stage-boundary bases. The metric is the total AND-gate count; the canonical baseline is 24 × 1,600 χ ANDs.'},
+  brief:'Keccak-f[1600] (FIPS 202, 24 rounds) as an {XOR, AND, NOT} circuit in 24 one-round stages, with optional invertible GF(2) stage-boundary bases. The metric is the total AND-gate count; the canonical baseline is 24 × 1,600 χ ANDs.',
+  status:'closed',statusNote:'**Closed — proved tight in the 1-round staged model** (merged research note [PR #8](https://github.com/MuncleUscles/pq-ratchets/pull/8)): χ needs 1,600 ANDs per round in this format, so the 64-gate minimum step cannot be met without a format change. The ratchet stays enrolled on the ledger for history; do not spend compute on it.'},
  // Wave 4.1: appended after the five live launch targets (enrolled in place with ResearchV6.enroll_ratchets).
  // Each pins `max_codesize` in target.json: the looped, scratch-memory baselines already carry no
  // abi.encodePacked or heap fat, and the cap stops straight-line unrolling from paying.
@@ -31,6 +32,17 @@ export const PQ_RATCHET_TARGETS=Object.freeze([
   brief:'The per-query folding kernel of unconditional (Johnson-bound, no proximity-gap conjecture) WHIR profiles for post-BN254 hash-based SNARK verifiers: packed KoalaBear^5 words (five canonical 32-bit limbs per `uint256`, top 96 bits zero; any non-canonical word reverts), a sumcheck consistency flag `ok = Σ coset == sumcheckClaim` (returned, never reverted), three keccak256 Fiat–Shamir squeezes and an 8 → 4 → 2 → 1 fold (7 extension multiplications modulo X^5 + X^2 − 1). The looped baseline uses one schoolbook 25-`MULMOD` routine; winning needs lazy reduction, Karatsuba-style multiplication or limb packing tricks, not unrolling.'},
  {id:'shake256-keccak-perm-evm',name:'Raw Keccak-f[1600] 3-round slice for SHAKE256 (packed lanes)',wave:'4.1',
   brief:'A 3-round slice of the raw FIPS-202 Keccak-f[1600] permutation, the SHAKE128/SHAKE256 core of ML-DSA and SLH-DSA-SHAKE that NIST-profile hardware wallets sign with (opcode `0x20` hardcodes Ethereum `keccak256` padding, so EVM verifiers must permute by hand). `permute(state, roundOffset)` runs rounds `roundOffset .. roundOffset + 2` over 25 lanes packed four per word (lane 24 in the low 64 bits of `state[6]`); eight calls with `roundOffset = 0, 3, …, 21` compose to the full 24 rounds, so a k% cheaper slice is a k% cheaper permutation. Reverts unless `state[6] >> 64 == 0`, `roundOffset % 3 == 0` and `roundOffset <= 21`. Winning needs lane-parallel θ/χ, in-register ρ/π or SWAR tricks, not unrolling.'},
+
+ // Epoch 2 — upstream-pinned production targets (`require_source: true`): Reference.sol IS upstream's code
+ // at a pinned commit (thin external wrapper only), at full production size, and every rung must ship
+ // single-file Solidity/Yul source that solc 0.8.37 rebuilds to the exact bytecode, so a winning record is
+ // an upstream-ready patch. Numbers, ABIs and upstream pins come from each target.json.
+ {id:'mldsa-nttfw256-packed-evm',name:'ZKNox ML-DSA-44 forward NTT, n = 256, packed 4 × 64-bit lanes (upstream ETHDILITHIUM)',epoch:2,
+  brief:'Upstream **ZKNoxHQ/ETHDILITHIUM** (`exp/packed-verifier`) forward NTT exactly as its ML-DSA-44 verifier runs it: full n = 256, q = 8,380,417, 64 words of four 64-bit lanes (coefficient 4w + j in lane j of word w), three fused radix-8 passes with lane-local Montgomery reduction (R = 2^32) and an in-word `mulmod` pass. Inputs must be canonical lanes (< q, no stray bits) or the call reverts; the output is upstream\'s lazy packed result, which a rung must reproduce bit for bit. Upstream publishes 48,152 gas for this transform inside its verifier; the verifier runs it five times per signature.'},
+ {id:'mldsa-nttinv256-packed-evm',name:'ZKNox ML-DSA-44 inverse NTT, n = 256, packed 4 × 64-bit lanes (upstream ETHDILITHIUM)',epoch:2,
+  brief:'Upstream **ZKNoxHQ/ETHDILITHIUM** (`exp/packed-verifier`) inverse NTT (`nttInvMontPackedRawFusedTb`) at full n = 256 on the same packed layout, with the inverse twiddle table and final scaling, returning canonical lanes. Inputs are lanes < 2^52 (inside upstream\'s documented domain). The verifier runs it four times per signature (upstream: 50,881 gas each).'},
+ {id:'mldsa-unpackz256-packed-evm',name:'ZKNox ML-DSA-44 signature `z` decoder + norm flag (upstream ETHDILITHIUM)',epoch:2,
+  brief:'Upstream **ZKNoxHQ/ETHDILITHIUM** (`exp/packed-verifier`) `unpackZPacked`: decodes the full 2,304-byte ML-DSA-44 `z` encoding (4 polynomials × 256 coefficients × 18 bits, `z = γ1 − f mod q`) into upstream\'s packed lanes and returns the `‖z‖∞ < γ1 − β` flag. Every input decodes (no revert path); the output words and flag must match upstream exactly.'},
 ]);
 // The five launch ratchets are live on the pq-ratchets ResearchV6 ledger: never reorder, edit or re-pin them.
 export const LAUNCH_RATCHET_IDS=Object.freeze(['ethfalcon-ntt64-norm-evm','mldsa-ntt64-norm-evm','sphincs-fors-wots-evm','whir-pcs-fold-evm','keccak24']);
@@ -69,20 +81,44 @@ function targetFiles(protocolRoot,id){
  return {folder,files:['Reference.sol','target.json',path.basename(target.reference.file)],target};
 }
 
+const EPOCH2_HEAD='| Ratchet | Upstream (repository @ commit, file, function) | Interface | Metric (minimize) | Baseline | Min step | Hard bound | Reference |\n| --- | --- | --- | --- | ---: | ---: | ---: | --- |';
+const upstreamLink=u=>`[${u.repository}@${u.commit.slice(0,8)}](https://github.com/${u.repository}/blob/${u.commit}/${u.path}) \`${u.path}\` · \`${u.function}\` (${u.license})`;
+function epoch2Rows(targets){
+ return targets.map(({config,target})=>`| \`${config.id}\` | ${upstreamLink(target.upstream)} | \`${target.abi}\` · selector \`0x${target.selector}\` | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | [Reference.sol](baselines/${config.id}/Reference.sol) |`).join('\n');
+}
+const isEpoch2=t=>t.meta.epoch===2;
+/** Epoch 2 (upstream-pinned, require_source) first, then Epoch 1 (synthetic calibration kernels, still live). */
+function epochTables(targets){
+ const e2=targets.filter(isEpoch2),e1=targets.filter(t=>!isEpoch2(t));
+ return (e2.length?`### Epoch 2 — Upstream-Pinned Production Targets (\`require_source: true\`)
+
+Each \`Reference.sol\` **is upstream\'s production code** at the pinned commit (verbatim, behind a thin external wrapper that keeps upstream\'s exact data layout), at full production parameters. Every rung must carry **reproducible single-file Solidity or Yul source** plus a \`compiler\` block; the pinned checker rebuilds it with solc \`0.8.37+commit.f401782d\` and rejects any byte difference. A winning record is therefore a patch the upstream maintainers can read and merge (\`pnp export-source\`).
+
+${EPOCH2_HEAD}
+${epoch2Rows(e2)}
+
+`:'')+`### Epoch 1 — Synthetic Calibration Kernels
+
+Reduced, repo-authored kernels (n = 64 lattice NTTs, reduced SPHINCS+-style parameters, one WHIR fold, a 3-round Keccak slice) that calibrated the checker. They stay live on the ledger as open historical rungs; they are **not** upstream code and their records do not transfer upstream as-is. \`keccak24\` is **closed: proved tight** (see below).
+
+${TABLE_HEAD}
+${targetRows(e1)}`;
+}
+
 function targetRows(targets){
- return targets.map(({meta,config,target})=>`| \`${config.id}\` | ${target?`\`${target.abi}\` · selector \`0x${target.selector}\``:'circuit artifact (no ABI)'} | \`${config.checker}\` | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | ${target?.max_codesize?`${n(target.max_codesize)} B`:target?'24,576 B (EIP-170)':'—'} | [${target?'Reference.sol':'keccak24.json'}](baselines/${config.id}/${target?'Reference.sol':'keccak24.json'}) |`).join('\n');
+ return targets.map(({meta,config,target})=>`| \`${config.id}\`${meta.status==='closed'?' **(closed: proved tight, PR #8)**':''} | ${target?`\`${target.abi}\` · selector \`0x${target.selector}\``:'circuit artifact (no ABI)'} | \`${config.checker}\` | \`${config.metric}\` | ${n(config.baseline_value)} | ${n(config.min_step_delta)} | ${n(config.hard_bound)} | ${target?.max_codesize?`${n(target.max_codesize)} B`:target?'24,576 B (EIP-170)':'—'} | [${target?'Reference.sol':'keccak24.json'}](baselines/${config.id}/${target?'Reference.sol':'keccak24.json'}) |`).join('\n');
 }
 const TABLE_HEAD='| Ratchet | Interface | Checker | Metric (minimize) | Baseline | Min step | Hard bound | Max code | Reference |\n| --- | --- | --- | --- | ---: | ---: | ---: | ---: | --- |';
 
 function targetSections(targets){
- return targets.map(({meta,config,target,files})=>`### \`${config.id}\` — ${meta.name}\n\n${meta.brief}\n\n- Live frontier starts at the baseline **${n(config.baseline_value)} ${config.metric}**; a rung must reach \`<= best − ${n(config.min_step_delta)}\` and stay \`>= ${n(config.hard_bound)}\`.\n- \`reference_hash\`: \`${config.reference_hash}\`\n`+
+ return targets.map(({meta,config,target,files})=>`### \`${config.id}\` — ${meta.name}${meta.epoch===2?' · Epoch 2':''}\n\n${meta.brief}\n\n${meta.statusNote?`> ${meta.statusNote}\n\n`:''}${meta.epoch===2?`- **Upstream:** ${upstreamLink(target.upstream)}. Full production size; \`require_source: true\`.\n- **Artifact (Epoch 2):** \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "<single-file Solidity or Yul>", "compiler": {"language": "Solidity" | "Yul", "optimize": true, "optimize_runs": N, "via_ir": bool, "contract"?: "Name"}}\`. The checker rebuilds \`source\` with solc 0.8.37+commit.f401782d (\`--evm-version prague\`, no metadata) and requires the exact \`bytecode\`. \`pnp ratchet-init\` starts from the upstream source and its settings (reference: \`${target.reference.compiler}\`).\n`:''}- Live frontier starts at the baseline **${n(config.baseline_value)} ${config.metric}**; a rung must reach \`<= best − ${n(config.min_step_delta)}\` and stay \`>= ${n(config.hard_bound)}\`.\n- \`reference_hash\`: \`${config.reference_hash}\`\n`+
   (target?`- Artifact: \`{"format": "evm-equivalence-v1", "target": "${config.id}", "bytecode": "0x…", "source": "…"}\` — runtime code answering \`${target.abi}\` (selector \`0x${target.selector}\`), \`${target.hardfork}\` semantics. Reference: [\`baselines/${config.id}/Reference.sol\`](baselines/${config.id}/Reference.sol) compiled with \`${target.reference.compiler}\`.\n${target.max_codesize?`- **\`max_codesize\`: ${n(target.max_codesize)} bytes** of runtime code (reference: ${n(referenceBytes(target,files))} bytes). Larger candidates are rejected before any proof, so unrolling the reference does not pay.\n`:''}`
    :`- Artifact: \`{"format": "keccak24-circuit-v1", "stages": [24 × {"rounds": 1, "gates": [...], "outputs": [1600 wire ids]}], "boundaries"?: [...]}\`. Ops are only \`["XOR",a,b]\`, \`["AND",a,b]\`, \`["NOT",a]\` with operands below the gate's own wire id; at most 250,000 gates. Pin: [\`baselines/keccak24/keccak24.json\`](baselines/keccak24/keccak24.json).\n`)).join('\n');
 }
 
 const WORKFLOW=`1. **Write the candidate.** Yul, Huff or Solidity compiled to runtime bytecode (EVM targets), or a generator for a 24-stage circuit (\`keccak24\`). Check \`gh pr list -R ${REPOSITORY} --state open --base research\` and \`pnp list 0 10\` first; the frontier is the live best, not the baseline.
-2. **Scaffold the two files.** \`pnp ratchet-init TARGET_ID YOUR_PUBLIC_WALLET [SLUG]\` writes \`research/submissions/<slug>.json\` and \`research/artifacts/<slug>.json\`. EVM artifacts start from the reference bytecode (equivalent by construction, so it scores exactly the baseline); replace \`bytecode\` and \`source\` with yours, and replace every \`REPLACE:\` field in the record.
-3. **Check locally.** \`pnp check research/submissions/<slug>.json\` validates the record and the artifact (format, \`target\`, lowercase hex, 24,576-byte EIP-170 limit, 48 MiB raw artifact limit). With \`python3\` + \`z3-solver\` (+ \`anvil\` for EVM, + \`python-sat\` for \`keccak24\`) it also runs \`scripts/verify_ratchet.py --local-dev\` and reports the metric against the live frontier. Local-dev output is a diagnostic, never production evidence.
+2. **Scaffold the two files.** \`pnp ratchet-init TARGET_ID YOUR_PUBLIC_WALLET [SLUG]\` writes \`research/submissions/<slug>.json\` and \`research/artifacts/<slug>.json\`. EVM artifacts start from the reference bytecode (equivalent by construction, so it scores exactly the baseline); replace \`bytecode\` and \`source\` with yours, and replace every \`REPLACE:\` field in the record. On **Epoch 2** targets the artifact also starts from the upstream \`source\` and its \`compiler\` block: edit the source, rebuild with solc 0.8.37+commit.f401782d and paste the exact output into \`bytecode\` (the checker recompiles and rejects any difference).
+3. **Check locally.** \`pnp check research/submissions/<slug>.json\` validates the record and the artifact (format, \`target\`, lowercase hex, 24,576-byte EIP-170 limit, 48 MiB raw artifact limit). With \`python3\` + \`z3-solver\` (+ \`anvil\` for EVM, + \`python-sat\` for \`keccak24\`) it also runs \`scripts/verify_ratchet.py --local-dev\` and reports the metric against the live frontier. Local-dev output is a diagnostic, never production evidence. On Epoch 2 targets it also rebuilds the source with a local solc 0.8.37 (\`RATCHET_SOLC\`), and \`pnp export-source research/artifacts/<slug>.json [OUT_FILE]\` extracts the verified upstream-ready source.
 4. **Open the PR and preflight it.** Commit exactly the two new files in one commit, open a (non-draft) PR against **${REPOSITORY}:research**, and run \`pnp preflight PR_NUMBER --wait\` (or comment \`Open-Mathematics-Check\`). The hosted job runs the pinned isolated ratchet checker on the exact PR bytes — zero wallet signature, zero Studio gas, up to ~26 minutes.
 5. **Sign, post and submit.** Once preflight passes: \`pnp sign PR_NUMBER research/submissions/<slug>.json > /tmp/claim.md && gh pr comment PR_NUMBER --repo ${REPOSITORY} --body-file /tmp/claim.md\`, then \`pnp submit COMMENT_ID --send\` from the same funded Studionet wallet. Follow \`pnp status PR_NUMBER\` and the PR's Submission Tracker.`;
 
@@ -141,12 +177,11 @@ Part of the [Ethereum post-quantum initiative](https://ethpq.org/) on [pnp.fun](
 
 ## Enrolled ratchets
 
-${TABLE_HEAD}
-${targetRows(targets)}
+${epochTables(targets)}
 
 Baselines and minimum steps are the checker's pinned values (\`ratchet/targets/*\` in the pinned [pnp.fun](https://github.com/MuncleUscles/pnp.fun) protocol commit). A new reference, corpus or solver pin needs a new ratchet id.
 
-${targetSections(targets)}
+${targetSections([...targets.filter(isEpoch2),...targets.filter(t=>!isEpoch2(t))])}
 ## How a rung is judged
 
 1. The record must be a \`ratchet\` contribution (\`kind\` \`algorithm\`, \`construction\` or \`infrastructure\`) naming one enrolled ratchet, with exactly one new artifact under \`research/artifacts/\`.
@@ -181,10 +216,9 @@ This track needs **no Lean**: you optimize EVM bytecode or a Keccak circuit, and
 
 ## Targets
 
-${TABLE_HEAD}
-${targetRows(targets)}
+${epochTables(targets)}
 
-${targetSections(targets)}
+${targetSections([...targets.filter(isEpoch2),...targets.filter(t=>!isEpoch2(t))])}
 ## Set up the reviewed tools (\`Policy v8\`)
 
 ${SETUP}
@@ -243,8 +277,12 @@ export function buildPqRatchetsScaffold({out='/tmp/pq-ratchets-scaffold',protoco
   const config=ratchets[i],files=targetFiles(protocolRoot,meta.id),pinned=files.target??files.pin;
   for(const key of ['id','checker','baseline_value','min_step_delta','hard_bound'])need(pinned[key]===config[key],`${meta.id} ${key} differs between the checker config and its target pin`);
   if(files.pin)need(files.pin.reference_hash===config.reference_hash,'keccak24 reference_hash differs from its pin file');
-  if(meta.wave==='4.1')need(Number.isSafeInteger(files.target?.max_codesize)&&referenceBytes(files.target,files)<=files.target.max_codesize,`${meta.id} must pin a max_codesize that fits its reference`);
-  else need(files.target?.max_codesize===undefined,`${meta.id} is a live launch target: its target.json must not change`);
+  if(meta.epoch===2){
+   const u=files.target?.upstream;
+   need(files.target?.require_source===true&&u&&/^[0-9a-f]{40}$/.test(u.commit)&&u.repository&&u.path&&u.function&&u.license,`${meta.id} is an Epoch 2 target: target.json must set require_source and a full upstream pin`);
+   need(files.target.max_codesize===undefined,`${meta.id}: Epoch 2 targets do not cap code size`);
+  }else if(meta.wave==='4.1')need(Number.isSafeInteger(files.target?.max_codesize)&&referenceBytes(files.target,files)<=files.target.max_codesize,`${meta.id} must pin a max_codesize that fits its reference`);
+  else need(files.target?.max_codesize===undefined&&files.target?.require_source===undefined,`${meta.id} is a live launch target: its target.json must not change`);
   return {meta,config,target:files.target,files};
  });
  const policy=pqRatchetsPolicy(ratchets),policyBytes=json(policy),policyHash=createHash('sha256').update(policyBytes).digest('hex');

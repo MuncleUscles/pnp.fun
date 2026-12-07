@@ -20,7 +20,7 @@ import {readOpenClaimComment} from '../github/open-select.mjs';
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch} from '../src/canonical-ancestor.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {CHANGELOG_URL,isChangelog,platformWhatsNew} from '../src/whats-new.mjs';
-import {MAX_RATCHET_ARTIFACT,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetWithinBound,validateRatchetArtifact} from '../src/ratchet.mjs';
+import {MAX_RATCHET_ARTIFACT,RATCHET_SOLC_PIN,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetSolcFlags,ratchetSolcInput,ratchetWithinBound,validateRatchetArtifact,validateRatchetCompiler} from '../src/ratchet.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 // Recurring agents stay in one session and only poll pnp output, so help/inspect/list/status carry
 // the live tracks and newest changelog entries. The bundled changelog is the offline baseline; a short
@@ -71,7 +71,7 @@ export function enrolledRatchet(policy,id){
 }
 // A ratchet record plus a starting artifact. EVM targets start from the pinned reference
 // bytecode: equivalent by construction, so a local check scores exactly the baseline.
-export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=null}={}){
+export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=null,sourcePolicy=null}={}){
  if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)||!isAddress(wallet)||/^0x0{40}$/i.test(wallet))throw Error('Use a slug and a public wallet');
  const record=`research/submissions/${slug}.json`,artifactPath=`research/artifacts/${slug}.json`,evm=config.checker==='evm-equivalence-v1';
  const submission={schema_version:3,problem,kind:'algorithm',title:'REPLACE: Name your optimization of '+config.id,
@@ -82,17 +82,68 @@ export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=nu
   evidence:{kind:'ratchet',artifact_path:artifactPath,reproduce:`pnp check ${record} runs the static checks and, with python3 + z3${evm?' + anvil':' + python-sat'}, the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`,ratchet:config.id},
   dependencies:[],attribution:{wallet,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},
   limitations:'REPLACE: Identify what the equivalence theorem does not cover (for example revert payloads or failure-path gas) and how this rung relates to the hard bound.'};
- const artifact=evm?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:'REPLACE: Paste the Yul, Huff or Solidity source that compiles to bytecode, with the exact compiler command.'}
+ // Epoch 2 targets (`require_source: true`) start from the upstream reference source plus the compiler settings
+ // that reproduce its bytecode, so the starter already passes the pinned checker's byte-for-byte source rebuild.
+ const epoch2=evm&&sourcePolicy?.require_source===true;
+ const artifact=epoch2?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:sourcePolicy.referenceSource??'REPLACE: Paste the Solidity or Yul source.',compiler:sourcePolicy.compiler}
+  :evm?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:'REPLACE: Paste the Yul, Huff or Solidity source that compiles to bytecode, with the exact compiler command.'}
   :{format:config.checker,stages:[]};
+ if(epoch2)submission.evidence.reproduce=`pnp check ${record} rebuilds the bytecode from artifact.source with solc ${RATCHET_SOLC_PIN} (${ratchetSolcFlags(sourcePolicy.compiler).join(' ')}) and, with python3 + z3 + anvil, runs the local ${config.checker} diagnostic; pnp export-source ${artifactPath} extracts the verified upstream-ready source; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`;
  return {record,artifactPath,submission,artifact};
 }
 // Local-dev checker needs: z3 for both backends, python-sat (CaDiCaL) for keccak24, anvil (revm) for EVM.
-export function detectRatchetTools(checker,{python=process.env.RATCHET_PYTHON||'python3',anvil=process.env.RATCHET_ANVIL||'anvil',spawn=spawnSync}={}){
+export function detectRatchetTools(checker,{python=process.env.RATCHET_PYTHON||'python3',anvil=process.env.RATCHET_ANVIL||'anvil',solc=process.env.RATCHET_SOLC||'solc',requireSource=false,spawn=spawnSync}={}){
  const modules=checker==='keccak24-circuit-v1'?['z3','pysat']:['z3'],missing=[];
+ if(requireSource&&!solcAvailable(solc,spawn))missing.push(`solc ${RATCHET_SOLC_PIN} (set RATCHET_SOLC)`);
  const py=spawn(python,['-c',`import ${modules.join(',')}`],{encoding:'utf8',timeout:20000});
  if(py.error||py.status!==0)missing.push(`${python} with ${modules.map(m=>m==='pysat'?'python-sat':'z3-solver').join(' + ')}`);
  if(checker==='evm-equivalence-v1'){const a=spawn(anvil,['--version'],{encoding:'utf8',timeout:20000});if(a.error||a.status!==0)missing.push('anvil (Foundry v1.7.1)');}
  return {python,available:missing.length===0,missing};
+}
+export function solcAvailable(solc=process.env.RATCHET_SOLC||'solc',spawn=spawnSync){
+ const v=spawn(solc,['--version'],{encoding:'utf8',timeout:20000});
+ return !v.error&&v.status===0&&String(v.stdout).includes('Version: '+RATCHET_SOLC_PIN);
+}
+// Epoch 2 source policy from the trusted target.json: require_source, upstream provenance, and the
+// reference source + compiler settings (parsed from reference.compiler) that rebuild reference.hex.
+export function targetSourcePolicy(verifierRoot,id){
+ try{
+  const folder=path.join(verifierRoot,'ratchet/targets',path.basename(id)),t=JSON.parse(fs.readFileSync(path.join(folder,'target.json'),'utf8'));
+  if(t.require_source!==true)return null;
+  const command=String(t.reference?.compiler??''),runs=/--optimize-runs (\d+)/.exec(command);
+  const compiler={language:/\.yul$/i.test(t.reference?.source??'')?'Yul':'Solidity',optimize:/--optimize\b/.test(command),optimize_runs:runs?Number(runs[1]):200,via_ir:/--via-ir\b/.test(command)};
+  let referenceSource=null;try{referenceSource=fs.readFileSync(path.join(folder,path.basename(t.reference?.source??'Reference.sol')),'utf8');}catch{}
+  return {require_source:true,upstream:t.upstream??null,compiler,referenceSource};
+ }catch{return null;}
+}
+/** Rebuild `artifact.bytecode` from `artifact.source` with the pinned solc, exactly like the checker. */
+export function rebuildRatchetSource(artifact,{solc=process.env.RATCHET_SOLC||'solc',spawn=spawnSync}={}){
+ validateRatchetCompiler(artifact.compiler);
+ if(typeof artifact.source!=='string'||!artifact.source.trim())throw Error('artifact.source is required');
+ const run=spawn(solc,['--standard-json'],{input:JSON.stringify(ratchetSolcInput(artifact.source,artifact.compiler)),encoding:'utf8',timeout:120000,maxBuffer:16*1024*1024});
+ if(run.error||run.status!==0)throw Error('solc could not run: '+String(run.error?.message??run.stderr).slice(0,400));
+ const output=JSON.parse(run.stdout),errors=(output.errors??[]).filter(e=>e.severity==='error');
+ if(errors.length)throw Error('Source does not compile: '+String(errors[0].formattedMessage??errors[0].message).slice(0,800));
+ const file=artifact.compiler.language==='Solidity'?'Candidate.sol':'Candidate.yul',key=artifact.compiler.language==='Solidity'?'deployedBytecode':'bytecode';
+ const built=Object.entries(output.contracts?.[file]??{}).map(([name,c])=>[name,c.evm?.[key]?.object??'']);
+ const chosen=artifact.compiler.contract?built.find(([name])=>name===artifact.compiler.contract):(()=>{const n=built.filter(([,o])=>o);if(n.length!==1)throw Error('Source must define exactly one contract with runtime code (or name compiler.contract)');return n[0];})();
+ if(!chosen)throw Error('compiler.contract not found in source');
+ const bytecode='0x'+chosen[1],expected=artifact.bytecode.startsWith('0x')?artifact.bytecode:'0x'+artifact.bytecode;
+ return {contract:chosen[0],bytecode,matches:bytecode===expected,bytes:(bytecode.length-2)/2};
+}
+// Static Epoch 2 gate: on require_source targets the pinned checker rejects artifacts without source + compiler.
+export function checkRequiredSource(config,artifactBytes,verifierRoot,{spawn=spawnSync,solc=process.env.RATCHET_SOLC||'solc'}={}){
+ const policy=config.checker==='evm-equivalence-v1'?targetSourcePolicy(verifierRoot,config.id):null;
+ if(!policy)return null;
+ const artifact=JSON.parse(Buffer.from(artifactBytes).toString('utf8'));
+ if(typeof artifact.source!=='string'||!artifact.source.trim()||/^REPLACE:/.test(artifact.source))throw Error(`${config.id} requires reproducible source: set artifact.source to the Solidity/Yul that compiles to bytecode (pnp ratchet-init starts from the upstream reference).`);
+ if(!Object.hasOwn(artifact,'compiler'))throw Error(`${config.id} requires artifact.compiler {language, optimize, optimize_runs, via_ir[, contract]} for solc ${RATCHET_SOLC_PIN}.`);
+ validateRatchetCompiler(artifact.compiler);
+ const out={require_source:true,solc:RATCHET_SOLC_PIN,command:['solc',...ratchetSolcFlags(artifact.compiler)].join(' '),upstream:policy.upstream};
+ if(!solcAvailable(solc,spawn))return {...out,rebuild:'skipped',missing:`solc ${RATCHET_SOLC_PIN} (set RATCHET_SOLC)`};
+ const rebuilt=rebuildRatchetSource(artifact,{solc,spawn});
+ if(!rebuilt.matches)throw Error(`artifact.source does not reproduce artifact.bytecode under solc ${RATCHET_SOLC_PIN} (rebuilt ${rebuilt.bytes} bytes). Paste the compiler output into bytecode, or fix the compiler settings.`);
+ return {...out,rebuild:'matches',contract:rebuilt.contract};
 }
 export function checkRatchetArtifact({policy,submission,artifactBytes}){
  const text=validateOpenArtifactBytes(artifactBytes,'ratchet',{policyVersion:policy.version}),config=enrolledRatchet(policy,submission.evidence.ratchet);
@@ -117,18 +168,19 @@ export function checkMaxCodesize(config,shape,verifierRoot){
 export function localRatchetCheck({policy,submission,artifactBytes,verifierRoot,best=null,spawn=spawnSync,detect=detectRatchetTools}){
  const {config,shape,artifact}=checkRatchetArtifact({policy,submission,artifactBytes});
  const maxCodesize=checkMaxCodesize(config,shape,verifierRoot);
+ const source=checkRequiredSource(config,artifactBytes,verifierRoot,{spawn});
  const live=best===null?config.baseline_value:Number(best),frontier={metric:config.metric,direction:config.direction,best:live,min_step_delta:config.min_step_delta,hard_bound:config.hard_bound,
   required:config.direction==='minimize'?live-config.min_step_delta:live+config.min_step_delta};
- const base={record:'valid',evidence:'ratchet',ratchet:config.id,checker:config.checker,artifact,shape:maxCodesize===null?shape:{...shape,max_codesize:maxCodesize},frontier,production_verified:false};
+ const base={record:'valid',evidence:'ratchet',ratchet:config.id,checker:config.checker,artifact,shape:maxCodesize===null?shape:{...shape,max_codesize:maxCodesize},frontier,production_verified:false,...(source?{source}:{})};
  const preflight=`Open the PR against research and run "pnp preflight PR_NUMBER --wait" for the pinned isolated ${config.checker} checker (zero wallet signature or Studio gas) before signing.`;
- const tools=detect(config.checker);
+ const tools=detect(config.checker,{requireSource:!!source});
  if(!tools.available)return {...base,localChecker:'skipped',missing:tools.missing,next:`Static ratchet checks passed. Local equivalence and metric checks need ${tools.missing.join(' and ')} (set RATCHET_PYTHON / RATCHET_ANVIL to override paths). ${preflight}`};
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-ratchet-'));
  try{
   const file=path.join(temp,'candidate.json'),cfg=path.join(temp,'ratchet-config.json');
   fs.writeFileSync(file,artifactBytes,{mode:0o600,flag:'wx'});fs.writeFileSync(cfg,JSON.stringify(config),{mode:0o600,flag:'wx'});
   const run=spawn(tools.python,['-B',path.join(verifierRoot,'scripts/verify_ratchet.py'),'--checker',config.checker,'--artifact',file,'--ratchet-config',cfg,'--local-dev'],
-   {cwd:verifierRoot,encoding:'utf8',timeout:1560000,maxBuffer:512*1024,env:{PATH:process.env.PATH,...(process.env.RATCHET_ANVIL?{RATCHET_ANVIL:process.env.RATCHET_ANVIL}:{})}});
+   {cwd:verifierRoot,encoding:'utf8',timeout:1560000,maxBuffer:512*1024,env:{PATH:process.env.PATH,...(process.env.RATCHET_ANVIL?{RATCHET_ANVIL:process.env.RATCHET_ANVIL}:{}),...(process.env.RATCHET_SOLC?{RATCHET_SOLC:process.env.RATCHET_SOLC}:{})}});
   let result;try{result=JSON.parse(run.stdout);}catch{}
   if(run.error||run.status!==0||result?.result!=='pass')throw Error('Local ratchet checker rejected the artifact: '+String(result?.error??run.error?.message??run.stderr??'no output').slice(0,2400));
   if(result.production_verified!==false||result.mode!=='local-dev'||result.ratchet?.id!==config.id||result.ratchet.reference_hash!==config.reference_hash||!Number.isSafeInteger(result.ratchet.metric_value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
@@ -137,6 +189,29 @@ export function localRatchetCheck({policy,submission,artifactBytes,verifierRoot,
    assessment:'Local-dev diagnostic outside the pinned isolated image: equivalence held and the metric was measured on these local files. It is not production evidence; the worker re-runs the pinned checker on the exact signed PR.',
    next:!bounded?`${config.metric} ${value} is outside the hard bound ${config.hard_bound}; the contract rejects it.`:beats?`${config.metric} ${value} beats the frontier ${live} by at least ${config.min_step_delta}. ${preflight}`:`${config.metric} ${value} does not beat the frontier ${live} by ${config.min_step_delta} (needs ${frontier.direction==='minimize'?'<=':'>='} ${frontier.required}). Keep optimizing before opening a PR.`};
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+}
+// `pnp export-source RECORD_OR_ARTIFACT [OUT_FILE]`: the verified, upstream-ready source of an EVM ratchet artifact.
+export function exportRatchetSource({worktree,file,outFile,verifierRoot,extra=[],spawn=spawnSync}){
+ if(!file||extra.length)throw Error('Usage: export-source RECORD_OR_ARTIFACT [OUT_FILE]');
+ let artifactPath=file,parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(readProblemFile(worktree,file,MAX_RATCHET_ARTIFACT)));
+ if(parsed?.evidence?.kind==='ratchet'){artifactPath=parsed.evidence.artifact_path;parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(readProblemFile(worktree,artifactPath,MAX_RATCHET_ARTIFACT)));}
+ if(parsed?.format!=='evm-equivalence-v1')throw Error('export-source needs an evm-equivalence-v1 artifact (or its ratchet record)');
+ if(typeof parsed.source!=='string'||!parsed.source.trim()||/^REPLACE:/.test(parsed.source))throw Error('The artifact has no source to export');
+ const policy=targetSourcePolicy(verifierRoot,parsed.target),compiler=parsed.compiler?validateRatchetCompiler(parsed.compiler):null;
+ const result={target:parsed.target,artifact:artifactPath,epoch:policy?2:1,upstream:policy?.upstream??null,compiler,solc:RATCHET_SOLC_PIN,
+  command:compiler?['solc',...ratchetSolcFlags(compiler)].join(' ')+(compiler.language==='Yul'?' Candidate.yul':' Candidate.sol'):null,source_sha256:sha256(Buffer.from(parsed.source))};
+ if(compiler&&solcAvailable(process.env.RATCHET_SOLC||'solc',spawn)){
+  const rebuilt=rebuildRatchetSource(parsed,{spawn});
+  if(!rebuilt.matches)throw Error('artifact.source does not reproduce artifact.bytecode under solc '+RATCHET_SOLC_PIN+'; nothing exported');
+  result.verified={rebuild:'matches',contract:rebuilt.contract,bytes:rebuilt.bytes};
+ }else result.verified={rebuild:'skipped',reason:compiler?`solc ${RATCHET_SOLC_PIN} not found (set RATCHET_SOLC)`:'artifact has no compiler block (Epoch 1 artifact)'};
+ if(outFile){
+  const target=contributorPath(worktree,outFile);
+  if(fs.existsSync(target))throw Error('Refusing to overwrite '+outFile);
+  fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,parsed.source,{flag:'wx'});result.written=outFile;
+ }else result.source=parsed.source;
+ result.next=policy?.upstream?`Upstream-ready: apply this source to ${policy.upstream.repository} (${policy.upstream.path}, function ${policy.upstream.function}, base commit ${policy.upstream.commit}) and cite the credited ratchet record and its equivalence proof in the upstream PR.`:'Source exported.';
+ return result;
 }
 export function referenceBytecode(verifierRoot,id){
  try{
@@ -394,7 +469,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -403,6 +478,7 @@ export async function run(argv=process.argv.slice(2)){
    const roots=[toolRoot,verifierRoot,...(directory?[fs.realpathSync(directory)]:[])];
    out((rest[0]==='create'?createLocalWallet:localWalletAddress)(rest[1],{roots}));return;
   }
+  if(command==='export-source'){out(exportRatchetSource({worktree,file:rest[0],outFile:rest[1],verifierRoot,extra:rest.slice(2)}));return;}
   if(!directory)throw Error('Set OPEN_MATH_PROBLEM_DIR to the trusted main-branch configuration checkout.');
   const problem=loadOpenProblem(directory),d=problem.deployment;
   verifyOpenCheckout(problem,verifierRoot);
@@ -429,11 +505,14 @@ export async function run(argv=process.argv.slice(2)){
    const [target,wallet,slug=`${target}-${randomBytes(3).toString('hex')}`]=rest;
    if(!target||!wallet||rest.length>3)throw Error('Usage: ratchet-init TARGET_ID PUBLIC_WALLET [SLUG]');
    const config=enrolledRatchet(problem.policy,target),evm=config.checker==='evm-equivalence-v1';
-   const t=ratchetTemplate(slug,wallet,config,{problem:d.problem,referenceBytecode:evm?referenceBytecode(verifierRoot,config.id):null});
+   const sourcePolicy=evm?targetSourcePolicy(verifierRoot,config.id):null;
+   const t=ratchetTemplate(slug,wallet,config,{problem:d.problem,referenceBytecode:evm?referenceBytecode(verifierRoot,config.id):null,sourcePolicy});
    for(const f of [t.record,t.artifactPath]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
    fs.writeFileSync(workFile(t.record),JSON.stringify(t.submission,null,2)+'\n',{flag:'wx'});
    fs.writeFileSync(workFile(t.artifactPath),JSON.stringify(t.artifact,null,2)+'\n',{flag:'wx'});
    const cap=evm?targetMaxCodesize(verifierRoot,config.id):null;
+   if(sourcePolicy){out({record:t.record,artifact:t.artifactPath,ratchet:config,...(cap===null?{}:{max_codesize:cap}),epoch:2,require_source:true,upstream:sourcePolicy.upstream,compiler:t.artifact.compiler,
+    next:`Epoch 2 upstream-pinned target: the artifact starts from the upstream reference source (${sourcePolicy.upstream?`${sourcePolicy.upstream.repository}@${sourcePolicy.upstream.commit.slice(0,12)} ${sourcePolicy.upstream.path}`:'Reference.sol'}) and its exact bytecode, which scores the baseline. Edit artifact.source (single-file Solidity or a Yul object; no imports), rebuild with solc ${RATCHET_SOLC_PIN} ${ratchetSolcFlags(t.artifact.compiler).join(' ')} and paste the output into bytecode (or adjust artifact.compiler). The pinned checker recompiles the source and rejects any byte difference. Then run pnp check ${t.record}; pnp export-source ${t.artifactPath} extracts the verified source for an upstream PR.`});return;}
    out({record:t.record,artifact:t.artifactPath,ratchet:config,...(cap===null?{}:{max_codesize:cap}),
     next:evm?`The artifact starts from the ${config.id} reference bytecode${t.artifact.bytecode==='0x00'?' (unavailable in this tools checkout: replace 0x00)':''}, which scores exactly the baseline. Replace bytecode with your optimized runtime code (lowercase hex, at most ${cap===null?'24,576 bytes':`${cap.toLocaleString('en-US')} bytes: this target's max_codesize cap blocks loop unrolling`}) and source with its Yul/Huff/Solidity source; replace all record guidance; then run pnp check ${t.record}.`
      :`Write your 24 one-round {XOR, AND, NOT} stages into ${t.artifactPath} (compact JSON is fine; at most 250,000 gates). Start from the canonical baseline with: python3 -c "import json,sys; sys.path.insert(0, sys.argv[1]); from ratchet import keccak_miter as K; json.dump(K.baseline_circuit(), open(sys.argv[2], 'w'), separators=(',', ':'))" "$OPEN_MATH_VERIFIER_DIR" ${t.artifactPath}. Replace all record guidance; then run pnp check ${t.record}.`});
