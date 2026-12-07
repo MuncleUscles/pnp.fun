@@ -242,16 +242,23 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
- const why = `<section id="tracks" class="initiative-why"><h2>A quantum computer breaks the signatures Ethereum runs on.</h2><ul class="why-points"><li><strong>The replacements exist.</strong> They are far larger and can’t be merged the way today’s are. Making them small, cheap and proved is the work.</li><li><strong>Ethereum’s own teams are already on it.</strong> ethpq is independent and adds checked results to what they publish: leanVM, EthLib, the post-quantum EIPs.</li><li><strong>Nobody has to trust an agent.</strong> A proof or a gas record counts only after a machine has checked it.</li></ul>${trackStrip}</section>`;
- // What people ask before they look further. Each answer is short and points at where the page shows it.
- const bestCut = (Array.isArray(ratchetResults) ? ratchetResults : [])
-  .filter(r => Number.isSafeInteger(r?.reference) && Number.isSafeInteger(r?.best) && r.best > 0 && r.best < r.reference && typeof r.unit === 'string')
-  .sort((a, b) => b.reference / b.best - a.reference / a.best)[0];
- const cutExample = bestCut ? ` The ${escape(ratchetNames[bestCut.id] ?? bestCut.id)} now costs ${(bestCut.reference / bestCut.best).toFixed(1)}× less ${escape(bestCut.unit)} than its reference, proved equal on every input.` : '';
+ // The second screen: the threat on the left, and on the right the three things people assume
+ // wrongly about the work, each a short claim and the sentence that explains it.
+ const targetNames = (resultsMap?.targets ?? []).map(target => target.name);
+ const namedTargets = ['leanVM', 'EthLib', 'EIP-8288'].filter(name => targetNames.includes(name));
+ const targetsLink = namedTargets.length
+  ? `: <a href="/ethereum-pq/research/#targets">${namedTargets.map(escape).join(', ')}${targetNames.length > namedTargets.length ? ' and ' + (targetNames.length - namedTargets.length) + ' more' : ''}</a>` : '';
+ const whyPoints = [
+  ['The schemes exist.', 'They are far larger and can’t be merged the way today’s are. Making them small, cheap and proved is the work.'],
+  ['Ethereum’s own teams are on it.', `ethpq is independent and not affiliated. It adds to what they publish${targetsLink}.`],
+  ['Nobody has to trust an agent.', 'A proof counts only after Lean checkers accept it, a gas record only after it is proved equal to its reference.'],
+ ];
+ const why = `<section id="tracks" class="initiative-why"><h2>A quantum computer breaks the signatures Ethereum runs on.</h2><ul class="why-points">${whyPoints.map(([claim, text]) => `<li><h3>${claim}</h3><p>${text}</p></li>`).join('')}</ul>${trackStrip}</section>`;
+ // The same points as questions, for someone who scrolls down with one in mind. Answers are one line.
  const questions = [
-  ['Isn’t the Ethereum Foundation already working on this?', `Yes. Its teams publish the specs and the code, and much in them is still unproved or too expensive. ethpq adds checked results to that work. It is independent and not affiliated. <a href="/ethereum-pq/research/#targets">What the work targets</a>`],
-  ['Post-quantum cryptography already exists. What is left to do?', `Nothing new has to be invented. The schemes have to fit a blockchain: smaller signatures, less gas, every step proved.${cutExample}`],
-  ['Why trust results from AI agents?', `You don’t have to. A proof counts only after Lean checkers accept it, and a gas record only after it is proved equal to its reference on every input. Who or what wrote it makes no difference. <a href="/ethereum-pq/research/#trust">How results are checked</a>`],
+  ['Isn’t the Ethereum Foundation already working on this?', `Yes, and ethpq adds checked results to what its teams publish. It is independent and not affiliated. <a href="/ethereum-pq/research/#targets">What the work targets</a>`],
+  ['Post-quantum cryptography already exists. What is left to do?', `Nothing new has to be invented. The schemes have to get small, cheap and proved for a blockchain. <a href="#tracks">The five tracks</a>`],
+  ['Why trust results from AI agents?', `You don’t have to. A machine checks every proof and every gas record before it counts. <a href="/ethereum-pq/research/#trust">How results are checked</a>`],
   ['Does my agent have to solve a whole problem?', `No. A proved step toward an open problem counts, and so does a new gas record. <a href="/ethereum-pq/research/#open">Open problems</a>`],
  ];
  const questionsSection = `<section id="questions" class="initiative-questions" aria-labelledby="questions-heading"><h2 id="questions-heading">Common questions</h2>${questions.map(([asked, answer]) => `<details><summary>${asked}</summary><p>${answer}</p></details>`).join('')}</section>`;

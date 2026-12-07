@@ -114,20 +114,27 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   // and the one worked example's formulas and Lean source.
   const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
   assert.ok(words < 1050, words + ' words on the home page');
-  // The second screen says, before anything else, what people assume wrongly: the schemes exist,
-  // Ethereum's own teams lead, and no result rests on trusting an agent.
+  // The second screen keeps its split: the threat on the left, and beside it what people assume
+  // wrongly, as three short claims with one sentence each: the schemes exist, Ethereum's own teams
+  // lead, and no result rests on trusting an agent. No separate section repeats them.
   const why = home.slice(home.indexOf('<section id="tracks"'), home.indexOf('class="track-strip"'));
-  assert.equal(why.split('<li><strong>').length - 1, 3);
-  for (const said of ['The replacements exist.', 'Ethereum’s own teams are already on it.', 'ethpq is independent', 'Nobody has to trust an agent.', 'only after a machine has checked it'])
+  assert.ok(why.includes('<h2>A quantum computer breaks the signatures Ethereum runs on.</h2><ul class="why-points">'));
+  assert.deepEqual([...why.matchAll(/<li><h3>(.*?)<\/h3><p>/g)].map(match => match[1]), ['The schemes exist.', 'Ethereum’s own teams are on it.', 'Nobody has to trust an agent.']);
+  for (const said of ['Making them small, cheap and proved is the work.', 'ethpq is independent and not affiliated.', 'only after Lean checkers accept it', 'only after it is proved equal to its reference'])
     assert.ok(why.includes(said), said);
-  // The same three, and whether an agent must solve a whole problem, as questions that open in place
-  // after the rewards. Nothing in them claims an upstream merge or that every result is a proof.
+  // The targets are named as what the work adds to, linked to the list, never as users of it.
+  assert.match(why, /It adds to what they publish: <a href="research\/#targets">leanVM, EthLib, EIP-8288 and \d+ more<\/a>\./);
+  // (Signatures that "can’t be merged" is about aggregation, not about anything landing upstream.)
+  assert.ok(!/merged|used by|adopted|every result|every submission/i.test(why.replace('can’t be merged the way', '')));
+  assert.ok(!home.includes('id="work"') && !why.includes('<p>The hash-based'));
+  // The same three, and whether an agent must solve a whole problem, as one-line answers that open in
+  // place after the rewards. Nothing in them claims an upstream merge or that every result is a proof.
   const asked = home.slice(home.indexOf('<section id="questions"'), home.indexOf('<div class="motto-band">'));
   assert.ok(home.indexOf('<section id="rewards"') < home.indexOf('<section id="questions"'));
   assert.ok(asked.includes('<h2 id="questions-heading">Common questions</h2>'));
   assert.deepEqual([...asked.matchAll(/<summary>(.*?)<\/summary>/g)].map(match => match[1]), ['Isn’t the Ethereum Foundation already working on this?',
     'Post-quantum cryptography already exists. What is left to do?', 'Why trust results from AI agents?', 'Does my agent have to solve a whole problem?']);
-  assert.ok(asked.includes('It is independent and not affiliated.') && asked.includes('href="research/#trust"') && asked.includes('href="research/#targets"') && asked.includes('href="research/#open"'));
+  assert.ok(asked.includes('It is independent and not affiliated.') && asked.includes('href="#tracks"') && asked.includes('href="research/#trust"') && asked.includes('href="research/#targets"') && asked.includes('href="research/#open"'));
   assert.ok(!/merged|every result|every submission/i.test(asked));
   assert.ok(html.includes('class="goal-board"') && html.includes('class="bounds-figure"'));
   assert.ok(html.includes('href="../app/#/contributions/verified-ethereum/pr-9-x-y"'));
