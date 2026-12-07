@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createAccount,abi} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
 import {parseTransaction,decodeFunctionData,fromRlp,keccak256} from 'viem';
-import {createStudioClient,withStudioFees,MAX_STUDIO_FEE_DEPOSIT,studioEnvelopeFailure} from '../src/studio-client.mjs';
+import {createStudioClient,withStudioFees,decodeStudioCalldata,MAX_STUDIO_FEE_DEPOSIT,studioEnvelopeFailure} from '../src/studio-client.mjs';
+import {verifyReceiptCall} from '../src/studio.mjs';
 
 const address='0x'+'2'.repeat(40),hash='0x'+'a'.repeat(64);
 const policy={enabled:true,policy:{genPerTimeUnit:'1',storageUnitPrice:'250000000',receiptGasPrice:'250000000',messageFeeParamsBudgetFloor:'78852000000000',timeUnitOverlayBps:'1500'}};
@@ -96,4 +97,22 @@ test('the pinned SDK sends the quoted fee tuple and exact native call, and retai
   assert.deepEqual(studioEnvelopeFailure(error),{kind:'studio-envelope-reverted',hash:lastHash,reason:'FeesDistributionMissing',verified:false});return true;
  });
  assert.equal(sent.length,3,'each explicit test call sends once; the SDK must not retry a reverted envelope');
+});
+
+test('decodeStudioCalldata, readContract and verifyReceiptCall preserve leading U+FEFF UTF-8 BOMs bit-for-bit',async t=>{
+ const bomRecord={proof:'\uFEFF# Rank ladder note','\uFEFFkey':-7,safe:42,big:'9007199254740993',ok:true,nil:null};
+ const encoded=abi.calldata.encode({proof:bomRecord.proof,'\uFEFFkey':-7n,safe:42n,big:9007199254740993n,ok:true,nil:null});
+ const rawHex='0x'+Buffer.from(encoded).toString('hex');
+ assert.equal(abi.calldata.decode(encoded).get('proof'),'# Rank ladder note','SDK decoder reproduces the BOM-stripping bug');
+ assert.deepEqual(decodeStudioCalldata(rawHex,{jsonSafe:true}),bomRecord);
+ t.mock.method(globalThis,'fetch',async(_url,{body})=>{
+  const req=JSON.parse(body);
+  assert.equal(req.method,'gen_call');
+  return new Response(JSON.stringify({jsonrpc:'2.0',id:req.id,result:rawHex}));
+ });
+ const client=createStudioClient();
+ const readBack=await client.readContract({address,functionName:'get',args:['pr-228']});
+ assert.deepEqual(readBack,bomRecord);
+ const rawCall=abi.calldata.encode({'':'register',args:['\uFEFF{"proof":"\\ufeff# Heading"}']});
+ assert.doesNotThrow(()=>verifyReceiptCall({hash,to_address:address,data:{calldata:{raw:[...rawCall]}}},{hash,address,method:'register',args:['\uFEFF{"proof":"\\ufeff# Heading"}']}));
 });
