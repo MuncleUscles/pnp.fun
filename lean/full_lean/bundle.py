@@ -95,7 +95,7 @@ def policy_limits(policy_version=6):
             'module': MODULE}
 
 
-def parse_bundle(raw, policy_version=6):
+def parse_bundle(raw, policy_version=6, ethlib_lint=False):
     require(len(raw) <= MAX_BUNDLE, 'Bundle exceeds 32768 UTF-8 bytes')
     bundle = parse_policy(raw)
     if bundle.get('version') == 1:
@@ -125,6 +125,8 @@ def parse_bundle(raw, policy_version=6):
                 'Exact dependency ID and bundle hash required')
         require(pin['id'] not in ids and pin['bundle_hash'] not in hashes, 'Repeated dependency')
         ids.add(pin['id']); hashes.add(pin['bundle_hash'])
+    if ethlib_lint:
+        require_ethlib_contributing(bundle)
     return bundle
 
 
@@ -133,9 +135,9 @@ def theorem(item):
         item['bundle']['theorem'] if item['bundle']['version'] == 2 else 'result')
 
 
-def load_closure(raw, manifest_raw, policy_version=6):
+def load_closure(raw, manifest_raw, policy_version=6, ethlib_lint=False):
     limits = policy_limits(policy_version)
-    root = {'bytes': raw, 'bundle_hash': sha(raw), 'bundle': parse_bundle(raw, policy_version=policy_version)}
+    root = {'bytes': raw, 'bundle_hash': sha(raw), 'bundle': parse_bundle(raw, policy_version=policy_version, ethlib_lint=ethlib_lint)}
     manifest = parse_policy(manifest_raw)
     require(set(manifest) == {'version', 'artifacts'} and type(manifest['version']) is int
             and manifest['version'] == 1 and isinstance(manifest['artifacts'], list)
@@ -352,3 +354,220 @@ def _modular_source(closure_items, items, module_imports, policy_version):
     source = ('import Init\n' + ''.join('import ' + module + '\n' for module in libraries)
               + ''.join('import ' + module + '\n' for module in module_imports) + _bodies(items))
     return source.encode('utf-8')
+
+
+# ---------------------------------------------------------------------------
+# Deterministic ethereum/EthLib@pq CONTRIBUTING.md compliance gate.
+# Mirrors src/ethlib-lint.mjs line-for-line.
+# ---------------------------------------------------------------------------
+
+_ETHLIB_RAW_OPEN = re.compile(r'r(#*)"')
+_ETHLIB_CHAR_LIT = re.compile(r"'(?:\\[^'\n]*|[^\\'\n])'")
+_FORBIDDEN_SPEC_RE = re.compile(
+    r'(?:consensus|execution)(?:[-_ ]|%2[dD]|%5[fF]|%20)specs|(?<![A-Za-z0-9_])pyspecs?(?![A-Za-z0-9_])',
+    re.IGNORECASE,
+)
+_LEAN_COMMAND_RE = re.compile(
+    r"(?:^[ \t]*|(?<![\w'])in[ \t]+)(#[A-Za-z_][A-Za-z0-9_]*!?)(?![A-Za-z0-9_!\[])"
+)
+_UNFINISHED_PROOF_RE = re.compile(r"(?<![.\w'])(sorry|admit)(?![\w'])")
+_COMPILER_TACTIC_RE = re.compile(
+    r"(?<![.\w'])(?:native_decide|bv_decide)(?![\w'])|(?<![.\w'])decide[ \t]*\+[ \t]*native(?![\w'])"
+)
+_EXPERIMENTAL_VCGEN_RE = re.compile(r"(?<![.\w'])(vcgen|mvcgen)(?![\w'])")
+_DECL_ESCAPE_RE = re.compile(
+    r"^[ \t]*(?:@\[[^\]]*\][ \t]*)*(?:(?:private|protected|noncomputable|scoped|partial)[ \t]+)*(axiom|unsafe)(?![\w'])"
+)
+_ATTR_LIST_RE = re.compile(r"(?:@|(?<![.\w'])attribute[ \t]*)\[([^\]]*)\]")
+_FORBIDDEN_ATTR_RE = re.compile(r"(?<![.\w'])(extern|implemented_by|csimp)(?![\w'])")
+
+
+def _blank_span(text):
+    return re.sub(r'[^\n]', ' ', text)
+
+
+def _is_lean_ident_cont(ch):
+    return ch.isalnum() or ch in "_'!?"
+
+
+def strip_lean_comments_and_strings(text):
+    """Blank Lean comments and string/char literals while preserving newlines and column offsets."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith('/-', i):
+            j, depth = i + 2, 1
+            while j < n and depth > 0:
+                if text.startswith('/-', j):
+                    depth += 1; j += 2
+                elif text.startswith('-/', j):
+                    depth -= 1; j += 2
+                else:
+                    j += 1
+            out.append(_blank_span(text[i:j])); i = j; continue
+        if text.startswith('--', i):
+            nl = text.find('\n', i)
+            j = n if nl < 0 else nl
+            out.append(_blank_span(text[i:j])); i = j; continue
+        prev_ident = i > 0 and _is_lean_ident_cont(text[i - 1])
+        if not prev_ident and text[i] == 'r' and (m := _ETHLIB_RAW_OPEN.match(text, i)):
+            close = '"' + m.group(1)
+            end_idx = text.find(close, m.end())
+            j = n if end_idx < 0 else end_idx + len(close)
+            out.append(_blank_span(text[i:j])); i = j; continue
+        if text[i] == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == '\\' else 1
+            j = min(j + 1, n)
+            out.append(_blank_span(text[i:j])); i = j; continue
+        if not prev_ident and text[i] == "'" and (m := _ETHLIB_CHAR_LIT.match(text, i)):
+            j = m.end()
+            out.append(_blank_span(text[i:j])); i = j; continue
+        out.append(text[i]); i += 1
+    return ''.join(out)
+
+
+def _snippet_of(raw_line):
+    trimmed = raw_line.strip()
+    return trimmed[:137] + '...' if len(trimmed) > 140 else trimmed
+
+
+def lint_ethlib_source(source, kind='lean'):
+    """Return deterministic EthLib CONTRIBUTING.md static rule violations."""
+    require(isinstance(source, str), 'EthLib lint requires string source')
+    require(kind in ('lean', 'markdown'), 'Unsupported EthLib lint kind')
+    normalized = source.replace('\r\n', '\n').replace('\r', '\n')
+    raw_lines = normalized.split('\n')
+    violations = []
+
+    for idx, raw_line in enumerate(raw_lines):
+        for m in _FORBIDDEN_SPEC_RE.finditer(raw_line):
+            violations.append({
+                'rule': 'forbidden-spec-citation',
+                'line': idx + 1,
+                'column': m.start() + 1,
+                'match': m.group(0),
+                'snippet': _snippet_of(raw_line),
+                'advice': ("EthLib CONTRIBUTING.md (§Sources of truth / C12) forbids naming or linking "
+                           "consensus-specs, execution-specs, or pyspec; cite the primary EIP/RFC/FIPS/paper "
+                           "or state the rule formally in EthLib's own words"),
+            })
+
+    if kind == 'lean':
+        stripped = strip_lean_comments_and_strings(normalized)
+        code_lines = stripped.split('\n')
+        for idx, code_line in enumerate(code_lines):
+            raw_line = raw_lines[idx]
+            line = idx + 1
+            for m in _LEAN_COMMAND_RE.finditer(code_line):
+                cmd = m.group(1)
+                col = m.start(1) + 1
+                violations.append({
+                    'rule': 'lean-build-command',
+                    'line': line,
+                    'column': col,
+                    'match': cmd,
+                    'snippet': _snippet_of(raw_line),
+                    'advice': ("EthLib CONTRIBUTING.md (§Proofs / check_lean_commands.py) forbids leaving "
+                               "build-time '#' commands such as #check, #eval, or #print in Lean modules"),
+                })
+            for m in _UNFINISHED_PROOF_RE.finditer(code_line):
+                violations.append({
+                    'rule': 'unfinished-proof',
+                    'line': line,
+                    'column': m.start() + 1,
+                    'match': m.group(1),
+                    'snippet': _snippet_of(raw_line),
+                    'advice': 'EthLib CONTRIBUTING.md (§Proofs) forbids unfinished proofs (sorry, admit)',
+                })
+            for m in _COMPILER_TACTIC_RE.finditer(code_line):
+                violations.append({
+                    'rule': 'compiler-trusting-tactic',
+                    'line': line,
+                    'column': m.start() + 1,
+                    'match': m.group(0),
+                    'snippet': _snippet_of(raw_line),
+                    'advice': ('EthLib CONTRIBUTING.md (§Proofs / check-decls) forbids compiler-trusting '
+                               'tactics (native_decide, bv_decide, decide +native); use kernel-checked proofs'),
+                })
+            for m in _EXPERIMENTAL_VCGEN_RE.finditer(code_line):
+                violations.append({
+                    'rule': 'experimental-vcgen',
+                    'line': line,
+                    'column': m.start() + 1,
+                    'match': m.group(1),
+                    'snippet': _snippet_of(raw_line),
+                    'advice': 'EthLib CONTRIBUTING.md (§Proofs) forbids experimental vcgen and mvcgen tactics in library proofs',
+                })
+            decl_match = _DECL_ESCAPE_RE.match(code_line)
+            if decl_match:
+                kw = decl_match.group(1)
+                violations.append({
+                    'rule': 'forbidden-decl-override',
+                    'line': line,
+                    'column': decl_match.start(1) + 1,
+                    'match': kw,
+                    'snippet': _snippet_of(raw_line),
+                    'advice': ('EthLib CONTRIBUTING.md (§Checks / check-decls) forbids axiom declarations, '
+                               'unsafe constants, and @[extern]/@[implemented_by]/@[csimp] overrides'),
+                })
+
+        line_starts = [0]
+        for pos_idx, ch in enumerate(stripped):
+            if ch == '\n':
+                line_starts.append(pos_idx + 1)
+
+        def offset_to_line_col(offset):
+            lo, hi = 0, len(line_starts) - 1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                if line_starts[mid] <= offset:
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            line_idx = max(0, hi)
+            return line_idx + 1, offset - line_starts[line_idx] + 1
+
+        for am in _ATTR_LIST_RE.finditer(stripped):
+            inner_offset = am.start(1)
+            inner = am.group(1)
+            for fm in _FORBIDDEN_ATTR_RE.finditer(inner):
+                ln, col = offset_to_line_col(inner_offset + fm.start(1))
+                violations.append({
+                    'rule': 'forbidden-decl-override',
+                    'line': ln,
+                    'column': col,
+                    'match': fm.group(1),
+                    'snippet': _snippet_of(raw_lines[ln - 1]),
+                    'advice': ('EthLib CONTRIBUTING.md (§Checks / check-decls) forbids axiom declarations, '
+                               'unsafe constants, and @[extern]/@[implemented_by]/@[csimp] overrides'),
+                })
+
+    violations.sort(key=lambda v: (v['line'], v['column'], v['rule']))
+    return violations
+
+
+def format_ethlib_violations(violations):
+    if not violations:
+        return ''
+    count = len(violations)
+    import json as _json
+    details = '; '.join(
+        f"line {v['line']}:{v['column']} [{v['rule']}] {_json.dumps(v['snippet'])} ({v['advice']})"
+        for v in violations[:5]
+    )
+    more = f'; +{count - 5} more' if count > 5 else ''
+    plural = '' if count == 1 else 's'
+    return f'EthLib CONTRIBUTING.md preflight failed ({count} violation{plural}): {details}{more}'
+
+
+def require_ethlib_contributing(bundle_or_source, kind='lean'):
+    if isinstance(bundle_or_source, dict):
+        if bundle_or_source.get('version') != 2:
+            return []
+        source = bundle_or_source['source']
+    else:
+        source = bundle_or_source
+    violations = lint_ethlib_source(source, kind=kind)
+    require(not violations, format_ethlib_violations(violations))
+    return violations

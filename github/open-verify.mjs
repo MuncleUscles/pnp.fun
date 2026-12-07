@@ -19,7 +19,7 @@ import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresU
 import {clientFor,read} from './runtime.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
-import {FULL_LEAN,fullLeanLimits,isReviewedV7Libraries,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
+import {FULL_LEAN,fullLeanLimits,isReviewedV7Libraries,policyEthlibLint,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
 import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
 
 // The pinned protocol checkout (contract source, verify_open.py) may differ from
@@ -427,7 +427,7 @@ export async function verifyOpenAttestation(attestation,{problem,claim,authorId,
  ensure(typeof e.proof==='string'&&typeof e.submission_text==='string','Exact attested artifact and submission bytes required');
  // A ratchet's proof is its bounded summary (bound to the raw artifact hash), never the raw artifact.
  const artifactText=e.evidence_kind==='ratchet'?validateRatchetSummary(e.proof,e)&&e.proof:
-  validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version});
+  validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  const recordBytes=Buffer.from(e.submission_text);
  ensure(sha256(recordBytes)===claim.submission_hash,'Attested submission bytes differ from signed record');
  const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem});
@@ -571,7 +571,7 @@ async function main(){
  const {artifactBytes,recordBytes,submission}=await readOpenBlobs(github,claim,problem);
  await requireOpenPathsAbsent({github,claim,canonicalHead,artifactPath:submission.evidence.artifact_path});
  const kind=submission.evidence.kind;
- const artifactText=validateOpenArtifactBytes(artifactBytes,kind,{policyVersion:problem.policy.version});
+ const artifactText=validateOpenArtifactBytes(artifactBytes,kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  const dependencies=await resolveOpenDependencies({github,problem,claim,submission,artifactText,
   readRecord:id=>read(client,d.contract,'get',[id]),readInheritance:id=>read(client,d.contract,'get_inheritance',[id])});
  let result;

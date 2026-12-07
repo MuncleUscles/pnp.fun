@@ -1,4 +1,6 @@
 // Protocol-owned pins and input shapes. Validation here is not proof checking.
+import {assertEthlibContributingCompliance,bundleImportsEthlib,lintEthlibSource,policyEthlibLint} from './ethlib-lint.mjs';
+export {bundleImportsEthlib,policyEthlibLint};
 export const LEGACY_V7_LIBRARIES = Object.freeze([
  Object.freeze({prefix:'EthLib',repository:'ethereum/EthLib',commit:'212d502f4cdecf59985e427a7c31e5a623be5416'}),
  Object.freeze({prefix:'VCVio',repository:'Verified-zkEVM/VCVio',commit:'de1c84d6a948a3f7f6b379d94dd4358904188b34'}),
@@ -58,7 +60,7 @@ export function fullLeanLimits(policyVersion=6){
  need(policyVersion===6||policyVersion===7,'unsupported full Lean policy version');
  return policyVersion===7?V7_LIMITS:V6_LIMITS;
 }
-export function validateFullLeanBundle(bundle,{policyVersion=6}={}){
+export function validateFullLeanBundle(bundle,{policyVersion=6,ethlibLint=false}={}){
  if(policyVersion===8)policyVersion=7;
  const limits=fullLeanLimits(policyVersion);
  need(exact(bundle,['version','imports','source','theorem','dependencies'])&&bundle.version===2,'exact version-two source bundle required');
@@ -73,6 +75,7 @@ export function validateFullLeanBundle(bundle,{policyVersion=6}={}){
   need(exact(d,['id','bundle_hash'])&&typeof d.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(d.id)&&typeof d.bundle_hash==='string'&&/^[a-f0-9]{64}$/.test(d.bundle_hash)&&!ids.has(d.id)&&!hashes.has(d.bundle_hash),'unique exact dependency ID and bundle hash required');
   ids.add(d.id);hashes.add(d.bundle_hash);
  }
+ if(ethlibLint)assertEthlibContributingCompliance(bundle.source);
  return bundle;
 }
 export function policyNoSelfDefsInStatement(policy){
@@ -121,7 +124,7 @@ function extractIdentifiers(text){
  return new Set(text.match(/[A-Za-z_][A-Za-z0-9_']*/g)||[]);
 }
 
-export function estimateBundleRisks(bundle,{policyVersion=6,noSelfDefsInStatement=false}={}){
+export function estimateBundleRisks(bundle,{policyVersion=6,noSelfDefsInStatement=false,ethlibLint=false}={}){
  if(!bundle||bundle.version!==2||typeof bundle.source!=='string')return null;
  const sourceBytes=Buffer.byteLength(bundle.source,'utf8');
  const bundleBytes=Buffer.byteLength(JSON.stringify(bundle,null,2)+'\n','utf8');
@@ -170,6 +173,18 @@ export function estimateBundleRisks(bundle,{policyVersion=6,noSelfDefsInStatemen
  const estimatedEvidenceBytes=bundleBytes+estimatedStatementBytes+2500;
  const warnings=[];
 
+ if(ethlibLint||bundleImportsEthlib(bundle)){
+  const ethlibViolations=lintEthlibSource(bundle.source);
+  if(ethlibViolations.length>0){
+   const summary=ethlibViolations.slice(0,5).map(v=>`line ${v.line}:${v.column} [${v.rule}] ${JSON.stringify(v.snippet)} (${v.advice})`).join('; ');
+   const more=ethlibViolations.length>5?`; +${ethlibViolations.length-5} more`:'';
+   warnings.push({
+    code:'ethlib-contributing-violation',
+    message:`EthLib CONTRIBUTING.md preflight found ${ethlibViolations.length} violation${ethlibViolations.length===1?'':'s'}${ethlibLint?' (enforced by track policy ethlib_lint)':''}: ${summary}${more}.`,
+    violations:ethlibViolations,
+   });
+  }
+ }
  if(noSelfDefsInStatement&&reachableDefinitions.length>0){
   warnings.push({
    code:'self-defs-in-statement',

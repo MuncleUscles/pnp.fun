@@ -15,6 +15,7 @@ from problem_check import sha, stable_json
 from full_lean.bundle import (
     parse_bundle, load_closure, assemble, theorem, ALLOWED_AXIOMS, MATHLIB_COMMIT, LEGACY_ETHLIB_COMMIT,
     V7_LIBRARIES, LEGACY_V7_LIBRARIES, V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS, V7_EXTRA_REPO_PINS,
+    lint_ethlib_source, require_ethlib_contributing, strip_lean_comments_and_strings,
 )
 from full_lean.export import (Export, MAX_EXPORT, MAX_NODES, V7_MAX_EXPORT, V7_MAX_NODES,
                               audit, bundle_closure_hash, require_no_self_defs_in_statement,
@@ -965,6 +966,144 @@ class FullLeanDataTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Boolean|at most one'):
                     verifier.policy_input(types.SimpleNamespace(
                         policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
+
+    def test_ethlib_contributing_lint_and_policy_flag_parity(self):
+        # Clean FullLean v2 bundle with docstrings, vector/array literals, primes, and kernel decide passes.
+        clean_src = (
+            '/-!\n# Proofs: XMSS layout\n\nCites RFC 8391 §4.1 directly.\n-- #check sorry native_decide in comment\n-/\n'
+            'namespace Contribution\n'
+            'def arr : Array Nat := #[1, 2, 3]\n'
+            "theorem result (x' : Nat) : x' = x' ∧ (1 : Nat) = 1 := ⟨rfl, by decide⟩\n"
+            'end Contribution\n'
+        )
+        self.assertEqual(lint_ethlib_source(clean_src), [])
+        require_ethlib_contributing(clean_src)
+
+        # Rejects consensus-specs / execution-specs / pyspec across line comments, docstrings, URLs, and identifiers.
+        bad_citations = (
+            '/-! Derived from https://github.com/ethereum/consensus-specs/blob/dev/specs/phase0/beacon-chain.md -/\n'
+            'namespace Contribution\n'
+            '-- Mirrors execution-specs header rule and CONSENSUS_SPECS helper.\n'
+            '/-- Also references execution_specs and pyspec vectors. -/\n'
+            'theorem result : True := trivial\n'
+            'end Contribution\n'
+        )
+        findings = [(v['line'], v['rule'], v['match'].lower()) for v in lint_ethlib_source(bad_citations)]
+        self.assertEqual(findings, [
+            (1, 'forbidden-spec-citation', 'consensus-specs'),
+            (3, 'forbidden-spec-citation', 'execution-specs'),
+            (3, 'forbidden-spec-citation', 'consensus_specs'),
+            (4, 'forbidden-spec-citation', 'execution_specs'),
+            (4, 'forbidden-spec-citation', 'pyspec'),
+        ])
+        with self.assertRaisesRegex(ValueError, r'line 1:\d+ \[forbidden-spec-citation\].*consensus-specs'):
+            parse_bundle(bundle(bad_citations, imports=['EthLib.Cryptography.Xmss.Types']),
+                         policy_version=7, ethlib_lint=True)
+
+        # Rejects deterministic EthLib code/tactic escapes outside comments and strings.
+        code_escapes = (
+            'namespace Contribution\n'
+            '#eval 1 + 1\n'
+            'axiom badAx : False\n'
+            '@[implemented_by id] def ovr (x : Nat) : Nat := x\n'
+            'theorem t1 : True := by sorry\n'
+            'theorem t2 : (1 : Nat) = 1 := by native_decide\n'
+            'theorem t3 : True := by vcgen\n'
+            'end Contribution\n'
+        )
+        self.assertEqual(
+            [(v['line'], v['rule'], v['match']) for v in lint_ethlib_source(code_escapes)],
+            [
+                (2, 'lean-build-command', '#eval'),
+                (3, 'forbidden-decl-override', 'axiom'),
+                (4, 'forbidden-decl-override', 'implemented_by'),
+                (5, 'unfinished-proof', 'sorry'),
+                (6, 'compiler-trusting-tactic', 'native_decide'),
+                (7, 'experimental-vcgen', 'vcgen'),
+            ],
+        )
+        self.assertIn('#print Nat', strip_lean_comments_and_strings("let a' := \"#eval\"\n#print Nat\n"))
+
+        with tempfile.TemporaryDirectory() as temp:
+            inp = Path(temp)
+            base_pol = {
+                'version': 7, 'problem': 'verified-ethereum',
+                'repository': 'MuncleUscles/verified-ethereum', 'branch': 'research',
+                'objective': 'Formal post-quantum Ethereum protocol bounds over EthLib@pq.',
+                'toolchain': 'lean4:4.36.0', 'allowed_axioms': ALLOWED_AXIOMS, 'admission': 'open',
+                'notes': 'Isolated serialized proof validation with pinned EthLib@pq.',
+                'mathlib': {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
+                'libraries': copy.deepcopy(V7_LIBRARIES),
+                'checker': 'serialized-kernels-v1',
+            }
+            for extra, expected in [({'ethlibLint': True}, True),
+                                    ({'ethlib_lint': True}, True),
+                                    ({'ethlibLint': False}, False),
+                                    ({'ethlib_lint': False}, False),
+                                    ({'no_self_defs_in_statement': True, 'ethlib_lint': True}, True),
+                                    ({}, False)]:
+                pf = inp / 'pol.json'
+                pf.write_text(json.dumps({**base_pol, **extra}, indent=2) + '\n')
+                _, loaded = verifier.policy_input(types.SimpleNamespace(
+                    policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
+                self.assertIs(verifier.policy_ethlib_lint(loaded), expected)
+
+            for bad_extra in [{'ethlibLint': 'yes'},
+                              {'ethlib_lint': 1},
+                              {'ethlibLint': True, 'ethlib_lint': False}]:
+                pf = inp / 'bad-pol.json'
+                pf.write_text(json.dumps({**base_pol, **bad_extra}, indent=2) + '\n')
+                with self.assertRaisesRegex(ValueError, 'Boolean|at most one'):
+                    verifier.policy_input(types.SimpleNamespace(
+                        policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
+
+            # Policy v6 rejects ethlibLint.
+            v6_pol = {
+                'version': 6, 'problem': 'p-vs-np', 'repository': 'MuncleUscles/p-vs-np', 'branch': 'research',
+                'objective': 'Open-ended mathematical progress toward P versus NP.',
+                'toolchain': 'lean4:4.36.0', 'allowed_axioms': ALLOWED_AXIOMS, 'admission': 'open',
+                'notes': 'Isolated serialized proof validation.',
+                'mathlib': {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
+                'checker': 'serialized-kernels-v1', 'ethlibLint': True,
+            }
+            v6_pf = inp / 'v6-pol.json'
+            v6_pf.write_text(json.dumps(v6_pol, indent=2) + '\n')
+            with self.assertRaisesRegex(ValueError, 'Exact v6 or v7 policy required'):
+                verifier.policy_input(types.SimpleNamespace(
+                    policy=str(v6_pf), policy_hash=sha(v6_pf.read_bytes()), repository=v6_pol['repository']))
+
+            # verify() enforces ethlibLint on candidate root before Docker while keeping historical credited deps readable.
+            hist_dep = bundle(
+                'namespace Contribution\n-- Historical dep mentioning consensus-specs before ethlibLint.\ntheorem result : True := trivial\nend Contribution',
+                imports=['EthLib.Cryptography.Xmss.Types'],
+            )
+            dep_file = inp / 'dep.json'; dep_file.write_bytes(hist_dep)
+            manifest = inp / 'deps.json'
+            manifest.write_text(json.dumps({'version': 1, 'artifacts': [
+                {'id': 'dep-0', 'bundle_hash': sha(hist_dep), 'artifact_hash': sha(hist_dep), 'path': str(dep_file)}
+            ]}, indent=2) + '\n')
+            strict_pol = inp / 'strict-pol.json'
+            strict_pol.write_text(json.dumps({**base_pol, 'ethlibLint': True}, indent=2) + '\n')
+
+            clean_cand = bundle(
+                clean_src,
+                imports=['EthLib.Cryptography.Xmss.Types'],
+                dependencies=[{'id': 'dep-0', 'bundle_hash': sha(hist_dep)}],
+            )
+            clean_file = inp / 'clean.json'; clean_file.write_bytes(clean_cand)
+            ok_args = types.SimpleNamespace(
+                policy=str(strict_pol), policy_hash=sha(strict_pol.read_bytes()),
+                bundle=str(clean_file), dependencies=str(manifest),
+                repository=base_pol['repository'], head='a' * 40, base='b' * 40, protocol_commit='c' * 40,
+                lean=None, syntax_only=True,
+            )
+            self.assertEqual(verifier.verify(ok_args)['result'], 'syntax-pass')
+
+            bad_cand = bundle(bad_citations, imports=['EthLib.Cryptography.Xmss.Types'])
+            bad_file = inp / 'bad.json'; bad_file.write_bytes(bad_cand)
+            bad_args = copy.copy(ok_args); bad_args.bundle = str(bad_file); bad_args.dependencies = None
+            with self.assertRaisesRegex(ValueError, r'forbidden-spec-citation.*consensus-specs'):
+                verifier.verify(bad_args)
 
 
 
