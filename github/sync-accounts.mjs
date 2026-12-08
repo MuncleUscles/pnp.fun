@@ -100,7 +100,9 @@ export async function syncAccounts({problem,deployment,client,load,save,now=()=>
 export async function run(argv=process.argv.slice(2)){
  const [directory,localJournalDir,...rest]=argv;
  if(!directory||rest.length)throw Error('Usage: sync-accounts.mjs TRUSTED_PROBLEM [LOCAL_JOURNAL_DIRECTORY]');
- const problem=loadOpenProblem(directory),deployment=parseProblemJSON(readProblemFile(problem.root,'.open-math/github-accounts.json'));
+ const problem=loadOpenProblem(directory),accountsPath=path.join(problem.root,'.open-math/github-accounts.json');
+ if(!fs.existsSync(accountsPath)){console.log(JSON.stringify({skipped:true,reason:'No .open-math/github-accounts.json configured for this track'}));return;}
+ const deployment=parseProblemJSON(readProblemFile(problem.root,'.open-math/github-accounts.json'));
  validateGitHubAccountsDeployment(deployment,problem);
  if(execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim()!==deployment.implementationCommit||sha256(fs.readFileSync(path.join(root,'contracts/github_accounts.py')))!==deployment.codeHash)throw Error('Wrong pinned account implementation');
  execFileSync('git',['diff','--quiet','HEAD','--'],{cwd:root,stdio:'pipe'});
