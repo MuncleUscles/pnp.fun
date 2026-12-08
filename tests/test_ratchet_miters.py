@@ -38,6 +38,7 @@ EPOCH3_TARGETS = [
     'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm',
     'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
     'leanpcs-gf128-mulfield-coset8-evm',
+    'leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm',
 ]
 KECCAK_PIN = json.loads((TARGETS / 'keccak24' / 'keccak24.json').read_text())
 WORKERS = min(4, os.cpu_count() or 1)

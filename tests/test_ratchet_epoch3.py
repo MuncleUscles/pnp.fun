@@ -54,6 +54,7 @@ UPSTREAM_PINS = {
     'ZKNoxHQ/ETHFALCON': '5d60fa17f98fc1ca5f1791d9145c5d81a18b6152',
     'ZKNoxHQ/ETHDILITHIUM': 'f9f4fe1d84e68304b425e054c273c276fe44ba11',
     'leanEthereum/leanPCS': '38432076ad4b8154f427f4e0eb851e8f799d8dc3',
+    'leanEthereum/leanVM': 'b813e6792f81be77b6b6bef8baae539a0426fe48',
 }
 
 UPSTREAM_EXAMPLE = {
@@ -96,6 +97,14 @@ EPOCH3 = {
     'leanpcs-gf128-mulfield-coset8-evm': (
         '3f4bcac282d3e15c1923d9ebf4ff39a1c634d3b379bebbcfbfd06653b8b5da53',
         161193, 1600, 3000, 2048, 129840,
+    ),
+    'leanpcs-privacy-piop-sumcheck-evm': (
+        '6fc040e9e322c592f4e71d55a16f92686e53928457d206bc8d471e603a4d87cd',
+        276027, 2750, 3500, 2048, 222147,
+    ),
+    'leansphincs-144bit-wotsc-leaf-evm': (
+        'e7b9f9c3e9f24e05f8f7bd25279690bf5e50b3f8bcb9b7af9e5007a64768bef2',
+        75701, 760, 2500, 2048, 24005,
     ),
 }
 
@@ -217,7 +226,7 @@ def test_check_source_enforces_spdx_before_accepting_candidate(tmp_path, monkeyp
 
 
 def test_epoch3_targets_are_pinned_to_active_main_with_spdx_and_max_codesize():
-    assert len(EPOCH3) == 7
+    assert len(EPOCH3) == 9
     for tid, (digest, baseline, step, hard_bound, max_cs, _) in EPOCH3.items():
         loaded = E.load_target(tid)
         t = loaded['target']
@@ -290,7 +299,10 @@ def test_epoch3_tweak_fixture_passes_end_to_end_and_enforces_spdx_and_codesize(t
     assert result['reference_hash'] == digest
     assert result['report']['source']['solc'] == E.SOLC_PIN
     assert result['report']['source']['spdx'] == 'MIT'
-    assert result['report']['symbolic_hashes'] == 0
+    if target not in ('leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm'):
+        assert result['report']['symbolic_hashes'] == 0
+    else:
+        assert result['report']['symbolic_hashes'] > 0
 
     # Candidate missing SPDX header is rejected before solving
     no_spdx = '\n'.join(l for l in artifact['source'].splitlines() if 'SPDX-License-Identifier' not in l) + '\n'
@@ -314,7 +326,7 @@ def _attack_bytes(target, name):
 
 def test_epoch3_attack_fixtures_exist_for_every_target():
     attacks = _epoch3_attacks()
-    assert {t for t, _ in attacks} == set(EPOCH3) and len(attacks) >= 21
+    assert {t for t, _ in attacks} == set(EPOCH3) and len(attacks) >= 27
 
 
 @pytest.mark.parametrize(
