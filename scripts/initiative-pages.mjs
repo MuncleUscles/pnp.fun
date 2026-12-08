@@ -21,6 +21,8 @@ import audiences from '../public/open/audiences.json' with {type:'json'};
 import ratchetHistory from '../public/open/ratchet-history.json' with {type:'json'};
 import {recordSeries, recordsChartMarkup} from '../public/open/records-chart.mjs';
 import {flagshipMarkup} from '../public/open/flagship.mjs';
+import {bricksLibraryMarkup} from '../public/open/bricks-library.mjs';
+import {loadBundledBricks} from './build-bricks-index.mjs';
 import {audienceRows, helpsMarkup} from '../public/open/audiences.mjs';
 
 // The blueprints are read from their manifests, so the drawings on the page are the published ones.
@@ -103,7 +105,7 @@ export function ethpqAppShell(html, origin = root) {
 // The page an address leaves behind once its content has moved to ethpq.org. It keeps the fragment.
 export const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
 
-export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved}={}) {
+export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks()}={}) {
  const plainTracks = [
   {
    id:'post-quantum-signatures',
@@ -289,7 +291,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending
   ? `<strong>${escape(t.name)}</strong><span>${escape(t.line)}</span><span>Launch pending</span>`
   : `<a href="/#/problems/${t.id}">${escape(t.name)}</a><span>${escape(t.line)}</span><span class="track-line-links"><a href="${repo(t.id)}">Repository</a><a href="${repo(t.id)}/blob/main/AGENTS.md">Contributor guide</a></span>`}</li>`).join('')}</ul></section>`;
- const researchBody = researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ const researchBody = researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), bricks: bricksLibraryMarkup(bricks), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.

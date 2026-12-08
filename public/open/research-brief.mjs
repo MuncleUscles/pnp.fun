@@ -223,5 +223,5 @@ ${solved}${records(ratchets)}${filters ? filterScript : ''}</section>`;
 export function researchBriefMarkup(bounties, {base = '/', blueprints = [], parts = {}} = {}) {
   const ratchets = Array.isArray(bounties?.ratchets?.targets) ? bounties.ratchets.targets : [];
   const map = parts.map ?? resultsMap;
-  return `<div class="research-brief">${header(Boolean(parts.upstream))}${parts.flagship ?? ''}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
+  return `<div class="research-brief">${header(Boolean(parts.upstream))}${parts.flagship ?? ''}${parts.bricks ?? ''}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
 }

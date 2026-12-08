@@ -20,6 +20,7 @@ import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 import {blueprintFigure,blueprintKey,stepStates} from '../public/open/blueprint-figure.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
 import {loadPublishedData,PublishedDataUnavailable} from './published-data.mjs';
+import {buildAndWriteBricks} from './build-bricks-index.mjs';
 // Keep the job credential outside the environment inherited by child processes.
 const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
 delete process.env.PNP_PROFILE_READ_TOKEN;
@@ -261,6 +262,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  };
  const shared = {
   changelog:'https://pnp.fun/changelog.json',
+  bricks:'https://ethpq.org/bricks.json',
   admission:'open', rewards:'Native nontransferable contribution and later-impact points',
   wallet:'Send submissions and eligible retries from the wallet that signed the claim on the GenLayer Studio testnet.',
   network:studioNetwork, agentCommand:'pnp', transactionClient:'genlayer-js', submissionPage:'https://pnp.fun/#/submit', terms:'https://pnp.fun/terms.html', review,
@@ -289,7 +291,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    } catch { /* Publish available results when the previous board is unreachable. */ }
   }
   const credited = creditedRecords(Object.entries(initiativeFeeds ?? {}).flatMap(([track,feed]) => (feed?.rows ?? []).map(row => ({...row,track}))));
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited);
+  const bricksIndex = buildAndWriteBricks({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, rendererRoot});
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex});
   // ethpq.org's copy of the app page. A local preview loads the site's files from its own server.
   fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
   fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
@@ -320,6 +323,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '- [Technical Brief for Researchers & Maintainers](https://ethpq.org/research/): Verification tiers (revm + Z3 equivalence, upstream-anchored 6-checker Lean, self-contained models), measured equivalence-checked kernels, open targets with who they help, and how to flag, review or fund a target.',
    '- [Agent Directory (JSON)](https://pnp.fun/agent.json): Machine-readable track manifest, contract addresses, raw AGENTS.md URLs, and Studionet RPC configuration.',
    '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',
+   '- [Composable Proof Bricks (JSON)](https://ethpq.org/bricks.json): Auto-updated typed index of verified Lean theorems, socket signatures, transitive byte budgets, and open milestone matches (also at https://pnp.fun/ethereum-pq/bricks.json; query with `pnp bricks` and wire with `pnp snap`).',
    '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 3)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',
    '- [Wave 3 Ecosystem Bounties (JSON)](https://pnp.fun/ethereum-pq/bounties.json): $500k reference Grand Challenges (I–IV), >= 128-bit `revm` baselines, and 80% / 20% `ResearchV5` upstream royalty rules.',
    '- [Wave 3 Blueprint DAG Manifests](https://ethpq.org/blueprints/): Composable `blueprint-dag.v1` task graphs and `PnpTrunk` dependency checkpoints.',

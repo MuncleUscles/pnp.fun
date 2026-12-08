@@ -22,7 +22,9 @@ import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readComm
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {CHANGELOG_URL,isChangelog,platformWhatsNew} from '../src/whats-new.mjs';
 import {MAX_RATCHET_ARTIFACT,RATCHET_PYTHON3_PIN,RATCHET_SOLC_PIN,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetSolcFlags,ratchetSolcInput,ratchetWithinBound,validateRatchetArtifact,validateRatchetCompiler,validateStagedCompiler} from '../src/ratchet.mjs';
+import {V7_BRICK_LIMITS,buildBricksIndex,queryBricks,computeSnappedClosure,formatBrickLeanHeader,extractSurfaceTheorem} from '../src/bricks-index.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+export const BRICKS_URLS=['https://ethpq.org/bricks.json','https://pnp.fun/ethereum-pq/bricks.json'];
 // Recurring agents stay in one session and only poll pnp output, so help/inspect/list/status carry
 // the live tracks and newest changelog entries. The bundled changelog is the offline baseline; a short
 // live read replaces it. Test runs skip the network so fetch mocks never see an extra request.
@@ -35,6 +37,145 @@ export async function loadPlatformWhatsNew({fetchImpl=globalThis.fetch,timeoutMs
   if(isChangelog(fetched))changelog=fetched;
  }catch{/* Offline or slow: keep the bundled copy. */}
  return platformWhatsNew(changelog);
+}
+export async function loadBricksForCli({track=null,worktree=process.cwd(),problemDir=null,fetchImpl=globalThis.fetch,timeoutMs=2500,live=!process.env.NODE_TEST_CONTEXT,root=toolRoot}={}){
+ if(live&&typeof fetchImpl==='function'){
+  for(const url of BRICKS_URLS){
+   try{
+    const res=await fetchImpl(url,{signal:AbortSignal.timeout(timeoutMs)});
+    if(!res?.ok)continue;
+    const fetched=await res.json();
+    if(fetched?.version===1&&Array.isArray(fetched.bricks))return {index:fetched,source:'live'};
+   }catch{/* Try secondary mirror or offline bundle. */}
+  }
+ }
+ const bundledFile=path.join(root,'public/open/bricks.json');
+ if(fs.existsSync(bundledFile)){
+  try{
+   const bundled=JSON.parse(fs.readFileSync(bundledFile,'utf8'));
+   if(bundled?.version===1&&Array.isArray(bundled.bricks))return {index:bundled,source:'bundled'};
+  }catch{/* Fall through to local scan. */}
+ }
+ // Local fallback from research/submissions + research/artifacts inside `worktree`.
+ const subDir=path.join(worktree,'research/submissions');
+ const rows=[],activeTrack=track||(problemDir&&fs.existsSync(path.join(problemDir,'.open-math/open-deployment.json'))?loadOpenProblem(problemDir).deployment.problem:'pq-evm-blueprints');
+ if(fs.existsSync(subDir)){
+  for(const name of fs.readdirSync(subDir).filter(n=>n.endsWith('.json')).sort()){
+   try{
+    const sub=JSON.parse(fs.readFileSync(path.join(subDir,name),'utf8'));
+    if(sub?.evidence?.kind!=='formal'||typeof sub?.evidence?.artifact_path!=='string')continue;
+    const artFile=contributorPath(worktree,sub.evidence.artifact_path);
+    if(!fs.existsSync(artFile))continue;
+    const artBytes=fs.readFileSync(artFile),bundleHash=sha256(artBytes),art=JSON.parse(artBytes.toString('utf8'));
+    const theorem=art.version===2&&typeof art.theorem==='string'?art.theorem:'result';
+    rows.push({
+     id:name.replace(/\.json$/,''),pr:null,status:'credited',evidenceKind:'formal',
+     title:sub.title??name,bundleHash,theorem,
+     formalStatement:extractSurfaceTheorem(art.source??'',theorem)??'',
+     dependencyIds:(sub.dependencies??[]).map(d=>d?.id).filter(Boolean),
+     evidence:{bundle_hash:bundleHash,evidence_kind:'formal'},
+    });
+   }catch{}
+  }
+ }
+ const trackCheckouts=problemDir?{[activeTrack]:problemDir}:{};
+ return {index:buildBricksIndex({feeds:{[activeTrack]:{rows}},trackCheckouts}),source:'local'};
+}
+export async function runBricksCommand({argv=[],worktree=process.cwd(),problemDir=null,fetchImpl=globalThis.fetch,timeoutMs=2500,live=!process.env.NODE_TEST_CONTEXT,root=toolRoot}={}){
+ let milestone=null,symbol=null,query=null,track=null,trackExplicit=false,limit=10;
+ for(let i=0;i<argv.length;i++){
+  const arg=argv[i];
+  if(arg==='--milestone'&&argv[i+1]){milestone=argv[++i];}
+  else if(arg==='--symbol'&&argv[i+1]){symbol=argv[++i];}
+  else if(arg==='--query'&&argv[i+1]){query=argv[++i];}
+  else if(arg==='--track'&&argv[i+1]){track=argv[++i];trackExplicit=true;}
+  else if(arg==='--limit'&&argv[i+1]){limit=Number(argv[++i]);if(!Number.isSafeInteger(limit)||limit<1)throw Error('--limit must be a positive integer');}
+  else throw Error('Usage: bricks [--milestone ID] [--symbol SUBSTR] [--query TEXT] [--track TRACK|all] [--limit N]');
+ }
+ if(!trackExplicit&&problemDir&&fs.existsSync(path.join(problemDir,'.open-math/open-deployment.json'))){
+  track=loadOpenProblem(problemDir).deployment.problem;
+ }
+ if(track==='all')track=null;
+ const {index,source}=await loadBricksForCli({track,worktree,problemDir,fetchImpl,timeoutMs,live,root});
+ return {source,...queryBricks(index,{track,milestone,symbol,query,limit})};
+}
+export async function runSnapCommand({argv=[],worktree=process.cwd(),problemDir=null,native=null,fetchImpl=globalThis.fetch,timeoutMs=2500,live=!process.env.NODE_TEST_CONTEXT,root=toolRoot}={}){
+ let useText=null,importanceText=null;const pos=[];
+ for(let i=0;i<argv.length;i++){
+  const arg=argv[i];
+  if(arg==='--use'&&argv[i+1]){useText=argv[++i];}
+  else if(arg==='--importance'&&argv[i+1]){importanceText=argv[++i];}
+  else if(arg.startsWith('--'))throw Error('Usage: snap RECORD_ID SUBMISSION_JSON [--use "..."] [--importance "..."]');
+  else pos.push(arg);
+ }
+ if(pos.length!==2)throw Error('Usage: snap RECORD_ID SUBMISSION_JSON [--use "..."] [--importance "..."]');
+ const [recordId,submissionRel]=pos;
+ const subAbs=contributorPath(worktree,submissionRel);
+ const subBytes=readProblemFile(worktree,submissionRel,16000);
+ const submission=parseProblemJSON(subBytes,'Submission record JSON');
+ const track=submission.problem||(problemDir&&fs.existsSync(path.join(problemDir,'.open-math/open-deployment.json'))?loadOpenProblem(problemDir).deployment.problem:null);
+ const {index}=await loadBricksForCli({track,worktree,problemDir,fetchImpl,timeoutMs,live,root});
+ const trackBricksById=new Map((index.bricks??[]).filter(b=>!track||b.track===track).map(b=>[b.id,b]));
+ let brick=trackBricksById.get(recordId)??null;
+ if(!brick&&typeof native==='function'){
+  const r=await native('get',[recordId]);
+  if(r?.status==='credited'&&r?.evidence?.evidence_kind==='formal'&&typeof r?.evidence?.bundle_hash==='string'){
+   const theorem='result',bh=r.evidence.bundle_hash;
+   brick={id:recordId,track:track||r.evidence.problem||null,pr:Number(r.evidence.pr)||null,bundleHash:bh,theorem,call:`B_${bh}.${theorem}`,rootCall:`_root_.B_${bh}.${theorem}`,sourceBytes:Math.max(512,Buffer.byteLength(r.evidence.proof||r.evidence.formal_statement||'','utf8')),closureCount:1,closureBytes:512,dependencies:Array.isArray(r.evidence.dependencies)?r.evidence.dependencies:[],surfaceStatement:'',formalStatement:String(r.evidence.formal_statement||'')};
+   trackBricksById.set(recordId,brick);
+  }
+ }
+ if(!brick)throw Error(`Credited formal brick ${JSON.stringify(recordId)} not found${track?` on ${track}`:''}. Run \`pnp bricks${track?` --track ${track}`:''}\` to list verified bricks.`);
+ const validateReason=(label,value)=>{
+  if(typeof value!=='string'||value.trim().length<30||value.trim().length>1500||/^REPLACE:/.test(value.trim()))throw Error(`--${label} must be 30..1500 chars and not start with REPLACE:`);
+  return value.trim();
+ };
+ const usedDefault=!useText||!importanceText;
+ const finalUse=useText?validateReason('use',useText):`Imports ${brick.call} (${brick.id}) to reuse its verified Lean theorem in this proof.`;
+ const finalImportance=importanceText?validateReason('importance',importanceText):`Reusing ${brick.call} from ${brick.id} eliminates reproving ${brick.theorem} from scratch.`;
+ const existingDeps=Array.isArray(submission.dependencies)?submission.dependencies:[];
+ const nextDeps=existingDeps.map(d=>({...d}));
+ const existingIdx=nextDeps.findIndex(d=>d?.id===recordId);
+ const newDepEntry={id:recordId,use:finalUse,importance:finalImportance};
+ if(existingIdx>=0)nextDeps[existingIdx]=newDepEntry;else nextDeps.push(newDepEntry);
+ let ownSourceBytes=0,artifactAbs=null,artifactRel=null,nextArtifact=null;
+ if(submission.evidence?.kind==='formal'&&typeof submission.evidence?.artifact_path==='string'){
+  artifactRel=submission.evidence.artifact_path;
+  const candidateAbs=contributorPath(worktree,artifactRel);
+  if(fs.existsSync(candidateAbs)){
+   artifactAbs=candidateAbs;
+   const artBytes=readProblemFile(worktree,artifactRel,32768);
+   const artifact=parseProblemJSON(artBytes,'Submission artifact JSON');
+   ownSourceBytes=typeof artifact.source==='string'?Buffer.byteLength(artifact.source,'utf8'):Buffer.byteLength(`${artifact.statement||''}${artifact.proof||''}`,'utf8');
+   const artDeps=Array.isArray(artifact.dependencies)?artifact.dependencies.map(d=>({...d})):[];
+   const sameHashIdx=artDeps.findIndex(d=>d?.id===recordId||d?.bundle_hash===brick.bundleHash);
+   const artEntry={id:recordId,bundle_hash:brick.bundleHash};
+   if(sameHashIdx>=0)artDeps[sameHashIdx]=artEntry;else artDeps.push(artEntry);
+   if(artDeps.length>V7_BRICK_LIMITS.maxDirectDependencies)throw Error(`Artifact direct dependencies (${artDeps.length}) exceed Policy v7 cap of ${V7_BRICK_LIMITS.maxDirectDependencies}`);
+   nextArtifact={...artifact,dependencies:artDeps};
+  }
+ }
+ const transitiveClosure=computeSnappedClosure(trackBricksById,nextDeps.map(d=>d.id),ownSourceBytes);
+ const nextSubmission={...submission,dependencies:nextDeps};
+ const normalizedSub=JSON.stringify(nextSubmission,null,2)+'\n';
+ if(Buffer.byteLength(normalizedSub,'utf8')>16000)throw Error('Updated submission exceeds 16,000 UTF-8 bytes');
+ let normalizedArt=null;
+ if(nextArtifact){
+  normalizedArt=JSON.stringify(nextArtifact,null,2)+'\n';
+  if(Buffer.byteLength(normalizedArt,'utf8')>32768)throw Error('Updated formal artifact exceeds 32,768 UTF-8 bytes');
+ }
+ fs.writeFileSync(subAbs,normalizedSub);
+ if(artifactAbs&&normalizedArt)fs.writeFileSync(artifactAbs,normalizedArt);
+ return {
+  snapped:recordId,
+  track:brick.track,
+  submission:submissionRel,
+  artifactSynced:artifactAbs?artifactRel:null,
+  brick:{id:brick.id,track:brick.track,pr:brick.pr??null,bundleHash:brick.bundleHash,theorem:brick.theorem,call:brick.call,rootCall:brick.rootCall},
+  transitiveClosure,
+  leanHeader:formatBrickLeanHeader(brick),
+  next:usedDefault?`Tailor dependencies[].use and dependencies[].importance in ${submissionRel} to describe your exact proof step, then run pnp check ${submissionRel}.`:`Run pnp check ${submissionRel} (or pnp preflight PR_NUMBER --wait).`,
+ };
 }
 export function claimFor(problem,{pr,head,base,recordPath,recordBytes,wallet,now=Date.now()}){
  const d=problem.deployment,claim={version:4,domain:d.origin,chainId:d.chainId,problem:d.problem,repository:d.repository,pr,head,base,branch:d.branch,contract:d.contract,policy:problem.policyHash,submission_path:recordPath,submission_hash:sha256(recordBytes),wallet,nonce:randomBytes(16).toString('hex'),expires:now+540000,protocol_commit:problem.descriptor.protocol.commit};
@@ -633,7 +774,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).','export-ethlib':'export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system] — validate EthLib@pq CONTRIBUTING.md compliance and emit clean upstream-ready .lean source + Co-Authored-By trailer for ethereum/EthLib (base: pq).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',bricks:'bricks [--milestone ID] [--symbol SUBSTR] [--query TEXT] [--track TRACK|all] [--limit N] — discover verified Proof LEGO theorems with socket types, transitive byte budgets, and open milestone matches.',snap:'snap RECORD_ID SUBMISSION_JSON [--use "..."] [--importance "..."] — wire a credited formal dependency into a submission record and local formal artifact, enforcing Policy v7 closure limits and printing a Lean header.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).','export-ethlib':'export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system] — validate EthLib@pq CONTRIBUTING.md compliance and emit clean upstream-ready .lean source + Co-Authored-By trailer for ethereum/EthLib (base: pq).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -651,6 +792,16 @@ export async function run(argv=process.argv.slice(2)){
    const gi=sub.indexOf('--github');
    if(gi>=0){const v=sub[gi+1];if(!v||v.startsWith('--'))throw Error('--github needs a handle');sub.splice(gi,2);if(sub.includes('--github'))throw Error('Repeated --github');ghHandle=v;}
    out(exportEthlibBundle({worktree,file:sub[0],outFile:sub[1],problemDir:directory||null,github:ghHandle,moduleSystem,extra:sub.slice(2)}));
+   return;
+  }
+  if(command==='bricks'){
+   out(await runBricksCommand({argv:rest,worktree,problemDir:directory||null}));
+   return;
+  }
+  if(command==='snap'){
+   let nativeReader=null;
+   if(directory){const p=loadOpenProblem(directory);verifyOpenCheckout(p,verifierRoot);nativeReader=createOpenNativeReader(p);}
+   out(await runSnapCommand({argv:rest,worktree,problemDir:directory||null,native:nativeReader}));
    return;
   }
   if(!directory)throw Error('Set OPEN_MATH_PROBLEM_DIR to the trusted main-branch configuration checkout.');
