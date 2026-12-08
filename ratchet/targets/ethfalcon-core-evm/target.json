@@ -1,0 +1,38 @@
+{
+  "id": "ethfalcon-core-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "core(uint256[32],uint256[32],uint256[32])",
+  "selector": "ce975f03",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "12f1738726fcacbb8859d9b9f4f238e93eb4b1af51f9342a3586d79c25dbca83",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 10000 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "ethfalcon-core512-v1",
+    "valid": 10,
+    "behavior": 10
+  },
+  "limits": {
+    "steps_path": 500000,
+    "steps_total": 2000000
+  },
+  "baseline_value": 1305990,
+  "min_step_delta": 13000,
+  "hard_bound": 25000,
+  "max_codesize": 4045,
+  "require_source": true,
+  "upstream": {
+    "repository": "ZKNoxHQ/ETHFALCON",
+    "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+    "path": "src/ZKNOX_falcon_core.sol",
+    "function": "falcon_core (+ _ZKNOX_NTT_Expand, _ZKNOX_NTTFW_vectorized, _ZKNOX_VECMULMOD, _ZKNOX_NTTINV_vectorized, falcon_checkCompactRange, falcon_normalize)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3A fused ETHFALCON core target, upstream-pinned: ZKNox ETHFALCON (main) full n = 512, q = 12289 fused core verifier (falcon_core in src/ZKNOX_falcon_core.sol). Takes compacted s2 (unvalidated 32-word signature vector; out-of-range lanes return false, never revert), ntth (public key in NTT domain; out-of-range lanes return false), and ch (compacted canonical hash-to-point output < q; out-of-range ch reverts). Computes s1 = INTT(NTT(s2) * ntth) and verifies ||hashed - s1||^2 + ||s2||^2 <= 34,034,726. Fused target enables cross-stage NTT/norm optimization without packed/unpacked intermediate memory round-trips. Capped at max_codesize with MIT SPDX enforced."
+}

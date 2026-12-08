@@ -35,7 +35,7 @@ LAUNCH_TARGETS = ['ethfalcon-ntt64-norm-evm', 'mldsa-ntt64-norm-evm', 'sphincs-f
 WAVE41_TARGETS = ['whir-johnson128-coset8-evm', 'shake256-keccak-perm-evm']        # max_codesize-capped (Wave 4.1)
 EPOCH2_TARGETS = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm']   # upstream-pinned
 EPOCH3_TARGETS = [
-    'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm',
+    'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm', 'ethfalcon-core-evm',
     'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
     'leanpcs-gf128-mulfield-coset8-evm',
     'leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm',
