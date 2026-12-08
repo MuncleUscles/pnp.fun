@@ -13,7 +13,7 @@ import {walletIntake} from '../src/wallet-intake.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
-import {MAX_COMMENT_PAGES,MAX_OPEN_PR_PAGES,loadWorkflowOpenProblem,openIndexScope,positiveId,readOpenClaimComment,requestPages,requireClaimAuthor} from './open-select.mjs';
+import {MAX_COMMENT_PAGES,MAX_OPEN_PR_PAGES,listOpenPullRequests,loadWorkflowOpenProblem,openIndexScope,positiveId,pullRequestComments,readOpenClaimComment,requestPages,requireClaimAuthor} from './open-select.mjs';
 import {fetchVerifiedPreverifyArtifact,listPreverifyArtifacts,signPreverifyRejection,PREVERIFY_FILE} from './preverify-cache.mjs';
 import {redactStudioSecrets,verifierRun} from './open-worker.mjs';
 
@@ -84,12 +84,12 @@ export async function resolvePreverifyCandidate({github,problem,env=process.env,
  if(env.PREVERIFY_OFFSET===undefined||env.PREVERIFY_OFFSET==='')return null;
  if(!/^(0|[1-9][0-9]?)$/.test(env.PREVERIFY_OFFSET))return null;
  const offset=Number(env.PREVERIFY_OFFSET),eligible=[];
- const prs=await requestPages(github,`/pulls?state=open&base=${encodeURIComponent(d.branch)}&sort=created&direction=asc`,MAX_OPEN_PR_PAGES);
+ const prs=await listOpenPullRequests(github,d.branch,MAX_OPEN_PR_PAGES);
  if(!prs)throw Error('Malformed PR queue');
  let scanned=0;
  for(const item of prs.sort(oldest)){
   if(item.state!=='open'||item.draft===true||item.base?.ref!==d.branch)continue;
-  const comments=await requestPages(github,`/issues/${item.number}/comments`,MAX_COMMENT_PAGES);
+  const comments=await pullRequestComments(github,item,MAX_COMMENT_PAGES);
   if(!comments)throw Error('Malformed comment queue');
   let pr=null;
   for(const comment of comments.sort(oldest)){

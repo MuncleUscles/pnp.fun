@@ -14,7 +14,7 @@ import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
-import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
+import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,listOpenPullRequests,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
@@ -632,14 +632,17 @@ export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,
  const d=problem.deployment;
  const headSha=newCanonicalHead||await github.branchHead(d.branch);
  const merged=mergedPaths.filter(p=>typeof p==='string'&&p.length>0);
- const openPRs=await requestPages(github,'/pulls?state=open&base='+encodeURIComponent(d.branch),MAX_OPEN_PR_PAGES);
- if(!openPRs)return [];
+ const useGraphql=typeof github?.graphql==='function'&&Boolean(github.token);
+ const rawPRs=useGraphql?await listOpenPullRequests(github,d.branch,MAX_OPEN_PR_PAGES)
+  :await requestPages(github,'/pulls?state=open&base='+encodeURIComponent(d.branch),MAX_OPEN_PR_PAGES);
+ if(!rawPRs)return [];
+ const openPRs=useGraphql?[...rawPRs].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.number-a.number):rawPRs;
  const siblings=openPRs.filter(item=>item?.number!==mergedPrNumber&&item?.base?.sha&&item.base.sha!==headSha).slice(0,MAX_SUPERSEDED_NOTIFICATIONS);
  const notified=[];let strict;
  const strictBranch=()=>strict??=requiresUpToDateBranch(github,d.branch);
  for(const item of siblings){
   try{
-   const comments=await github.request(`/issues/${item.number}/comments?per_page=100`);
+   const comments=Array.isArray(item._inlineComments)?item._inlineComments:await github.request(`/issues/${item.number}/comments?per_page=100`);
    if(!Array.isArray(comments))continue;
    const claims=comments.filter(c=>c?.user?.id===item.user?.id&&positiveId(c?.user?.id)&&typeof c.body==='string'&&c.body.startsWith('Open-Mathematics-Claim: '))
     .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id);

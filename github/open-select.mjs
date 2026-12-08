@@ -40,6 +40,77 @@ export async function requestPages(github,url,maxPages){
  return items;
 }
 
+const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$cursor:String){
+  repository(owner:$owner,name:$name){
+    pullRequests(states:OPEN,baseRefName:$branch,first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
+      pageInfo{hasNextPage endCursor}
+      nodes{
+        databaseId number state isDraft mergeable createdAt baseRefName baseRefOid headRefOid
+        author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on EnterpriseUserAccount{databaseId} ...on Mannequin{databaseId}}
+        comments(first:100){
+          pageInfo{hasNextPage}
+          nodes{
+            databaseId body createdAt updatedAt
+            author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on EnterpriseUserAccount{databaseId} ...on Mannequin{databaseId}}
+          }
+        }
+      }
+    }
+  }
+}`;
+
+const mapActor=actor=>positiveId(actor?.databaseId)?{id:actor.databaseId,type:actor.__typename==='Bot'?'Bot':'User'}:null;
+
+// Fetch up to maxPages x 100 open PRs targeting `branch`, bundling the first 100
+// comments per non-draft PR in one GraphQL page (~130 REST calls/sweep -> 1-2
+// GraphQL queries) with transparent REST fallback when GraphQL is unavailable.
+export async function listOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PAGES){
+ if(typeof github?.graphql==='function'&&github.token&&typeof github.repository==='string'){
+  const [owner,name]=github.repository.split('/');
+  if(owner&&name){
+   try{
+    const items=[];let cursor=null;
+    for(let page=1;page<=maxPages;page++){
+     const data=await github.graphql(OPEN_PR_QUEUE_QUERY,{owner,name,branch,cursor});
+     const conn=data?.repository?.pullRequests;
+     if(!conn||!Array.isArray(conn.nodes))return null;
+     for(const node of conn.nodes){
+      if(!node||!positiveId(node.number))continue;
+      const inline=!node.isDraft&&node.comments&&node.comments.pageInfo?.hasNextPage===false&&Array.isArray(node.comments.nodes)
+       ?node.comments.nodes.filter(Boolean).map(c=>({
+        id:c.databaseId,body:c.body,created_at:c.createdAt,updated_at:c.updatedAt,
+        issue_url:`https://api.github.com/repos/${github.repository}/issues/${node.number}`,
+        user:mapActor(c.author),
+       })):null;
+      items.push({
+       id:node.databaseId,number:node.number,
+       state:node.state==='OPEN'?'open':String(node.state||'').toLowerCase(),
+       draft:Boolean(node.isDraft),
+       mergeable:node.mergeable==='MERGEABLE'?true:node.mergeable==='CONFLICTING'?false:null,
+       created_at:node.createdAt,
+       user:mapActor(node.author),
+       base:{ref:node.baseRefName,sha:node.baseRefOid},
+       head:{sha:node.headRefOid},
+       _inlineComments:inline,
+      });
+     }
+     if(!conn.pageInfo?.hasNextPage||!conn.pageInfo.endCursor)break;
+     cursor=conn.pageInfo.endCursor;
+    }
+    return items;
+   }catch(err){
+    if(err?.code!=='GITHUB_GRAPHQL_ERROR'&&!(err?.message==='GitHub 403'&&err?.code!=='GITHUB_RATE_LIMIT'))throw err;
+   }
+  }
+ }
+ return requestPages(github,`/pulls?state=open&base=${encodeURIComponent(branch)}&sort=created&direction=asc`,maxPages);
+}
+
+export async function pullRequestComments(github,item,maxPages=MAX_COMMENT_PAGES){
+ if(Array.isArray(item?._inlineComments))return item._inlineComments;
+ return requestPages(github,`/issues/${item.number}/comments`,maxPages);
+}
+
 export function openIndexScope(entry,deployment){
  return entry?.repository===deployment.repository&&entry.chainId===deployment.chainId&&
   typeof entry.contract==='string'&&entry.contract.toLowerCase()===deployment.contract.toLowerCase();
@@ -377,13 +448,13 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  // should not consume every sweep while new contributor requests are ready.
  const active=await firstResumable(resumable.filter(entry=>entry.status!=='credited'));
  if(active)return active;
- const prs=await requestPages(github,`/pulls?state=open&base=${encodeURIComponent(d.branch)}&sort=created&direction=asc`,MAX_OPEN_PR_PAGES);
+ const prs=await listOpenPullRequests(github,d.branch,MAX_OPEN_PR_PAGES);
  if(!prs)throw Error('Malformed PR queue');
  for(const item of prs.sort(oldest)){
   // The list summary carries state/draft/base; only mergeable needs the full PR read,
   // which is deferred until a comment could actually be selected.
   if(item.state!=='open'||item.draft===true||item.base?.ref!==d.branch)continue;
-  const comments=await requestPages(github,`/issues/${item.number}/comments`,MAX_COMMENT_PAGES);
+  const comments=await pullRequestComments(github,item,MAX_COMMENT_PAGES);
   if(!comments)throw Error('Malformed comment queue');
   let pr=null;
   for(const comment of comments.sort(oldest)){
