@@ -1393,6 +1393,31 @@ class FullLeanV7StageModuleTests(unittest.TestCase):
         self.assertEqual(verifier.TOTAL_TIMEOUT, 1100)
         self.assertEqual(verifier.V7_TOTAL_TIMEOUT, 2400)
 
+    def test_format_stderr_surfaces_errors_ahead_of_dependency_warnings(self):
+        warnings = ''.join(
+            f'/input/Candidate.lean:{100 + i}:6: warning: `if_neg` has been deprecated: Use `ite_eq_right` instead\n'
+            'Hint: Replace the deprecated name\n'
+            for i in range(45)
+        )
+        err = (
+            '/input/Candidate.lean:1193:43: error: Type mismatch\n'
+            '  BlockEnvironment.mk 1 addr 0\n'
+            '/input/Candidate.lean:1198:15: error: Application type mismatch\n'
+        )
+        formatted = verifier.format_stderr((warnings + err).encode('utf-8'))
+        self.assertIn('/input/Candidate.lean:1193:43: error: Type mismatch', formatted)
+        self.assertIn('/input/Candidate.lean:1198:15: error: Application type mismatch', formatted)
+        self.assertIn('(45 earlier warning/info diagnostic(s) omitted)', formatted)
+        self.assertLessEqual(len(formatted), 2400)
+        # Short exact budget-exceeded sentinel strings stay byte-for-byte intact.
+        exact = b'Proof reference reduction budget exceeded'
+        self.assertEqual(verifier.format_stderr(exact), 'Proof reference reduction budget exceeded')
+        # Long unstructured crash output preserves the tail where failure occurred.
+        long_plain = ('warning line\n' * 400 + 'fatal crash at exit\n').encode('utf-8')
+        tail_fmt = verifier.format_stderr(long_plain)
+        self.assertIn('fatal crash at exit', tail_fmt)
+        self.assertLessEqual(len(tail_fmt), 2400)
+
 
 @unittest.skipUnless(os.environ.get('RUN_FULL_LEAN_DOCKER_TESTS') == '1', 'Set RUN_FULL_LEAN_DOCKER_TESTS=1 for actual six-kernel Docker tests')
 class FullLeanDockerTests(unittest.TestCase):

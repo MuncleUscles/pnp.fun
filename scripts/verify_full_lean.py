@@ -154,6 +154,27 @@ def docker_command(directory, image, name, command, writable=False, trusted_code
     return result + [image] + command
 
 
+DIAG_HEADER = re.compile(r'^(?:/|\S).*?:\d+:\d+:\s+(error|warning|info):', re.MULTILINE)
+
+
+def format_stderr(raw_bytes, limit=2400):
+    """Surface real compiler `: error:` blocks even after KB of dependency warnings (#208)."""
+    text = raw_bytes.decode('utf-8', 'replace')
+    matches = list(DIAG_HEADER.finditer(text))
+    if any(m.group(1) == 'error' for m in matches) and any(m.group(1) != 'error' for m in matches):
+        spans = [(matches[i].start(), matches[i + 1].start() if i + 1 < len(matches) else len(text), matches[i].group(1))
+                 for i in range(len(matches))]
+        err_parts = [text[s:e].rstrip() for s, e, kind in spans if kind == 'error']
+        omitted = sum(1 for _, _, kind in spans if kind != 'error')
+        summary = '\n'.join(err_parts)
+        if omitted:
+            summary += f'\n({omitted} earlier warning/info diagnostic(s) omitted)'
+        return summary[:limit]
+    if len(text) <= limit:
+        return text
+    return '...[earlier stderr omitted]...\n' + text[-(limit - 31):]
+
+
 def process(command, output, deadline, maximum=MAX_LOG):
     """Stream bounded stdout to a new file; stderr can never become proof data."""
     require(time.monotonic() < deadline, 'Full verifier timed out')
@@ -173,7 +194,7 @@ def process(command, output, deadline, maximum=MAX_LOG):
                     else:
                         error_size += len(chunk); require(error_size <= MAX_LOG, 'Verifier stderr exceeds bound'); errors.append(chunk)
             status = child.wait(timeout=max(.01, deadline - time.monotonic()))
-        require(status == 0, 'Isolated stage rejected input: ' + b''.join(errors).decode('utf-8', 'replace')[:1800])
+        require(status == 0, 'Isolated stage rejected input: ' + format_stderr(b''.join(errors)))
     finally:
         if child.poll() is None:
             os.killpg(child.pid, signal.SIGKILL); child.wait(timeout=5)
