@@ -61,12 +61,13 @@
   },
   "pq-evm-blueprints": {
     "ledger": "0xa066dD0c424FEc9dA22B9309dBabd57228d5114c",
-    "intake": "0xE5dA3b88186f714bb1E4C232dFAcd318b755f5e9",
-    "policy": "0d93cd68637730f98b4f9647e7cba9ff7c3400dd80beb05a3de5cff4bc1e28bc",
+    "intake": "0xaBdf9bF90e18E8518271e09F5eb62ac103d8AdAd",
+    "policy": "dd2ec2bf74f5100944406b711e69106912dda4f9b1fd4b120abb4629a2906d6f",
     "priorPolicyHashes": [
       "935fd83971ec1786fe855271ebd93278885f90f3fbd73d653792d97eb5d35964",
       "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7",
-      "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03"
+      "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03",
+      "0d93cd68637730f98b4f9647e7cba9ff7c3400dd80beb05a3de5cff4bc1e28bc"
     ],
     "pagedPredecessor": {
       "chain_id": 61999,
