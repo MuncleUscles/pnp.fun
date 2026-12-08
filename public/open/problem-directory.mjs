@@ -112,7 +112,7 @@ export async function readTrackPage(id, read, summary, end = Number(summary.coun
     return {...contribution, submittedAt:evidence.claim_comment_created_at,
       evidence:{wallet:evidence.wallet, head:evidence.head, bundle_hash:evidence.bundle_hash,
         artifact_hash:evidence.artifact_hash, statement_hash:evidence.statement_hash, protocol_commit:evidence.protocol_commit},
-      digest:record.digest, hasVerdict:Boolean(record.verdict), impactReason:impacts[index].reason,
+      digest:record.digest, hasVerdict:Boolean(record.verdict), impactReason:impacts[index].reason ?? impacts[index].reason_excerpt,
       edges:view.graph.edges.filter(edge => edge.source === contribution.id)};
   });
   const byId = new Map([...reused,...rows.map(row => [row.id,row])]);

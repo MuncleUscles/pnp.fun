@@ -50,6 +50,32 @@ MAX_TOTAL_EXPORT = 512 * 1024 * 1024
 V7_MAX_TOTAL_EXPORT = 1536 * 1024 * 1024
 IMAGE_V6 = re.compile(r'sha256:[a-f0-9]{64}')
 IMAGE_V7 = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}')
+MILESTONE_SLUG = re.compile(r'[a-z][a-z0-9_-]{0,63}')
+DIGEST_RE = re.compile(r'[a-f0-9]{64}')
+MILESTONE_LIMIT = 64
+MILESTONE_KEYS = {'id', 'title', 'statement_hash', 'bonus_points', 'reserve_bps'}
+
+
+def validate_policy_milestones(milestones):
+    require(isinstance(milestones, list) and len(milestones) <= MILESTONE_LIMIT,
+            'Bounded v7 policy milestones required')
+    seen_ids = set()
+    seen_hashes = set()
+    for item in milestones:
+        require(isinstance(item, dict) and set(item) == MILESTONE_KEYS,
+                'Exact v7 policy milestone fields required')
+        require(isinstance(item['id'], str) and MILESTONE_SLUG.fullmatch(item['id'])
+                and item['id'] not in seen_ids, 'Unique v7 milestone slug required')
+        seen_ids.add(item['id'])
+        require(isinstance(item['title'], str) and len(item['title'].strip()) >= 8
+                and len(item['title']) <= 200, 'Bounded v7 milestone title required')
+        require(isinstance(item['statement_hash'], str) and DIGEST_RE.fullmatch(item['statement_hash'])
+                and item['statement_hash'] not in seen_hashes, 'Unique v7 milestone statement_hash required')
+        seen_hashes.add(item['statement_hash'])
+        require(type(item['bonus_points']) is int and 100 <= item['bonus_points'] <= 10000,
+                'Milestone bonus_points must be 100..10000')
+        require(type(item['reserve_bps']) is int and 0 <= item['reserve_bps'] <= 8000,
+                'Milestone reserve_bps must be 0..8000')
 
 
 def policy_no_self_defs(policy):
@@ -80,12 +106,16 @@ def policy_input(args):
             'Specify at most one of ethlibLint or ethlib_lint')
     ethlib_keys = ({'ethlibLint'} if has_ethlib_camel
                    else {'ethlib_lint'} if has_ethlib_snake else set())
+    has_milestones = version == 7 and 'milestones' in policy
     expected_keys = (base_keys | ({'libraries'} if version == 7 else set())
-                     | ({'image'} if has_image else set()) | no_self_keys | ethlib_keys)
+                     | ({'image'} if has_image else set()) | no_self_keys | ethlib_keys
+                     | ({'milestones'} if has_milestones else set()))
     require(type(version) is int and version in (6, 7) and set(policy) == expected_keys,
             'Exact v6 or v7 policy required')
     for key in no_self_keys | ethlib_keys:
         require(type(policy[key]) is bool, f'Boolean {key} policy flag required')
+    if has_milestones:
+        validate_policy_milestones(policy['milestones'])
     require(isinstance(policy['problem'], str) and SLUG.fullmatch(policy['problem'])
             and policy['repository'] == args.repository and policy['branch'] == 'research'
             and policy['admission'] == 'open', 'Open policy identity mismatch')

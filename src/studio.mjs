@@ -39,12 +39,13 @@ export function verifyReceipt(r,{independent=false,...expected}){
 // receipt is the independent adjudicate(id, round, evidence_json) call and a
 // provisional accepted record past its deadline is executable.
 export class StudioAuthorityV6 {
-  constructor({client,contract,chainId,policy,registry,github,appId,verifierAppId,branch='main',now=Date.now}){Object.assign(this,{client,contract,chainId,policy,registry,github,appId,verifierAppId,branch,now});}
+  constructor({client,contract,chainId,policy,priorPolicies=[],registry,github,appId,verifierAppId,branch='main',now=Date.now}){Object.assign(this,{client,contract,chainId,policy,priorPolicies,registry,github,appId,verifierAppId,branch,now});}
   async finalizedDecision(id){
     if(await this.client.getChainId()!==this.chainId)throw Error('Wrong chain');
     const binding=this.registry.get(id);if(!binding||binding.mode!=='live')throw Error('Live evidence enrollment required');
     const r=normalize(await this.client.readContract({address:this.contract,functionName:'get',args:[id],transactionHashVariant:'latest-final'}));
-    if(r.evidence.policy!==this.policy||r.digest!==binding.evidenceDigest||digest(binding.evidenceJSON)!==r.digest)throw Error('Evidence commitment mismatch');
+    const policies=[this.policy,...(Array.isArray(this.priorPolicies)?this.priorPolicies:[])];
+    if(!policies.includes(r.evidence.policy)||r.digest!==binding.evidenceDigest||digest(binding.evidenceJSON)!==r.digest)throw Error('Evidence commitment mismatch');
     const a=await this.client.getTransaction({hash:binding.adjudicationTx});
     verifyReceipt(a,{hash:binding.adjudicationTx,address:this.contract,method:'adjudicate',args:[id,Number(binding.round),binding.evidenceJSON],independent:true});
     if(Number(binding.round)!==Number(r.round))throw Error('Adjudication receipt predates challenge round');

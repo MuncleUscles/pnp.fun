@@ -3,7 +3,7 @@
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';import {recoverMessageAddress,isAddress} from 'viem';
-import {loadOpenProblem,validateOpenClaim,requireOpenConfiguration,verifyOpenCheckout,verifyPinnedTools,parseProblemJSON,decodeOpenSubmission,openSubmissionBlobs,sha256,readProblemFile,validateOpenArtifactBytes,readOpenRecordInheritance} from '../src/open-research.mjs';
+import {loadOpenProblem,validateOpenClaim,requireOpenConfiguration,verifyOpenCheckout,verifyPinnedTools,parseProblemJSON,decodeOpenSubmission,openSubmissionBlobs,sha256,readProblemFile,validateOpenArtifactBytes,readOpenRecordInheritance,policyMilestones} from '../src/open-research.mjs';
 import {digest,message} from '../src/security.mjs';import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {readEvidenceFile} from '../github/evidence-file.mjs';
@@ -543,7 +543,7 @@ async function listOpenContributionSummaries({native,problem,offset,limit}){
    scope:{claim:card?.claim??null,formal_statement:card?.formal_statement??null,evidence_kind:e.evidence_kind,verification:e.verification,kind:e.kind??null,
     ...(e.ratchet?{ratchet:e.ratchet}:{}),statement_hash:e.statement_hash},
    bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,
-   points:{author_credited:r.credited_points,award_budget:r.award_budget??null,reserve:r.impact_reserve??'0',reserve_settled:r.reserve_settled===true},
+   points:{author_credited:r.credited_points,award_budget:r.award_budget??null,reserve:r.impact_reserve??'0',reserve_settled:r.reserve_settled===true,...(r.milestone_id?{milestone_id:r.milestone_id,milestone_bonus:r.milestone_bonus}:{})},
    eligible_dependency:r.status==='credited'&&e.evidence_kind==='formal'&&e.verification==='verified',...(inheritance.inherited?{inheritance}:{})});
  }
  return {problem:d.problem,repository:d.repository,chainId:d.chainId,contract:d.contract,protocolCommit:problem.descriptor.protocol.commit,offset,limit,total,next_offset:next,items,
@@ -664,7 +664,7 @@ export async function run(argv=process.argv.slice(2)){
   if(command==='submit'||command==='retry')return await sendResearchRequest(args,{problem,signerRoots});
   const gh=new GitHub({repository:d.repository,token:resolveContributorGitHubToken()}),native=createOpenNativeReader(problem);
   function decode(bytes,wallet){const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));return decodeOpenSubmission(bytes,{wallet:wallet||parsed.attribution?.wallet,problem});}
-  if(command==='inspect')out({admission:'open',whatsNew:await loadPlatformWhatsNew(),objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
+  if(command==='inspect')out({admission:'open',whatsNew:await loadPlatformWhatsNew(),objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),...(policyMilestones(problem.policy).length?{milestones:policyMilestones(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
   else if(command==='list'){
    if(rest.length>2)throw Error('Usage: list [OFFSET] [LIMIT]');
    const numeric=rest.map(x=>/^(0|[1-9][0-9]*)$/.test(x)?Number(x):NaN);

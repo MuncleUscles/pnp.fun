@@ -583,7 +583,8 @@ function renderDetail(id,track){
  if(!c || (track!=='p-vs-np'&&!c.evidence)){target.replaceChildren(el('h1','Contribution not loaded.'),el('p','The ledger may still be loading, or this contribution may be outside the current page. Open the contributions view and load earlier records, then follow its link.'),link('Browse contributions',submissionsPath(track)));return;}
  const native=track==='p-vs-np' && records.find(row=>row.evidence.id===id),primary=Boolean(native),raw=native||c;
  const e=raw.evidence, hasVerdict=primary?Boolean(raw.verdict):c.hasVerdict;
- const impactReason=primary?impacts.find(row=>row.downstream===id)?.reason:c.impactReason;
+ const impactEntry=primary?impacts.find(row=>row.downstream===id):null;
+ const impactReason=primary?(impactEntry?.reason??impactEntry?.reason_excerpt):c.impactReason;
  const graph=graphFor(track);
  const head=el('div',undefined,'detail-header');head.append(link(trackNames[track],'#/problems/'+track),badge(c));
  const archived = isSeason0Calibration(track, c.submittedAt);
@@ -603,6 +604,7 @@ function renderDetail(id,track){
  const award=block('The point record');award.append(el('p',fmt(c.authorPoints)+(archived?' Season 0 archive points':' original author points'),'detail-score'));
  if(archived)award.append(el('p','Submitted before launch (3 Dec 2026, 18:00 UTC). Preserved permanently in the Season 0 calibration archive and excluded from current standings.'));
  award.append(el('p',c.awardBudget===null?'No settled award budget.':`${fmt(c.awardBudget)} points in the fixed result budget. ${fmt(c.returnedPoints)} unused reserved points returned to the author, already included above. ${fmt(c.settledImpactPoints)} allocated to earlier work. ${fmt(c.reservePoints)} remain reserved.`));
+ if(c.milestoneId&&c.milestoneBonus)award.append(el('p',`Includes ${fmt(c.milestoneBonus)} milestone bonus points (${c.milestoneId}).`));
  if(impactReason)award.append(el('p',impactReason));right.append(award);
  if(data?.federation){award.append(el('p','This is the original award record. Later attribution corrections preserve its fixed pool and keep their own public history.'));right.append(attributionBlock(c.id,track));}
  const timeline=block('Evidence trail'),list=el('ol',undefined,'timeline');
