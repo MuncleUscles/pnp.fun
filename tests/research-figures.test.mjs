@@ -107,7 +107,7 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   publishInitiativePages(out, 'abc123', undefined, false, undefined, creditedRecords([{track:'verified-ethereum', id:'pr-9-x-y', status:'credited'}]));
   const home = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8'), html = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
-  for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['targets', 'upstream', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
+  for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['flagship', 'targets', 'upstream', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
   // Someone with an agent gets a short page: under 1,050 words (700 before the external rewards and
   // how to claim them, 850 before the common questions, whose answers are folded) outside the prompt they copy, the map

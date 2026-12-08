@@ -215,12 +215,13 @@ ${solved}${records(ratchets)}${filters ? filterScript : ''}</section>`;
 
 // `parts` carries what the build writes from the ledger's goals and the track list: `process` (how
 // a checked result is judged and credited), `sphincsFigure`, `keccakFigure`, `solved` (with
-// `solvedCount` and `solvedTargets`, the goals solved per target), `upstream` (the section on results
+// `solvedCount` and `solvedTargets`, the goals solved per target), `flagship` (two results drawn at
+// the top of the page), `upstream` (the section on results
 // whose target code has changed) and `tracks`.
 // The targets and the selected statements come from results-map.json and selected-results.json;
 // `parts.map` and `parts.selected` replace them.
 export function researchBriefMarkup(bounties, {base = '/', blueprints = [], parts = {}} = {}) {
   const ratchets = Array.isArray(bounties?.ratchets?.targets) ? bounties.ratchets.targets : [];
   const map = parts.map ?? resultsMap;
-  return `<div class="research-brief">${header(Boolean(parts.upstream))}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
+  return `<div class="research-brief">${header(Boolean(parts.upstream))}${parts.flagship ?? ''}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
 }

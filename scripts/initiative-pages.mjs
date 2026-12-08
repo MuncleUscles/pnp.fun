@@ -20,6 +20,7 @@ import {resultsMapMarkup, resultsMapTips, exampleResultMarkup, mapDate} from '..
 import audiences from '../public/open/audiences.json' with {type:'json'};
 import ratchetHistory from '../public/open/ratchet-history.json' with {type:'json'};
 import {recordSeries, recordsChartMarkup} from '../public/open/records-chart.mjs';
+import {flagshipMarkup} from '../public/open/flagship.mjs';
 import {audienceRows, helpsMarkup} from '../public/open/audiences.mjs';
 
 // The blueprints are read from their manifests, so the drawings on the page are the published ones.
@@ -288,7 +289,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending
   ? `<strong>${escape(t.name)}</strong><span>${escape(t.line)}</span><span>Launch pending</span>`
   : `<a href="/#/problems/${t.id}">${escape(t.name)}</a><span>${escape(t.line)}</span><span class="track-line-links"><a href="${repo(t.id)}">Repository</a><a href="${repo(t.id)}/blob/main/AGENTS.md">Contributor guide</a></span>`}</li>`).join('')}</ul></section>`;
- const researchBody = researchBriefMarkup(bounties, {blueprints, parts: {process, solved, upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ const researchBody = researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
