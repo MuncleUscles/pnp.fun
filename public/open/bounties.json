@@ -10,14 +10,14 @@
     "managementFeePct": 0
   },
   "settlementMechanics": {
-    "ledgerContract": "ResearchV5",
+    "ledgerContract": "ResearchV6",
     "chainId": 61999,
     "directSolverShareBps": 8000,
     "upstreamDependencyRoyaltyShareBps": 2000,
     "trunkCheckpointSchema": "trunk-checkpoint.v1",
     "blueprintDagSchema": "blueprint-dag.v1",
     "policyVersion": 7,
-    "pqEvmBlueprintsPolicySha256": "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7",
+    "pqEvmBlueprintsPolicySha256": "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03",
     "leanToolchain": "lean4:4.36.0",
     "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
     "allowedAxioms": [
