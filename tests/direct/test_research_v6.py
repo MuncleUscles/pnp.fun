@@ -1869,3 +1869,60 @@ def test_paged_v5_migration_imports_provisional_and_challenged_impacts_and_settl
     assert c6.get("down-chal")["reserve_settled"] is True
     assert c6.get_points(address(direct_owner))["impact_points"] == str(52 + 26)
     assert c6.get_points(address(direct_owner))["total_reserved_points"] == "0"
+
+
+def test_split_config_moves_oversized_monolithic_config_into_extra_state_and_recovers_corrupted_slot(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c, _credited, _formal, pending = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
+    v6 = upgrade_live_to_current(direct_vm, c)
+    # Before split_config on an upgraded legacy contract, "config:base" is absent.
+    assert "config:base" not in store(v6).extra_state
+    milestones = [
+        {"id": f"ms-{i}", "title": f"Milestone {i} with long upstream EthLib theorem title for byte-budget testing",
+         "statement_hash": digest(f"ms-stmt-{i}"), "bonus_points": 1500 + 100 * i, "reserve_bps": 4000}
+        for i in range(11)
+    ]
+    upgrader(direct_vm)
+    v6.enroll_milestones(NEW_POLICY, json.dumps(milestones))
+    # enroll_milestones already splits into extra_state, keeping every stored string < 2,500 bytes.
+    assert "config:base" in store(v6).extra_state
+    for k in store(v6).extra_state:
+        assert len(store(v6).extra_state[k]) < 2500
+
+    # Claim one milestone and capture view-mode get_config(), then simulate a pre-split >6,400B corrupted self.config!
+    after_deadline(v6, direct_vm, "pr-6-keccak")
+    merge6(v6, direct_vm, direct_bob, pending)
+    claim0 = submit6(v6, direct_vm, direct_alice, direct_owner, "pr-100-ms0", github_author_id=100,
+                     policy=NEW_POLICY, statement_hash=milestones[0]["statement_hash"])
+    judge6(v6, direct_vm, direct_bob, claim0, scores=(2, 2, 2))
+    after_deadline(v6, direct_vm, "pr-100-ms0")
+    merge6(v6, direct_vm, direct_bob, claim0)
+    view_cfg = v6.get_config()
+    assert view_cfg["milestones"][0]["claimed_by"] == "pr-100-ms0"
+
+    # Simulate the exact pq-evm-blueprints outage: pre-split contract with a corrupted \x00 at char 4352 in self.config
+    # and a pending registered claim awaiting adjudicate!
+    stuck = submit6(v6, direct_vm, direct_alice, direct_charlie, "pr-360-stuck", github_author_id=360, policy=NEW_POLICY)
+    raw_es = store(v6).extra_state
+    for k in list(raw_es):
+        del raw_es[k]
+    monolithic = json.dumps(view_cfg, sort_keys=True)
+    store(v6).config = monolithic[:100] + "\x00" + monolithic[101:]
+    with pytest.raises(Exception):
+        v6.adjudicate("pr-360-stuck", 0, raw(stuck))
+
+    # Non-upgrader or mismatched split_config fails closed.
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("cold upgrader required"):
+        v6.split_config(json.dumps(view_cfg))
+    upgrader(direct_vm)
+    bad_cfg = copy.deepcopy(view_cfg)
+    bad_cfg["milestones"][0]["claimed_by"] = "pr-6-keccak"
+    with direct_vm.expect_revert("claimed milestone does not match"):
+        v6.split_config(json.dumps(bad_cfg))
+
+    # Valid split_config restores get_config() byte-for-byte without reading self.config, and unblocks adjudicate & confirm_merge!
+    assert v6.split_config(json.dumps(view_cfg)) == {"split": True, "milestone_count": "11", "ratchet_count": "2"}
+    assert v6.get_config() == view_cfg
+    judge6(v6, direct_vm, direct_bob, stuck, scores=(2, 2, 2))
+    after_deadline(v6, direct_vm, "pr-360-stuck")
+    assert merge6(v6, direct_vm, direct_bob, stuck)["status"] == "credited"

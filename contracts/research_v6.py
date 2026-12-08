@@ -428,7 +428,7 @@ class ResearchV6(gl.Contract):
         self.repository = config["repository"]
         self.branch = config["branch"]
         self.policy = config["policy"]
-        self.config = json.dumps(config, sort_keys=True)
+        self._store_split_config(config, touch_legacy_slot=True)
         self.window = u256(config["window"])
         self.minimum_account_age_days = u256(config["minimum_account_age_days"])
         self.total_points = u256(0)
@@ -864,9 +864,98 @@ class ResearchV6(gl.Contract):
         return {"configured": source is not None, "complete": bool(self.migration_complete), "next_page": int(self.migration_next_page),
                 "head": self.migration_head, "predecessor": source, "wallets": len(self.migration_wallet_order)}
 
+    def _store_split_config(self, cfg: dict, touch_legacy_slot: bool = False):
+        base = {k: v for k, v in cfg.items() if k not in ["ratchets", "milestones"]}
+        encoded_base = canonical_json(base)
+        self.extra_state["config:base"] = encoded_base
+        if touch_legacy_slot:
+            self.config = encoded_base
+        if "ratchets" in cfg:
+            self.extra_state["config:has_ratchets"] = "1"
+        if "milestones" in cfg:
+            self.extra_state["config:has_milestones"] = "1"
+            order = []
+            for m in cfg["milestones"]:
+                mid = m["id"]
+                order.append(mid)
+                self.extra_state["milestone:item:" + mid] = canonical_json(m)
+            self.extra_state["milestone:order"] = canonical_json(order)
+
+    def _base_config(self) -> dict:
+        if "config:base" in self.extra_state:
+            return json.loads(self.extra_state["config:base"])
+        return json.loads(self.config)
+
+    def _load_milestones(self) -> list:
+        if "config:base" in self.extra_state:
+            ids = json.loads(self.extra_state.get("milestone:order", "[]"))
+            return [json.loads(self.extra_state["milestone:item:" + mid]) for mid in ids]
+        return list(json.loads(self.config).get("milestones", []))
+
     @gl.public.view
     def get_config(self) -> dict:
-        return json.loads(self.config)
+        if "config:base" not in self.extra_state:
+            return json.loads(self.config)
+        cfg = json.loads(self.extra_state["config:base"])
+        if self.extra_state.get("config:has_ratchets", "") == "1" or len(self.ratchet_order) > 0:
+            cfg["ratchets"] = [json.loads(self.ratchet_configs[self.ratchet_order[index]]) for index in range(len(self.ratchet_order))]
+        if self.extra_state.get("config:has_milestones", "") == "1" or "milestone:order" in self.extra_state:
+            ids = json.loads(self.extra_state.get("milestone:order", "[]"))
+            cfg["milestones"] = [json.loads(self.extra_state["milestone:item:" + mid]) for mid in ids]
+        return cfg
+
+    @gl.public.write
+    def split_config(self, config_json: str) -> dict:
+        """Move monolithic self.config (>6,400-byte GenVM write-mode hazard) into bounded extra_state keys."""
+        self._require_upgrader()
+        if config_json == "":
+            if "config:base" in self.extra_state:
+                return {"split": True, "milestone_count": str(len(self._load_milestones())), "ratchet_count": str(len(self.ratchet_order))}
+            cfg = json.loads(self.config)
+        else:
+            cfg = strict_object(config_json, 32768)
+        required = {"version", "problem", "repository", "branch", "verifier", "executor", "upgrader", "window", "policy", "objective", "legacy_ledgers", "minimum_account_age_days"}
+        optional = {"ratchets", "milestones", "paged_predecessor", "initial_code_hash", "freeze_on_deploy"}
+        if not required <= set(cfg) or not set(cfg) <= required | optional or type(cfg["version"]) is not int or cfg["version"] != 6:
+            fail("exact version 6 configuration required")
+        if cfg["problem"] != self.problem or cfg["repository"] != self.repository or cfg["branch"] != self.branch or cfg["policy"] != self.policy:
+            fail("split config identity mismatch")
+        if not wallet(cfg["verifier"]) or cfg["verifier"].lower() != str(self.verifier).lower() or not wallet(cfg["executor"]) or cfg["executor"].lower() != str(self.executor).lower() or not wallet(cfg["upgrader"]):
+            fail("split config role mismatch")
+        if type(cfg["window"]) is not int or cfg["window"] != int(self.window) or type(cfg["minimum_account_age_days"]) is not int or cfg["minimum_account_age_days"] != int(self.minimum_account_age_days):
+            fail("split config threshold mismatch")
+        if not isinstance(cfg["objective"], str) or len(cfg["objective"].strip()) < 20 or len(cfg["objective"]) > 2000 or not isinstance(cfg["legacy_ledgers"], list):
+            fail("split config objective or legacy ledgers mismatch")
+        if self.migration_source:
+            if cfg.get("paged_predecessor") != json.loads(self.migration_source):
+                fail("split config paged predecessor mismatch")
+        elif "paged_predecessor" in cfg:
+            fail("split config unexpected paged predecessor")
+        expected_ratchets = [json.loads(self.ratchet_configs[self.ratchet_order[index]]) for index in range(len(self.ratchet_order))]
+        if cfg.get("ratchets", []) != expected_ratchets:
+            fail("split config ratchets mismatch")
+        raw_milestones = cfg.get("milestones", [])
+        if not isinstance(raw_milestones, list):
+            fail("bounded milestone list required")
+        specs = []
+        for m in raw_milestones:
+            if not isinstance(m, dict) or not MILESTONE_FIELDS <= set(m) or not set(m) <= MILESTONE_FIELDS | {"claimed_by", "merge_commit"}:
+                fail("exact milestone configuration fields required")
+            specs.append({k: m[k] for k in MILESTONE_FIELDS})
+        self._checked_milestones(specs)
+        for m in raw_milestones:
+            cb = m.get("claimed_by")
+            mc = m.get("merge_commit")
+            if (cb is None) != (mc is None):
+                fail("milestone claim fields must appear together")
+            if cb is not None:
+                if not isinstance(cb, str) or cb not in self.records or not commit(mc):
+                    fail("claimed milestone must reference a credited record")
+                rec = self._load(cb)
+                if rec["status"] != "credited" or rec["evidence"]["statement_hash"] != m["statement_hash"] or rec.get("milestone_id") != m["id"] or rec.get("merge_commit") != mc:
+                    fail("claimed milestone does not match its credited record")
+        self._store_split_config(cfg, touch_legacy_slot=False)
+        return {"split": True, "milestone_count": str(len(raw_milestones)), "ratchet_count": str(len(self.ratchet_order))}
 
     def _require_upgrader(self):
         if self.upgrades_frozen:
@@ -945,10 +1034,10 @@ class ResearchV6(gl.Contract):
             self.ratchet_configs[item["id"]] = json.dumps(item, sort_keys=True)
             self.ratchet_states[item["id"]] = json.dumps({"best_metric": item["baseline_value"], "best_record": None, "improvements_count": 0}, sort_keys=True)
             self.ratchet_order.append(item["id"])
-        cfg = json.loads(self.config)
+        cfg = self.get_config()
         cfg["policy"] = new_policy
-        cfg["ratchets"] = list(cfg.get("ratchets", [])) + new_ratchets
-        self.config = json.dumps(cfg, sort_keys=True)
+        cfg["ratchets"] = [json.loads(self.ratchet_configs[self.ratchet_order[index]]) for index in range(len(self.ratchet_order))]
+        self._store_split_config(cfg, touch_legacy_slot=False)
         self.policy = new_policy
         self._touch_federation()
         return {"policy": self.policy, "ratchet_count": str(len(self.ratchet_order))}
@@ -971,8 +1060,8 @@ class ResearchV6(gl.Contract):
         if set(wrapper) != {"milestones"}:
             fail("bounded milestone list required")
         incoming = self._checked_milestones(wrapper["milestones"])
-        cfg = json.loads(self.config)
-        existing = list(cfg.get("milestones", []))
+        base = self._base_config()
+        existing = self._load_milestones()
         existing_specs = [{k: m[k] for k in MILESTONE_FIELDS} for m in existing]
         if len(existing) > 0 and len(incoming) >= len(existing) and incoming[:len(existing)] == existing_specs:
             new_milestones = incoming[len(existing):]
@@ -996,16 +1085,20 @@ class ResearchV6(gl.Contract):
             if "policy" not in stored["evidence"]:
                 stored["evidence"]["policy"] = self.policy
                 self.records[key] = canonical_json(stored)
-        cfg["policy"] = policy
-        cfg["milestones"] = existing + new_milestones
-        self.config = json.dumps(cfg, sort_keys=True)
+        all_milestones = existing + new_milestones
+        full_cfg = dict(base)
+        full_cfg["policy"] = policy
+        full_cfg["milestones"] = all_milestones
+        if self.extra_state.get("config:has_ratchets", "") == "1" or len(self.ratchet_order) > 0:
+            full_cfg["ratchets"] = [json.loads(self.ratchet_configs[self.ratchet_order[index]]) for index in range(len(self.ratchet_order))]
+        self._store_split_config(full_cfg, touch_legacy_slot=False)
         self.policy = policy
         self._touch_federation()
-        return {"policy": self.policy, "milestone_count": str(len(cfg["milestones"]))}
+        return {"policy": self.policy, "milestone_count": str(len(all_milestones))}
 
     @gl.public.view
     def get_milestones(self) -> list[dict]:
-        items = json.loads(self.config).get("milestones", [])
+        items = self._load_milestones()
         return [{**m, "claimed": bool(m.get("claimed_by")), "claimed_by": m.get("claimed_by"), "merge_commit": m.get("merge_commit")} for m in items]
 
     @gl.public.view
@@ -1375,9 +1468,10 @@ class ResearchV6(gl.Contract):
         identity_fields = ["wallet", "github_author_id", "github_account_created_at", "github_account_type", "claim_comment_id", "claim_comment_created_at"]
         merit_evidence = {field: value for field, value in e.items() if field not in identity_fields}
         allowed = [key, "historical-ledger"] + [p["id"] for p in prior] + ["challenge:" + str(i) for i in range(len(r["challenges"]))]
-        data = {"objective": self.get_config()["objective"], "policy": self.policy,
+        base_cfg = self._base_config()
+        data = {"objective": base_cfg["objective"], "policy": self.policy,
                 "submission": merit_evidence, "prior": prior,
-                "historical_ledger_references": self.get_config()["legacy_ledgers"],
+                "historical_ledger_references": base_cfg["legacy_ledgers"],
                 "allowed_evidence_refs": allowed, "required_submission_reference": key,
                 "challenges": [{"evidence": item["evidence"]} for item in r["challenges"]], "challenged": challenged, "previous_verdict": previous_verdict, "content_merit_ceiling": content_ceiling}
         if "ratchet" in header:
@@ -1614,20 +1708,36 @@ class ResearchV6(gl.Contract):
         budget = base_budget
         reserve = base_reserve
         if header["evidence_kind"] == "formal":
-            cfg = json.loads(self.config)
-            milestones = cfg.get("milestones", [])
-            for m in milestones:
-                if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by"):
-                    m["claimed_by"] = key
-                    m["merge_commit"] = merge_commit
-                    self.config = json.dumps(cfg, sort_keys=True)
-                    bonus = int(m["bonus_points"])
-                    bonus_reserve = (bonus * int(m["reserve_bps"])) // 10000
-                    budget = base_budget + bonus
-                    reserve = base_reserve + bonus_reserve
-                    r["milestone_id"] = m["id"]
-                    r["milestone_bonus"] = str(bonus)
-                    break
+            if "config:base" in self.extra_state:
+                ids = json.loads(self.extra_state.get("milestone:order", "[]"))
+                for mid in ids:
+                    m = json.loads(self.extra_state["milestone:item:" + mid])
+                    if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by"):
+                        m["claimed_by"] = key
+                        m["merge_commit"] = merge_commit
+                        self.extra_state["milestone:item:" + mid] = canonical_json(m)
+                        bonus = int(m["bonus_points"])
+                        bonus_reserve = (bonus * int(m["reserve_bps"])) // 10000
+                        budget = base_budget + bonus
+                        reserve = base_reserve + bonus_reserve
+                        r["milestone_id"] = mid
+                        r["milestone_bonus"] = str(bonus)
+                        break
+            else:
+                cfg = json.loads(self.config)
+                milestones = cfg.get("milestones", [])
+                for m in milestones:
+                    if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by"):
+                        m["claimed_by"] = key
+                        m["merge_commit"] = merge_commit
+                        self._store_split_config(cfg, touch_legacy_slot=False)
+                        bonus = int(m["bonus_points"])
+                        bonus_reserve = (bonus * int(m["reserve_bps"])) // 10000
+                        budget = base_budget + bonus
+                        reserve = base_reserve + bonus_reserve
+                        r["milestone_id"] = m["id"]
+                        r["milestone_bonus"] = str(bonus)
+                        break
         amount = budget - reserve
         recipient = Address(header["wallet"])
         self.points[recipient] = u256(int(self.points.get(recipient, u256(0))) + amount)
@@ -2191,7 +2301,7 @@ class ResearchV6(gl.Contract):
 
     @gl.public.view
     def get_problem(self) -> dict:
-        return {"id": self.problem, "objective": self.get_config()["objective"], "status": "open", "admission": "open", "admission_limits": {"active_per_github_account": 1, "registrations_per_rolling_24h": None, "minimum_account_age_days": int(self.minimum_account_age_days), "note_initial_point_cap": NOTE_POINT_CAP, "max_credited_notes_per_github_account": NOTE_ACCOUNT_LIMIT}, "formal_scope": "Only the contributor-defined statement and definitions are kernel checked; no canonical full-problem target is enrolled.", "post_settlement_corrections": True, "contract_version": 6, "evidence_kinds": ["formal", "ratchet", "research-note"], "ratchets": len(self.ratchet_order), "storage": "compact header plus sha256(evidence_json); full evidence is a calldata witness", "migration_complete": bool(self.migration_complete)}
+        return {"id": self.problem, "objective": self._base_config()["objective"], "status": "open", "admission": "open", "admission_limits": {"active_per_github_account": 1, "registrations_per_rolling_24h": None, "minimum_account_age_days": int(self.minimum_account_age_days), "note_initial_point_cap": NOTE_POINT_CAP, "max_credited_notes_per_github_account": NOTE_ACCOUNT_LIMIT}, "formal_scope": "Only the contributor-defined statement and definitions are kernel checked; no canonical full-problem target is enrolled.", "post_settlement_corrections": True, "contract_version": 6, "evidence_kinds": ["formal", "ratchet", "research-note"], "ratchets": len(self.ratchet_order), "storage": "compact header plus sha256(evidence_json); full evidence is a calldata witness", "migration_complete": bool(self.migration_complete)}
 
     @gl.public.view
     def get_provenance(self, key: str) -> dict:
