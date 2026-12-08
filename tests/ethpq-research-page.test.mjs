@@ -29,7 +29,7 @@ const rendered = (options) => {
 test('every open problem and live ratchet says why it matters and who it helps', () => {
   assert.equal(pools.length, 20);
   assert.equal(allPools.length, 23);
-  assert.equal(targets.length, 20);   // 7 Epoch 1 + 4 Epoch 2 + 9 active-main Epoch 3, all enrolled
+  assert.equal(targets.length, 21);   // 7 Epoch 1 + 4 Epoch 2 + 10 active-main Epoch 3, all enrolled
   // Every open problem carries a unique suggested rank 1..20: IV-H (#5604/EIP-8151 EL) first, IV-I (M5-v2) runner-up, I-D third, IV-G (#2060 CL tail) ninth.
   assert.deepEqual(pools.map(p => p.priorityRank).sort((a, b) => a - b), pools.map((_, i) => i + 1));
   const ranked = [...pools].sort((a, b) => a.priorityRank - b.priorityRank).map(p => p.id);

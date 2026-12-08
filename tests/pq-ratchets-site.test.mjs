@@ -25,6 +25,7 @@ const epoch3 = [
   'leanpcs-gf128-mulfield-coset8-evm',
   'leanpcs-privacy-piop-sumcheck-evm',
   'leansphincs-144bit-wotsc-leaf-evm',
+  'ethfalcon-core-evm',
 ];
 const retiredRatchets = new Set([...epoch1Retired, ...epoch2]);
 const ids = [...epoch1, ...epoch2, ...staged, ...epoch3];
@@ -129,8 +130,14 @@ test('post-quantum-signatures retires the study-model hardware-wallet envelope a
   for (const dropped of ['EthLib3738_QuorumBeforePq', 'EthLib3738_PlausibleLivenessBeforePq', 'EthLib5627_HonestBlockVotesPq'])
     assert.equal(bp.goals.find(g => g.id === dropped), undefined, dropped);
   const kp = goals.tracks.find(t => t.id === 'keccak-proving');
-  for (const id of ['GoalRmfe64_Upper114', 'GoalRmfe64_Lower105', 'GoalOts_LowerGenerality1_91', 'GoalOts_UpperCompressions_84', 'GoalOts_UpperRiscv_686', 'GoalOts_UpperRiscvHint_500'])
+  assert.equal(kp.openDirections, kp.goals.filter(g => g.state === 'open').length);
+  for (const id of ['GoalRmfe64_Upper114', 'GoalRmfe64_Lower105', 'GoalOts_LowerGenerality1_91', 'GoalOts_UpperCompressions_84', 'GoalB2_Keccak256Indifferentiable'])
     assert.equal(kp.goals.find(g => g.id === id)?.state, 'open', id);
+  for (const id of ['GoalOts_UpperRiscv_686', 'GoalOts_UpperRiscvHint_500'])
+    assert.equal(kp.goals.find(g => g.id === id)?.state, 'retired', id);
+  assert.equal(sigs.openDirections, sigs.goals.filter(g => g.state === 'open').length);
+  for (const id of ['GoalLv_XmssCorrectness', 'GoalLv_SphincsCorrectness', 'GoalOts_UpperRiscv_340', 'GoalOts_UpperRiscvHint_309'])
+    assert.equal(sigs.goals.find(g => g.id === id)?.state, 'open', id);
 });
 
 test('the live track joins every ledger read, route, filter and agent assignment', () => {

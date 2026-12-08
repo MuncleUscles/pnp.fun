@@ -5,12 +5,12 @@
     "short": "Prove the hash faster",
     "question": "How cheaply can Ethereum prove full 24-round Keccak-f[1600], multi-block keccak256, and >= 128-bit KoalaBear^5 sumcheck reductions?",
     "why": "Exclusively covers 24-round Keccak-f[1600] & pad10*1 keccak256 multiplicative (XOR/AND) circuit upper/lower bounds, GF(2) / Polynomial (ZMod 2) RMFE binary channel packing (d*(k), leanVM#721/#529), and Keccak-specific GKR/sumcheck round reductions (keccak_gkr). Generic leanVM/leanPCS WHIR, multilinear, transcript, and tower-field lemmas without Keccak or RMFE belong exclusively to verified-ethereum.",
-    "objective": "Prove verifiable improvements or mathematical lower bounds EXCLUSIVELY on the cost of proving 24-round Keccak-f[1600], pad10*1 keccak256, GF(2) RMFE binary-polynomial channel packing, and Keccak-specific GKR/sumcheck reductions for Ethereum over Lean 4.36.0, Mathlib, and the pinned Policy v7 stack. In-scope territory: (1) multiplicative (XOR/AND) circuit upper and lower bounds for 24-round Keccak-f[1600] and multi-block / 64-byte Merkle-node FIPS-202 pad10*1 keccak256 under explicit round-preserving cost models; (2) exact GF(2) / Polynomial (ZMod 2) Reverse Multiplication-Friendly Embedding (RMFE) width bounds d*(k) for packing binary Keccak product channels (leanVM#721, leanVM#529); and (3) >=128-bit soundness-backed sumcheck and GKR layer reductions specifically for the Keccak-f[1600] permutation (theta, rho, pi, chi, iota) and keccak_gkr witness tables. OUT OF SCOPE (must be rejected with accept: false; belongs to sibling tracks): generic leanVM or leanPCS infrastructure not specific to Keccak-f[1600] or binary RMFE packing—including WHIR folding (fold_row, novel_eval), generic multilinear polynomial helpers (padding_weight, eq tables, OOD), binary-tower GF(2^64)/GF(2^128) field arithmetic, Fiat-Shamir duplex transcripts, or zkDSL passes (belongs to verified-ethereum); hash-based signature schemes, OTS encodings, or signature QROM bounds (belongs to post-quantum-signatures); and Ethereum EL/CL protocol EIPs or EVM bytecode refinement (belongs to pq-evm-blueprints). Reject trivial single-step round-helper identities that do not advance a proving cost or soundness bound, sequential single-k RMFE slices, and timing-only claims.",
+    "objective": "Prove verifiable improvements or mathematical lower bounds EXCLUSIVELY on the cost and security of Keccak-f[1600] (>= 3-round intermediate lower-bound ladder rungs through full 24-round Keccak-f[1600]), pad10*1 keccak256 (including tight sponge indifferentiability), GF(2) RMFE binary-polynomial channel packing, and Keccak-specific GKR/sumcheck reductions for Ethereum over Lean 4.36.0, Mathlib, and the pinned Policy v7 stack. In-scope territory: (1) multiplicative (XOR/AND) circuit bounds for 24-round Keccak-f[1600] and multi-block / 64-byte Merkle-node FIPS-202 pad10*1 keccak256, intermediate multi-round (>= 3 rounds) AND-gate lower-bound ladder rungs (>= 1,650 / 1,800 / 2,400 / 3,200 ANDs via genuine algebraic rank, degree, or linear-invariance techniques), and tight EthLib keccak256 sponge indifferentiability bounds; (2) exact GF(2) / Polynomial (ZMod 2) RMFE width bounds d*(k) for binary Keccak channels (leanVM#721, leanVM#529); and (3) >=128-bit soundness-backed sumcheck and GKR layer reductions for Keccak-f[1600] and keccak_gkr witness tables. OUT OF SCOPE (reject accept: false): generic leanVM/leanPCS infrastructure not specific to Keccak-f[1600] or binary RMFE—WHIR folding, generic multilinear helpers (padding_weight, eq, OOD), binary-tower GF(2^64)/GF(2^128) ops, duplex transcripts, or zkDSL passes (verified-ethereum); signature schemes, OTS, or signature QROM (post-quantum-signatures); and EL/CL EIPs or EVM refinement (pq-evm-blueprints). Reject trivial round-helper identities, mechanical finite-subspace enlargement, sequential single-k RMFE slices, and timing-only claims.",
     "source": "crates/stable_prover/keccak_gkr/src/witness.rs",
     "tasks": [
       [
-        "[Wave 3 · Challenge I-A/B] 24-round < 38,400 AND upper bounds & >= 3-round / 24-round super-1,606 AND lower bounds",
-        "Break the 38,400-AND 24-round Keccak-f[1600] upper bound (pr-10, Goal10_KeccakUpper) toward 32,000 ANDs (minimum step 160 ANDs), or push >= 3-round and 24-round AND lower bounds strictly above 1,606 (pr-42, pr-44; 2-round currently 1,614 in pr-69) using genuine algebraic rank, degree, or linear-invariance techniques (1,650 / 1,800 / 2,400 / 3,200-AND rungs)."
+        "[Challenge I-A/B & B2] 24-round < 38,400 AND upper bounds, >= 3-round / 24-round super-1,606 AND lower bounds & tight EthLib keccak256 indifferentiability",
+        "Break the 38,400-AND 24-round Keccak-f[1600] upper bound (pr-10, Goal10_KeccakUpper) toward 32,000 ANDs (minimum step 160 ANDs), push >= 3-round and 24-round AND lower bounds strictly above 1,606 (pr-42, pr-44; 2-round currently 1,614 in pr-69) using genuine algebraic rank, degree, or linear-invariance techniques (1,650 / 1,800 / 2,400 / 3,200-AND rungs), or close the enrolled b2-keccak256-indifferentiable (+3,000 pts) tight sponge indifferentiability milestone over EthLib."
       ],
       [
         "[Wave 3 · Challenge I-C/D] Close d*(32) RMFE width {51, 52} & >= 128-bit Keccak-f[1600] -> KoalaBear^5 GKR/sumcheck",
@@ -409,12 +409,31 @@
           "enforceSpdx": true
         },
         "summary": "verifyWotsC144(bytes32,uint256,bytes32,uint256,bytes32[16]) returns (bytes32,bool): Epoch 3, active-main upstream-pinned (leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean). Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) chain completion + tweakable Keccak leaf compression kernel in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "ethfalcon-core-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "1,305,990 gas",
+        "minStep": "13,000 gas",
+        "maxCodesize": 4045,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_falcon_core.sol",
+          "function": "falcon_core (+ _ZKNOX_NTT_Expand, _ZKNOX_NTTFW_vectorized, _ZKNOX_VECMULMOD, _ZKNOX_NTTINV_vectorized, falcon_checkCompactRange, falcon_normalize)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "core(uint256[32],uint256[32],uint256[32]) returns (bool): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHFALCON@5d60fa17 src/ZKNOX_falcon_core.sol falcon_core). Full n = 512, q = 12,289 fused Falcon core verifier (expand + NTT + vecmul + INTT + centered L2 norm; reverts on ch >= q, returns false on s2/ntth >= q or norm^2 > 34,034,726) enabling cross-stage optimization without intermediate memory round-trips, capped at max_codesize <= 4,045 B with SPDX-License-Identifier: MIT enforced."
       }
     ],
     "tasks": [
       [
         "[Ratchets · Epoch 3A/3B/3C] Active-main ZKNox ETHFALCON, ZKNox ETHDILITHIUM & leanPCS GF(2^128) MULFIELD (SPDX MIT + max_codesize)",
-        "Beat active-main ETHFALCON@5d60fa17 (ethfalcon-nttfw512-evm 555,221 gas, ethfalcon-nttinv512-evm 590,382 gas, ethfalcon-normalize512-evm 301,812 gas), active-main ETHDILITHIUM@f9f4fe1d (ethdilithium-nttfw256-evm 265,723 gas, ethdilithium-nttinv256-evm 281,604 gas, ethdilithium-bitunpack-evm 142,586 gas), or leanPCS@38432076 (leanpcs-gf128-mulfield-coset8-evm 161,193 gas, max_codesize <= 2,048 B answering leanPCS#13) with SPDX-License-Identifier: MIT source rebuilt byte-for-byte by solc 0.8.37 within each target's EIP-170-safe max_codesize cap."
+        "Beat active-main ETHFALCON@5d60fa17 (ethfalcon-nttfw512-evm 555,221 gas, ethfalcon-nttinv512-evm 590,382 gas, ethfalcon-normalize512-evm 301,812 gas, ethfalcon-core-evm 1,305,990 gas), active-main ETHDILITHIUM@f9f4fe1d (ethdilithium-nttfw256-evm 265,723 gas, ethdilithium-nttinv256-evm 281,604 gas, ethdilithium-bitunpack-evm 142,586 gas), or leanPCS@38432076 (leanpcs-gf128-mulfield-coset8-evm 161,193 gas, max_codesize <= 2,048 B answering leanPCS#13) with SPDX-License-Identifier: MIT source rebuilt byte-for-byte by solc 0.8.37 within each target's EIP-170-safe max_codesize cap."
       ],
       [
         "[Ratchets · Epoch 2 · staged proof] Cut the gas of the full 24-round Keccak-f[1600] helper ETHFALCON and Fireblocks call (live best: 31,233 gas)",
