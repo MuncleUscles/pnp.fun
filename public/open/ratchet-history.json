@@ -238,8 +238,7 @@
    "pr": 70,
    "by": "instasamer",
    "at": "2026-12-07T20:12:40Z",
-   "value": 5751,
-   "upstream": "https://github.com/ZKNoxHQ/ETHDILITHIUM/pull/42"
+   "value": 5751
   },
   {
    "target": "ethdilithium-nttfw256-evm",

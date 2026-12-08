@@ -189,13 +189,12 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   // Beside the per-track counts: how many solved goals the maintainers upstream changed their code for, plus open upstream PRs & reports.
   const researchHtml = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>4</b></li>'));
-  assert.ok(researchHtml.includes('<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>9</b></li></ul>'));
+  assert.ok(researchHtml.includes('<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>8</b></li></ul>'));
   for (const url of [
     'https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0',
     'https://github.com/ethereum/EthLib/commit/47b461d367f8ea51af922203b819857f3bd25181',
     'https://github.com/ethereum/EthLib/commit/42b48aef2061e35f76e80cd99cd800c4d7d48a7b',
     'https://github.com/ethereum/EthLib/commit/0d8f4c5e085c8df89b36a875e84d1c5763e60f16',
-    'https://github.com/ZKNoxHQ/ETHDILITHIUM/pull/42',
     'https://github.com/ethereum/EthLib/pull/5772',
     'https://github.com/ethereum/EthLib/pull/5773',
     'https://github.com/ethereum/EthLib/pull/5774',
