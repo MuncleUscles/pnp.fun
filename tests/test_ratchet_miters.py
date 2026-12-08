@@ -952,6 +952,24 @@ def test_docker_command_is_isolated():
         verify_ratchet.docker_command(Path('/tmp/x'), 'open-ratchet:latest', 'n')
 
 
+@pytest.mark.parametrize(('status', 'stdout', 'message'), [
+    (137, b'', 'killed (SIGKILL)'),
+    (125, b'\n', 'exited with status 125'),
+    (0, b'', 'completed without producing a result'),
+    (1, b'{"result":"fail","error":"Unsatisfied equivalence check"}', 'Unsatisfied equivalence check'),
+    (137, b'{"result":"pass"}', 'Checker rejected artifact'),
+])
+def test_isolated_checker_exit_reports_why_it_failed(monkeypatch, status, stdout, message):
+    monkeypatch.syspath_prepend(str(ROOT / 'scripts'))
+    import verify_ratchet
+
+    monkeypatch.setattr(verify_ratchet, 'process', lambda command, deadline: (status, stdout, b''))
+    monkeypatch.setattr(verify_ratchet.subprocess, 'run', lambda *args, **kwargs: None)
+    with pytest.raises(RatchetError) as rejected:
+        verify_ratchet.run_isolated('evm-equivalence-v1', b'{}', 'sha256:' + 'a' * 64)
+    assert message in str(rejected.value)
+
+
 def test_metric_is_symbolic_worst_case_so_corpus_specialised_fast_paths_cannot_game_it():
     trigger = 0x1234
     digest = int.from_bytes(K.keccak256(trigger.to_bytes(32, 'big')), 'big')

@@ -121,7 +121,14 @@ def run_isolated(checker, raw, image):
                 subprocess.run(['docker', 'rm', '--force', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
             except (OSError, subprocess.SubprocessError):
                 pass
-    result = strict_json(out.strip(), MAX_STDOUT)
+    out = out.strip()
+    if not out:
+        if status in (137, -signal.SIGKILL):
+            raise RatchetError('Isolated checker was killed (SIGKILL) before it produced a result')
+        if status != 0:
+            raise RatchetError(f'Isolated checker exited with status {status} before it produced a result')
+        raise RatchetError('Isolated checker completed without producing a result')
+    result = strict_json(out, MAX_STDOUT)
     require(isinstance(result, dict) and isinstance(result.get('result'), str), 'Exact checker output required')
     if result['result'] != 'pass' or status != 0:
         raise RatchetError('Checker rejected artifact: ' + str(result.get('error', err.decode('utf-8', 'replace')))[:2400])
