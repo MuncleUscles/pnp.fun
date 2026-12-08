@@ -62,10 +62,10 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 // The parts of the page, named the same in the row of links under the title and in each heading.
 const sections = {targets:'Upstream targets', directory:'Problems', trust:'How results are checked', fund:'Steer or fund a target'};
-const header = `<header class="research-head"><h1>${escape(researchTitle)}</h1>
+const header = upstream => `<header class="research-head"><h1>${escape(researchTitle)}</h1>
 <p class="section-intro">Open research on Ethereum’s post-quantum transition. Every accepted result is checked by machine before anyone judges it.</p>
 <p class="fine">Independent, runs on pnp.fun, and not affiliated with the Ethereum Foundation’s <a href="https://pq.ethereum.org">pq.ethereum.org</a>. Contributors earn nontransferable research credit. There is no token.</p>
-<nav class="research-jump" aria-label="On this page">${Object.entries(sections).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}<a href="/ethereum-pq/changelog/">Changelog</a></nav></header>`;
+<nav class="research-jump" aria-label="On this page">${Object.entries(sections).flatMap(entry => entry[0] === 'targets' && upstream ? [entry, ['upstream', 'Changed upstream']] : [entry]).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}<a href="/ethereum-pq/changelog/">Changelog</a></nav></header>`;
 
 // What the work is written against. A target's name filters the open problems below to the ones that name it.
 const targets = (map, bounties, solved) => map ? `<section id="targets" class="research-section" aria-labelledby="targets-heading"><h2 id="targets-heading">${sections.targets}</h2>
@@ -213,11 +213,12 @@ ${solved}${records(ratchets)}${filters ? filterScript : ''}</section>`;
 
 // `parts` carries what the build writes from the ledger's goals and the track list: `process` (how
 // a checked result is judged and credited), `sphincsFigure`, `keccakFigure`, `solved` (with
-// `solvedCount` and `solvedTargets`, the goals solved per target) and `tracks`.
+// `solvedCount` and `solvedTargets`, the goals solved per target), `upstream` (the section on results
+// whose target code has changed) and `tracks`.
 // The targets and the selected statements come from results-map.json and selected-results.json;
 // `parts.map` and `parts.selected` replace them.
 export function researchBriefMarkup(bounties, {base = '/', blueprints = [], parts = {}} = {}) {
   const ratchets = Array.isArray(bounties?.ratchets?.targets) ? bounties.ratchets.targets : [];
   const map = parts.map ?? resultsMap;
-  return `<div class="research-brief">${header}${targets(map, bounties, parts.solvedTargets)}${directory(bounties, base, blueprints, map, ratchets, parts)}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
+  return `<div class="research-brief">${header(Boolean(parts.upstream))}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
 }

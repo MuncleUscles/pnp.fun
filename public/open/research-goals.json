@@ -265,6 +265,7 @@
           "pr": 2,
           "upstream": "https://github.com/leanEthereum/leanVM/issues/1013",
           "changed": "https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0",
+          "short": "The statement digest binds without an extra assumption.",
           "plain": "The statement digest binds without the extra point-length premise."
         },
         {
@@ -417,6 +418,7 @@
           "pr": 325,
           "upstream": "https://github.com/ethereum/EthLib/pull/5733",
           "changed": "https://github.com/ethereum/EthLib/commit/47b461d367f8ea51af922203b819857f3bd25181",
+          "short": "A signature for one validator duty can’t pass for another.",
           "plain": "Cross-duty and cross-fork leanXMSS SigningData domain separation across all six XmssDuty constructors, separating signing roots up to a SHA-256 collision (EthLib#5733)."
         },
         {
@@ -452,6 +454,7 @@
           "pr": 360,
           "upstream": "https://github.com/ethereum/EthLib/pull/5750",
           "changed": "https://github.com/ethereum/EthLib/commit/42b48aef2061e35f76e80cd99cd800c4d7d48a7b",
+          "short": "A frame transaction’s hash commits to the whole transaction.",
           "plain": "EIP-8141 frameTransactionHash binds the whole frame transaction up to a Keccak-256 collision at one of its four named hash calls (EthLib#5750; PR 358 first showed the naive existential collision phrasing vacuous by pigeonhole)."
         },
         {
@@ -461,6 +464,7 @@
           "pr": 327,
           "upstream": "https://github.com/ethereum/EthLib/pull/5734",
           "changed": "https://github.com/ethereum/EthLib/commit/0d8f4c5e085c8df89b36a875e84d1c5763e60f16",
+          "short": "Accepted frame transactions keep their proof frames first, with no value attached.",
           "plain": "Every frame transaction accepted by validateFrameTransaction places all .proof frames in a contiguous leading prefix with zero value, zero state gas, no flags, at least 64 claim bytes and a nonzero key word (EthLib#5734)."
         },
         {

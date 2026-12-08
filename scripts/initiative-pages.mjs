@@ -244,11 +244,6 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   return m ? m[1] : url;
  };
  const trackPull = (id, pr) => `<a href="https://github.com/MuncleUscles/${escape(id)}/pull/${Number(pr)}">${escape(id)}#${Number(pr)}</a>`;
- const changedRows = settled.filter(([, goal]) => httpsUrl(goal.changed)).map(([track, goal]) => {
-  const commitUrl = httpsUrl(goal.changed), prUrl = httpsUrl(goal.upstream);
-  const via = prUrl && ghKey(prUrl) !== ghKey(commitUrl) ? ` (<a href="${escape(prUrl)}">${escape(ghShort(prUrl))}</a>)` : '';
-  return `<li><i class="key-changed" aria-hidden="true"></i><a class="changed-upstream" href="${escape(commitUrl)}">Changed upstream · ${escape(ghShort(commitUrl))}</a>${via} · ${trackPull(track.id, goal.pr)} · <span class="upstream-what">${escape(goal.plain)}</span></li>`;
- });
  const openUpstreamGroups = new Map();
  const addOpenUpstream = (url, trackId, pr, what) => {
   const clean = httpsUrl(url);
@@ -271,17 +266,29 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  }
  const submittedRows = [...openUpstreamGroups.values()].map(item =>
   `<li><i class="key-upstream" aria-hidden="true"></i><a href="${escape(item.url)}">${item.isPr ? 'Open upstream PR' : 'Reported upstream'} · ${escape(ghShort(item.url))}</a> · ${item.sources.map(([t, p]) => trackPull(t, p)).join(', ')} · <span class="upstream-what">${escape(item.what)}</span></li>`);
+ // Research page: the results whose target code has changed, named by the repository that changed. A
+ // pull request in that repository was merged; anything else is a commit its maintainers made themselves.
+ // Under them, what is still open with maintainers.
+ const repoOf = url => /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(url)?.[1] ?? url.replace(/^https:\/\//, '').split('/')[0];
+ const upstreamRows = settled.filter(([, goal]) => httpsUrl(goal.changed)).map(([track, goal]) => {
+  const commit = httpsUrl(goal.changed), report = httpsUrl(goal.upstream), repo = repoOf(commit);
+  const pull = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/.exec(report);
+  const merged = Boolean(pull) && repoOf(report) === repo;
+  return {merged, html: `<li><span class="upstream-repo">${escape(repo)}</span><div><p>${escape(typeof goal.short === 'string' ? goal.short : goal.plain)}</p><span class="upstream-from">${trackPull(track.id, goal.pr)}</span></div><a class="upstream-state" href="${escape(merged ? report : commit)}">${merged ? 'Merged in pull request ' + pull[1] : 'Changed by its maintainers'}</a></li>`};
+ }).sort((a, b) => b.merged - a.merged).map(row => row.html);
+ const upstreamSection = upstreamRows.length || submittedRows.length ? `<section id="upstream" class="research-section" aria-labelledby="upstream-heading"><h2 id="upstream-heading">${upstreamRows.length ? '<i class="key-changed" aria-hidden="true"></i>' : ''}Changed upstream</h2>`
+  + (upstreamRows.length ? `<p class="section-lead">Results the maintainers of the target code have merged or acted on.</p><ul class="upstream-rows">${upstreamRows.join('')}</ul>` : '')
+  + (submittedRows.length ? `<h3 class="research-subhead">Submitted upstream<span>${submittedRows.length}</span></h3><p class="part-lead">Open pull requests and reports, waiting on maintainers.</p><ul class="upstream-list">${submittedRows.join('')}</ul>` : '') + `</section>` : '';
  const changedUpstream = settled.map(([, goal]) => httpsUrl(goal.changed)).filter(Boolean);
  const changedCount = changedUpstream.length ? `<li class="solved-changed"><i class="key-changed"></i><a href="${changedUpstream.length === 1 ? escape(changedUpstream[0]) : '#upstream'}">Changed upstream</a><b>${changedUpstream.length}</b></li>` : '';
  const submittedCount = submittedRows.length ? `<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>${submittedRows.length}</b></li>` : '';
- const upstreamList = changedRows.length || submittedRows.length ? `<ul id="upstream" class="upstream-list">${changedRows.join('')}${submittedRows.join('')}</ul>` : '';
- const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}${changedCount}${submittedCount}</ul>${upstreamList}<details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
+ const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}${changedCount}${submittedCount}</ul><details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
  const countWord = n => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][n] ?? String(n);
  const repo = id => 'https://github.com/MuncleUscles/' + id;
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending
   ? `<strong>${escape(t.name)}</strong><span>${escape(t.line)}</span><span>Launch pending</span>`
   : `<a href="/#/problems/${t.id}">${escape(t.name)}</a><span>${escape(t.line)}</span><span class="track-line-links"><a href="${repo(t.id)}">Repository</a><a href="${repo(t.id)}/blob/main/AGENTS.md">Contributor guide</a></span>`}</li>`).join('')}</ul></section>`;
- const researchBody = researchBriefMarkup(bounties, {blueprints, parts: {process, solved, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ const researchBody = researchBriefMarkup(bounties, {blueprints, parts: {process, solved, upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.

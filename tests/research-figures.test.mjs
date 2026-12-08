@@ -107,13 +107,14 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   publishInitiativePages(out, 'abc123', undefined, false, undefined, creditedRecords([{track:'verified-ethereum', id:'pr-9-x-y', status:'credited'}]));
   const home = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8'), html = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
-  for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['targets', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
+  for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['targets', 'upstream', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
   // Someone with an agent gets a short page: under 1,050 words (700 before the external rewards and
   // how to claim them, 850 before the common questions, whose answers are folded) outside the prompt they copy, the map
   // and the one worked example's formulas and Lean source.
   const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
   assert.ok(words < 1050, words + ' words on the home page');
+  assert.ok(!home.includes('id="upstream"') && !home.includes('upstream-rows'), 'the home page only flags upstream changes on the map');
   // The second screen keeps its split: the threat on the left, and beside it what happens next, as
   // three short claims with one sentence each: replacements exist, Ethereum's researchers have a
   // plan, proving it is the work. It states the work; it does not argue with the reader, so the
@@ -190,6 +191,19 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   const researchHtml = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>4</b></li>'));
   assert.ok(researchHtml.includes('<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>8</b></li></ul>'));
+  // Its own section, second on the page and in the row of links under the title: merged pull requests
+  // first. A pull request in the repository that changed reads as merged; a commit alone as the
+  // maintainers' own. What is still open with maintainers follows.
+  assert.ok(researchHtml.includes('<a href="#targets">Upstream targets</a><a href="#upstream">Changed upstream</a><a href="#directory">Problems</a>'));
+  const upstream = researchHtml.slice(researchHtml.indexOf('<section id="upstream"'), researchHtml.indexOf('<section id="directory"'));
+  assert.equal(researchHtml.split('id="upstream"').length - 1, 1);
+  assert.ok(upstream.includes('<h2 id="upstream-heading"><i class="key-changed" aria-hidden="true"></i>Changed upstream</h2>'));
+  const upstreamRows = upstream.slice(0, upstream.indexOf('<h3')).split('<li>').slice(1);
+  assert.equal(upstreamRows.length, 4);
+  assert.ok(upstreamRows[0].startsWith('<span class="upstream-repo">ethereum/EthLib</span><div><p>A signature for one validator duty can’t pass for another.</p><span class="upstream-from"><a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/325">pq-evm-blueprints#325</a></span></div><a class="upstream-state" href="https://github.com/ethereum/EthLib/pull/5733">Merged in pull request 5733</a>'));
+  assert.ok(upstreamRows.slice(0, 3).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
+  assert.ok(upstreamRows[3].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[3].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[3]));
+  assert.ok(upstream.includes('<h3 class="research-subhead">Submitted upstream<span>8</span></h3>') && upstream.split('<ul class="upstream-list">')[1].split('<li>').length - 1 === 8);
   for (const url of [
     'https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0',
     'https://github.com/ethereum/EthLib/commit/47b461d367f8ea51af922203b819857f3bd25181',
