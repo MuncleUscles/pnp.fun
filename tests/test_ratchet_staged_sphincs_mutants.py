@@ -198,7 +198,7 @@ def test_gated_prototype_does_not_enroll_live_target():
     checkers = {json.loads(tf.read_text(encoding='utf-8'))['checker'] for tf in target_files}
     assert 'evm-staged-sphincs-v1' not in checkers
     assert 'evm-staged-sphincs-v1-prototype' not in checkers
-    assert len(target_files) == 19  # 19 EVM targets + keccak24/keccak24.json = 20 live targets
+    assert len(target_files) == 20  # 20 EVM targets + keccak24/keccak24.json = 21 live targets
 
 
 def test_reference_evm_bytecode_concrete_and_staged_soundness(reference_code, ethlib_vector, anvil):
