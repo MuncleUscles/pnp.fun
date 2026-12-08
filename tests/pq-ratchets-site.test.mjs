@@ -23,6 +23,8 @@ const epoch3 = [
   'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm',
   'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
   'leanpcs-gf128-mulfield-coset8-evm',
+  'leanpcs-privacy-piop-sumcheck-evm',
+  'leansphincs-144bit-wotsc-leaf-evm',
 ];
 const retiredRatchets = new Set([...epoch1Retired, ...epoch2]);
 const ids = [...epoch1, ...epoch2, ...staged, ...epoch3];

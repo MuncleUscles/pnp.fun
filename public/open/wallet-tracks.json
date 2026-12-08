@@ -40,8 +40,8 @@
   },
   "verified-ethereum": {
     "ledger": "0x10092E065eA4cdbc29Be45Fc832E987b12192899",
-    "intake": "0xFF3A7Cf03A838b7D5813415dB35f42ACf0f996fC",
-    "policy": "897e6fc105cd4187dc981d79d670cecb2de2982fd238c380297e7de986128698",
+    "intake": "0xE86b18755F6F582F5418dad60B967F30099f4b45",
+    "policy": "ca1fcec2077c2caeb215972ad38e4622b19ef0ccbbb418eb890b18759ca63745",
     "pagedPredecessor": {
       "chain_id": 61999,
       "address": "0xB0252576Fdd4af7d0b33Ee51242ab8aAe8Fc9CC1",
@@ -49,13 +49,17 @@
       "pages": 13,
       "root": "9d1924a5f54329d28e8b95daca113f2b75546f684e579395e26ccf6f8935cf2a"
     },
-    "origin": "https://pnp.fun"
+    "origin": "https://pnp.fun",
+    "priorPolicyHashes": [
+      "897e6fc105cd4187dc981d79d670cecb2de2982fd238c380297e7de986128698"
+    ]
   },
   "pq-evm-blueprints": {
     "ledger": "0xa066dD0c424FEc9dA22B9309dBabd57228d5114c",
-    "intake": "0x37D1Ed1e28db588989ED6eD10E5A9a0c8403b117",
-    "policy": "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03",
+    "intake": "0x8AeE9FD03cb764b40df837be8237980D6BADbd3A",
+    "policy": "935fd83971ec1786fe855271ebd93278885f90f3fbd73d653792d97eb5d35964",
     "priorPolicyHashes": [
+      "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03",
       "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7"
     ],
     "pagedPredecessor": {
@@ -69,9 +73,15 @@
   },
   "pq-ratchets": {
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0xcD4F591600FB7D34544Ffe5141ef84679616628b",
-    "policy": "11eaef9de9be0dc46df03d789285272bbecdf3dbe7ab9c8e1b742ef3651c0fb8",
-    "priorPolicyHashes": ["7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880", "50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70", "d9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335", "9095f65ec00530c6d08c2f22b9685f9884abf278b786f5b80be8f823080fe4e2"],
+    "intake": "0x83175B17e3203FE2fe739B1045aAB9Bf0d2dC9eE",
+    "policy": "b009b6c79c0ab163235b8263cb6bcd67d1012e46189595aa4ca61efc04ab843b",
+    "priorPolicyHashes": [
+      "11eaef9de9be0dc46df03d789285272bbecdf3dbe7ab9c8e1b742ef3651c0fb8",
+      "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
+      "50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70",
+      "d9da76d85831c3967e6d22aef4a2b93efcb4b9488de34e4eb4bfbbb08c5b7335",
+      "9095f65ec00530c6d08c2f22b9685f9884abf278b786f5b80be8f823080fe4e2"
+    ],
     "origin": "https://pnp.fun"
   }
 }
