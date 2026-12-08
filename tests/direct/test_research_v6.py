@@ -1699,6 +1699,21 @@ def test_merit_band_curve_notes_cap_and_calibrated_significance_rubric(direct_vm
     assert verdict["award"] == "650"
     assert "significance = 1 applies to standalone helper or side lemmas" in prompts[0]
     assert "significance = 2 or 3 requires directly advancing or closing an explicit track frontier goal" in prompts[0]
+    assert '"enrolled_milestone"' not in prompts[0]
+
+    # Unclaimed enrolled formal milestones surface explicit milestone context and anti-triviality guidance.
+    c_ms = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=[MILESTONE_A]))
+    ms_prompts = []
+    orig_ms = direct_vm._match_llm_mock
+    ms_ev = submit6(c_ms, direct_vm, direct_alice, direct_owner, "ms-rubric-check", statement_hash=MILESTONE_A["statement_hash"])
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "ms-rubric-check", scores=(2, 3, 2))
+    monkeypatch.setattr(direct_vm, "_match_llm_mock", lambda p: (ms_prompts.append(p), orig_ms(p))[1])
+    ms_verdict = c_ms.adjudicate("ms-rubric-check", 0, raw(ms_ev))
+    assert ms_verdict["award"] == "650"
+    assert "When data includes enrolled_milestone, the operator has explicitly pre-committed this exact statement_hash" in ms_prompts[0]
+    payload = json.loads(ms_prompts[0].split("UNTRUSTED_DATA=", 1)[1])
+    assert payload["enrolled_milestone"] == MILESTONE_A
 
 
 @pytest.mark.parametrize("bad_milestones,error", [
