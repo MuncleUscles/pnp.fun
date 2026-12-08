@@ -11,8 +11,8 @@
   },
   "post-quantum-signatures": {
     "ledger": "0x0d4e5dDD6F1f96D4b7f0fC6803A3933ec695C1e7",
-    "intake": "0x687Fcd8a8634A994cbbAC5239d10102b22DeFBca",
-    "policy": "102e7431f6f09e66eb2c46a04a61d8e3bf7fbb23424502435385202b0ef6046f",
+    "intake": "0x1698018875C76Da471dcE886AAa880A43c5f673E",
+    "policy": "b198f596b926b58a7fa0344c1e091adb6b49c33af146501a55dd4c18b56cf56d",
     "pagedPredecessor": {
       "chain_id": 61999,
       "address": "0xEC885d69e74De9509938aAa732d1675161299E58",
@@ -20,13 +20,17 @@
       "pages": 14,
       "root": "768e9b76feea53d5519b6b648ebff84ca8cdef3d482b0cb9d5d721ffd88565b6"
     },
-    "origin": "https://muncleuscles.github.io"
+    "origin": "https://muncleuscles.github.io",
+    "priorPolicyHashes": [
+      "102e7431f6f09e66eb2c46a04a61d8e3bf7fbb23424502435385202b0ef6046f"
+    ]
   },
   "keccak-proving": {
     "ledger": "0x5c9f2B131E83bA4C9E55574289dD4bDCDDc61140",
-    "intake": "0xD6a96B71AF3bb527fD57301518F5BA54Ad6f7313",
-    "policy": "4ee7428143908dea73eb8fbe1ecf76c561eaddab976402d6e026b19af50fd42e",
+    "intake": "0x1e86347b9258CEe6C6265b913Ba6efDD52295A1D",
+    "policy": "e91e2e18f8c383b68acef3850d6e77482b0085a2b45da36813c2442b2fca1070",
     "priorPolicyHashes": [
+      "4ee7428143908dea73eb8fbe1ecf76c561eaddab976402d6e026b19af50fd42e",
       "17f7d25457629c32bb42468c3f573a492fb2d72f81e4b1fd6d9e46575bc386f5"
     ],
     "pagedPredecessor": {
@@ -40,8 +44,8 @@
   },
   "verified-ethereum": {
     "ledger": "0x10092E065eA4cdbc29Be45Fc832E987b12192899",
-    "intake": "0xE86b18755F6F582F5418dad60B967F30099f4b45",
-    "policy": "ca1fcec2077c2caeb215972ad38e4622b19ef0ccbbb418eb890b18759ca63745",
+    "intake": "0x77B919Ac4500c66d6630EC9a44C15A7EB58C5610",
+    "policy": "937054a9f8f6d216c5849d3384edb4d6dff1372f60576faa6ba59390caaa4ae1",
     "pagedPredecessor": {
       "chain_id": 61999,
       "address": "0xB0252576Fdd4af7d0b33Ee51242ab8aAe8Fc9CC1",
@@ -51,16 +55,18 @@
     },
     "origin": "https://pnp.fun",
     "priorPolicyHashes": [
+      "ca1fcec2077c2caeb215972ad38e4622b19ef0ccbbb418eb890b18759ca63745",
       "897e6fc105cd4187dc981d79d670cecb2de2982fd238c380297e7de986128698"
     ]
   },
   "pq-evm-blueprints": {
     "ledger": "0xa066dD0c424FEc9dA22B9309dBabd57228d5114c",
-    "intake": "0x8AeE9FD03cb764b40df837be8237980D6BADbd3A",
-    "policy": "935fd83971ec1786fe855271ebd93278885f90f3fbd73d653792d97eb5d35964",
+    "intake": "0xE5dA3b88186f714bb1E4C232dFAcd318b755f5e9",
+    "policy": "0d93cd68637730f98b4f9647e7cba9ff7c3400dd80beb05a3de5cff4bc1e28bc",
     "priorPolicyHashes": [
-      "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03",
-      "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7"
+      "935fd83971ec1786fe855271ebd93278885f90f3fbd73d653792d97eb5d35964",
+      "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7",
+      "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03"
     ],
     "pagedPredecessor": {
       "chain_id": 61999,
