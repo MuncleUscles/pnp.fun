@@ -675,7 +675,7 @@
           "id": "leansphincs-144bit-wotsc-leaf-evm",
           "tier": "Frontier",
           "state": "open",
-          "plain": "Epoch 3 (active-main leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (w = 16, l = 36, targetSum = 270) chain completion + tweakable Keccak leaf compression kernel below the 75,701-gas reference worst case in steps of at least 760 gas."
+          "plain": "Epoch 3 (active-main leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) chain completion + tweakable Keccak leaf compression kernel below the 75,701-gas reference worst case in steps of at least 760 gas."
         }
       ]
     }

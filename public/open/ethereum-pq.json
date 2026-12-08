@@ -404,11 +404,11 @@
           "repository": "leanEthereum/leanVM",
           "commit": "b813e6792f81be77b6b6bef8baae539a0426fe48",
           "path": "formal/Statement/LeanSphincs.lean",
-          "function": "verifyWotscLeaf144 (144-bit w=16, l=36, targetSum=270 WOTS+C leaf kernel)",
+          "function": "verifyWotsC144(bytes32,uint256,bytes32,uint256,bytes32[16]) returns (bytes32,bool) (144-bit / 18-byte node, 16 base-4 chains, w = 4, targetSum = 24 WOTS+C leaf kernel)",
           "license": "MIT",
           "enforceSpdx": true
         },
-        "summary": "verifyWotscLeaf144(bytes18,bytes32,uint32,uint256) returns (bytes18,bool): Epoch 3, active-main upstream-pinned (leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean). Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (w = 16, l = 36, targetSum = 270) chain completion + tweakable Keccak leaf compression kernel in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
+        "summary": "verifyWotsC144(bytes32,uint256,bytes32,uint256,bytes32[16]) returns (bytes32,bool): Epoch 3, active-main upstream-pinned (leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean). Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) chain completion + tweakable Keccak leaf compression kernel in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
       }
     ],
     "tasks": [
