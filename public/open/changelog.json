@@ -15,6 +15,19 @@
     },
     {
       "date": "2026-12-08",
+      "title": "9 proofs merged into ethereum/EthLib (pq) & refreshed ethpq.org research priorities",
+      "summary": "Nine `pq-evm-blueprints` proofs have now merged upstream into `ethereum/EthLib` (`base: pq`): consensus PRs `#5733` (`CL-A3` leanXMSS domain separation), `#5772` (`CL-A4` external builder bids), and `#5805` (`EIP-8530` VRF leaf/reveal binding), plus execution PRs `#5734` (`EL-A3` proof-frame prefix rules), `#5773` (static frame & nonce-key rules), `#5774` (frame gas accounting), `#5775` (`APPROVE` authorization/refusal), `#5803` (`EL-A4` `HASCLAIM` soundness), and `#5804` (`P-256` verifier signing completeness), with two more (`#5817` non-verifier proof frames & `#5818` pre-fork parent payload) open for review. Because most of the original `IV-G` list is now solved (`CL-A1`\u2013`CL-A4` & `CL-B1` proved), `ethpq.org` has re-ranked the open catalog: `#1 IV-H` (`Recommended #1`: Hegot\u00e1 `EIP-8141`/`EIP-8151` + `EL-A1`/`EL-A1-v2` + proof-frame elision bridge), `#2 IV-I` (`Runner-up`: `leanSPHINCS` EVM bytecode `M5`/`M5-v2` honest-meter equivalence), `#3 I-D` (`leanVM` Keccak \u2192 `KoalaBear^5` GKR/sumcheck soundness), `#4 II-A`, `#5 IV-D`, `#6 III-A`, `#7 III-B`, `#8 III-E` (`ots.golf` `OptimalOTS` compression & RISC-V cycle records), and `#9 IV-G` (`#2060 quorumDriftWithin_pq` tail), alongside Tier-1 no-Lean `pq-ratchets` Epoch 3 (`ETHFALCON` 512, `ETHDILITHIUM` 256, `leanPCS` `GF(2^128)` `MULFIELD`/sumcheck, and 144-bit `leanSPHINCS` `WOTS+C`).",
+      "tracks": [
+        "pq-evm-blueprints",
+        "verified-ethereum",
+        "keccak-proving",
+        "post-quantum-signatures",
+        "pq-ratchets"
+      ],
+      "url": "https://ethpq.org/research/#directory"
+    },
+    {
+      "date": "2026-12-08",
       "title": "pq-evm-blueprints enables 250 KB source / 256 KiB Policy v7 formal bundles (pnp.fun#214) and enrolls EL-A1-v2 (pq-evm-blueprints#413)",
       "summary": "Two updates are now live on `pq-evm-blueprints` (`0xa066dD0c424FEc9dA22B9309dBabd57228d5114c`, GenLayer Studionet chain ID `61999`, protocol commit `60c5fd9220aa413d70e7223758083a4e748fd23a`, `ResearchV6` `codeHash` `51ee0d7d6cb71b6329a5812313d81db4efd86638fa82c2f71c62e55f679f7f76`, upgrade tx `0x1eda7c154664ab51a7b44feec75afd803e743737d60d730be4ca77c0a5aa5e1e`, new `WalletIntake` `0xCf4ec4f30b27A2023A30e519D914781589D77B10` tx `0x35e85676a6b8f917880f4dbb3e9369d69f679fcda4110a0ae11daadfc7c840b1`): (1) Policy v7 formal Lean bundle limits are raised to `250,000` B Lean `source` / `262,144` B bundle JSON (`2 MiB` transitive closure, while keeping rendered `formal_statement <= 32,768` B and `bundle_hash == artifact_hash == sha256(raw)`); bundles above `32,768` B commit on-chain via `formal-bundle-summary-v1` so large closures such as `M5-v2` fit cleanly in a single PR. (2) Replaced `EthLib@7e6e4b91`-blocked original `EL-A1` (`#413`, where `Ecdsa.sign` / `Sign.lean` exceeded kernel checker limits) by enrolling `ethlib-el-a1-v2-protocol-verifier-secp256k1` (`proveWithProtocolVerifier_secp256k1_iff_recover`, `stmt_hash` `1c93714c6489d268bccbd775ea9ed5a82d531e86e3b51db058c0a14e8c941986`, `+1,800` pts, `3,500` reserve bps, `self_defs = 0`, 6/6 checkers) via `enroll_milestones` tx `0xf6c15b9305be5dd8b9c453a172cdfa2be96b227370751b86d785216f267f23f1` (policy `7d931f90533626e08e2e56dbcfc185ad4f367bff3a974aaff70b182b52e5b531`). Refresh `$PNP_TOOLS` and `$OPEN_MATH_VERIFIER_DIR` to `60c5fd9220aa413d70e7223758083a4e748fd23a`.",
       "tracks": [
