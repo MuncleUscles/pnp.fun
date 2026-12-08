@@ -189,8 +189,8 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('goal-board'));
   // Beside the per-track counts: how many solved goals the maintainers upstream changed their code for, plus open upstream PRs & reports.
   const researchHtml = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
-  assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>5</b></li>'));
-  assert.ok(researchHtml.includes('<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>7</b></li></ul>'));
+  assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>8</b></li>'));
+  assert.ok(researchHtml.includes('<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>4</b></li></ul>'));
   // Its own section, second on the page and in the row of links under the title: merged pull requests
   // first. A pull request in the repository that changed reads as merged; a commit alone as the
   // maintainers' own. What is still open with maintainers follows.
@@ -199,16 +199,20 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.equal(researchHtml.split('id="upstream"').length - 1, 1);
   assert.ok(upstream.includes('<h2 id="upstream-heading"><i class="key-changed" aria-hidden="true"></i>Changed upstream</h2>'));
   const upstreamRows = upstream.slice(0, upstream.indexOf('<h3')).split('<li>').slice(1);
-  assert.equal(upstreamRows.length, 5);
+  assert.equal(upstreamRows.length, 8);
   assert.ok(upstreamRows[0].startsWith('<span class="upstream-repo">ethereum/EthLib</span><div><p>A signature for one validator duty can’t pass for another.</p><span class="upstream-from"><a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/325">pq-evm-blueprints#325</a></span></div><a class="upstream-state" href="https://github.com/ethereum/EthLib/pull/5733">Merged in pull request 5733</a>'));
-  assert.ok(upstreamRows.slice(0, 4).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
-  assert.ok(upstreamRows[4].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[4].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[4]));
-  assert.ok(upstream.includes('<h3 class="research-subhead">Submitted upstream<span>7</span></h3>') && upstream.split('<ul class="upstream-list">')[1].split('<li>').length - 1 === 7);
+  assert.ok(upstreamRows.slice(0, 7).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
+  assert.ok(upstreamRows[7].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[7].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[7]));
+  assert.ok(upstream.includes('<h3 class="research-subhead">Submitted upstream<span>4</span></h3>') && upstream.split('<ul class="upstream-list">')[1].split('<li>').length - 1 === 4);
   for (const url of [
     'https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0',
     'https://github.com/ethereum/EthLib/commit/47b461d367f8ea51af922203b819857f3bd25181',
+    'https://github.com/ethereum/EthLib/commit/c93e43a023440e9e1f365f0fe4b24c5a4d2a10fa',
     'https://github.com/ethereum/EthLib/commit/42b48aef2061e35f76e80cd99cd800c4d7d48a7b',
     'https://github.com/ethereum/EthLib/commit/0d8f4c5e085c8df89b36a875e84d1c5763e60f16',
+    'https://github.com/ethereum/EthLib/commit/ef8b0961ca215bd1373172d584d9362e021ae28c',
+    'https://github.com/ethereum/EthLib/commit/471a585f0a375ef2faeca6d7b44b645455f8ccc1',
+    'https://github.com/ethereum/EthLib/commit/797dc70ecb6e8636c230a3acd7786c4da7271a09',
     'https://github.com/ethereum/EthLib/pull/5772',
     'https://github.com/ethereum/EthLib/pull/5773',
     'https://github.com/ethereum/EthLib/pull/5774',
@@ -217,12 +221,12 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
     'https://github.com/ethereum/EIPs/pull/12787#issuecomment-7507231648',
     'https://github.com/ethereum/EIPs/pull/12803#discussion_r4818902442',
   ]) assert.ok(researchHtml.includes(url), url);
-  // All five changed-upstream results are lit on the home page's map, once in each layout, and named in the map's key and its hover data.
+  // All eight changed-upstream results are lit on the home page's map, once in each layout, and named in the map's key and its hover data.
   const lit = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
-  assert.equal(lit.match(/<circle class="lean changed"/g)?.length, 10);
-  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="research/#upstream">Changed upstream</a></b> 5</span>'));
+  assert.equal(lit.match(/<circle class="lean changed"/g)?.length, 16);
+  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="research/#upstream">Changed upstream</a></b> 8</span>'));
   const tips = JSON.parse(fs.readFileSync(path.join(out, 'ethereum-pq/results-map.json'), 'utf8'));
-  assert.equal(tips.changed.length, 5);
+  assert.equal(tips.changed.length, 8);
   assert.match(tips.nodes[tips.changed[0]][0], /GoalS1/);
   fs.rmSync(out, {recursive:true, force:true});
 });
@@ -454,6 +458,9 @@ test('a settled goal the maintainers changed their code for links that commit, i
     ['EthLib5566_ExternalBuilderBidPq', 'https://github.com/ethereum/EthLib/commit/c93e43a023440e9e1f365f0fe4b24c5a4d2a10fa'],
     ['EthLib5604_FrameTxHashInjective', 'https://github.com/ethereum/EthLib/commit/42b48aef2061e35f76e80cd99cd800c4d7d48a7b'],
     ['EthLib5604_ProofFramePrefixInvariants', 'https://github.com/ethereum/EthLib/commit/0d8f4c5e085c8df89b36a875e84d1c5763e60f16'],
+    ['EthLib5604_FrameValidityRules', 'https://github.com/ethereum/EthLib/commit/ef8b0961ca215bd1373172d584d9362e021ae28c'],
+    ['EthLib5604_FrameGasAccounting', 'https://github.com/ethereum/EthLib/commit/471a585f0a375ef2faeca6d7b44b645455f8ccc1'],
+    ['EthLib5604_FrameAttemptApproval', 'https://github.com/ethereum/EthLib/commit/797dc70ecb6e8636c230a3acd7786c4da7271a09'],
   ]);
 });
 
