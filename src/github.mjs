@@ -8,8 +8,38 @@ export class GitHub {
   async request(path,{method='GET',body,maxResponseBytes}={}){
     if(maxResponseBytes!==undefined&&(!Number.isSafeInteger(maxResponseBytes)||maxResponseBytes<1))throw Error('Positive GitHub response byte limit required');
     const r=await this.fetcher(`https://api.github.com/repos/${this.repository}${path}`,{method,headers:{Accept:'application/vnd.github+json',...(this.token?{Authorization:`Bearer ${this.token}`}:{ }),'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000),...(maxResponseBytes===undefined?{}:{redirect:'error'})});
-    if(!r.ok)throw Error(`GitHub ${r.status}`);
+    if(!r.ok){
+      const err=Error(`GitHub ${r.status}`);
+      if(r.status===403&&r.headers?.get?.('x-ratelimit-remaining')==='0'){
+        err.code='GITHUB_RATE_LIMIT';
+        const reset=Number(r.headers.get('x-ratelimit-reset'));
+        if(Number.isFinite(reset)&&reset>0)err.retryAfterSeconds=Math.max(1,Math.ceil(reset-Date.now()/1000));
+      }
+      throw err;
+    }
     return r.status===204?null:maxResponseBytes===undefined?r.json():boundedJSON(r,maxResponseBytes);
+  }
+  async graphql(query,variables={}){
+    if(!this.token)throw Error('GitHub token required for GraphQL');
+    const r=await this.fetcher('https://api.github.com/graphql',{method:'POST',headers:{Accept:'application/vnd.github+json',Authorization:`Bearer ${this.token}`,'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},body:JSON.stringify({query,variables}),signal:AbortSignal.timeout(20000)});
+    if(!r.ok){
+      const err=Error(`GitHub ${r.status}`);
+      if(r.status===403&&r.headers?.get?.('x-ratelimit-remaining')==='0'){
+        err.code='GITHUB_RATE_LIMIT';
+        const reset=Number(r.headers.get('x-ratelimit-reset'));
+        if(Number.isFinite(reset)&&reset>0)err.retryAfterSeconds=Math.max(1,Math.ceil(reset-Date.now()/1000));
+      }
+      throw err;
+    }
+    const payload=await r.json();
+    if(Array.isArray(payload?.errors)&&payload.errors.length){
+      if(payload.errors.some(e=>e?.type==='RATE_LIMITED')){const err=Error('GitHub 429');err.code='GITHUB_RATE_LIMIT';throw err;}
+      const err=Error(`GitHub GraphQL: ${payload.errors[0]?.message||'query failed'}`);
+      err.code='GITHUB_GRAPHQL_ERROR';
+      throw err;
+    }
+    if(!payload||typeof payload.data!=='object'||payload.data===null)throw Error('Malformed GitHub GraphQL response');
+    return payload.data;
   }
   pr(n){if(!Number.isSafeInteger(n)||n<1)throw Error('Invalid PR');return this.request(`/pulls/${n}`);}
   async bindAuthor({claim,signature},{commentId,createdAt}={}){
