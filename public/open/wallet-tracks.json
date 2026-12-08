@@ -10,14 +10,25 @@
     "policy": "56e3d0e86958d1f5f36976c8eecf234a3f8117557e7c5d6f6f0395d59be6234d"
   },
   "post-quantum-signatures": {
-    "intake": "0x08142cF15b17B943AC3C7Ac2dA2785f7866FaCec",
-    "ledger": "0xEC885d69e74De9509938aAa732d1675161299E58",
-    "policy": "735cd5c67fbc660ca8dab7589222d409c8bc805662612eff10a0ab96309e6ed6"
+    "ledger": "0x0d4e5dDD6F1f96D4b7f0fC6803A3933ec695C1e7",
+    "intake": "0x687Fcd8a8634A994cbbAC5239d10102b22DeFBca",
+    "policy": "102e7431f6f09e66eb2c46a04a61d8e3bf7fbb23424502435385202b0ef6046f",
+    "pagedPredecessor": {
+      "chain_id": 61999,
+      "address": "0xEC885d69e74De9509938aAa732d1675161299E58",
+      "count": 210,
+      "pages": 14,
+      "root": "768e9b76feea53d5519b6b648ebff84ca8cdef3d482b0cb9d5d721ffd88565b6"
+    },
+    "origin": "https://muncleuscles.github.io"
   },
   "keccak-proving": {
     "ledger": "0x5c9f2B131E83bA4C9E55574289dD4bDCDDc61140",
-    "intake": "0xa14BcBC731D48537d4286E64241C1Bf352c3A2dC",
-    "policy": "17f7d25457629c32bb42468c3f573a492fb2d72f81e4b1fd6d9e46575bc386f5",
+    "intake": "0xD6a96B71AF3bb527fD57301518F5BA54Ad6f7313",
+    "policy": "4ee7428143908dea73eb8fbe1ecf76c561eaddab976402d6e026b19af50fd42e",
+    "priorPolicyHashes": [
+      "17f7d25457629c32bb42468c3f573a492fb2d72f81e4b1fd6d9e46575bc386f5"
+    ],
     "pagedPredecessor": {
       "chain_id": 61999,
       "address": "0x62Ac110535aC79309DD82E7aFA2Ca8457a7a3760",
@@ -28,15 +39,25 @@
     "origin": "https://pnp.fun"
   },
   "verified-ethereum": {
-    "ledger": "0xB0252576Fdd4af7d0b33Ee51242ab8aAe8Fc9CC1",
-    "intake": "0x62F3d98501fb0C3F2fcf7388c707c0894de4139F",
-    "policy": "a1caf2bcbd789eb796166c64dc213152786c9abe7b344162778ce2fe3a91bfca",
+    "ledger": "0x10092E065eA4cdbc29Be45Fc832E987b12192899",
+    "intake": "0xFF3A7Cf03A838b7D5813415dB35f42ACf0f996fC",
+    "policy": "897e6fc105cd4187dc981d79d670cecb2de2982fd238c380297e7de986128698",
+    "pagedPredecessor": {
+      "chain_id": 61999,
+      "address": "0xB0252576Fdd4af7d0b33Ee51242ab8aAe8Fc9CC1",
+      "count": 200,
+      "pages": 13,
+      "root": "9d1924a5f54329d28e8b95daca113f2b75546f684e579395e26ccf6f8935cf2a"
+    },
     "origin": "https://pnp.fun"
   },
   "pq-evm-blueprints": {
     "ledger": "0xa066dD0c424FEc9dA22B9309dBabd57228d5114c",
-    "intake": "0xA81DaC846d18F0E58f277f43F1c5bB72C1925791",
-    "policy": "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7",
+    "intake": "0x37D1Ed1e28db588989ED6eD10E5A9a0c8403b117",
+    "policy": "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03",
+    "priorPolicyHashes": [
+      "c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7"
+    ],
     "pagedPredecessor": {
       "chain_id": 61999,
       "address": "0x7529Ac80cf3e6F4E24525C6627512dEbB7bD81C4",

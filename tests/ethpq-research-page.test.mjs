@@ -267,7 +267,7 @@ test('the recommended problem IV-G leads the open list as its first row, followe
   assert.equal(html.split(pools.find(p => p.id === 'IV-G').acceptanceCriteria[0].replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')).length - 1, 1);
   // The rendered page says nothing about calendars.
   const {research} = rendered();
-  assert.ok(research.includes('max_codesize ≤ 2,048 B') && research.includes('c142a3f43c802467280b917bf08838c3a1e6a6eacea092e11080237a241e6bc7'));
+  assert.ok(research.includes('max_codesize ≤ 2,048 B') && research.includes('970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03'));
   assert.doesNotMatch(research, /Wave|Season/);
 });
 
