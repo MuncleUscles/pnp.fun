@@ -1788,3 +1788,84 @@ def test_in_place_upgrade_from_live_v6_then_enroll_milestones_and_predecessor_cr
     ms_imp = v6.get_impact("pr-8-milestone")
     checked = inst._checked_predecessor_credit(ms_rec, ms_imp, full_ev, ms_rec["verdict"], [])
     assert checked["budget"] == 1475 and checked["reserve"] == (475 // 5 + 333) and checked["returned"] == checked["reserve"]
+
+
+def test_paged_v5_migration_imports_provisional_and_challenged_impacts_and_settles_on_v6(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c5 = fresh(direct_vm, direct_deploy, V5, config5(direct_alice, direct_bob))
+    raws = {}
+    v5_flow(c5, direct_vm, direct_alice, direct_bob, direct_owner, "dep-big", outcome="credited",
+            github_author_id=101, raws=raws, formal_statement="theorem dep_big : True := trivial -- " + ("x" * 30000))
+    direct_vm.clear_mocks()
+    c5.review_impact("dep-big", 0)
+    dep_ev = json.loads(raws["dep-big"])
+
+    v5_flow(c5, direct_vm, direct_alice, direct_bob, direct_charlie, "down-prov", outcome="credited",
+            github_author_id=102, raws=raws, dependencies=["dep-big"], verified_dependencies=[use(dep_ev)],
+            formal_statement="theorem down_prov : True := dep_big -- " + ("y" * 30000))
+    long_alloc_reason = "The downstream proof substantively adapts dep-big's binomial capacity machinery. " * 12
+    long_top_reason = "Verified direct proof-body reuse warrants band-2 attribution from the downstream reserve. " * 10
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({
+        "allocations": [{"id": "dep-big", "band": 2, "reason": long_alloc_reason}],
+        "reason": long_top_reason,
+        "evidence_refs": ["down-prov", "dep-big"],
+    }))
+    prov_review = c5.review_impact("down-prov", 0)
+    assert prov_review["status"] == "provisional" and c5.get("down-prov")["reserve_settled"] is False
+
+    v5_flow(c5, direct_vm, direct_alice, direct_bob, direct_charlie, "down-chal", outcome="credited",
+            github_author_id=103, raws=raws, dependencies=["dep-big"], verified_dependencies=[use(dep_ev)])
+    direct_vm.clear_mocks()
+    direct_vm.mock_llm(".*", json.dumps({
+        "allocations": [{"id": "dep-big", "band": 1, "reason": "Direct proof-body reuse of dep-big infrastructure."}],
+        "reason": "Bounded band-1 infrastructure attribution is supported by proof-body verification.",
+        "evidence_refs": ["down-chal", "dep-big"],
+    }))
+    c5.review_impact("down-chal", 0)
+    direct_vm.sender = direct_owner
+    c5.challenge_impact("down-chal", "Challenge testing whether imported challenged V5 impact resolves cleanly on V6.")
+    assert c5.get_impact("down-chal")["status"] == "challenged"
+
+    ids = c5.list_contributions(0, 16)["items"]
+    records = {k: c5.get(k) for k in ids}
+    impacts = {k: c5.get_impact(k) for k in ids}
+    touched = sorted({address(direct_owner).lower(), address(direct_charlie).lower()})
+    snapshot = {"address": address(direct_vm._contract_address), "config": c5.get_config(), "ids": ids,
+                "records": records, "impacts": impacts, "points": {w: c5.get_points(w) for w in touched}, "raws": raws, "count": len(ids)}
+    assert snapshot["points"][address(direct_owner).lower()]["total_reserved_points"] == "160"
+
+    # Malformed provisional impact fails closed during import_page.
+    bad_snap = copy.deepcopy(snapshot)
+    bad_snap["impacts"]["down-prov"]["paid_points"] = "1"
+    c_bad, bad_pages, _ = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, bad_snap)
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("exact reserve"):
+        c_bad.import_page(0, bad_pages[0])
+
+    # Valid migration preserves exact wallet & reserved point parity, compacts >600-char reasons, and settles cleanly on V6.
+    c6, pages, _ = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, snapshot)
+    direct_vm.sender = direct_alice
+    assert c6.import_page(0, pages[0])["complete"] is True
+    for w, pts in snapshot["points"].items():
+        assert c6.get_points(w) == pts
+
+    imported_prov = c6.get_impact("down-prov")
+    assert imported_prov["status"] == "provisional"
+    assert "reason" not in imported_prov["allocations"][0] and len(imported_prov["allocations"][0]["reason_excerpt"]) == 600
+    assert len(imported_prov["reason"]) == 600 and len(imported_prov["reason_hash"]) == 64
+
+    # Past deadline: settle_impact on V6 pays 52 to dep-big (owner) and returns 28 to down-prov (charlie).
+    direct_vm.warp(datetime.fromtimestamp(prov_review["deadline"] + 86401, timezone.utc).isoformat())
+    direct_vm.sender = direct_bob
+    c6.settle_impact("down-prov", 0)
+    assert c6.get("down-prov")["reserve_settled"] is True and c6.get("down-prov")["reserve_returned"] == "28"
+    assert c6.get_impact("down-prov")["status"] == "settled" and c6.get_impact("down-prov")["paid_points"] == "52"
+
+    # Imported V5 challenged impact (without V6 challenge 'at' field) expires after timeout and settles cleanly too.
+    c6.expire_impact_challenge("down-chal", 1)
+    chal_deadline = c6.get_impact("down-chal")["deadline"]
+    direct_vm.warp(datetime.fromtimestamp(chal_deadline + 1, timezone.utc).isoformat())
+    c6.settle_impact("down-chal", 1)
+    assert c6.get("down-chal")["reserve_settled"] is True
+    assert c6.get_points(address(direct_owner))["impact_points"] == str(52 + 26)
+    assert c6.get_points(address(direct_owner))["total_reserved_points"] == "0"
