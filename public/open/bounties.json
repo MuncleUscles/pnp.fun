@@ -521,11 +521,11 @@
           "repository": "leanEthereum/leanVM",
           "commit": "b813e6792f81be77b6b6bef8baae539a0426fe48",
           "path": "formal/Statement/LeanSphincs.lean",
-          "function": "verifyWotscLeaf144 (144-bit w=16, l=36, targetSum=270 WOTS+C leaf kernel)",
+          "function": "verifyWotsC144(bytes32,uint256,bytes32,uint256,bytes32[16]) returns (bytes32,bool) (144-bit / 18-byte node, 16 base-4 chains, w = 4, targetSum = 24 WOTS+C leaf kernel)",
           "license": "MIT",
           "enforceSpdx": true
         },
-        "whyItMatters": "Cuts direct L1 EVM verification gas for Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (w = 16, l = 36, targetSum = 270) hypertree leaf verification in EIP-8141 smart-contract wallets.",
+        "whyItMatters": "Cuts direct L1 EVM verification gas for Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) hypertree leaf verification in EIP-8141 smart-contract wallets.",
         "beneficiaries": [
           "EF leanVM / EthLib",
           "Hegota EIP-8141 leanSPHINCS smart wallets",
