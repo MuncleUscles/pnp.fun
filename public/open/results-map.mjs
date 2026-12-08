@@ -34,11 +34,12 @@ function mapSvg(map, layout, name, lit = new Set()) {
 // is being shown. Hidden until the script is running; without it the map is simply complete.
 const mapBar = map => `<div class="map-bar" hidden><button type="button" class="map-play">Replay</button><input type="range" class="map-time" min="0" max="${map.nodes.length}" value="${map.nodes.length}" aria-label="Results merged so far"><output class="map-clock"></output><p class="map-showing" hidden><span></span> <button type="button" class="map-all">Show all</button></p></div>`;
 
-export function resultsMapMarkup(map, {changed = []} = {}) {
+export function resultsMapMarkup(map, {changed = [], href = ''} = {}) {
   const {counts} = map;
   const marked = changedNodes(map, changed), lit = new Set(marked.map(entry => entry.index));
-  // One changed result links its commit; more than one are found on the map.
-  const changedKey = marked.length ? `<span><i class="key-changed"></i><b>${marked.length === 1 ? `<a href="${escape(marked[0].href)}">Changed upstream</a>` : 'Changed upstream'}</b> ${marked.length}</span>` : '';
+  // One changed result links its commit; more than one are found on the map (or linked to the brief's upstream register).
+  const link = marked.length === 1 ? marked[0].href : (typeof href === 'string' && /^(https:\/\/|\/|[a-z0-9._#-])/i.test(href) ? href : '');
+  const changedKey = marked.length ? `<span><i class="key-changed"></i><b>${link ? `<a href="${escape(link)}">Changed upstream</a>` : 'Changed upstream'}</b> ${marked.length}</span>` : '';
   return `<figure class="results-map">${mapBar(map)}${mapSvg(map, map.layouts.wide, 'wide', lit)}${mapSvg(map, map.layouts.tall, 'tall', lit)}`
     + `<figcaption class="map-legend"><span><i class="key-lean"></i><b>Lean proof</b> ${number(counts.lean)}</span><span><i class="key-note"></i><b>Research note</b> ${number(counts.note)}</span>`
     + `<span><i class="key-bytecode"></i><b>Bytecode record</b> ${number(counts.bytecode)}</span><span><i class="key-link"></i><b>Builds on</b> ${number(counts.links)}</span>${changedKey}`
