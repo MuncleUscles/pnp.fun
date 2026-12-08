@@ -170,6 +170,12 @@ RATCHET_SUMMARY_FORMAT = "ratchet-summary-v1"
 RATCHET_SUMMARY_REQUIRED = {"format", "ratchet", "checker", "metric", "metric_value", "reference_hash", "artifact_sha256", "artifact_bytes", "artifact_path", "statement"}
 RATCHET_SUMMARY_OPTIONAL = {"baseline_value", "target", "bytecode_sha256", "report", "source_excerpt", "source_sha256", "tools", "boundaries"}
 MAX_RATCHET_ARTIFACT = 48 * 1024 * 1024
+# Formal bundles above 32,768 UTF-8 bytes (up to 262,144 B / 250,000 B Lean source under Policy v7+)
+# store a canonical formal-bundle-summary-v1 JSON on chain while bundle_hash == artifact_hash == sha256(raw).
+FORMAL_SUMMARY_FORMAT = "formal-bundle-summary-v1"
+FORMAL_SUMMARY_FIELDS = {"format", "version", "theorem", "imports", "dependencies", "artifact_path", "artifact_sha256", "artifact_bytes", "source_bytes", "proof_hash", "statement_hash", "proposition_hash"}
+MAX_FORMAL_ARTIFACT = 262144
+MAX_FORMAL_SOURCE = 250000
 REUSABLE_KINDS = ["formal", "ratchet"]
 RATCHET_RESEARCH_KINDS = ["algorithm", "construction", "infrastructure"]
 EVIDENCE_FIELDS = {"id", "problem", "policy", "protocol_commit", "worker_commit", "contract", "repository", "branch", "pr", "head", "base", "wallet", "claim_digest", "submission_hash", "github_author_id", "github_account_created_at", "github_account_type", "claim_comment_id", "claim_comment_created_at", "statement_hash", "proposition_hash", "artifact_hash", "verification", "claim", "kind", "research_direction", "provenance", "dependencies", "verified_dependencies", "formal_statement", "proof", "context", "evidence_kind", "artifact_path", "bundle_hash", "related_contributions"}
@@ -257,6 +263,25 @@ def check_ratchet_summary(e: dict):
         fail("ratchet summary differs from the attested artifact")
     if type(s["artifact_bytes"]) is not int or not 1 <= s["artifact_bytes"] <= MAX_RATCHET_ARTIFACT:
         fail("bounded raw ratchet artifact size required")
+
+
+def check_formal_summary(e: dict):
+    """Bind a bounded on-chain formal summary (>32 KB Policy v7 bundle) to the attested artifact hash."""
+    s = strict_object(e["proof"], 32768)
+    if set(s) != FORMAL_SUMMARY_FIELDS or s["format"] != FORMAL_SUMMARY_FORMAT or type(s["version"]) is not int or s["version"] != 2:
+        fail("exact formal bundle summary required")
+    if not isinstance(s["theorem"], str) or not 1 <= len(s["theorem"]) <= 160:
+        fail("bounded formal summary theorem required")
+    if not isinstance(s["imports"], list) or len(s["imports"]) > 16 or any(not isinstance(x, str) or not 1 <= len(x) <= 160 for x in s["imports"]):
+        fail("bounded formal summary imports required")
+    if not isinstance(s["dependencies"], list) or len(s["dependencies"]) > 8 or any(not isinstance(d, dict) or set(d) != {"id", "bundle_hash"} or not isinstance(d["id"], str) or not 1 <= len(d["id"]) <= 160 or not digest(d["bundle_hash"]) for d in s["dependencies"]):
+        fail("bounded formal summary dependencies required")
+    if s["artifact_path"] != e["artifact_path"] or s["artifact_sha256"] != e["artifact_hash"] or s["artifact_sha256"] != e["bundle_hash"]:
+        fail("formal summary differs from attested artifact")
+    if s["statement_hash"] != e["statement_hash"] or s["proposition_hash"] != e["proposition_hash"] or not digest(s["proof_hash"]):
+        fail("formal summary differs from attested statement")
+    if type(s["artifact_bytes"]) is not int or not 32768 < s["artifact_bytes"] <= MAX_FORMAL_ARTIFACT or type(s["source_bytes"]) is not int or not 1 <= s["source_bytes"] <= MAX_FORMAL_SOURCE:
+        fail("bounded formal artifact and source sizes required")
 
 
 def ratchet_beats(cfg: dict, value: int, best: int) -> bool:
@@ -607,8 +632,13 @@ class ResearchV6(gl.Contract):
             fail("invalid predecessor record identity")
         if not matches(key, r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}") or key in self.records or e["problem"] != self.problem or e["repository"] != self.repository or e["branch"] != self.branch or not wallet(e["contract"]) or not wallet(e["wallet"]) or type(e["github_author_id"]) is not int or e["github_author_id"] < 1:
             fail("predecessor evidence scope mismatch")
-        if any(not digest(e[field]) for field in ["claim_digest", "statement_hash", "proposition_hash", "artifact_hash", "bundle_hash", "submission_hash"]) or not digest(r["digest"]) or e["claim_digest"] in self.claims or not isinstance(e["proof"], str) or text_hash(e["proof"]) != e["bundle_hash"] or e["evidence_kind"] not in ["formal", "research-note"]:
+        if any(not digest(e[field]) for field in ["claim_digest", "statement_hash", "proposition_hash", "artifact_hash", "bundle_hash", "submission_hash"]) or not digest(r["digest"]) or e["claim_digest"] in self.claims or not isinstance(e["proof"], str) or e["evidence_kind"] not in ["formal", "research-note"]:
             fail("invalid predecessor content commitments")
+        if text_hash(e["proof"]) != e["bundle_hash"]:
+            if e["evidence_kind"] == "formal" and e["proof"].lstrip().startswith("{"):
+                check_formal_summary(e)
+            else:
+                fail("invalid predecessor content commitments")
         if not isinstance(e["claim"], str) or not isinstance(e["formal_statement"], str) or not isinstance(e["provenance"], dict) or not isinstance(e["provenance"].get("sources"), list) or not isinstance(e["dependencies"], list) or not isinstance(e["verified_dependencies"], list):
             fail("invalid predecessor evidence shape")
         for field in ["round", "adjudication_started_round", "adjudication_finished_round", "deadline"]:
@@ -1347,8 +1377,13 @@ class ResearchV6(gl.Contract):
             fail("bounded research context required")
         if not isinstance(e["research_direction"], str) or len(e["research_direction"].strip()) < 10 or len(e["research_direction"]) > 160:
             fail("bounded contributor chosen direction required")
-        if not isinstance(e["proof"], str) or not 3 <= utf8_size(e["proof"]) <= 32768 or hashlib.sha256(e["proof"].encode("utf-8")).hexdigest() != e["bundle_hash"]:
+        if not isinstance(e["proof"], str) or not 3 <= utf8_size(e["proof"]) <= 32768:
             fail("exact bounded submitted artifact bytes required")
+        if hashlib.sha256(e["proof"].encode("utf-8")).hexdigest() != e["bundle_hash"]:
+            if e["evidence_kind"] == "formal" and e["proof"].lstrip().startswith("{"):
+                check_formal_summary(e)
+            else:
+                fail("exact bounded submitted artifact bytes required")
         if ("ratchet" in e) != (e["evidence_kind"] == "ratchet"):
             fail("ratchet evidence is required exactly for ratchet submissions")
         if e["evidence_kind"] == "formal":

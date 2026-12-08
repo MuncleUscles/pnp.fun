@@ -263,7 +263,8 @@ export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint
   need(artifact&&typeof artifact==='object'&&!Array.isArray(artifact)&&RATCHET_CHECKERS.includes(artifact.format),'ratchet artifact must be a JSON object with a known checker format');
   return text;
  }
- const maximum=kind==='formal'?32768:12000;
+ const version=leanPolicyVersion({version:policyVersion});
+ const maximum=kind==='formal'?(version>=7?262144:32768):12000;
  need(bytes.byteLength>=3&&bytes.byteLength<=maximum,`artifact must contain 3..${maximum.toLocaleString('en-US')} UTF-8 bytes (got ${bytes.byteLength.toLocaleString('en-US')})`);
  const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
  need(text.trim().length>0&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'nonempty UTF-8 artifact without control characters required');

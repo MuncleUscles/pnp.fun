@@ -1268,6 +1268,87 @@ def test_ratchet_proof_must_be_a_json_summary_not_raw_bytes(v6, direct_vm, direc
         v6.register(raw(data))
 
 
+def formal_summary_evidence(vm, contributor, key, raw_bytes=60000, source_bytes=58000, **changes):
+    artifact_hash = sha256(f"raw-formal-artifact:{key}".encode()).hexdigest()
+    statement = f"theorem {key}_ok : True := trivial"
+    statement_hash = sha256(f"stmt:{key}".encode()).hexdigest()
+    proposition_hash = sha256(statement.encode()).hexdigest()
+    summary = {
+        "format": "formal-bundle-summary-v1",
+        "version": 2,
+        "theorem": "Contribution.result",
+        "imports": ["EthLib.Execution.Proofs.Transactions.ProofFrame"],
+        "dependencies": [],
+        "artifact_path": f"research/artifacts/{key}.json",
+        "artifact_sha256": artifact_hash,
+        "artifact_bytes": raw_bytes,
+        "source_bytes": source_bytes,
+        "proof_hash": sha256(f"source:{key}".encode()).hexdigest(),
+        "statement_hash": statement_hash,
+        "proposition_hash": proposition_hash,
+    }
+    summary_changes = changes.pop("summary_changes", {})
+    summary.update(summary_changes)
+    for k, v in list(summary.items()):
+        if v is None:
+            del summary[k]
+    proof = json.dumps(summary, sort_keys=True, separators=(",", ":"))
+    fields = {
+        "proof": proof,
+        "artifact_hash": artifact_hash,
+        "bundle_hash": artifact_hash,
+        "artifact_path": f"research/artifacts/{key}.json",
+        "formal_statement": statement,
+        "statement_hash": statement_hash,
+        "proposition_hash": proposition_hash,
+    }
+    fields.update(changes)
+    return evidence(vm, contributor, key, **fields)
+
+
+def test_oversized_v7_formal_bundle_registers_via_bounded_summary_and_merges(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+    data = formal_summary_evidence(direct_vm, direct_owner, "big-formal", raw_bytes=200000, source_bytes=195000)
+    assert len(data["proof"].encode()) <= 32768 and len(raw(data).encode()) <= 65536
+    direct_vm.sender = direct_alice
+    v6.register(raw(data))
+    got = v6.get("big-formal")
+    assert got["evidence"]["artifact_hash"] == data["artifact_hash"]
+    assert got["evidence"]["bundle_hash"] == data["artifact_hash"]
+    judge6(v6, direct_vm, direct_bob, data)
+    after_deadline(v6, direct_vm, "big-formal")
+    assert merge6(v6, direct_vm, direct_bob, data)["status"] == "credited"
+
+
+@pytest.mark.parametrize("summary_changes,error", [
+    ({"artifact_sha256": "0" * 64}, "formal summary differs from attested artifact"),
+    ({"artifact_path": "research/artifacts/other.json"}, "formal summary differs from attested artifact"),
+    ({"statement_hash": "1" * 64}, "formal summary differs from attested statement"),
+    ({"proposition_hash": "2" * 64}, "formal summary differs from attested statement"),
+    ({"proof_hash": "bad"}, "formal summary differs from attested statement"),
+    ({"format": "formal-bundle-summary-v2"}, "exact formal bundle summary"),
+    ({"version": 1}, "exact formal bundle summary"),
+    ({"artifact_bytes": None}, "exact formal bundle summary"),
+    ({"unexpected": 1}, "exact formal bundle summary"),
+    ({"artifact_bytes": 32768}, "bounded formal artifact and source sizes"),
+    ({"artifact_bytes": 262145}, "bounded formal artifact and source sizes"),
+    ({"source_bytes": 0}, "bounded formal artifact and source sizes"),
+    ({"source_bytes": 250001}, "bounded formal artifact and source sizes"),
+])
+def test_formal_summary_must_bind_artifact_and_statement(v6, direct_vm, direct_alice, direct_owner, summary_changes, error):
+    data = formal_summary_evidence(direct_vm, direct_owner, "bad-formal", summary_changes=summary_changes)
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert(error):
+        v6.register(raw(data))
+
+
+def test_mismatched_non_json_formal_proof_still_fails(v6, direct_vm, direct_alice, direct_owner):
+    data = formal_summary_evidence(direct_vm, direct_owner, "raw-mismatched-formal")
+    data["proof"] = "raw non-json proof with wrong hash"
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("exact bounded submitted artifact bytes required"):
+        v6.register(raw(data))
+
+
 # ---------------------------------------------------------------- single-RPC summaries
 
 

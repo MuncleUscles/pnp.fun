@@ -51,8 +51,8 @@ def read_contained(root, relative, maximum=MAX_FILE):
     return data
 
 
-def parse_policy(data):
-    require(len(data) <= MAX_FILE, 'Policy exceeds size bound')
+def parse_policy(data, maximum=MAX_FILE):
+    require(len(data) <= maximum, 'Policy exceeds size bound')
     def pairs(items):
         result = {}
         for key, value in items:

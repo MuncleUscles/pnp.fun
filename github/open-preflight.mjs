@@ -69,8 +69,8 @@ export async function preflightCheckRunHistory(github,head){
  return result.check_runs.filter(r=>r?.name===PREFLIGHT_CHECK_NAME);
 }
 
-export function preflightArtifactLimit(kind){
- return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='research-note'?12000:32768;
+export function preflightArtifactLimit(kind,policyVersion=6){
+ return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='research-note'?12000:(policyVersion>=7?262144:32768);
 }
 
 async function readImmutableBlob(github,sha,maximum){
@@ -142,7 +142,7 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  const parsedRecord=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(recordBytes));
  const submission=decodeOpenSubmission(recordBytes,{wallet:parsedRecord.attribution?.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem)});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Submission artifact_path differs from changed artifact file');
- const artifactBytes=await readImmutableBlob(github,files.artifactSha,preflightArtifactLimit(submission.evidence.kind));
+ const artifactBytes=await readImmutableBlob(github,files.artifactSha,preflightArtifactLimit(submission.evidence.kind,problem.policy.version));
  const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  const bundle=submission.evidence.kind==='formal'?JSON.parse(artifactText):null;
  const diagnostics=bundle?estimateBundleRisks(bundle,{policyVersion:problem.policy.version,noSelfDefsInStatement:policyNoSelfDefsInStatement(problem.policy),ethlibLint:policyEthlibLint(problem.policy)}):null;
@@ -392,14 +392,15 @@ async function main(){
   if(run.status!==0)throw Object.assign(Error(openVerifierFailure(run)),{elapsedSeconds});
   const output=JSON.parse(run.stdout);
   const formalStatementBytes=Buffer.byteLength(output.formal_statement||'','utf8');
-  const estimatedEvidenceBytes=plan.artifactBytesLength+formalStatementBytes+3000;
+  const onChainProofBytes=problem.policy.version>=7&&plan.artifactBytesLength>32768?1500:plan.artifactBytesLength;
+  const estimatedEvidenceBytes=onChainProofBytes+formalStatementBytes+3000;
   const usedSet=new Set(output.proof_body_uses||[]);
   const unused=plan.declaredDependencies.filter(id=>!usedSet.has(id));
   if(unused.length){
    throw Object.assign(Error(`Declared dependency not referenced in reduced proof term (proof_body_uses): ${unused.join(', ')}. Either use the dependency directly in your proof or remove it from dependencies.`),{elapsedSeconds});
   }
   if(estimatedEvidenceBytes>65536){
-   throw Object.assign(Error(`Combined bundle (${plan.artifactBytesLength} B) + rendered formal_statement (${formalStatementBytes} B) + metadata exceeds the 65,536-byte contract limit.`),{elapsedSeconds});
+   throw Object.assign(Error(`Combined on-chain evidence (${onChainProofBytes} B) + rendered formal_statement (${formalStatementBytes} B) + metadata exceeds the 65,536-byte contract limit.`),{elapsedSeconds});
   }
   const passBody=formatPreflightComment({
    pr:plan.pr,recordPath:plan.recordPath,status:'pass',elapsedSeconds,

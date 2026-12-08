@@ -84,23 +84,23 @@ def policy_limits(policy_version=6):
     require(type(policy_version) is int and policy_version in (6, 7), 'Unsupported full Lean policy version')
     if policy_version == 7:
         # Multi-step cryptographic game-hopping, EVM bytecode refinement (M1..M5-v2), and
-        # bridge reductions over EthLib/VCVio require up to 32 imported artifacts, depth 16,
-        # 8 direct fan-in, and 32*32 KiB = 1,048,576 closure bytes. MAX_TOTAL_EXPORT (1,536 MiB)
-        # still bounds cumulative serialized NDJSON across stages.
+        # bridge reductions over EthLib/VCVio allow single-PR closures up to 250,000 B Lean
+        # source / 262,144 B bundle JSON, 32 imported artifacts, depth 16, 8 direct fan-in,
+        # and 2,097,152 closure bytes. MAX_TOTAL_EXPORT (1,536 MiB) still bounds serialized NDJSON.
         return {'max_imports': 16, 'max_closure_imports': 96, 'max_direct': 8,
-                'max_imported': 32, 'max_depth': 16, 'max_closure': 1048576,
-                'module': V7_MODULE}
+                'max_imported': 32, 'max_depth': 16, 'max_bundle': 262144,
+                'max_source': 250000, 'max_closure': 2097152, 'module': V7_MODULE}
     return {'max_imports': 8, 'max_closure_imports': 32, 'max_direct': MAX_DIRECT,
-            'max_imported': MAX_IMPORTED, 'max_depth': MAX_DEPTH, 'max_closure': MAX_CLOSURE,
-            'module': MODULE}
+            'max_imported': MAX_IMPORTED, 'max_depth': MAX_DEPTH, 'max_bundle': MAX_BUNDLE,
+            'max_source': 30000, 'max_closure': MAX_CLOSURE, 'module': MODULE}
 
 
 def parse_bundle(raw, policy_version=6, ethlib_lint=False):
-    require(len(raw) <= MAX_BUNDLE, 'Bundle exceeds 32768 UTF-8 bytes')
-    bundle = parse_policy(raw)
+    limits = policy_limits(policy_version)
+    require(len(raw) <= limits['max_bundle'], f"Bundle exceeds {limits['max_bundle']} UTF-8 bytes")
+    bundle = parse_policy(raw, maximum=limits['max_bundle'])
     if bundle.get('version') == 1:
         return legacy_bundle(raw)
-    limits = policy_limits(policy_version)
     require(set(bundle) == {'version', 'imports', 'source', 'theorem', 'dependencies'}
             and type(bundle['version']) is int and bundle['version'] == 2,
             'Exact version-two full Lean bundle required')
@@ -110,7 +110,7 @@ def parse_bundle(raw, policy_version=6, ethlib_lint=False):
             and len(imports) == len(set(imports)),
             'At most eight specific Mathlib module imports' if policy_version == 6
             else 'At most sixteen specific pinned library module imports')
-    require(isinstance(bundle['source'], str) and bundle['source'].strip() and len(bundle['source'].encode()) <= 30000
+    require(isinstance(bundle['source'], str) and bundle['source'].strip() and len(bundle['source'].encode()) <= limits['max_source']
             and not re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', bundle['source']), 'Nonempty UTF-8 Lean source required')
     require(isinstance(bundle['theorem'], str) and len(bundle['theorem']) <= 160
             and DECL.fullmatch(bundle['theorem']) and not bundle['theorem'].startswith('B_'),
@@ -157,7 +157,7 @@ def load_closure(raw, manifest_raw, policy_version=6, ethlib_lint=False):
                 'Exact accepted artifact metadata required')
         require(item['id'] not in artifacts and item['bundle_hash'] not in hashes
                 and item['bundle_hash'] != root['bundle_hash'], 'Duplicate or self dependency')
-        data = bounded_file(item['path'], MAX_BUNDLE)
+        data = bounded_file(item['path'], limits['max_bundle'])
         require(sha(data) == item['bundle_hash'], 'Accepted dependency bytes changed')
         artifacts[item['id']] = {**item, 'bytes': data, 'bundle': parse_bundle(data, policy_version=policy_version)}
         hashes.add(item['bundle_hash'])

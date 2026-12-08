@@ -16,8 +16,8 @@ export const LEAN_BRICK_TRACKS = [
 export const V7_BRICK_LIMITS = {
   maxDirectDependencies: 8,
   maxImported: 32,
-  maxClosureBytes: 1048576,
-  maxSourceBytes: 30000,
+  maxClosureBytes: 2097152,
+  maxSourceBytes: 250000,
 };
 
 export const UPSTREAM_SYMBOL_PREFIXES = [
@@ -1274,7 +1274,7 @@ export function computeSnappedClosure(trackBricksById, directDependencyIds, ownS
   for (const id of imported) importedBytes += trackBricksById.get(id)?.sourceBytes ?? 0;
   const totalBytes = importedBytes + Math.max(0, Number(ownSourceBytes) || 0);
   if (totalBytes > V7_BRICK_LIMITS.maxClosureBytes) {
-    throw Error(`Transitive closure size (${totalBytes.toLocaleString('en-US')} B) exceeds Policy v7 max_closure cap of ${V7_BRICK_LIMITS.maxClosureBytes.toLocaleString('en-US')} B (1 MiB)`);
+    throw Error(`Transitive closure size (${totalBytes.toLocaleString('en-US')} B) exceeds Policy v7 max_closure cap of ${V7_BRICK_LIMITS.maxClosureBytes.toLocaleString('en-US')} B (2 MiB)`);
   }
   return {
     directCount: direct.length,

@@ -12,7 +12,7 @@ import {normalize} from '../src/studio.mjs';
 import {loadLocalSigner,publicEnvelope} from './problem-agent.mjs';import {contributorPath} from './agent.mjs';
 import {createStudioClient} from '../src/studio-client.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from '../github/open-verify.mjs';
-import {FULL_LEAN,estimateBundleRisks,policyEthlibLint,policyNoSelfDefsInStatement,validateFullLeanBundle} from '../src/full-lean.mjs';
+import {FULL_LEAN,estimateBundleRisks,isFormalBundleSummary,policyEthlibLint,policyNoSelfDefsInStatement,validateFormalBundleSummary,validateFullLeanBundle} from '../src/full-lean.mjs';
 import {ETHLIB_PQ_NATIVE_PREFIXES,ETHLIB_PQ_UPSTREAM} from '../src/ethlib-lint.mjs';
 import {resolveContributorGitHubToken,createLocalWallet,localWalletAddress} from './contributor-local.mjs';
 import {sendResearchRequest} from './research-request.mjs';
@@ -144,7 +144,7 @@ export async function runSnapCommand({argv=[],worktree=process.cwd(),problemDir=
   const candidateAbs=contributorPath(worktree,artifactRel);
   if(fs.existsSync(candidateAbs)){
    artifactAbs=candidateAbs;
-   const artBytes=readProblemFile(worktree,artifactRel,32768);
+   const artBytes=readProblemFile(worktree,artifactRel,V7_BRICK_LIMITS.maxClosureBytes);
    const artifact=parseProblemJSON(artBytes,'Submission artifact JSON');
    ownSourceBytes=typeof artifact.source==='string'?Buffer.byteLength(artifact.source,'utf8'):Buffer.byteLength(`${artifact.statement||''}${artifact.proof||''}`,'utf8');
    const artDeps=Array.isArray(artifact.dependencies)?artifact.dependencies.map(d=>({...d})):[];
@@ -162,7 +162,7 @@ export async function runSnapCommand({argv=[],worktree=process.cwd(),problemDir=
  let normalizedArt=null;
  if(nextArtifact){
   normalizedArt=JSON.stringify(nextArtifact,null,2)+'\n';
-  if(Buffer.byteLength(normalizedArt,'utf8')>32768)throw Error('Updated formal artifact exceeds 32,768 UTF-8 bytes');
+  if(Buffer.byteLength(normalizedArt,'utf8')>262144)throw Error('Updated formal artifact exceeds 262,144 UTF-8 bytes');
  }
  fs.writeFileSync(subAbs,normalizedSub);
  if(artifactAbs&&normalizedArt)fs.writeFileSync(artifactAbs,normalizedArt);
@@ -194,7 +194,13 @@ export function formalBundleTemplate({policyVersion=6}={}){
 }
 export function formalReuseReference(evidence,{policyVersion=6}={}){
  if(evidence?.evidence_kind!=='formal')return null;
- if(typeof evidence.proof!=='string'||sha256(evidence.proof)!==evidence.bundle_hash)throw Error('Exact formal bundle bytes required for reuse');
+ if(typeof evidence.proof!=='string')throw Error('Exact formal bundle bytes required for reuse');
+ if(policyVersion>=7&&isFormalBundleSummary(evidence.proof)){
+  const summary=validateFormalBundleSummary(evidence.proof,evidence);
+  const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${summary.theorem}`;
+  return {version:2,namespace,theorem,reference:`_root_.${theorem}`};
+ }
+ if(sha256(evidence.proof)!==evidence.bundle_hash)throw Error('Exact formal bundle bytes required for reuse');
  const bundle=JSON.parse(validateOpenArtifactBytes(Buffer.from(evidence.proof),'formal',{policyVersion}));
  const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${bundle.version===2?bundle.theorem:'result'}`;
  return {version:bundle.version,namespace,theorem,reference:`_root_.${theorem}`};
@@ -205,7 +211,7 @@ export function localCheckResult(result,{lean=false,bundle=null,policyVersion=6,
  const diagnostics=bundle?.version===2?estimateBundleRisks(bundle,{policyVersion,noSelfDefsInStatement,ethlibLint}):null;
  return {...result,local_check:true,...(diagnostics?{diagnostics}:{}),assessment:lean?'Isolated proof check of these local files. The worker must independently check the exact signed PR; this is not a merit decision or an award.':'Format and dependency-manifest check only. Lean has not parsed, typechecked or proved this source. Run check with --lean for isolated proof verification, or open a PR and run "pnp preflight PR_NUMBER --wait" (Open-Mathematics-Check) to run the hosted 6-checker checker before signing a claim.'};
 }
-export function artifactLimit(kind){return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='formal'?32768:12000;}
+export function artifactLimit(kind,policyVersion=6){return kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='formal'?(policyVersion>=7?262144:32768):12000;}
 export function enrolledRatchet(policy,id){
  const ratchets=policyRatchets(policy),config=ratchets.find(r=>r.id===id);
  if(!config)throw Error(`Ratchet ${JSON.stringify(id)} is not enrolled in this track policy; enrolled: ${ratchets.map(r=>r.id).join(', ')||'none'}`);
@@ -442,7 +448,7 @@ function extractContributorGitHub(submission,explicitGitHub){
 // validates a FullLean v2 bundle + EthLib@pq CONTRIBUTING.md compliance and emits clean upstream-ready .lean source.
 export function exportEthlibBundle({worktree,file,outFile,problemDir=null,github=null,moduleSystem=false,extra=[]}){
  if(!file||extra.length)throw Error('Usage: export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system]');
- const initialBytes=readProblemFile(worktree,file,32768),parsed=parseProblemJSON(initialBytes,'Submission record JSON');
+ const initialBytes=readProblemFile(worktree,file,262144),parsed=parseProblemJSON(initialBytes,'Submission record JSON');
  let recordPath=null,artifactPath=file,artifactBytes=initialBytes,submission=null,bundle=parsed;
  if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.hasOwn(parsed,'evidence')){
   if(initialBytes.byteLength>16000)throw Error('Submission record exceeds 16,000 UTF-8 bytes');
@@ -450,7 +456,7 @@ export function exportEthlibBundle({worktree,file,outFile,problemDir=null,github
   recordPath=file;
   submission=parsed;
   artifactPath=parsed.evidence.artifact_path;
-  artifactBytes=readProblemFile(worktree,artifactPath,32768);
+  artifactBytes=readProblemFile(worktree,artifactPath,262144);
   bundle=parseProblemJSON(artifactBytes,'Submission artifact JSON');
  }
  if(!bundle||typeof bundle!=='object'||Array.isArray(bundle)||bundle.version!==2)throw Error('export-ethlib requires a FullLean v2 bundle JSON (or its formal submission record)');
@@ -591,7 +597,7 @@ export async function prepareOpenContribution({problem,github,number,recordPath,
  // The record decides the artifact limit: ratchet artifacts (Policy v8) may be up to 48 MiB.
  const recordBytes=await blob(files.submissionSha,16000),submission=decodeOpenSubmission(recordBytes,{wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem)});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Record differs from exact changed artifact');
- const artifactBytes=await blob(files.artifactSha,artifactLimit(submission.evidence.kind));
+ const artifactBytes=await blob(files.artifactSha,artifactLimit(submission.evidence.kind,problem.policy.version));
  validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  return {pr,signedBase,recordBytes,artifactBytes,submission};
 }
@@ -776,7 +782,7 @@ export async function run(argv=process.argv.slice(2)){
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
   if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',bricks:'bricks [--milestone ID] [--symbol SUBSTR] [--query TEXT] [--track TRACK|all] [--limit N] — discover verified Proof LEGO theorems with socket types, transitive byte budgets, and open milestone matches.',snap:'snap RECORD_ID SUBMISSION_JSON [--use "..."] [--importance "..."] — wire a credited formal dependency into a submission record and local formal artifact, enforcing Policy v7 closure limits and printing a Lean header.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] — create a v2 Lean/Mathlib example or note; replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).','export-ethlib':'export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system] — validate EthLib@pq CONTRIBUTING.md compliance and emit clean upstream-ready .lean source + Co-Authored-By trailer for ethereum/EthLib (base: pq).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
-  if(command==='format'){const f=workFile(rest[0]),maximum=rest[0]?.startsWith('research/artifacts/')?32768:16000,bytes=readProblemFile(worktree,rest[0],maximum),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>maximum)throw Error(`Formatted JSON exceeds ${maximum} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
+  if(command==='format'){const f=workFile(rest[0]),formatMax=rest[0]?.startsWith('research/artifacts/')?(directory&&loadOpenProblem(directory,{requireDeployment:false}).policy.version<7?32768:262144):16000,bytes=readProblemFile(worktree,rest[0],formatMax),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>formatMax)throw Error(`Formatted JSON exceeds ${formatMax} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
    // The caller may launch from HOME, which is not itself a repository.
@@ -845,7 +851,7 @@ export async function run(argv=process.argv.slice(2)){
     next:evm?`The artifact starts from the ${config.id} reference bytecode${t.artifact.bytecode==='0x00'?' (unavailable in this tools checkout: replace 0x00)':''}, which scores exactly the baseline. Replace bytecode with your optimized runtime code (lowercase hex, at most ${cap===null?'24,576 bytes':`${cap.toLocaleString('en-US')} bytes: this target's max_codesize cap blocks loop unrolling`}) and source with its Yul/Huff/Solidity source; replace all record guidance; then run pnp check ${t.record}.`
      :`Write your 24 one-round {XOR, AND, NOT} stages into ${t.artifactPath} (compact JSON is fine; at most 250,000 gates). Start from the canonical baseline with: python3 -c "import json,sys; sys.path.insert(0, sys.argv[1]); from ratchet import keccak_miter as K; json.dump(K.baseline_circuit(), open(sys.argv[2], 'w'), separators=(',', ':'))" "$OPEN_MATH_VERIFIER_DIR" ${t.artifactPath}. Replace all record guidance; then run pnp check ${t.record}.`});
   }else if(command==='check'){
-   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,artifactLimit(s.evidence.kind)),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
+   const s=decode(readProblemFile(worktree,rest[0],16000)),artifactBytes=readProblemFile(worktree,s.evidence.artifact_path,artifactLimit(s.evidence.kind,problem.policy.version)),artifactText=validateOpenArtifactBytes(artifactBytes,s.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
    const bundle=s.evidence.kind==='formal'?JSON.parse(artifactText):null;
    const resolved=await resolveOpenDependencies({problem,submission:s,artifactText,github:gh,readRecord:id=>native('get',[id]),readInheritance:id=>native('get_inheritance',[id])});
    if(s.evidence.kind==='research-note'){out({record:'valid',evidence:'research-note',formalVerification:false,next:'GenLayer still needs to review whether the argument is supported and useful.'});return;}

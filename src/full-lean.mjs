@@ -1,5 +1,6 @@
 // Protocol-owned pins and input shapes. Validation here is not proof checking.
 import {assertEthlibContributingCompliance,bundleImportsEthlib,lintEthlibSource,policyEthlibLint} from './ethlib-lint.mjs';
+import {parseProblemJSON,sha256,stableJSON} from './problem.mjs';
 export {bundleImportsEthlib,policyEthlibLint};
 export const LEGACY_V7_LIBRARIES = Object.freeze([
  Object.freeze({prefix:'EthLib',repository:'ethereum/EthLib',commit:'212d502f4cdecf59985e427a7c31e5a623be5416'}),
@@ -35,8 +36,8 @@ export const FULL_LEAN = Object.freeze({
  checker:'serialized-kernels-v1',
  axioms:Object.freeze(['propext','Classical.choice','Quot.sound']),
 });
-const V6_LIMITS=Object.freeze({maxImports:8,maxClosureImports:32,maxDirect:4,maxImported:8,maxDepth:4,maxClosure:262144,prefixes:Object.freeze(['Mathlib.'])});
-const V7_LIMITS=Object.freeze({maxImports:16,maxClosureImports:96,maxDirect:8,maxImported:32,maxDepth:16,maxClosure:1048576,prefixes:Object.freeze([
+const V6_LIMITS=Object.freeze({maxImports:8,maxClosureImports:32,maxDirect:4,maxImported:8,maxDepth:4,maxClosure:262144,maxBundle:32768,maxSource:30000,prefixes:Object.freeze(['Mathlib.'])});
+const V7_LIMITS=Object.freeze({maxImports:16,maxClosureImports:96,maxDirect:8,maxImported:32,maxDepth:16,maxClosure:2097152,maxBundle:262144,maxSource:250000,prefixes:Object.freeze([
  'Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.',
  'CompPoly.','FastFields.','Statement.','Common.','LeanXmss.','XmssSecurity.',
  'Sphincs.','FORS.','LeanDa.','PqDas.','LeanVM.','OptimalOTS.','RiscvZkvm.',
@@ -66,7 +67,7 @@ export function validateFullLeanBundle(bundle,{policyVersion=6,ethlibLint=false}
  need(exact(bundle,['version','imports','source','theorem','dependencies'])&&bundle.version===2,'exact version-two source bundle required');
  need(Array.isArray(bundle.imports)&&bundle.imports.length<=limits.maxImports&&new Set(bundle.imports).size===bundle.imports.length&&bundle.imports.every(m=>typeof m==='string'&&m.length<=160&&limits.prefixes.some(p=>m.startsWith(p))&&name.test(m)),
   policyVersion===7?'up to sixteen specific pinned library imports required':'up to eight specific pinned Mathlib imports required');
- need(typeof bundle.source==='string'&&bundle.source.trim().length>0&&Buffer.byteLength(bundle.source)<=30000,'bounded Lean source required');
+ need(typeof bundle.source==='string'&&bundle.source.trim().length>0&&Buffer.byteLength(bundle.source)<=limits.maxSource,'bounded Lean source required');
  need(typeof bundle.theorem==='string'&&bundle.theorem.length<=160&&!bundle.theorem.startsWith('B_')&&name.test(bundle.theorem),'explicit relative theorem name required');
  need(Array.isArray(bundle.dependencies)&&bundle.dependencies.length<=limits.maxDirect,
   policyVersion===7?'at most eight direct dependencies':'at most four direct dependencies');
@@ -83,6 +84,73 @@ export function policyNoSelfDefsInStatement(policy){
 }
 export function fullLeanTheorem(bundle,hash){
  return `B_${hash}.${bundle.version===2?bundle.theorem:'result'}`;
+}
+
+export const FORMAL_SUMMARY_FORMAT='formal-bundle-summary-v1';
+export const MAX_FORMAL_SUMMARY=32768;
+const SUMMARY_FIELDS=['format','version','theorem','imports','dependencies','artifact_path','artifact_sha256','artifact_bytes','source_bytes','proof_hash','statement_hash','proposition_hash'];
+const hex64=/^[a-f0-9]{64}$/;
+const depIdRe=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
+const artifactPathRe=/^research\/artifacts\/[a-z0-9][a-z0-9-]{0,63}\.json$/;
+
+export function isFormalBundleSummary(text){
+ if(typeof text!=='string'||!text.startsWith('{'))return false;
+ try{return JSON.parse(text)?.format===FORMAL_SUMMARY_FORMAT;}catch{return false;}
+}
+
+/** Bounded on-chain summary for Policy v7 formal bundles whose raw artifact exceeds 32,768 UTF-8 bytes. */
+export function formalBundleSummary({artifactText,artifactPath,result}){
+ const bundle=parseProblemJSON(Buffer.from(artifactText,'utf8'),'Submission artifact JSON');
+ need(bundle.version===2,'formal bundle summary requires a version-two bundle');
+ const artifactBytes=Buffer.byteLength(artifactText,'utf8');
+ need(artifactBytes>V6_LIMITS.maxBundle&&artifactBytes<=V7_LIMITS.maxBundle,'formal bundle summary requires 32,769..262,144 raw artifact bytes');
+ need(typeof artifactPath==='string'&&artifactPathRe.test(artifactPath),'formal bundle summary requires a bounded artifact path');
+ need(result&&typeof result.statement_hash==='string'&&hex64.test(result.statement_hash)&&typeof result.proposition_hash==='string'&&hex64.test(result.proposition_hash),'formal bundle summary requires verified statement hashes');
+ const summary=stableJSON({
+  format:FORMAL_SUMMARY_FORMAT,
+  version:2,
+  theorem:bundle.theorem,
+  imports:bundle.imports,
+  dependencies:bundle.dependencies,
+  artifact_path:artifactPath,
+  artifact_sha256:sha256(artifactText),
+  artifact_bytes:artifactBytes,
+  source_bytes:Buffer.byteLength(bundle.source,'utf8'),
+  proof_hash:typeof result.proof_hash==='string'&&hex64.test(result.proof_hash)?result.proof_hash:sha256(bundle.source),
+  statement_hash:result.statement_hash,
+  proposition_hash:result.proposition_hash,
+ });
+ need(Buffer.byteLength(summary,'utf8')<=MAX_FORMAL_SUMMARY,'formal bundle summary exceeds 32,768 UTF-8 bytes');
+ return summary;
+}
+
+export function validateFormalBundleSummary(summaryText,evidence={}){
+ need(typeof summaryText==='string'&&Buffer.byteLength(summaryText,'utf8')>=3&&Buffer.byteLength(summaryText,'utf8')<=MAX_FORMAL_SUMMARY,'bounded formal bundle summary required');
+ let s;
+ try{s=JSON.parse(summaryText);}catch{need(false,'formal bundle summary must be JSON');}
+ need(exact(s,SUMMARY_FIELDS)&&s.format===FORMAL_SUMMARY_FORMAT&&s.version===2,'exact formal bundle summary required');
+ need(typeof s.theorem==='string'&&s.theorem.length>=1&&s.theorem.length<=160&&!s.theorem.startsWith('B_')&&name.test(s.theorem),'valid theorem name required in formal summary');
+ need(Array.isArray(s.imports)&&s.imports.length<=V7_LIMITS.maxImports&&new Set(s.imports).size===s.imports.length&&s.imports.every(m=>typeof m==='string'&&m.length<=160&&V7_LIMITS.prefixes.some(p=>m.startsWith(p))&&name.test(m)),'valid Policy v7 imports required in formal summary');
+ need(Array.isArray(s.dependencies)&&s.dependencies.length<=V7_LIMITS.maxDirect,'bounded dependencies required in formal summary');
+ const ids=new Set(),hashes=new Set();
+ for(const d of s.dependencies){
+  need(exact(d,['id','bundle_hash'])&&typeof d.id==='string'&&depIdRe.test(d.id)&&typeof d.bundle_hash==='string'&&hex64.test(d.bundle_hash)&&!ids.has(d.id)&&!hashes.has(d.bundle_hash),'unique exact dependency references required in formal summary');
+  ids.add(d.id);hashes.add(d.bundle_hash);
+ }
+ need(typeof s.artifact_path==='string'&&artifactPathRe.test(s.artifact_path),'valid artifact_path required in formal summary');
+ need(typeof s.artifact_sha256==='string'&&hex64.test(s.artifact_sha256),'valid artifact_sha256 required in formal summary');
+ need(Number.isSafeInteger(s.artifact_bytes)&&s.artifact_bytes>V6_LIMITS.maxBundle&&s.artifact_bytes<=V7_LIMITS.maxBundle,'bounded oversized formal artifact_bytes required in formal summary');
+ need(Number.isSafeInteger(s.source_bytes)&&s.source_bytes>=1&&s.source_bytes<=V7_LIMITS.maxSource,'bounded formal source_bytes required in formal summary');
+ need(typeof s.proof_hash==='string'&&hex64.test(s.proof_hash)&&typeof s.statement_hash==='string'&&hex64.test(s.statement_hash)&&typeof s.proposition_hash==='string'&&hex64.test(s.proposition_hash),'valid formal summary hashes required');
+ if(evidence){
+  if(evidence.artifact_path!==undefined)need(s.artifact_path===evidence.artifact_path,'formal summary artifact_path differs from evidence');
+  if(evidence.artifact_hash!==undefined)need(s.artifact_sha256===evidence.artifact_hash,'formal summary artifact_sha256 differs from evidence artifact_hash');
+  if(evidence.bundle_hash!==undefined)need(s.artifact_sha256===evidence.bundle_hash,'formal summary artifact_sha256 differs from evidence bundle_hash');
+  if(evidence.statement_hash!==undefined)need(s.statement_hash===evidence.statement_hash,'formal summary statement_hash differs from evidence');
+  if(evidence.proposition_hash!==undefined)need(s.proposition_hash===evidence.proposition_hash,'formal summary proposition_hash differs from evidence');
+  if(evidence.proof_hash!==undefined)need(s.proof_hash===evidence.proof_hash,'formal summary proof_hash differs from evidence');
+ }
+ return s;
 }
 
 const STATEMENT_LIMIT_BYTES=32768;
@@ -170,7 +238,8 @@ export function estimateBundleRisks(bundle,{policyVersion=6,noSelfDefsInStatemen
  const typeclassOps=(combinedSpec.match(/(?:\+|\*|-|\/|%|\^|&&&|\|\|\||\^\^\^|<<<|>>>|<=|>=|==)/g)||[]).length;
  // Kernel S-expressions render each curried HAdd/HMul/OfNat application explicitly without DAG sharing (~110 B/op).
  const estimatedStatementBytes=Math.round(rawSpecBytes*5+typeclassOps*110+inductiveOverhead);
- const estimatedEvidenceBytes=bundleBytes+estimatedStatementBytes+2500;
+ const onChainProofBytes=policyVersion>=7&&bundleBytes>V6_LIMITS.maxBundle?1500:bundleBytes;
+ const estimatedEvidenceBytes=onChainProofBytes+estimatedStatementBytes+2500;
  const warnings=[];
 
  if(ethlibLint||bundleImportsEthlib(bundle)){

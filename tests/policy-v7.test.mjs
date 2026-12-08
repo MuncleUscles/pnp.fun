@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FULL_LEAN,LEGACY_V7_LIBRARIES,V7_LIBRARIES,estimateBundleRisks,fullLeanLimits,policyNoSelfDefsInStatement,validateFullLeanBundle} from '../src/full-lean.mjs';
+import {FULL_LEAN,FORMAL_SUMMARY_FORMAT,LEGACY_V7_LIBRARIES,V7_LIBRARIES,estimateBundleRisks,formalBundleSummary,fullLeanLimits,policyNoSelfDefsInStatement,validateFormalBundleSummary,validateFullLeanBundle} from '../src/full-lean.mjs';
 import {loadOpenProblem,validateOpenArtifactBytes,sha256,stableJSON} from '../src/open-research.mjs';
 import {formalBundleTemplate,formalReuseReference} from '../scripts/open-agent.mjs';
-import {resolveOpenDependencies,validateOpenResult,writeOpenDependencyManifest} from '../github/open-verify.mjs';
+import {resolveOpenDependencies,validateOpenResult,verifyOpenAttestation,writeOpenDependencyManifest} from '../github/open-verify.mjs';
+import {canonical,digest} from '../src/security.mjs';
 
 const json=value=>JSON.stringify(value,null,2)+'\n';
 const hash=ch=>ch.repeat(64);
@@ -34,11 +35,16 @@ function v7Policy(overrides={}){
 
 test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoints, 16 imports and 8 direct dependencies while preserving v6',()=>{
  assert.equal(fullLeanLimits(6).maxDirect,4);
+ assert.equal(fullLeanLimits(6).maxBundle,32768);
+ assert.equal(fullLeanLimits(6).maxSource,30000);
+ assert.equal(fullLeanLimits(6).maxClosure,262144);
  assert.deepEqual(fullLeanLimits(6).prefixes,['Mathlib.']);
  assert.equal(fullLeanLimits(7).maxDirect,8);
  assert.equal(fullLeanLimits(7).maxImported,32);
  assert.equal(fullLeanLimits(7).maxDepth,16);
- assert.equal(fullLeanLimits(7).maxClosure,1048576);
+ assert.equal(fullLeanLimits(7).maxBundle,262144);
+ assert.equal(fullLeanLimits(7).maxSource,250000);
+ assert.equal(fullLeanLimits(7).maxClosure,2097152);
  assert.equal(fullLeanLimits(7).maxClosureImports,96);
  assert.deepEqual(fullLeanLimits(7).prefixes,[
   'Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.',
@@ -369,4 +375,162 @@ test('workflow renderer binds policy v7 image digest and packages permission whi
    assert.ok(!research.includes('FULL_LEAN_V7_IMAGE'));
   }
  }
+});
+
+test('Policy v7 supports up to 250,000 B source / 262,144 B bundles via formal-bundle-summary-v1 while keeping v6 at 30,000 / 32,768 B',async()=>{
+ const {privateKeyToAccount}=await import('viem/accounts');
+ const cryptoMod=await import('node:crypto');
+ const mkBlobSha=bytes=>cryptoMod.createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+
+ const bigSource=`namespace BigClosure\n-- ${'a'.repeat(59950)}\ntheorem result : True := trivial\nend BigClosure\n`;
+ const bigBundle={version:2,imports:['EthLib.Execution.Proofs.Transactions.ProofFrame'],source:bigSource,theorem:'BigClosure.result',dependencies:[]};
+ const bigText=json(bigBundle),bigBytes=Buffer.from(bigText),bigHash=sha256(bigText);
+ assert.ok(bigBytes.length>60000&&bigBytes.length<70000);
+
+ // Policy v6 stays capped at 30,000 B source / 32,768 B bundle.
+ const v6BigBundle={...bigBundle,imports:['Mathlib.Data.Nat.Basic']};
+ assert.throws(()=>validateFullLeanBundle(v6BigBundle,{policyVersion:6}),/bounded Lean source/);
+ assert.throws(()=>validateOpenArtifactBytes(Buffer.from(json(v6BigBundle)),'formal',{policyVersion:6}),/32,768/);
+ const v6OverSource={...bigBundle,imports:['Mathlib.Data.Nat.Basic'],source:`namespace BigClosure\n-- ${'a'.repeat(30010)}\ntheorem result : True := trivial\nend BigClosure\n`};
+ assert.throws(()=>validateFullLeanBundle(v6OverSource,{policyVersion:6}),/bounded Lean source/);
+
+ // Policy v7 accepts up to 250,000 B source and 262,144 B bundle JSON, and rejects beyond either limit.
+ assert.equal(validateOpenArtifactBytes(bigBytes,'formal',{policyVersion:7}),bigText);
+ const maxSourceBundle={...bigBundle,source:`namespace MaxClosure\n-- ${'a'.repeat(249900)}\ntheorem result : True := trivial\nend MaxClosure\n`};
+ assert.ok(Buffer.byteLength(maxSourceBundle.source)<=250000&&Buffer.byteLength(json(maxSourceBundle))<=262144);
+ assert.equal(validateFullLeanBundle(maxSourceBundle,{policyVersion:7}),maxSourceBundle);
+ const overSourceBundle={...bigBundle,source:`namespace OverSource\n-- ${'a'.repeat(250001)}\ntheorem result : True := trivial\nend OverSource\n`};
+ assert.throws(()=>validateFullLeanBundle(overSourceBundle,{policyVersion:7}),/bounded Lean source/);
+ const tooLargeJson=Buffer.from(json({version:2,imports:[],source:'namespace Big\n'+'\n'.repeat(15000)+'-- '+'x'.repeat(234000)+'\ntheorem result : True := trivial\nend Big\n',theorem:'Big.result',dependencies:[]}));
+ assert.ok(tooLargeJson.length>262144);
+ assert.throws(()=>validateOpenArtifactBytes(tooLargeJson,'formal',{policyVersion:7}),/262,144/);
+
+ // estimateBundleRisks accounts for on-chain summary (~1,500 B) and avoids false evidence-budget-warn on ~60 KB v7 bundles.
+ const risks=estimateBundleRisks(bigBundle,{policyVersion:7,noSelfDefsInStatement:true});
+ assert.ok(!risks.warnings.some(w=>w.code==='evidence-budget-warn'));
+
+ // formalBundleSummary roundtrip & tamper rejection.
+ const canonical_semantics={version:1,type:'0'.repeat(64),definitions:[],levelParams:[]};
+ const baseResult={
+  bundle_hash:bigHash,artifact_hash:bigHash,proof_hash:sha256(bigSource),
+  formal_statement:'theorem : True',proposition_hash:sha256('theorem : True'),
+  statement_hash:sha256(canonical_semantics),canonical_semantics,
+ };
+ const summaryText=formalBundleSummary({artifactText:bigText,artifactPath:'research/artifacts/big-closure.json',result:baseResult});
+ const summary=validateFormalBundleSummary(summaryText,{...baseResult,artifact_path:'research/artifacts/big-closure.json'});
+ assert.equal(summary.format,FORMAL_SUMMARY_FORMAT);
+ assert.equal(summary.artifact_sha256,bigHash);
+ assert.equal(summary.artifact_bytes,bigBytes.length);
+ assert.equal(summary.source_bytes,Buffer.byteLength(bigSource));
+
+ // Tamper checks on validateFormalBundleSummary.
+ for(const patch of [
+  {format:'formal-bundle-summary-v2'},
+  {artifact_sha256:hash('9')},
+  {artifact_bytes:32768},
+  {artifact_bytes:262145},
+  {source_bytes:250001},
+  {statement_hash:hash('8')},
+  {proof_hash:hash('7')},
+ ]){
+  const tampered=stableJSON({...summary,...patch});
+  assert.throws(()=>validateFormalBundleSummary(tampered,{...baseResult,artifact_path:'research/artifacts/big-closure.json'}));
+ }
+
+ // formalReuseReference works seamlessly on summarized >32 KB v7 records.
+ const reuse=formalReuseReference({evidence_kind:'formal',proof:summaryText,bundle_hash:bigHash,artifact_hash:bigHash,artifact_path:'research/artifacts/big-closure.json',statement_hash:baseResult.statement_hash,proposition_hash:baseResult.proposition_hash},{policyVersion:7});
+ assert.equal(reuse.theorem,`B_${bigHash}.BigClosure.result`);
+
+ // verifyOpenAttestation + resolveOpenDependencies both handle summarized >32 KB v7 artifacts end-to-end.
+ const policy=v7Policy(),policyHash=sha256(json(policy));
+ const verifierAccount=privateKeyToAccount('0x'+'44'.repeat(32));
+ const contributor=privateKeyToAccount('0x'+'55'.repeat(32));
+ const problem={
+  policy,policyHash,
+  descriptor:{id:policy.problem,repository:policy.repository,branch:'research',protocol:{repository:'MuncleUscles/pnp.fun',commit:commit('c')}},
+  deployment:{problem:policy.problem,repository:policy.repository,branch:'research',chainId:61999,contract:address('1'),verifier:verifierAccount.address,executor:address('3'),minimumGitHubAccountAgeDays:30},
+ };
+ const submission={
+  schema_version:3,problem:policy.problem,kind:'lemma',
+  title:'Big closure M5-v2 packaging proof milestone candidate',
+  claim:'Establishes end-to-end M5-v2 invariant inside a single Policy v7 formal Lean bundle above 32 KB.',
+  novelty:'Eliminates multi-PR boilerplate splitting by carrying the full proof in one verified bundle.',
+  prior_art:[],research_direction:'Verify single-PR large EVM closure equivalence over EthLib.',
+  provenance:{mode:'discovery',sources:[],discovery_basis:'Checked pq-evm-blueprints credited bundles and EthLib proof modules.'},
+  evidence:{kind:'formal',artifact_path:'research/artifacts/big-closure.json',reproduce:'Run pnp check research/submissions/big-closure.json --lean to verify all 6 kernels.'},
+  dependencies:[],
+  attribution:{wallet:contributor.address,contributions:'Authored the complete Lean formal proof in BigClosure.'},
+  limitations:'Limited to the specified M5-v2 semantics over pinned EthLib modules.',
+ };
+ const submissionText=json(submission);
+ const claim={
+  version:4,domain:'https://pnp.fun',chainId:61999,problem:policy.problem,repository:policy.repository,
+  pr:42,head:commit('a'),base:commit('b'),branch:'research',contract:problem.deployment.contract,
+  policy:policyHash,submission_path:'research/submissions/big-closure.json',submission_hash:sha256(submissionText),
+  wallet:contributor.address,nonce:'0'.repeat(32),expires:Date.parse('2026-12-08T18:00:00Z')+300000,protocol_commit:commit('c'),
+ };
+ const evidence={
+  ...baseResult,
+  claim_digest:digest(claim),problem:policy.problem,repository:policy.repository,branch:'research',
+  head:claim.head,base:claim.base,protocol_commit:claim.protocol_commit,worker_commit:claim.protocol_commit,
+  policy:policyHash,checker:'open-mathematics-v5',toolchain:FULL_LEAN.toolchain,mode:'isolated',
+  result:'pass',verified:true,production_verified:true,verification:'verified',sorry:false,
+  image:'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:'+hash('d'),
+  theorem:`B_${bigHash}.BigClosure.result`,assembly_hash:hash('e'),axioms:['propext','Classical.choice','Quot.sound'],
+  proof_body_uses:[],verified_dependencies:[],dependency_bundle_hashes:{},dependency_artifact_hashes:{},
+  dependency_statement_hashes:{},dependency_export_closure_hashes:{},legacy_adapters:{},
+  export_closure_hash:hash('7'),
+  full_kernel:{version:1,lean_commit:FULL_LEAN.leanCommit,mathlib_commit:FULL_LEAN.mathlibCommit,libraries:structuredClone(V7_LIBRARIES),export_hash:hash('1'),baseline_hash:hash('2'),checker_set:['leanchecker','leanchecker-paranoid','lean4lean','nanoda','con-leche','con-ron']},
+  wallet:claim.wallet,pr:42,chainId:61999,contract:problem.deployment.contract,
+  submission_path:claim.submission_path,submission_hash:claim.submission_hash,submission_text:submissionText,
+  github_author_id:1001,github_account_created_at:Math.floor(Date.parse('2025-01-01T00:00:00Z')/1000),github_account_type:'User',
+  comment_id:777,comment_created_at:'2026-12-08T17:00:00Z',submission,
+  proof:summaryText,evidence_kind:'formal',artifact_path:'research/artifacts/big-closure.json',
+ };
+ const attestation={
+  evidence,claimDigest:digest(claim),verifier:verifierAccount.address,
+  signature:await verifierAccount.signMessage({message:'Open Mathematics open research attestation v5\n'+canonical(evidence)}),
+ };
+ const attested=await verifyOpenAttestation(attestation,{problem,claim,authorId:1001,commentId:777,createdAt:'2026-12-08T17:00:00Z'});
+ assert.equal(attested.evidence.bundle_hash,bigHash);
+ const badAtt={...attestation,evidence:{...evidence,proof:stableJSON({...summary,artifact_sha256:hash('f')})}};
+ badAtt.signature=await verifierAccount.signMessage({message:'Open Mathematics open research attestation v5\n'+canonical(badAtt.evidence)});
+ await assert.rejects(verifyOpenAttestation(badAtt,{problem,claim,authorId:1001,commentId:777,createdAt:'2026-12-08T17:00:00Z'}),/artifact_sha256 differs/);
+
+ // Credited dependency >32 KB whose stored native e.proof is a summary still resolves to the full raw bytes from git.
+ const depId=`pr-42-${'a'.repeat(12)}-${'b'.repeat(12)}`;
+ const depBlobSha=mkBlobSha(bigBytes);
+ const depHead=commit('1'),depBase=commit('2'),depMerge=commit('3'),depTree=commit('4');
+ const childBundle={version:2,imports:['EthLib.Execution.Proofs.Transactions.ProofFrame'],source:'namespace Child\ntheorem result : True := trivial\nend Child\n',theorem:'Child.result',dependencies:[{id:depId,bundle_hash:bigHash}]};
+ const childSub={...submission,evidence:{kind:'formal',artifact_path:'research/artifacts/child.json'},dependencies:[{id:depId,use:'Imports the >32 KB summarized BigClosure lemma.',importance:'Provides the base M5-v2 theorem cleanly.'}]};
+ const depGithub={
+  commit:async sha=>{
+   if(sha===depHead)return {sha,parents:[{sha:depBase}],tree:{sha:depTree}};
+   if(sha===depMerge)return {sha,parents:[{sha:depBase},{sha:depHead}],tree:{sha:depTree}};
+   throw Error('unexpected '+sha);
+  },
+  canonicalMerge:async()=>true,
+  request:async url=>{
+   if(url.startsWith('/contents/reports/'))throw Error('GitHub 404');
+   if(url===`/git/trees/${depTree}?recursive=1`)return {sha:depTree,truncated:false,tree:[{path:'research/artifacts/big-closure.json',type:'blob',mode:'100644',sha:depBlobSha}]};
+   if(url===`/git/blobs/${depBlobSha}`)return {sha:depBlobSha,encoding:'base64',size:bigBytes.length,content:bigBytes.toString('base64')};
+   throw Error('unexpected '+url);
+  },
+ };
+ const resolvedDep=await resolveOpenDependencies({
+  github:depGithub,problem,submission:childSub,artifactText:json(childBundle),
+  readRecord:async id=>({
+   status:'credited',merge_commit:depMerge,
+   evidence:{
+    id,repository:policy.repository,branch:'research',problem:policy.problem,contract:problem.deployment.contract,
+    policy:policyHash,evidence_kind:'formal',verification:'verified',artifact_path:'research/artifacts/big-closure.json',
+    head:depHead,base:depBase,bundle_hash:bigHash,artifact_hash:bigHash,proof:summaryText,
+    formal_statement:'theorem : True',statement_hash:baseResult.statement_hash,proposition_hash:baseResult.proposition_hash,dependencies:[],
+   },
+  }),
+ });
+ assert.equal(resolvedDep.artifacts.length,1);
+ assert.equal(resolvedDep.artifacts[0].bundle_hash,bigHash);
+ assert.equal(resolvedDep.artifacts[0].bytes.length,bigBytes.length);
+ assert.equal(resolvedDep.artifacts[0].theorem,`B_${bigHash}.BigClosure.result`);
 });

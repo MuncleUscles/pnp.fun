@@ -25,7 +25,8 @@ from open_check import bounded_file, namespace, MAX_BUNDLE
 from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, LEGACY_ETHLIB_COMMIT,
                               V7_LIBRARIES, LEGACY_V7_LIBRARIES, V7_MANIFEST_PINS,
                               LEGACY_V7_MANIFEST_PINS, V7_EXTRA_REPO_PINS, ALLOWED_AXIOMS,
-                              load_closure, assemble, theorem, module_plan, assemble_module, assemble_root_module)
+                              policy_limits, load_closure, assemble, theorem, module_plan,
+                              assemble_module, assemble_root_module)
 from full_lean.legacy_adapters import applied_adapters
 from full_lean.export import MAX_EXPORT, V7_MAX_EXPORT, unique, declaration_names, in_bundle_namespace
 
@@ -441,7 +442,7 @@ def verify(args):
     require(not getattr(args, 'lean', None), 'Full Lean has no unsandboxed execution mode')
     policy_bytes, policy = policy_input(args)
     version = policy['version']
-    raw = bounded_file(args.bundle, MAX_BUNDLE)
+    raw = bounded_file(args.bundle, policy_limits(version)['max_bundle'])
     manifest = bounded_file(args.dependencies, 65536) if args.dependencies else b'{\n  "version": 1,\n  "artifacts": []\n}\n'
     root, artifacts, order = load_closure(raw, manifest, policy_version=version, ethlib_lint=policy_ethlib_lint(policy))
     source, imports = assemble([artifacts[key] for key in order] + [root], policy_version=version)
