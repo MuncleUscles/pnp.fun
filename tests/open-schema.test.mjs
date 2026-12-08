@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {validateOpenSubmission,decodeOpenSubmission,openSubmissionBlobs,validateOpenClaim,requireOpenConfiguration,openNativeConfiguration,validateOpenConstructor,validateOpenPredecessor,openMigrationHash} from '../src/open-research.mjs';
+import {validateOpenSubmission,decodeOpenSubmission,openSubmissionBlobs,validateOpenClaim,requireOpenConfiguration,openNativeConfiguration,validateOpenConstructor,validateOpenPredecessor,openMigrationHash,SUBMISSION_LICENSE_SPDX,shouldRequireSubmissionLicense} from '../src/open-research.mjs';
 import {claimFor,submissionTemplate} from '../scripts/open-agent.mjs';
 const wallet='0x'+'1'.repeat(40),contract='0x'+'2'.repeat(40),hash='a'.repeat(64),head='b'.repeat(40),base='c'.repeat(40),worker='d'.repeat(40);
 const problem={descriptor:{id:'p-vs-np',protocol:{commit:worker}},policyHash:hash,policy:{objective:'Resolve P versus NP; useful work toward either outcome is welcome.'},deployment:{problem:'p-vs-np',repository:'owner/problem',branch:'research',chainId:61999,contract,origin:'https://example.com',verifier:'0x'+'3'.repeat(40),executor:'0x'+'4'.repeat(40),windowSeconds:300,minimumGitHubAccountAgeDays:30,legacyLedgers:[]}};
@@ -73,4 +73,19 @@ test('each mission accepts its own contributions and rejects another mission’s
   const claim=claimFor(mission,{pr:1,head,base,recordPath:'research/submissions/result.json',recordBytes:Buffer.from('content'),wallet});
   assert.throws(()=>validateOpenClaim({...claim,problem:'p-vs-np'},mission));
  }
+});
+
+test('prospective CC0-1.0 OR MIT OR Apache-2.0 license gate preserves legacy replay and enforces new submissions',()=>{
+ const t=submissionTemplate('licensed-lemma',wallet);
+ assert.equal(t.attribution.license,SUBMISSION_LICENSE_SPDX);
+ const licensed={...record(),attribution:{...record().attribution,license:SUBMISSION_LICENSE_SPDX}};
+ assert.equal(validateOpenSubmission(licensed,{wallet,problem}).attribution.license,SUBMISSION_LICENSE_SPDX);
+ assert.throws(()=>validateOpenSubmission({...record(),attribution:{...record().attribution,license:'MIT'}},{wallet,problem}),/CC0-1\.0 OR MIT OR Apache-2\.0/);
+ const gated={...problem,descriptor:{...problem.descriptor,requireLicense:true}};
+ assert.equal(shouldRequireSubmissionLicense(gated),true);
+ assert.equal(shouldRequireSubmissionLicense(gated,worker),true);
+ assert.equal(shouldRequireSubmissionLicense(gated,'f'.repeat(40)),false);
+ assert.throws(()=>validateOpenSubmission(record(),{wallet,problem:gated}),/attribution\.license must equal CC0-1\.0 OR MIT OR Apache-2\.0/);
+ assert.equal(validateOpenSubmission(record(),{wallet,problem:gated,requireLicense:false}).problem,'p-vs-np');
+ assert.equal(validateOpenSubmission(licensed,{wallet,problem:gated}).attribution.license,SUBMISSION_LICENSE_SPDX);
 });
