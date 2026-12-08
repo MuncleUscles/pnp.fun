@@ -482,6 +482,8 @@
           "state": "proved",
           "pr": 334,
           "upstream": "https://github.com/ethereum/EthLib/pull/5773",
+          "changed": "https://github.com/ethereum/EthLib/commit/ef8b0961ca215bd1373172d584d9362e021ae28c",
+          "short": "Accepted frame transactions order nonce keys strictly, place assert frames last, and isolate atomic batches.",
           "plain": "Static EIP-8141 / EIP-8250 / EIP-7906 rules of validateFrameTransaction: strictly increasing nonce keys, trailing .assert suffix, unique EXPIRY_VERIFIER frame invariants, and atomicBatch / approval guards (EthLib#5773)."
         },
         {
@@ -490,6 +492,8 @@
           "state": "proved",
           "pr": 373,
           "upstream": "https://github.com/ethereum/EthLib/pull/5774",
+          "changed": "https://github.com/ethereum/EthLib/commit/471a585f0a375ef2faeca6d7b44b645455f8ccc1",
+          "short": "Proof bytes past the 64-byte claim are priced by length alone, and intrinsic execution gas is fork-invariant.",
           "plain": "EIP-8141 / EIP-8250 / EIP-7976 frameIntrinsicGas token bounds, proof-tail byte-insensitivity past the 64-byte claim prefix, fork-invariant execution gas, and monotone calldata floor (EthLib#5774; companion frameFees conservation in PR 363)."
         },
         {
@@ -498,6 +502,8 @@
           "state": "proved",
           "pr": 357,
           "upstream": "https://github.com/ethereum/EthLib/pull/5775",
+          "changed": "https://github.com/ethereum/EthLib/commit/797dc70ecb6e8636c230a3acd7786c4da7271a09",
+          "short": "Frame APPROVE enforces sender-only execution, execution before payment, and one-shot payer binding.",
           "plain": "EIP-8141 / EIP-8250 attemptApproval refusal scopes (scope = 0, scope >= 4, or completed approval) and accepted-approval guards: sender-only execution target, execution-before-payment ordering, payer binding and solvency (EthLib#5775)."
         },
         {
