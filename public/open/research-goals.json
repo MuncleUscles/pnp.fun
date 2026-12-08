@@ -1,5 +1,5 @@
 {
-  "transcribed": "2026-12-07",
+  "transcribed": "2026-12-08",
   "source": "Goal tables in each track's README. Every settled entry names the pull request that settled it; the site links it to the credited ledger record when it has one loaded, otherwise to the pull request.",
   "tracks": [
     {
@@ -184,8 +184,8 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 49,
-          "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7426306467",
-          "plain": "Every GF(2)-linear 32-channel polynomial packing needs at least 51 coefficients (5k <= 3d + 8), narrowing leanVM issue 721 to {51, 52}."
+          "upstream": "https://github.com/leanEthereum/leanVM/issues/721#issuecomment-7466923883",
+          "plain": "Every GF(2)-linear 32-channel polynomial packing needs at least 51 coefficients (5k <= 3d + 8), narrowing leanVM issue 721 to {51, 52} (exact width 52 subsequently closed in PR 355)."
         },
         {
           "id": "GoalW3_TwoRounds1614",
@@ -315,7 +315,8 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 46,
-          "plain": "EIP-8141/8504 mode-4 zero-hash substitution, deduplicate_and_sort invariants, and forward compatibility to EIP-8288."
+          "upstream": "https://github.com/ethereum/EIPs/pull/12787#issuecomment-7507231648",
+          "plain": "EIP-8141/8504 mode-4 zero-hash substitution, deduplicate_and_sort invariants, and EIP-8288 interface reviews (leanVM sorted-claim check and EIP-8288/EIP-8209 frame-mode-5 double assignment)."
         },
         {
           "id": "GoalW3_WirePrefixFree",
@@ -330,6 +331,14 @@
           "state": "proved",
           "pr": 55,
           "plain": "Any 64 EIP-8479 PeerDAS columns reconstruct all 262,144 blob bytes in 344,064 online field multiplications (and 64 + 2e columns tolerate e corrupt columns, PR 58)."
+        },
+        {
+          "id": "GoalW4_Eip8151CanonicalPaymaster",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 244,
+          "upstream": "https://github.com/ethereum/EIPs/pull/12803#discussion_r4818902442",
+          "plain": "After EIPs#12714 switched EIP-8141’s canonical paymaster to HASCLAIM(SECP256K1_VERIFIER, owner, TXPARAM(0x08)), EIP-8151 / EIP-8298 code adoption no longer retires the owner’s old ECDSA key unless the pay path checks the owner’s raw code."
         }
       ]
     },
@@ -337,7 +346,7 @@
       "id": "pq-evm-blueprints",
       "name": "Post-Quantum EVM & QROM Blueprints",
       "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
-      "openDirections": 17,
+      "openDirections": 4,
       "goals": [
         {
           "id": "W3B.KoalaBearQuinticIrred",
@@ -390,26 +399,33 @@
         {
           "id": "EthLib5566_HonestBlockSignedPq",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A1 (EthLib.Consensus.Proofs.HonestBlock @ 7e6e4b91): prove applySignedBlock_of_processBlock_pq lifting honest PQ block execution to leanXMSS-signed block acceptance (.pq <= fork)."
+          "state": "proved",
+          "pr": 335,
+          "plain": "From PQ (.pq <= fork), applySignedBlock_of_processBlock_pq lifts honest PQ block execution to leanXMSS-signed block acceptance in EthLib.Consensus.Proofs.HonestBlock."
         },
         {
           "id": "EthLib5566_HonestSlotAggregatePq",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A2 (EthLib.Consensus.Proofs.HonestSlotAggregate @ 7e6e4b91): prove honestSlotAggregate_exists_ok_pq establishing honest slot attestation aggregation totality at .pq <= fork without BLS Signatures.Apart."
+          "state": "proved",
+          "pr": 356,
+          "plain": "From PQ (.pq <= fork), honestSlotAggregate_exists_ok_pq builds the honest slot attestation aggregate without BLS Signatures.Apart whenever its committees have values and one has an honest member."
         },
         {
           "id": "EthLib5566_XmssDutyDomainSep",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A3 (EthLib.Consensus.Proofs.XmssLeaves @ 7e6e4b91): prove xmssDuty_signingData_domain_ne_of_ctorIdx_ne establishing cross-duty and cross-fork leanXMSS SigningData domain separation across all six XmssDuty constructors."
+          "state": "proved",
+          "pr": 325,
+          "upstream": "https://github.com/ethereum/EthLib/pull/5733",
+          "changed": "https://github.com/ethereum/EthLib/commit/47b461d367f8ea51af922203b819857f3bd25181",
+          "plain": "Cross-duty and cross-fork leanXMSS SigningData domain separation across all six XmssDuty constructors, separating signing roots up to a SHA-256 collision (EthLib#5733)."
         },
         {
           "id": "EthLib5566_ExternalBuilderBidPq",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5566 & #5627 CL-A4 (EthLib.Consensus.Proofs.HonestBlockInput @ 7e6e4b91): prove processExecutionPayloadBid_external_pq_exists_ok for external leanXMSS-signed PQ builder bids preserving AttestationReadsKept."
+          "state": "proved",
+          "pr": 340,
+          "upstream": "https://github.com/ethereum/EthLib/pull/5772",
+          "plain": "From PQ (.pq <= fork), external leanXMSS-signed builder bids pass processExecutionPayloadBid when builder and bid checks hold and preserve AttestationReadsKept (EthLib#5772)."
         },
         {
           "id": "EthLib5566_ParentRequestsKeepReads",
@@ -432,56 +448,93 @@
         {
           "id": "EthLib5604_FrameTxHashInjective",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A2 (EthLib.Execution.Proofs.Transactions.Envelope @ 7e6e4b91): prove frameTransactionHash_injective_or_keccak_collision showing EIP-8141 frameTransactionHash binds valid FrameTransactions modulo a Keccak-256 collision."
+          "state": "proved",
+          "pr": 360,
+          "upstream": "https://github.com/ethereum/EthLib/pull/5750",
+          "changed": "https://github.com/ethereum/EthLib/commit/42b48aef2061e35f76e80cd99cd800c4d7d48a7b",
+          "plain": "EIP-8141 frameTransactionHash binds the whole frame transaction up to a Keccak-256 collision at one of its four named hash calls (EthLib#5750; PR 358 first showed the naive existential collision phrasing vacuous by pigeonhole)."
         },
         {
           "id": "EthLib5604_ProofFramePrefixInvariants",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A3 (EthLib.Execution.Proofs.Transactions.FrameValidity @ 7e6e4b91): prove validateFrameTransaction_proofFrame_prefix_invariants characterizing leading PROOF-frame ordering, zero value/state-gas limits, and 64-byte claim invariants."
+          "state": "proved",
+          "pr": 327,
+          "upstream": "https://github.com/ethereum/EthLib/pull/5734",
+          "changed": "https://github.com/ethereum/EthLib/commit/0d8f4c5e085c8df89b36a875e84d1c5763e60f16",
+          "plain": "Every frame transaction accepted by validateFrameTransaction places all .proof frames in a contiguous leading prefix with zero value, zero state gas, no flags, at least 64 claim bytes and a nonzero key word (EthLib#5734)."
         },
         {
           "id": "EthLib5604_ProofFrameDefaultVerify",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A4 (EthLib.Execution.Proofs.Transactions.ProofFrame @ 7e6e4b91): prove hasClaim_and_defaultVerifyCode_of_secp256k1_proofFrame connecting EIP-8141 PROOF claims (including zero-word signatureHash substitution) to defaultVerifyCode approval."
+          "state": "proved",
+          "pr": 332,
+          "plain": "EIP-8141 proof-frame SECP256K1_VERIFIER (0x81a1) claim satisfaction (including zero-word signatureHash substitution) and defaultVerifyCode approval reduction."
+        },
+        {
+          "id": "EthLib5604_FrameValidityRules",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 334,
+          "upstream": "https://github.com/ethereum/EthLib/pull/5773",
+          "plain": "Static EIP-8141 / EIP-8250 / EIP-7906 rules of validateFrameTransaction: strictly increasing nonce keys, trailing .assert suffix, unique EXPIRY_VERIFIER frame invariants, and atomicBatch / approval guards (EthLib#5773)."
+        },
+        {
+          "id": "EthLib5604_FrameGasAccounting",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 373,
+          "upstream": "https://github.com/ethereum/EthLib/pull/5774",
+          "plain": "EIP-8141 / EIP-8250 / EIP-7976 frameIntrinsicGas token bounds, proof-tail byte-insensitivity past the 64-byte claim prefix, fork-invariant execution gas, and monotone calldata floor (EthLib#5774; companion frameFees conservation in PR 363)."
+        },
+        {
+          "id": "EthLib5604_FrameAttemptApproval",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 357,
+          "upstream": "https://github.com/ethereum/EthLib/pull/5775",
+          "plain": "EIP-8141 / EIP-8250 attemptApproval refusal scopes (scope = 0, scope >= 4, or completed approval) and accepted-approval guards: sender-only execution target, execution-before-payment ordering, payer binding and solvency (EthLib#5775)."
         },
         {
           "id": "EthLib5689_Eip8483Predeploys",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Shape B ethereum/EthLib#5689 EL-B2 (EthLib.Execution.SystemContracts & Proofs.Blocks.SystemCall @ 7e6e4b91): add EIP-8483 PQ validator (0x05) and PQ builder (0x06) registration request predeploys at .hegota (Lean 4.36 core spec defs only) with sorted EIP-7685 request-type and protocol-verifier disjointness proofs."
+          "state": "proved",
+          "pr": 374,
+          "plain": "Hegota EIP-8483 PQ validator (0x05) and PQ builder (0x06) request-type predeploy ordering and protocol-verifier disjointness over EthLib@7e6e4b91."
         },
         {
           "id": "LeanSphincsEvm_M1_AdrsEncodingMutation",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M1 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_adrs_u256_encoding_and_mutation equating big-endian U256 FIPS 205 section 4.2 ADRS word packing and in-place bitwise mutations across all seven verification hash domains."
+          "state": "proved",
+          "pr": 344,
+          "plain": "Big-endian U256 FIPS 205 section 4.2 ADRS word packing and in-place bitwise mutations match EthLib makeAddress across all seven leanSPHINCS verification hash domains."
         },
         {
           "id": "LeanSphincsEvm_M2_HmsgDigestExtraction",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M2 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_hmsg_and_digest_extraction bridging EthLib and LeanVM Keccak-256 / 16-byte truncation and recovering the 26-bit hypertree index and 24 10-bit FORS leaf indices from two 84-byte KECCAK256 calls."
+          "state": "proved",
+          "pr": 350,
+          "plain": "EthLib and LeanVM Keccak-256 agree byte for byte, and two 84-byte EVM KECCAK256 calls recover the 26-bit leanSPHINCS hypertree index and 24 10-bit FORS leaf indices."
         },
         {
           "id": "LeanSphincsEvm_M3_ForsRootRecovery",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M3 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_fors_root_recovery equating 4,224-byte FORS calldata slicing (24 height-10 openings) and the 432-byte T_k KECCAK256 root compression with Sphincs.Verification.forsTreeRecover and forsRecover."
+          "state": "proved",
+          "pr": 355,
+          "plain": "4,224-byte FORS calldata slicing (24 height-10 openings) and 432-byte T_k KECCAK256 root compression match EthLib Sphincs.Verification.forsTreeRecover and forsRecover."
         },
         {
           "id": "LeanSphincsEvm_M4_WotsCHypertreeLayer",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M4 (EthLib.Execution.Evm & Proofs.LeanSphincs.Permutations @ 7e6e4b91): prove leanSphincs_wotsc_and_hypertree_layer equating the 68-byte WOTS+C counter hash, target-sum T = 128 digit check (64 chain steps), 1,072-byte T_l leaf KECCAK256, and height 8/8/10 Merkle folds with otsLeaf and treeFold."
+          "state": "proved",
+          "pr": 361,
+          "plain": "68-byte EVM WOTS+C counter hash, target-sum T = 128 digit check (64 chain steps), 1,072-byte T_l leaf KECCAK256, and height 8/8/10 Merkle folds match EthLib otsLeaf and treeFold."
         },
         {
           "id": "LeanSphincsEvm_M5_EvmVerifyEquivalence",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def leanSPHINCS EVM Refinement M5 (EthLib.Execution.Proofs.Evm.Call.MessageCall & ProtocolVerifiers @ 7e6e4b91): prove leanSphincs_evm_processMessage_iff_verify exhibiting deployable EVM bytecode (code.size <= 24576, code[0]? != some 0xef) and gas bound G <= TX_MAX_GAS_LIMIT deciding Sphincs.verify on 7,804-byte pk || msg || sig calldata across any LawfulGasMeter."
+          "state": "refuted",
+          "pr": 364,
+          "plain": "Enrolled universal quantification over [LawfulGasMeter Meter] in leanSphincs_evm_processMessage_iff_verify admits a meter that refuses every charge, so no EVM bytecode satisfies the statement without a concrete gas-meter precondition."
         }
       ]
     },

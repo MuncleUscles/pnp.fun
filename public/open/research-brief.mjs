@@ -99,11 +99,16 @@ const proved = (selected, parts) => problem => {
 
 // The records: numbers pushed down against a pinned reference, each step proved equal to it.
 // Every target once, charted or not: its reference, its best, and the step a new record has to clear.
+const https = value => typeof value === 'string' && /^https:\/\/[^\s"<>]+$/.test(value) ? value : null;
 const recordsTable = ratchets => {
   const rows = ratchetResults.map(r => {
     const step = ratchets.find(target => target.id === r.id)?.minStep;
     const steps = ratchetHistory.records.filter(record => record.target === r.id), unstated = (ratchetHistory.omitted ?? []).filter(record => record.target === r.id);
-    return `<tr><th scope="row"><code>${escape(r.id)}</code><span>${escape(r.what)}</span></th><td>${count(r.reference)} ${escape(r.unit)}</td><td>${count(r.best)} ${escape(r.unit)}</td><td>${r.best < r.reference ? escape(cut(r.reference, r.best) + ' cut') : r.pr ? 'Tight for this model' : unstated.length ? 'A record with no exact figure' : 'No record yet'}</td><td>${typeof step === 'string' ? escape(step) : ''}</td><td>${steps.length ? steps.map(step => prLink('pq-ratchets', step.pr, String(step.pr))).join(' ') : r.pr ? prLink('pq-ratchets', r.pr, String(r.pr)) : unstated.length ? unstated.map(record => prLink('pq-ratchets', record.pr, String(record.pr))).join(' ') : 'Open'}</td></tr>`;
+    const changed = steps.map(record => https(record.changed)).find(Boolean);
+    const reported = steps.map(record => https(record.upstream)).find(Boolean);
+    const upstream = changed ? ` · <a class="changed-upstream" href="${escape(changed)}">Changed upstream</a>`
+      : reported ? ` · <a href="${escape(reported)}">Upstream</a>` : '';
+    return `<tr><th scope="row"><code>${escape(r.id)}</code><span>${escape(r.what)}</span></th><td>${count(r.reference)} ${escape(r.unit)}</td><td>${count(r.best)} ${escape(r.unit)}</td><td>${r.best < r.reference ? escape(cut(r.reference, r.best) + ' cut') : r.pr ? 'Tight for this model' : unstated.length ? 'A record with no exact figure' : 'No record yet'}</td><td>${typeof step === 'string' ? escape(step) : ''}</td><td>${steps.length ? steps.map(step => prLink('pq-ratchets', step.pr, String(step.pr))).join(' ') + upstream : r.pr ? prLink('pq-ratchets', r.pr, String(r.pr)) : unstated.length ? unstated.map(record => prLink('pq-ratchets', record.pr, String(record.pr))).join(' ') : 'Open'}</td></tr>`;
   }).join('');
   return `<div class="table-wrap"><table class="research-table"><thead><tr><th scope="col">Target</th><th scope="col">Reference</th><th scope="col">Verified best</th><th scope="col">Reduction</th><th scope="col">Minimum step</th><th scope="col">Records</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 };

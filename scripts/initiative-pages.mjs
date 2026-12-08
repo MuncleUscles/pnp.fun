@@ -206,7 +206,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // Every merged result at once: where the work is aimed, and what builds on what.
  // Solved goals whose target the maintainers upstream have since changed: the result, and the commit that did it.
  const changedUpstreamResults = goals.tracks.flatMap(track => track.goals.filter(goal => isSettledGoal(goal) && goal.changed).map(goal => ({track: track.id, pr: goal.pr, href: goal.changed})));
- const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap, {changed: changedUpstreamResults})}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
+ const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap, {changed: changedUpstreamResults, href: '/ethereum-pq/research/#upstream'})}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
  // One problem, in plain words, then the way to the rest. The words come from bounties.json; a
  // top problem without them leaves the count and the links.
  const wanted = openList.find(({problem}) => problem.priorityRank === 1 && typeof problem.plainTitle === 'string' && typeof problem.plainLine === 'string');
@@ -231,10 +231,51 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  for (const [track, goal] of settled) { const name = goalTarget(track, goal); if (name) solvedTargets[name] = (solvedTargets[name] ?? 0) + 1; }
  const goalAttrs = (track, goal) => { const name = goalTarget(track, goal); return ` data-targets="${escape(name || 'No named target')}" data-for="${escape((audiences.targets?.[name] ?? []).join('|'))}"`; };
  const solvedCounts = goals.tracks.map(track => [plainTracks.find(t => t.id === track.id)?.short ?? track.id, track.goals.filter(isSettledGoal).length]).filter(([, n]) => n);
- // Solved goals whose target the maintainers upstream have since changed, each by the commit that did it.
- const changedUpstream = settled.map(([, goal]) => goal.changed).filter(link => typeof link === 'string' && /^https:\/\/[^\s"<>]+$/.test(link));
- const changedCount = changedUpstream.length ? `<li class="solved-changed"><i class="key-changed"></i>${changedUpstream.length === 1 ? `<a href="${escape(changedUpstream[0])}">Changed upstream</a>` : 'Changed upstream'}<b>${changedUpstream.length}</b></li>` : '';
- const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}${changedCount}</ul><details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
+ // Solved goals whose target the maintainers upstream have since changed, each by the commit that did it,
+ // plus open upstream pull requests and specification findings reported from settled results and records.
+ const httpsUrl = link => typeof link === 'string' && /^https:\/\/[^\s"<>]+$/.test(link) ? link : '';
+ const ghShort = url => {
+  const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(pull|issues|commit)\/([0-9a-f]+)/i.exec(url);
+  if (!m) return url.replace(/^https:\/\//, '');
+  return m[2] === 'commit' ? `${m[1]}@${m[3].slice(0, 8)}` : `${m[1]}#${m[3]}`;
+ };
+ const ghKey = url => {
+  const m = /^(https:\/\/github\.com\/[^/]+\/[^/]+\/(?:pull|issues|commit)\/[0-9a-f]+)/i.exec(url);
+  return m ? m[1] : url;
+ };
+ const trackPull = (id, pr) => `<a href="https://github.com/MuncleUscles/${escape(id)}/pull/${Number(pr)}">${escape(id)}#${Number(pr)}</a>`;
+ const changedRows = settled.filter(([, goal]) => httpsUrl(goal.changed)).map(([track, goal]) => {
+  const commitUrl = httpsUrl(goal.changed), prUrl = httpsUrl(goal.upstream);
+  const via = prUrl && ghKey(prUrl) !== ghKey(commitUrl) ? ` (<a href="${escape(prUrl)}">${escape(ghShort(prUrl))}</a>)` : '';
+  return `<li><i class="key-changed" aria-hidden="true"></i><a class="changed-upstream" href="${escape(commitUrl)}">Changed upstream · ${escape(ghShort(commitUrl))}</a>${via} · ${trackPull(track.id, goal.pr)} · <span class="upstream-what">${escape(goal.plain)}</span></li>`;
+ });
+ const openUpstreamGroups = new Map();
+ const addOpenUpstream = (url, trackId, pr, what) => {
+  const clean = httpsUrl(url);
+  if (!clean) return;
+  const key = ghKey(clean);
+  const existing = openUpstreamGroups.get(key);
+  if (existing) {
+   existing.url = clean;
+   if (!existing.sources.some(([t, p]) => t === trackId && p === pr)) existing.sources.push([trackId, pr]);
+   existing.what = what;
+  } else {
+   openUpstreamGroups.set(key, {url: clean, isPr: /\/pull\/\d+(?:$|(?![#a-z]))|\/ZKNoxHQ\/|\/EthLib\/pull\//i.test(clean) && !/#issuecomment-|#discussion_/.test(clean), sources: [[trackId, pr]], what});
+  }
+ };
+ for (const [track, goal] of settled) if (!httpsUrl(goal.changed) && httpsUrl(goal.upstream)) addOpenUpstream(goal.upstream, track.id, goal.pr, goal.plain);
+ for (const rec of ratchetHistory.records ?? []) if (!httpsUrl(rec.changed) && httpsUrl(rec.upstream)) {
+  const ref = ratchetResults.find(r => r.id === rec.target);
+  const desc = ref ? `${rec.target}: ${ref.reference.toLocaleString('en-US')} → ${rec.value.toLocaleString('en-US')} ${ref.unit} (${(ref.reference / rec.value).toFixed(1)}× cut).` : `${rec.target} (${rec.value.toLocaleString('en-US')} gas).`;
+  addOpenUpstream(rec.upstream, 'pq-ratchets', rec.pr, desc);
+ }
+ const submittedRows = [...openUpstreamGroups.values()].map(item =>
+  `<li><i class="key-upstream" aria-hidden="true"></i><a href="${escape(item.url)}">${item.isPr ? 'Open upstream PR' : 'Reported upstream'} · ${escape(ghShort(item.url))}</a> · ${item.sources.map(([t, p]) => trackPull(t, p)).join(', ')} · <span class="upstream-what">${escape(item.what)}</span></li>`);
+ const changedUpstream = settled.map(([, goal]) => httpsUrl(goal.changed)).filter(Boolean);
+ const changedCount = changedUpstream.length ? `<li class="solved-changed"><i class="key-changed"></i><a href="${changedUpstream.length === 1 ? escape(changedUpstream[0]) : '#upstream'}">Changed upstream</a><b>${changedUpstream.length}</b></li>` : '';
+ const submittedCount = submittedRows.length ? `<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>${submittedRows.length}</b></li>` : '';
+ const upstreamList = changedRows.length || submittedRows.length ? `<ul id="upstream" class="upstream-list">${changedRows.join('')}${submittedRows.join('')}</ul>` : '';
+ const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}${changedCount}${submittedCount}</ul>${upstreamList}<details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
  const countWord = n => ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'][n] ?? String(n);
  const repo = id => 'https://github.com/MuncleUscles/' + id;
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending

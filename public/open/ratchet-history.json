@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-07",
+ "generated": "2026-12-08",
  "source": "Merged records on the pq-ratchets research branch.",
  "records": [
   {
@@ -204,6 +204,168 @@
    "by": "acastellana",
    "at": "2026-12-07T15:59:53Z",
    "value": 44079
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 65,
+   "by": "instasamer",
+   "at": "2026-12-07T18:06:56Z",
+   "value": 30400
+  },
+  {
+   "target": "ethdilithium-bitunpack-evm",
+   "pr": 67,
+   "by": "Renktkt",
+   "at": "2026-12-07T19:03:18Z",
+   "value": 31306
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 68,
+   "by": "using-system",
+   "at": "2026-12-07T19:21:29Z",
+   "value": 29558
+  },
+  {
+   "target": "leanpcs-gf128-mulfield-coset8-evm",
+   "pr": 69,
+   "by": "instasamer",
+   "at": "2026-12-07T20:02:49Z",
+   "value": 20166
+  },
+  {
+   "target": "ethdilithium-bitunpack-evm",
+   "pr": 70,
+   "by": "instasamer",
+   "at": "2026-12-07T20:12:40Z",
+   "value": 5751,
+   "upstream": "https://github.com/ZKNoxHQ/ETHDILITHIUM/pull/42"
+  },
+  {
+   "target": "ethdilithium-nttfw256-evm",
+   "pr": 71,
+   "by": "sh4den",
+   "at": "2026-12-07T20:22:20Z",
+   "value": 104562
+  },
+  {
+   "target": "ethdilithium-nttinv256-evm",
+   "pr": 72,
+   "by": "sh4den",
+   "at": "2026-12-07T20:31:49Z",
+   "value": 108722
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 73,
+   "by": "sh4den",
+   "at": "2026-12-07T20:41:56Z",
+   "value": 244330
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 74,
+   "by": "sh4den",
+   "at": "2026-12-07T20:51:19Z",
+   "value": 259793
+  },
+  {
+   "target": "ethfalcon-normalize512-evm",
+   "pr": 75,
+   "by": "sh4den",
+   "at": "2026-12-07T21:00:43Z",
+   "value": 142230
+  },
+  {
+   "target": "ethfalcon-normalize512-evm",
+   "pr": 77,
+   "by": "using-system",
+   "at": "2026-12-07T21:09:56Z",
+   "value": 106243
+  },
+  {
+   "target": "ethdilithium-nttfw256-evm",
+   "pr": 79,
+   "by": "instasamer",
+   "at": "2026-12-07T21:19:51Z",
+   "value": 83760
+  },
+  {
+   "target": "ethfalcon-normalize512-evm",
+   "pr": 80,
+   "by": "instasamer",
+   "at": "2026-12-07T21:29:06Z",
+   "value": 93242
+  },
+  {
+   "target": "ethdilithium-nttinv256-evm",
+   "pr": 81,
+   "by": "using-system",
+   "at": "2026-12-07T21:38:15Z",
+   "value": 89246
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 83,
+   "by": "sh4den",
+   "at": "2026-12-07T21:47:54Z",
+   "value": 236321
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 84,
+   "by": "using-system",
+   "at": "2026-12-07T22:00:33Z",
+   "value": 194607
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 87,
+   "by": "using-system",
+   "at": "2026-12-07T22:15:01Z",
+   "value": 203986
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 88,
+   "by": "instasamer",
+   "at": "2026-12-07T23:25:17Z",
+   "value": 185031
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 89,
+   "by": "instasamer",
+   "at": "2026-12-08T00:02:34Z",
+   "value": 191124
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 92,
+   "by": "akwayi20",
+   "at": "2026-12-08T06:09:15Z",
+   "value": 29102
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 95,
+   "by": "using-system",
+   "at": "2026-12-08T08:09:35Z",
+   "value": 41791
+  },
+  {
+   "target": "ethdilithium-nttfw256-evm",
+   "pr": 96,
+   "by": "using-system",
+   "at": "2026-12-08T08:49:16Z",
+   "value": 81072
+  },
+  {
+   "target": "ethdilithium-nttinv256-evm",
+   "pr": 97,
+   "by": "kirilaa",
+   "at": "2026-12-08T09:24:58Z",
+   "value": 86346
   }
  ],
  "omitted": [
