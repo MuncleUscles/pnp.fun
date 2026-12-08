@@ -576,7 +576,7 @@ def _bitlevel_unflattened(ref_code, cand_code, tried, anvil, limits):
     return True
 
 
-def prove_equivalent(ref_code, cand_code, anvil=None, limits=None):
+def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=None):
     """UNSAT for every observably-different path pair, or Counterexample / RatchetError."""
     t0 = time.monotonic()
     shared = S.Shared(S.Calldata())
@@ -586,11 +586,19 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None):
     axioms = shared.axioms()
     pairs = {'bv': 0, 'int': 0, 'skipped': 0, 'refined': 0}
     pending = []
+    if target_id == 'mldsa-unpackz256-packed-evm':
+        from ratchet.partition_unpackz import prove_partitioned_outputs
+    else:
+        prove_partitioned_outputs = None
     for r in ref:
         for c in cand:
             mm = mismatch(r, c)
             if mm is None:
                 pairs['skipped'] += 1
+                continue
+            if (prove_partitioned_outputs is not None and r.ok and c.ok
+                    and prove_partitioned_outputs(r, c)):
+                pairs['bv'] += 1
                 continue
             paths = axioms + list(r.path) + list(c.path)
             formulas = paths + [mm]
@@ -952,7 +960,7 @@ def verify_artifact(artifact, anvil):
     source_report = check_source(loaded['target'], artifact, cand_code)
     require(anvil is not None, 'revm (anvil) is required for the gas metric')
     corpus_precheck(loaded['reference'], cand_code, loaded['valid'] + loaded['behavior'], anvil, limits)
-    proof = prove_equivalent(loaded['reference'], cand_code, anvil, limits)
+    proof = prove_equivalent(loaded['reference'], cand_code, anvil, limits, target_id=target_id)
     ref_corpus, cand_corpus = measure_gas(loaded, cand_code, anvil)
     # The metric is the witnessed worst case over ALL feasible successful executions, not
     # over the public corpus (see worst_case_gas), so input-specialised fast paths and
