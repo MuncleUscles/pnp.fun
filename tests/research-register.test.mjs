@@ -190,9 +190,9 @@ test('the home page says who the work helps above the map, and draws its gas rec
   // The research page: the targets say what is solved and open for each, then one section holds every problem.
   assert.ok(research.includes('<th scope="col" class="target-number">Goals solved</th><th scope="col" class="target-number">Open problems</th>'));
   const solved = research.slice(research.indexOf('id="solved"'), research.indexOf('id="measured"'));
-  assert.equal(solved.split('<li class="problem ').length - 1, 60);
-  assert.equal(solved.split(' data-targets="').length - 1, 60);
-  assert.ok(solved.includes('<summary class="solved-more">Show all 60</summary>') && solved.includes(' data-targets="leanVM" data-for="validators|provers">'));
+  assert.equal(solved.split('<li class="problem ').length - 1, 61);
+  assert.equal(solved.split(' data-targets="').length - 1, 61);
+  assert.ok(solved.includes('<summary class="solved-more">Show all 61</summary>') && solved.includes(' data-targets="leanVM" data-for="validators|provers">'));
   assert.equal(research.split('<h2').length - 1, 8);
   // A reward from outside the project. The home page, for someone with an agent, says who pays, how much
   // and how to claim it; the research page only lists it, beside the way to add another.

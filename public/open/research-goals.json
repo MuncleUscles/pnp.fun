@@ -347,7 +347,7 @@
       "id": "pq-evm-blueprints",
       "name": "Post-Quantum EVM & QROM Blueprints",
       "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
-      "openDirections": 4,
+      "openDirections": 3,
       "goals": [
         {
           "id": "W3B.KoalaBearQuinticIrred",
@@ -434,8 +434,9 @@
         {
           "id": "EthLib5566_ParentRequestsKeepReads",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Shape B ethereum/EthLib#5566 & #5627 CL-B1 (EthLib.Consensus.Proofs.HonestBlockInput & HonestBlock @ 7e6e4b91): relax AttestationReadsKept.validators to committee and active-balance preservation so processParentExecutionPayload accepts non-empty EIP-8483 executionRequests."
+          "state": "proved",
+          "plain": "A full parent payload with arbitrary EIP-8483 requests preserves honest attestation reads in committee form.",
+          "pr": 380
         },
         {
           "id": "EthLib2060_QuorumDriftWithinPq",
@@ -474,7 +475,9 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 332,
-          "plain": "EIP-8141 proof-frame SECP256K1_VERIFIER (0x81a1) claim satisfaction (including zero-word signatureHash substitution) and defaultVerifyCode approval reduction."
+          "plain": "EIP-8141 proof-frame SECP256K1_VERIFIER (0x81a1) claim satisfaction (including zero-word signatureHash substitution) and defaultVerifyCode approval reduction.",
+          "upstream": "https://github.com/ethereum/EthLib/pull/5803",
+          "changed": "https://github.com/ethereum/EthLib/commit/c43196eb56ec283cb75a4cab7c3265b854023546"
         },
         {
           "id": "EthLib5604_FrameValidityRules",

@@ -189,7 +189,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('goal-board'));
   // Beside the per-track counts: how many solved goals the maintainers upstream changed their code for, plus open upstream PRs & reports.
   const researchHtml = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
-  assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>8</b></li>'));
+  assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>9</b></li>'));
   assert.ok(researchHtml.includes('<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>4</b></li></ul>'));
   // Its own section, second on the page and in the row of links under the title: merged pull requests
   // first. A pull request in the repository that changed reads as merged; a commit alone as the
@@ -199,10 +199,10 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.equal(researchHtml.split('id="upstream"').length - 1, 1);
   assert.ok(upstream.includes('<h2 id="upstream-heading"><i class="key-changed" aria-hidden="true"></i>Changed upstream</h2>'));
   const upstreamRows = upstream.slice(0, upstream.indexOf('<h3')).split('<li>').slice(1);
-  assert.equal(upstreamRows.length, 8);
+  assert.equal(upstreamRows.length, 9);
   assert.ok(upstreamRows[0].startsWith('<span class="upstream-repo">ethereum/EthLib</span><div><p>A signature for one validator duty can’t pass for another.</p><span class="upstream-from"><a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/325">pq-evm-blueprints#325</a></span></div><a class="upstream-state" href="https://github.com/ethereum/EthLib/pull/5733">Merged in pull request 5733</a>'));
-  assert.ok(upstreamRows.slice(0, 7).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
-  assert.ok(upstreamRows[7].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[7].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[7]));
+  assert.ok(upstreamRows.slice(0, 8).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
+  assert.ok(upstreamRows[8].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[8].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[8]));
   assert.ok(upstream.includes('<h3 class="research-subhead">Submitted upstream<span>4</span></h3>') && upstream.split('<ul class="upstream-list">')[1].split('<li>').length - 1 === 4);
   for (const url of [
     'https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0',
@@ -221,12 +221,12 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
     'https://github.com/ethereum/EIPs/pull/12787#issuecomment-7507231648',
     'https://github.com/ethereum/EIPs/pull/12803#discussion_r4818902442',
   ]) assert.ok(researchHtml.includes(url), url);
-  // All eight changed-upstream results are lit on the home page's map, once in each layout, and named in the map's key and its hover data.
+  // All nine changed-upstream results are lit on the home page's map, once in each layout, and named in the map's key and its hover data.
   const lit = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
-  assert.equal(lit.match(/<circle class="lean changed"/g)?.length, 16);
-  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="research/#upstream">Changed upstream</a></b> 8</span>'));
+  assert.equal(lit.match(/<circle class="lean changed"/g)?.length, 18);
+  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="research/#upstream">Changed upstream</a></b> 9</span>'));
   const tips = JSON.parse(fs.readFileSync(path.join(out, 'ethereum-pq/results-map.json'), 'utf8'));
-  assert.equal(tips.changed.length, 8);
+  assert.equal(tips.changed.length, 9);
   assert.match(tips.nodes[tips.changed[0]][0], /GoalS1/);
   fs.rmSync(out, {recursive:true, force:true});
 });
@@ -351,11 +351,11 @@ test('the open list has one row for each problem in bounties.json, in suggested 
   assert.ok(html.includes('href="/#/problems/keccak-proving"') && html.includes('href="/#/problems/pq-evm-blueprints"'));
   const order = [...html.matchAll(/<code class="problem-id">([^<]+)<\/code>/g)].map(match => match[1]);
   assert.deepEqual([...order].sort(), pools.map(pool => pool.id).sort());
-  // Ranked 1..N with no gaps or repeats; the list follows the rank, IV-G first and IV-H second.
+  // Ranked 1..N with no gaps or repeats; the list follows the rank, IV-H first and IV-I second.
   const rank = id => pools.find(pool => pool.id === id).priorityRank;
   assert.deepEqual(order.map(rank), pools.map((_, i) => i + 1));
-  assert.deepEqual(order.slice(0, 2), ['IV-G', 'IV-H']);
-  assert.ok(html.includes('<code class="problem-id">IV-G</code> · <span class="priority-rank" title="Suggested impact rank">#1</span> <strong class="priority-badge">Recommended #1</strong>'));
+  assert.deepEqual(order.slice(0, 2), ['IV-H', 'IV-I']);
+  assert.ok(html.includes('<code class="problem-id">IV-H</code> · <span class="priority-rank" title="Suggested impact rank">#1</span> <strong class="priority-badge">Recommended #1</strong>'));
   assert.ok(html.includes('<strong class="priority-badge">Runner-up</strong>') && html.split('class="priority-badge"').length - 1 === 2);
   assert.ok(html.includes('<h3>Open: ' + published + ' problems</h3>\n<p class="fine board-order">Suggested order of impact for Ethereum'));
   assert.ok(html.includes('<span>38,400 → 32,000 AND gates</span>') && html.includes('<span>6.6M → 1M gas</span>') && html.includes('<span>Between 51 and 52</span>') && html.includes('<span>One proof</span>'));
@@ -404,13 +404,13 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   assert.ok(mark(home, 'class="hero-title"') < mark(home, '<img src="https://pnp.fun/assets/ethpq-hero.webp"') && mark(home, '<img src=') < mark(home, 'class="hero-pitch"'));
   // The home page shows the solved problems as ticks, a row a track, and the records that beat their reference.
   const wall = /<ul class="solved-wall">(.*?)<\/ul>/.exec(home)[1];
-  assert.equal(wall.split('<svg class="wall-tick').length - 1, 60);
+  assert.equal(wall.split('<svg class="wall-tick').length - 1, 61);
   assert.equal(wall.split('<li>').length - 1, 5);   // pq-ratchets now has one settled goal (keccak24 proved tight)
-  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 60 problems<\/h3>/.test(home) && home.includes('<ul class="record-panels">') && !home.includes('<ol class="record-cuts">'));
+  assert.ok(/<h3><svg class="solved-mark".*?<\/svg>Solved: 61 problems<\/h3>/.test(home) && home.includes('<ul class="record-panels">') && !home.includes('<ol class="record-cuts">'));
   const at = text => mark(html, text);
   assert.ok(at('class="problem-list open-list"') < at('class="bounds-figure"') && at('class="bounds-figure"') < at('class="goal-board"') && at('class="goal-board"') < at('class="records-figure"') && !html.includes('class="open-board"'));
   // A track with every opening goal settled must not read as finished, nor promise a count the page never shows.
-  assert.ok(html.includes('<h3 class="research-subhead">Solved<span>60</span></h3>') && html.includes('<li><b>20</b>open</li><li><b>60</b>solved</li>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
+  assert.ok(html.includes('<h3 class="research-subhead">Solved<span>61</span></h3>') && html.includes('<li><b>20</b>open</li><li><b>61</b>solved</li>') && !html.includes('directions open now') && !/\d of \d+<\/strong>/.test(html));
   // Problems that bounties.json splits into two or more blueprint steps carry the drawing of those steps in their own row.
   const openList = html.slice(html.indexOf('class="problem-list open-list"'), html.indexOf('id="fund"'));
   assert.ok(openList.split('<svg class="blueprint-dag"').length - 1 >= 14 && openList.includes('class="problem-figure problem-steps"') && !html.includes('blueprint-band'));
@@ -423,7 +423,7 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   assert.equal(/royalt|payout|management fee/i.test((home + html).replace(/<textarea[\s\S]*?<\/textarea>/g, '')), false);
   // The settled list holds settled problems only; open ones are in the open list.
   const settled = html.slice(html.indexOf('id="solved"'), html.indexOf('id="measured"'));
-  assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 60);
+  assert.ok(!settled.includes('class="problem open"') && !settled.includes('goal-cell') && settled.split('<li class="problem ').length - 1 === 61);
   // No internal calendar words in the page's own copy; Season 0 is named only in the folded trust list and the archive link.
   const copy = html.replace(/<textarea[\s\S]*?<\/textarea>/g, '').replace(/href="[^"]*"/g, '').replace(/<option[\s\S]*?<\/option>/g, '');
   assert.equal(/Wave \d|Season 1/.test(copy), false, /[^<>]{0,40}(Wave \d|Season 1)[^<>]{0,40}/.exec(copy)?.[0]);
@@ -458,6 +458,7 @@ test('a settled goal the maintainers changed their code for links that commit, i
     ['EthLib5566_ExternalBuilderBidPq', 'https://github.com/ethereum/EthLib/commit/c93e43a023440e9e1f365f0fe4b24c5a4d2a10fa'],
     ['EthLib5604_FrameTxHashInjective', 'https://github.com/ethereum/EthLib/commit/42b48aef2061e35f76e80cd99cd800c4d7d48a7b'],
     ['EthLib5604_ProofFramePrefixInvariants', 'https://github.com/ethereum/EthLib/commit/0d8f4c5e085c8df89b36a875e84d1c5763e60f16'],
+    ['EthLib5604_ProofFrameDefaultVerify', 'https://github.com/ethereum/EthLib/commit/c43196eb56ec283cb75a4cab7c3265b854023546'],
     ['EthLib5604_FrameValidityRules', 'https://github.com/ethereum/EthLib/commit/ef8b0961ca215bd1373172d584d9362e021ae28c'],
     ['EthLib5604_FrameGasAccounting', 'https://github.com/ethereum/EthLib/commit/471a585f0a375ef2faeca6d7b44b645455f8ccc1'],
     ['EthLib5604_FrameAttemptApproval', 'https://github.com/ethereum/EthLib/commit/797dc70ecb6e8636c230a3acd7786c4da7271a09'],
