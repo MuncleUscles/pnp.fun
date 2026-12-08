@@ -44,7 +44,7 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
   const epoch2 = ['mldsa-nttfw256-packed-evm', 'mldsa-nttinv256-packed-evm', 'mldsa-unpackz256-packed-evm'];   // upstream-pinned, require_source
   const staged = ['keccak-f1600-24r-evm'];   // Epoch 2, evm-staged-keccak-v1 (checked in its own test below)
   const epoch3 = [
-    'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm',
+    'ethfalcon-nttfw512-evm', 'ethfalcon-nttinv512-evm', 'ethfalcon-normalize512-evm', 'ethfalcon-core-evm',
     'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
     'leanpcs-gf128-mulfield-coset8-evm',
     'leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm',

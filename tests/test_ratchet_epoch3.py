@@ -82,6 +82,10 @@ EPOCH3 = {
         '99c5dfc041b2722d803f5b09a537da8b41e31314556b12ce9bc8b03cded1593c',
         301812, 3000, 4000, 989, 288500,
     ),
+    'ethfalcon-core-evm': (
+        'b5d53aee291ec5ab74603084342561dc9eb7d97187198f6f46c3b56aca7baece',
+        1305990, 13000, 25000, 4045, 1286022,
+    ),
     'ethdilithium-nttfw256-evm': (
         '09c71645dcc0a978df77f7ad7024c94e3bdd63ee92d2b54803b741e64a7ce010',
         265723, 2650, 6000, 2353, 258183,
@@ -228,7 +232,7 @@ def test_check_source_enforces_spdx_before_accepting_candidate(tmp_path, monkeyp
 
 
 def test_epoch3_targets_are_pinned_to_active_main_with_spdx_and_max_codesize():
-    assert len(EPOCH3) == 9
+    assert len(EPOCH3) == 10
     for tid, (digest, baseline, step, hard_bound, max_cs, _) in EPOCH3.items():
         loaded = E.load_target(tid)
         t = loaded['target']
@@ -245,7 +249,7 @@ def test_epoch3_targets_are_pinned_to_active_main_with_spdx_and_max_codesize():
         E.check_spdx(ref_sol, 'MIT', 'Reference.sol')
         assert f"Upstream: {t['upstream']['repository']}@{t['upstream']['commit']}" in ref_sol
         for cd in loaded['valid']:
-            assert S.run_concrete(loaded['reference'], cd)[0], tid
+            assert S.run_concrete(loaded['reference'], cd, E.target_limits(t))[0], tid
 
 
 def test_leanpcs_gf128_reference_matches_eip_mulfield_and_whir_model():
@@ -328,7 +332,7 @@ def _attack_bytes(target, name):
 
 def test_epoch3_attack_fixtures_exist_for_every_target():
     attacks = _epoch3_attacks()
-    assert {t for t, _ in attacks} == set(EPOCH3) and len(attacks) >= 27
+    assert {t for t, _ in attacks} == set(EPOCH3) and len(attacks) >= 30
 
 
 @pytest.mark.parametrize(
@@ -339,7 +343,7 @@ def test_epoch3_attacks_are_rejected_with_replayed_counterexamples(target, name)
     loaded = E.load_target(target)
     acode = _attack_bytes(target, name)
     with pytest.raises(Counterexample):
-        E.corpus_precheck(loaded['reference'], acode, loaded['valid'] + loaded['behavior'])
+        E.corpus_precheck(loaded['reference'], acode, loaded['valid'] + loaded['behavior'], None, E.target_limits(loaded['target']))
         E.prove_equivalent(loaded['reference'], acode, None, E.target_limits(loaded['target']))
 
 
