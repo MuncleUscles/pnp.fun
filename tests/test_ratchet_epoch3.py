@@ -191,6 +191,8 @@ def test_check_spdx_accepts_valid_comments_and_rejects_missing_mismatched_or_str
     E.check_spdx('// SPDX-License-Identifier: MIT\npragma solidity 0.8.37;\ncontract C {}', 'MIT')
     E.check_spdx('/* SPDX-License-Identifier: MIT */\nobject "C" { code { stop() } }', 'MIT')
     E.check_spdx('/**\n * SPDX-License-Identifier: MIT\n */\ncontract C {}', 'MIT')
+    E.check_spdx('// SPDX-License-Identifier: CC0-1.0 OR MIT OR Apache-2.0\ncontract C {}', 'MIT')
+    E.check_spdx('// SPDX-License-Identifier: CC0-1.0 OR MIT OR Apache-2.0\ncontract C {}', 'Apache-2.0')
     for bad in [
         'pragma solidity 0.8.37;\ncontract C {}',
         '// SPDX-License-Identifier: GPL-3.0-only\ncontract C {}',

@@ -80,9 +80,11 @@ test('pnp check and export-source enforce SPDX-License-Identifier when upstream.
  const bytes=src=>Buffer.from(JSON.stringify({format:'evm-equivalence-v1',target:ID,bytecode:'0x6001',source:src,compiler:COMPILER}));
  assert.equal(checkRequiredSource(CONFIG,bytes(SOURCE),root,{spawn:noSolc}).rebuild,'skipped');
  assert.equal(checkRequiredSource(CONFIG,bytes('/* SPDX-License-Identifier: MIT */\ncontract V {}\n'),root,{spawn:noSolc}).rebuild,'skipped');
+ assert.equal(checkRequiredSource(CONFIG,bytes('// SPDX-License-Identifier: CC0-1.0 OR MIT OR Apache-2.0\ncontract V {}\n'),root,{spawn:noSolc}).rebuild,'skipped');
  for(const bad of [
   'pragma solidity ^0.8.0;\ncontract V {}\n',
   '// SPDX-License-Identifier: Apache-2.0\ncontract V {}\n',
+  '// SPDX-License-Identifier: MIT OR Apache-2.0\ncontract V {}\n',
   '// SPDX-License-Identifier: MIT\n// SPDX-License-Identifier: GPL-3.0\ncontract V {}\n',
   'contract V { string constant S = "// SPDX-License-Identifier: MIT"; }\n',
  ])assert.throws(()=>checkRequiredSource(CONFIG,bytes(bad),root,{spawn:noSolc}),/SPDX-License-Identifier: MIT/);
@@ -90,6 +92,8 @@ test('pnp check and export-source enforce SPDX-License-Identifier when upstream.
  fs.mkdirSync(path.join(worktree,'research/artifacts'),{recursive:true});
  fs.writeFileSync(path.join(worktree,'research/artifacts/ok.json'),bytes(SOURCE));
  assert.equal(exportRatchetSource({worktree,file:'research/artifacts/ok.json',verifierRoot:root,spawn:noSolc}).epoch,3);
+ fs.writeFileSync(path.join(worktree,'research/artifacts/triple.json'),bytes('// SPDX-License-Identifier: CC0-1.0 OR MIT OR Apache-2.0\ncontract V {}\n'));
+ assert.equal(exportRatchetSource({worktree,file:'research/artifacts/triple.json',verifierRoot:root,spawn:noSolc}).epoch,3);
  fs.writeFileSync(path.join(worktree,'research/artifacts/bad.json'),bytes('contract V {}\n'));
  assert.throws(()=>exportRatchetSource({worktree,file:'research/artifacts/bad.json',verifierRoot:root,spawn:noSolc}),/SPDX-License-Identifier: MIT/);
 });

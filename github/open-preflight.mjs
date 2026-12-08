@@ -11,7 +11,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
-import {decodeOpenSubmission,openSubmissionBlobs,validateOpenArtifactBytes} from '../src/open-research.mjs';
+import {decodeOpenSubmission,openSubmissionBlobs,shouldRequireSubmissionLicense,validateOpenArtifactBytes} from '../src/open-research.mjs';
 import {isCanonicalAncestor,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch} from '../src/canonical-ancestor.mjs';
 import {estimateBundleRisks,policyEthlibLint,policyNoSelfDefsInStatement} from '../src/full-lean.mjs';
 import {botComment,loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
@@ -140,7 +140,7 @@ export async function inspectPreflightPR({github,problem,prNumber,requestedHead=
  // The record decides the artifact limit: ratchet artifacts (Policy v8) may be up to 48 MiB.
  const recordBytes=await readImmutableBlob(github,files.submissionSha,16000);
  const parsedRecord=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(recordBytes));
- const submission=decodeOpenSubmission(recordBytes,{wallet:parsedRecord.attribution?.wallet,problem});
+ const submission=decodeOpenSubmission(recordBytes,{wallet:parsedRecord.attribution?.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem)});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Submission artifact_path differs from changed artifact file');
  const artifactBytes=await readImmutableBlob(github,files.artifactSha,preflightArtifactLimit(submission.evidence.kind));
  const artifactText=validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});

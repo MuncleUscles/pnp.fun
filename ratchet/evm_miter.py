@@ -912,13 +912,18 @@ def _comment_lines(source):
             i += 1
 
 
+TRIPLE_LICENSE_SPDX = 'CC0-1.0 OR MIT OR Apache-2.0'
+TRIPLE_LICENSE_MEMBERS = frozenset({'CC0-1.0', 'MIT', 'Apache-2.0'})
+
+
 def check_spdx(source, license_id, label='Candidate'):
-    """Enforce exact `SPDX-License-Identifier: <license_id>` in Solidity/Yul source comments."""
+    """Enforce `SPDX-License-Identifier` matching `license_id` (or `CC0-1.0 OR MIT OR Apache-2.0` for compatible targets)."""
     require(isinstance(source, str), '%s source text required' % label)
-    pattern = re.compile(r'SPDX-License-Identifier:\s*' + re.escape(license_id))
+    allowed = (license_id, TRIPLE_LICENSE_SPDX) if license_id in TRIPLE_LICENSE_MEMBERS else (license_id,)
+    patterns = [re.compile(r'SPDX-License-Identifier:\s*' + re.escape(expr)) for expr in allowed]
     found = [line for line in _comment_lines(source) if 'SPDX-License-Identifier' in line]
-    require(found and all(pattern.fullmatch(line) is not None for line in found),
-            '%s source must carry a comment header SPDX-License-Identifier: %s' % (label, license_id))
+    require(found and all(any(p.fullmatch(line) is not None for p in patterns) for line in found),
+            '%s source must carry a comment header SPDX-License-Identifier: %s' % (label, ' or '.join(allowed)))
 
 
 def check_source(target, artifact, cand_code, binary=None):

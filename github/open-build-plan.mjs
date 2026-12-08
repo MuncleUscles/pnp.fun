@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {recoverMessageAddress} from 'viem';
 import {canonical,message} from '../src/security.mjs';
-import {validateOpenClaim,decodeOpenSubmission,sha256} from '../src/open-research.mjs';
+import {validateOpenClaim,decodeOpenSubmission,sha256,shouldRequireSubmissionLicense} from '../src/open-research.mjs';
 
 const RECORD_LIMIT=16000;
 const RESPONSE_LIMIT=32768;
@@ -40,7 +40,7 @@ export async function openBuildPlan({github,problem,candidate}={}){
   if(bytes.length!==blob.size||bytes.toString('base64')!==encoded||
    createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')!==blob.sha||
    sha256(bytes)!==claim.submission_hash)return doubt;
-  const record=decodeOpenSubmission(bytes,{wallet:claim.wallet,problem});
+  const record=decodeOpenSubmission(bytes,{wallet:claim.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem,claim.protocol_commit)});
   const slug=claim.submission_path.slice('research/submissions/'.length,-'.json'.length);
   const kind=record.evidence.kind,path=record.evidence.artifact_path;
   if(kind==='research-note')return path===`research/notes/${slug}.md`?plan(false):doubt;

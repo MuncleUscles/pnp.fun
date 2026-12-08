@@ -17,6 +17,11 @@ import {migrationSeed} from './open-v6-migration.mjs';
 import {NOTE_ALLOWED_KINDS} from './note-cap.mjs';
 export {readProblemFile,parseProblemJSON,sha256,stableJSON};
 export {openMigrationHash,validateOpenPredecessor,validateOpenRecordOrigin,readOpenRecordInheritance,openLedgerPolicies} from './open-snapshot.mjs';
+export const SUBMISSION_LICENSE_SPDX='CC0-1.0 OR MIT OR Apache-2.0';
+export const TRIPLE_LICENSE_MEMBERS=new Set(['CC0-1.0','MIT','Apache-2.0']);
+export function shouldRequireSubmissionLicense(problem,protocolCommit=null){
+ return typeof problem==='object'&&problem?.descriptor?.requireLicense===true&&(!protocolCommit||protocolCommit===problem?.descriptor?.protocol?.commit);
+}
 const need=(ok,msg)=>{if(!ok)throw Error('Open research: '+msg);};
 const exact=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const str=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
@@ -32,7 +37,8 @@ const artifactPath=new RegExp(`^research/(artifacts|notes)/(${slug})\\.(json|md)
 
 export function loadOpenProblem(directory,{requireDeployment=true}={}){
  const root=fs.realpathSync(directory),descriptor=parseProblemJSON(readProblemFile(root,'.open-math/open.json'));
- need(exact(descriptor,['schemaVersion','id','repository','branch','configBranch','protocol','policy'])&&descriptor.schemaVersion===5,'exact open descriptor required');
+ need(exact(descriptor,['schemaVersion','id','repository','branch','configBranch','protocol','policy',...(descriptor?.requireLicense!==undefined?['requireLicense']:[])])&&descriptor.schemaVersion===5,'exact open descriptor required');
+ if(descriptor.requireLicense!==undefined)need(typeof descriptor.requireLicense==='boolean','requireLicense must be a boolean');
  need(supportedProblems.has(descriptor.id)&&repo(descriptor.repository)&&descriptor.branch==='research'&&descriptor.configBranch==='main','problem and canonical branches required');
  need((exact(descriptor.protocol,['repository','commit'])||exact(descriptor.protocol,['repository','commit','previousCommits']))&&repo(descriptor.protocol.repository)&&isCommit(descriptor.protocol.commit),'pinned protocol required');
  // A protocol upgrade keeps 1..8 prior worker pins so already-signed claims stay valid;
@@ -271,8 +277,9 @@ export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint
  return text;
 }
 
-export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np'}={}){
+export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np',requireLicense}={}){
  const id=typeof problem==='string'?problem:problem.descriptor.id;
+ const enforceLicense=requireLicense??shouldRequireSubmissionLicense(problem);
  need(exact(s,['schema_version','problem','kind','title','claim','novelty','prior_art','research_direction','provenance','evidence','dependencies','attribution','limitations'])&&s.schema_version===3&&s.problem===id,'exact open submission schema required');
  need(['lemma','counterexample','algorithm','construction','failed-approach','infrastructure','research-note'].includes(s.kind),'unknown contribution kind');
  for(const [k,min,max] of [['title',8,160],['claim',40,3000],['novelty',40,2000],['limitations',30,2000],['research_direction',10,160]])need(str(s[k],min,max),'bounded substantive '+k+' required'+` (${min}..${max} chars, got ${got(s[k],min)})`);
@@ -294,7 +301,10 @@ export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np'}={}){
  }
  need(Array.isArray(s.dependencies)&&s.dependencies.length<=8,'bounded contribution dependencies required');
  const seen=new Set();for(const dep of s.dependencies){need(exact(dep,['id','use','importance'])&&str(dep.id,1,100)&&str(dep.use,30,1500)&&str(dep.importance,30,1500)&&!seen.has(dep.id),'unique dependency with substantive use required'+` (${span('id',dep?.id,1,100)}; ${span('use',dep?.use,30,1500)}; ${span('importance',dep?.importance,30,1500)})`);seen.add(dep.id);}
- need(exact(s.attribution,['wallet','contributions'])&&wallet(s.attribution.wallet)&&s.attribution.wallet.toLowerCase()===signer?.toLowerCase()&&str(s.attribution.contributions,20,1500),'attribution must match signing wallet'+` (and ${span('contributions',s.attribution?.contributions,20,1500)})`);
+ const hasLicense=Object.hasOwn(s.attribution??{},'license');
+ need(exact(s.attribution,['wallet','contributions',...(hasLicense?['license']:[])])&&wallet(s.attribution.wallet)&&s.attribution.wallet.toLowerCase()===signer?.toLowerCase()&&str(s.attribution.contributions,20,1500),'attribution must match signing wallet'+` (and ${span('contributions',s.attribution?.contributions,20,1500)})`);
+ if(hasLicense)need(s.attribution.license===SUBMISSION_LICENSE_SPDX,`attribution.license must equal ${SUBMISSION_LICENSE_SPDX}`);
+ if(enforceLicense)need(hasLicense,`attribution.license must equal ${SUBMISSION_LICENSE_SPDX} for new submissions on this track`);
  need(![s.title,s.claim,s.novelty,s.limitations,s.research_direction,s.attribution.contributions].some(t=>t.startsWith('REPLACE:')),'replace template guidance with actual evidence');
  return s;
 }

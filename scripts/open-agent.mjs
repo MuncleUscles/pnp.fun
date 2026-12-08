@@ -3,7 +3,7 @@
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';import {recoverMessageAddress,isAddress} from 'viem';
-import {loadOpenProblem,validateOpenClaim,requireOpenConfiguration,verifyOpenCheckout,verifyPinnedTools,parseProblemJSON,decodeOpenSubmission,openSubmissionBlobs,sha256,readProblemFile,validateOpenArtifactBytes,readOpenRecordInheritance,policyMilestones} from '../src/open-research.mjs';
+import {loadOpenProblem,validateOpenClaim,requireOpenConfiguration,verifyOpenCheckout,verifyPinnedTools,parseProblemJSON,decodeOpenSubmission,openSubmissionBlobs,sha256,readProblemFile,validateOpenArtifactBytes,readOpenRecordInheritance,policyMilestones,SUBMISSION_LICENSE_SPDX,TRIPLE_LICENSE_MEMBERS,shouldRequireSubmissionLicense} from '../src/open-research.mjs';
 import {digest,message} from '../src/security.mjs';import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {readEvidenceFile} from '../github/evidence-file.mjs';
@@ -183,7 +183,7 @@ export function claimFor(problem,{pr,head,base,recordPath,recordBytes,wallet,now
 }
 export function submissionTemplate(slug,wallet,{kind='formal',problem='p-vs-np'}={}){
  if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)||!isAddress(wallet)||/^0x0{40}$/i.test(wallet)||!['formal','research-note'].includes(kind))throw Error('Use a slug, public wallet, and formal or research-note evidence kind');
- return {schema_version:3,problem,kind:kind==='formal'?'lemma':'research-note',title:'REPLACE: Describe your contribution',claim:'REPLACE: State exactly what your artifact establishes and why it matters.',novelty:'REPLACE: Explain the incremental work compared with accepted contributions and known literature.',prior_art:[],research_direction:'REPLACE: Choose and explain your own research direction',provenance:{mode:'discovery',sources:[],discovery_basis:'REPLACE: Document your actual prior-art search and its limits; use formalization or integration for known results.'},evidence:{kind,artifact_path:`research/${kind==='formal'?'artifacts':'notes'}/${slug}.${kind==='formal'?'json':'md'}`,reproduce:`Run the trusted open-agent check research/submissions/${slug}.json${kind==='formal'?' --lean':''}.`},dependencies:[],attribution:{wallet,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},limitations:'REPLACE: Identify what is unproved, untested or outside this contribution. State how the result relates to the full research problem.'};
+ return {schema_version:3,problem,kind:kind==='formal'?'lemma':'research-note',title:'REPLACE: Describe your contribution',claim:'REPLACE: State exactly what your artifact establishes and why it matters.',novelty:'REPLACE: Explain the incremental work compared with accepted contributions and known literature.',prior_art:[],research_direction:'REPLACE: Choose and explain your own research direction',provenance:{mode:'discovery',sources:[],discovery_basis:'REPLACE: Document your actual prior-art search and its limits; use formalization or integration for known results.'},evidence:{kind,artifact_path:`research/${kind==='formal'?'artifacts':'notes'}/${slug}.${kind==='formal'?'json':'md'}`,reproduce:`Run the trusted open-agent check research/submissions/${slug}.json${kind==='formal'?' --lean':''}.`},dependencies:[],attribution:{wallet,license:SUBMISSION_LICENSE_SPDX,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},limitations:'REPLACE: Identify what is unproved, untested or outside this contribution. State how the result relates to the full research problem.'};
 }
 export function formalBundleTemplate({policyVersion=6}={}){
  if(policyVersion===8)policyVersion=7;
@@ -222,7 +222,7 @@ export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=nu
   research_direction:'REPLACE: Name the optimization direction',
   provenance:{mode:'discovery',sources:[],discovery_basis:'REPLACE: Document your prior-art search (credited rungs, open PRs, published implementations) and its limits.'},
   evidence:{kind:'ratchet',artifact_path:artifactPath,reproduce:`pnp check ${record} runs the static checks and, with python3 + z3${staged?' + python-sat + anvil':evm?' + anvil':' + python-sat'}, the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`,ratchet:config.id},
-  dependencies:[],attribution:{wallet,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},
+  dependencies:[],attribution:{wallet,license:SUBMISSION_LICENSE_SPDX,contributions:'REPLACE: Identify the specific work you performed and any assistance.'},
   limitations:'REPLACE: Identify what the equivalence theorem does not cover (for example revert payloads or failure-path gas) and how this rung relates to the hard bound.'};
  // Epoch 2 targets (`require_source: true`) start from the upstream reference source plus the compiler settings
  // that reproduce its bytecode, so the starter already passes the pinned checker's byte-for-byte source rebuild.
@@ -320,9 +320,10 @@ function checkSpdxComment(source,license,targetId){
   else if(ch==='/'&&source[i+1]==='*'){const end=source.indexOf('*/',i+2);if(end<0)throw Error(`${targetId}: unterminated block comment in artifact.source`);for(const l of source.slice(i+2,end).split(/\r?\n/))lines.push(l.trim().replace(/^\*+/,'').trim());i=end+2;}
   else i++;
  }
- const esc=license.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),re=new RegExp(`^SPDX-License-Identifier:\\s*${esc}$`);
+ const allowed=TRIPLE_LICENSE_MEMBERS.has(license)?[license,SUBMISSION_LICENSE_SPDX]:[license];
+ const accepted=allowed.map(id=>new RegExp(`^SPDX-License-Identifier:\\s*${id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}$`));
  const found=lines.filter(l=>l.includes('SPDX-License-Identifier'));
- if(!found.length||!found.every(l=>re.test(l)))throw Error(`${targetId} requires SPDX-License-Identifier: ${license} in a comment header of artifact.source`);
+ if(!found.length||!found.every(l=>accepted.some(re=>re.test(l))))throw Error(`${targetId} requires SPDX-License-Identifier: ${allowed.join(' or ')} in a comment header of artifact.source`);
 }
 function checkStagedSource(config,artifact,policy,verifierRoot,{spawn,solc}){
  if(typeof artifact.source!=='string'||!artifact.source.trim()||/^REPLACE:/.test(artifact.source))throw Error(`${config.id} requires reproducible source: set artifact.source to the Solidity/Yul source or the pure Python3 generator that prints the bytecode hex (pnp ratchet-init starts from the upstream reference generator).`);
@@ -588,7 +589,7 @@ export async function prepareOpenContribution({problem,github,number,recordPath,
   if(bytes.length!==b.size||actual!==sha)throw Error('Immutable blob hash mismatch');return bytes;
  };
  // The record decides the artifact limit: ratchet artifacts (Policy v8) may be up to 48 MiB.
- const recordBytes=await blob(files.submissionSha,16000),submission=decodeOpenSubmission(recordBytes,{wallet,problem});
+ const recordBytes=await blob(files.submissionSha,16000),submission=decodeOpenSubmission(recordBytes,{wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem)});
  if(submission.evidence.artifact_path!==files.artifactPath)throw Error('Record differs from exact changed artifact');
  const artifactBytes=await blob(files.artifactSha,artifactLimit(submission.evidence.kind));
  validateOpenArtifactBytes(artifactBytes,submission.evidence.kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
@@ -814,7 +815,7 @@ export async function run(argv=process.argv.slice(2)){
   const signerRoots=[toolRoot,verifierRoot,problem.root,worktree];
   if(command==='submit'||command==='retry')return await sendResearchRequest(args,{problem,signerRoots});
   const gh=new GitHub({repository:d.repository,token:resolveContributorGitHubToken()}),native=createOpenNativeReader(problem);
-  function decode(bytes,wallet){const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));return decodeOpenSubmission(bytes,{wallet:wallet||parsed.attribution?.wallet,problem});}
+  function decode(bytes,wallet){const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));return decodeOpenSubmission(bytes,{wallet:wallet||parsed.attribution?.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem)});}
   if(command==='inspect')out({admission:'open',whatsNew:await loadPlatformWhatsNew(),objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),...(policyMilestones(problem.policy).length?{milestones:policyMilestones(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
   else if(command==='list'){
    if(rest.length>2)throw Error('Usage: list [OFFSET] [LIMIT]');

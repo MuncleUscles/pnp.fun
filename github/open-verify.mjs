@@ -12,7 +12,7 @@ import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity,validateGitHubIdentityEvidence} from '../src/github-identity.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
 import {
- decodeOpenSubmission,openSubmissionBlobs,parseProblemJSON,requireOpenConfiguration,sha256,stableJSON,
+ decodeOpenSubmission,openSubmissionBlobs,parseProblemJSON,requireOpenConfiguration,sha256,shouldRequireSubmissionLicense,stableJSON,
  validateOpenArtifactBytes,validateOpenClaim,verifyOpenCheckout,readOpenRecordInheritance,openLedgerPolicies,acceptedOpenProtocolCommits,
 } from '../src/open-research.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresUpToDateBranch,verifyCanonicalMergeCommit} from '../src/canonical-ancestor.mjs';
@@ -93,7 +93,7 @@ export async function readOpenBlobs(github,claim,problem){
  const paths=openSubmissionBlobs({claim,tree,baseTree,head});
  const recordBytes=await readBlob(github,paths.submissionSha,MAX_RECORD);
  ensure(sha256(recordBytes)===claim.submission_hash,'Signed submission record changed');
- const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem});
+ const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem,claim.protocol_commit)});
  ensure(submission.evidence.artifact_path===paths.artifactPath,'Submission artifact and immutable tree differ');
  const kind=submission.evidence.kind;
  const artifactLimit=kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='research-note'?MAX_NOTE:MAX_FORMAL;
@@ -430,7 +430,7 @@ export async function verifyOpenAttestation(attestation,{problem,claim,authorId,
   validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  const recordBytes=Buffer.from(e.submission_text);
  ensure(sha256(recordBytes)===claim.submission_hash,'Attested submission bytes differ from signed record');
- const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem});
+ const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem,e.worker_commit)});
  ensure(stableJSON(e.submission)===stableJSON(submission)&&e.artifact_path===submission.evidence.artifact_path&&
   e.evidence_kind===submission.evidence.kind,'Attested submission metadata differs from its signed bytes');
  validateOpenResult(e,{problem,claim,artifactText,submission});
