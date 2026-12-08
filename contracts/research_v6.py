@@ -727,6 +727,52 @@ class ResearchV6(gl.Contract):
                 fail("settled predecessor reserve requires its settled impact")
             if trunk and not settled:
                 fail("unsettled predecessor reserve with trunk dependencies is unsupported")
+        elif not settled and impact.get("status") in ["provisional", "challenged"]:
+            if trunk:
+                fail("unsettled predecessor reserve with trunk dependencies is unsupported")
+            if reserve <= 0 or returned != 0 or "recipient_allocations" in impact:
+                fail("predecessor unsettled impact does not match its exact reserve")
+            if impact.get("source_digest") != r["digest"] or impact.get("budget") != reserve or impact.get("band_points") != reserve // 3 or impact.get("paid_points") != "0" or impact.get("returned_points") != "0":
+                fail("predecessor unsettled impact does not match its exact reserve")
+            rnd = impact.get("round")
+            dl = impact.get("deadline")
+            rev = impact.get("routing_revision", 0)
+            if type(rnd) is not int or not 0 <= rnd <= 2 or type(dl) is not int or dl < 0 or type(rev) is not int or rev != 0:
+                fail("invalid predecessor unsettled impact state")
+            challenges = impact.get("challenges")
+            reviews = impact.get("challenge_reviews")
+            eligible = impact.get("eligible")
+            allocations = impact.get("allocations")
+            if not isinstance(challenges, list) or len(challenges) != rnd or not isinstance(reviews, list) or len(reviews) > rnd or not isinstance(eligible, list) or not eligible or not isinstance(allocations, list):
+                fail("invalid predecessor unsettled impact lists")
+            if impact["status"] == "challenged" and (rnd == 0 or len(reviews) != rnd - 1):
+                fail("invalid predecessor challenged impact round")
+            if impact["status"] == "provisional" and len(reviews) != rnd:
+                fail("invalid predecessor provisional impact round")
+            allowed = []
+            for item in eligible:
+                uid = item.get("id") if isinstance(item, dict) else None
+                ev = item.get("evidence") if isinstance(item, dict) else None
+                if not isinstance(uid, str) or uid in allowed or uid not in self.records or not isinstance(item.get("wallet"), str) or not isinstance(ev, dict):
+                    fail("only contributor-routed impact to migrated records is supported")
+                upstream = self._load(uid)
+                if upstream["status"] != "credited" or upstream["evidence"]["wallet"].lower() != item["wallet"].lower() or ev.get("artifact_hash") != upstream["evidence"]["artifact_hash"]:
+                    fail("predecessor impact recipient mismatch")
+                allowed.append(uid)
+                self._track_wallet(upstream["evidence"]["wallet"])
+            seen = []
+            total_bands = 0
+            for a in allocations:
+                if not isinstance(a, dict) or a.get("id") not in allowed or a["id"] in seen or type(a.get("band")) is not int or not 0 <= a["band"] <= 3 or a.get("points") != str(a["band"] * (reserve // 3)):
+                    fail("invalid predecessor unsettled impact allocation")
+                if not isinstance(a.get("reason"), str) and not (isinstance(a.get("reason_excerpt"), str) and digest(a.get("reason_hash", ""))):
+                    fail("invalid predecessor unsettled impact allocation")
+                seen.append(a["id"])
+                total_bands += a["band"]
+            if total_bands > 3:
+                fail("impact total band budget exceeded")
+            self._assert_impact_routes(key, impact, r)
+            stored_impact = self._compact_impact(impact)
         else:
             if not settled or impact.get("status") != "settled" or impact.get("source_digest") != r["digest"] or impact.get("budget") != reserve or impact.get("band_points") != reserve // 3 or impact.get("returned_points") != str(returned) or not isinstance(impact.get("paid_points"), str) or int(impact["paid_points"]) + returned != reserve:
                 fail("predecessor impact must be settled against its exact reserve")
@@ -759,6 +805,18 @@ class ResearchV6(gl.Contract):
                                         "claim": ev.get("claim", "")[:EXCERPT_CHARS] if isinstance(ev.get("claim"), str) else "", "evidence_kind": ev.get("evidence_kind")}
             eligible.append(compact_item)
         out["eligible"] = eligible
+        if isinstance(impact.get("allocations"), list):
+            compact_allocs = []
+            for a in impact["allocations"]:
+                if not isinstance(a, dict):
+                    fail("invalid predecessor impact allocations")
+                if isinstance(a.get("reason"), str) and len(a["reason"]) > EXCERPT_CHARS:
+                    row = {k: v for k, v in a.items() if k != "reason"}
+                    compact_reason(row, a["reason"])
+                    compact_allocs.append(row)
+                else:
+                    compact_allocs.append(dict(a))
+            out["allocations"] = compact_allocs
         if isinstance(impact.get("reason"), str) and len(impact["reason"]) > EXCERPT_CHARS:
             out["reason_hash"] = text_hash(impact["reason"])
             out["reason"] = impact["reason"][:EXCERPT_CHARS]
