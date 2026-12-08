@@ -19,7 +19,7 @@ import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresU
 import {clientFor,read} from './runtime.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
-import {FULL_LEAN,fullLeanLimits,isReviewedV7Libraries,policyEthlibLint,validateFullLeanBundle,fullLeanTheorem} from '../src/full-lean.mjs';
+import {FULL_LEAN,fullLeanLimits,isFormalBundleSummary,isReviewedV7Libraries,policyEthlibLint,validateFormalBundleSummary,validateFullLeanBundle,formalBundleSummary,fullLeanTheorem} from '../src/full-lean.mjs';
 import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
 
 // The pinned protocol checkout (contract source, verify_open.py) may differ from
@@ -33,6 +33,7 @@ const ID=/^pr-[1-9][0-9]*-[a-f0-9]{12}-[a-f0-9]{12}$/;
 const IMAGE_V6=/^sha256:[a-f0-9]{64}$/;
 const IMAGE_V7=/^(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}$/;
 const MAX_FORMAL=32768;
+const MAX_FORMAL_V7=262144;
 const MAX_NOTE=12000;
 const MAX_RECORD=16000;
 const MAX_CLOSURE=262144;
@@ -96,7 +97,7 @@ export async function readOpenBlobs(github,claim,problem){
  const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem,claim.protocol_commit)});
  ensure(submission.evidence.artifact_path===paths.artifactPath,'Submission artifact and immutable tree differ');
  const kind=submission.evidence.kind;
- const artifactLimit=kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='research-note'?MAX_NOTE:MAX_FORMAL;
+ const artifactLimit=kind==='ratchet'?MAX_RATCHET_ARTIFACT:kind==='research-note'?MAX_NOTE:(problem.policy.version>=7?MAX_FORMAL_V7:MAX_FORMAL);
  const artifactBytes=await readBlob(github,paths.artifactSha,artifactLimit);
  return {artifactBytes,recordBytes,submission};
 }
@@ -160,14 +161,15 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
  const entry=tree.tree.find(item=>item.path===e.artifact_path);
  ensure(entry?.type==='blob'&&entry.mode==='100644','Credited dependency artifact must be a plain immutable file');
  if(ratchetRecord)return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,bytes:Buffer.alloc(0),dependencies:[]};
- const maximum=formalRecord?MAX_FORMAL:MAX_NOTE;
+ const maximum=formalRecord?(problem.policy.version>=7?MAX_FORMAL_V7:MAX_FORMAL):MAX_NOTE;
  const bytes=await readBlob(github,entry.sha,maximum);
  const proof=validateOpenArtifactBytes(bytes,type,{policyVersion:problem.policy.version});
  // ResearchV6 get(id) keeps a compact header (no proof or formal_statement text). The
  // binding is sha256(bytes) == artifact_hash == bundle_hash, which the contract enforced
- // on the exact registered proof bytes; v5 records also compare the stored proof text.
+ // on the exact registered proof bytes (or for oversized Policy v7 bundles, the formal summary);
+ // v5 records also compare the stored proof text.
  const compact=d.protocolVersion===6&&e.proof===undefined,bytesHash=sha256(bytes);
- ensure(bytesHash===e.artifact_hash&&bytesHash===e.bundle_hash&&(compact||proof===e.proof),'Credited dependency bytes differ from its native commitment');
+ ensure(bytesHash===e.artifact_hash&&bytesHash===e.bundle_hash&&(compact||proof===e.proof||(formalRecord&&problem.policy.version>=7&&isFormalBundleSummary(e.proof)&&!!validateFormalBundleSummary(e.proof,e))),'Credited dependency bytes differ from its native commitment');
  if(formalRecord){
   // Records credited on this ledger under an earlier policy (enroll_ratchets) are still this ledger's own.
   const own=sameAddress(e.contract,d.contract)&&openLedgerPolicies(problem).includes(e.policy);
@@ -268,17 +270,18 @@ function expectedIdentity(problem,claim){
 function validateFormalResult(result,{problem,claim,artifactText,submission,direct,closure}){
  const v6=problem.policy.version===6,v7=problem.policy.version>=7,modern=v6||v7;
  const limits=fullLeanLimits(v7?7:6);
- const bundle=parseBundle(artifactText,problem.policy.version);
+ const summary=v7&&isFormalBundleSummary(artifactText)?validateFormalBundleSummary(artifactText,result):null;
+ const bundle=summary||parseBundle(artifactText,problem.policy.version);
  const expectedIds=declaredDependencies(submission);
  validateBundleDeps(bundle,expectedIds,problem.policy.version);
- const rawHash=sha256(artifactText);
+ const rawHash=summary?summary.artifact_sha256:sha256(artifactText);
  ensure(modern||bundle.version===1,'Full Lean requires the activated Mathlib policy (v6 or v7)');
  const expected={
   ...expectedIdentity(problem,claim),checker:'open-mathematics-v5',toolchain:problem.policy.toolchain,
   bundle_hash:rawHash,artifact_hash:rawHash,
   ...(!modern?{formal_statement:bundle.statement,proposition_hash:sha256(bundle.statement),
    statement_hash:sha256({definitions:bundle.definitions,statement:bundle.statement,dependencies:bundle.dependencies})}:{}),
-  proof_hash:sha256(bundle.version===2?bundle.source:bundle.proof),theorem:fullLeanTheorem(bundle,rawHash),
+  proof_hash:summary?summary.proof_hash:sha256(bundle.version===2?bundle.source:bundle.proof),theorem:fullLeanTheorem(bundle,rawHash),
  };
  for(const [key,value] of Object.entries(expected))ensure(result[key]===value,'Formal verifier result '+key+' mismatch');
  if(modern){
@@ -427,7 +430,9 @@ export async function verifyOpenAttestation(attestation,{problem,claim,authorId,
  ensure(typeof e.proof==='string'&&typeof e.submission_text==='string','Exact attested artifact and submission bytes required');
  // A ratchet's proof is its bounded summary (bound to the raw artifact hash), never the raw artifact.
  const artifactText=e.evidence_kind==='ratchet'?validateRatchetSummary(e.proof,e)&&e.proof:
-  validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
+  (e.evidence_kind==='formal'&&problem.policy.version>=7&&isFormalBundleSummary(e.proof))
+   ?validateFormalBundleSummary(e.proof,e)&&e.proof
+   :validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,{policyVersion:problem.policy.version,ethlibLint:policyEthlibLint(problem.policy)});
  const recordBytes=Buffer.from(e.submission_text);
  ensure(sha256(recordBytes)===claim.submission_hash,'Attested submission bytes differ from signed record');
  const submission=decodeOpenSubmission(recordBytes,{wallet:claim.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem,e.worker_commit)});
@@ -586,7 +591,7 @@ async function main(){
   wallet:claim.wallet,pr:claim.pr,chainId:d.chainId,contract:d.contract,branch:d.branch,
   submission_path:claim.submission_path,submission_hash:claim.submission_hash,submission_text:text(recordBytes),
   github_author_id:pr.user.id,...identity,comment_id:commentId,comment_created_at:createdAt,submission,
-  proof:kind==='ratchet'?result.proof:artifactText,evidence_kind:kind,artifact_path:submission.evidence.artifact_path};
+  proof:kind==='ratchet'?result.proof:(kind==='formal'&&problem.policy.version>=7&&Buffer.byteLength(artifactText,'utf8')>MAX_FORMAL)?formalBundleSummary({artifactText,artifactPath:submission.evidence.artifact_path,result}):artifactText,evidence_kind:kind,artifact_path:submission.evidence.artifact_path};
  const verifier=privateKeyToAccount(process.env.VERIFIER_SIGNING_KEY);
  ensure(sameAddress(verifier.address,d.verifier),'Wrong enrolled verifier');
  const attestation={evidence,claimDigest,verifier:verifier.address,

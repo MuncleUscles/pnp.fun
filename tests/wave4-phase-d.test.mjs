@@ -147,12 +147,13 @@ test('ratchet image build script and publish workflow mirror the pinned Lean v7 
 
 // ------------------------------------------------------------------ ratchet preflight
 
-test('preflight reads ratchet artifacts up to 48 MiB and keeps formal/note limits',()=>{
+test('preflight reads ratchet artifacts up to 48 MiB, v7 formal up to 256 KiB, and keeps v6/note limits',()=>{
  assert.equal(preflightArtifactLimit('ratchet'),48*1024*1024);
  assert.equal(preflightArtifactLimit('formal'),32768);
+ assert.equal(preflightArtifactLimit('formal',7),262144);
  assert.equal(preflightArtifactLimit('research-note'),12000);
  const src=fs.readFileSync(path.join(ROOT,'github/open-preflight.mjs'),'utf8');
- assert.match(src,/readImmutableBlob\(github,files\.artifactSha,preflightArtifactLimit\(submission\.evidence\.kind\)\)/);
+ assert.match(src,/readImmutableBlob\(github,files\.artifactSha,preflightArtifactLimit\(submission\.evidence\.kind,problem\.policy\.version\)\)/);
 });
 
 function preflightGitHub(){

@@ -434,6 +434,40 @@ class FullLeanDataTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'depth|path'):
                 load_closure(top17, (json.dumps({'version': 1, 'artifacts': chain17}, indent=2) + '\n').encode(), policy_version=7)
 
+    def test_v7_supports_250kb_source_and_256kb_bundle_while_preserving_v6(self):
+        big_source = 'namespace BigV7\n-- ' + ('a' * 120000) + '\ntheorem result : True := by trivial\nend BigV7'
+        big_raw = bundle(source=big_source, imports=['EthLib.Execution.Proofs.Transactions.ProofFrame'])
+        self.assertGreater(len(big_raw), 65536)
+        self.assertLessEqual(len(big_raw), 262144)
+        with self.assertRaisesRegex(ValueError, '32768'):
+            parse_bundle(big_raw, policy_version=6)
+        parsed = parse_bundle(big_raw, policy_version=7)
+        self.assertEqual(parsed['theorem'], 'Contribution.result')
+
+        with tempfile.TemporaryDirectory() as temp:
+            root_dir = Path(temp)
+            dep_path = root_dir / 'big-dep.json'
+            dep_path.write_bytes(big_raw)
+            manifest = (json.dumps({'version': 1, 'artifacts': [
+                {'id': 'dep-big', 'bundle_hash': sha(big_raw), 'artifact_hash': sha(big_raw), 'path': str(dep_path)}
+            ]}, indent=2) + '\n').encode()
+            child = bundle(
+                source='namespace Child\n-- ' + ('b' * 70000) + '\ntheorem result : True := by trivial\nend Child',
+                imports=['EthLib.Base'],
+                dependencies=[{'id': 'dep-big', 'bundle_hash': sha(big_raw)}],
+            )
+            _, artifacts, order = load_closure(child, manifest, policy_version=7)
+            self.assertEqual(order, ['dep-big'])
+            self.assertEqual(artifacts['dep-big']['bundle_hash'], sha(big_raw))
+
+        over_source = bundle(source='namespace TooBig\n-- ' + ('a' * 250001) + '\ntheorem result : True := by trivial\nend TooBig')
+        with self.assertRaisesRegex(ValueError, 'source|262144'):
+            parse_bundle(over_source, policy_version=7)
+        over_bundle = bundle(source='namespace PadJson\n' + ('\n' * 15000) + '-- ' + ('x' * 234000) + '\ntheorem result : True := by trivial\nend PadJson')
+        self.assertGreater(len(over_bundle), 262144)
+        with self.assertRaisesRegex(ValueError, '262144'):
+            parse_bundle(over_bundle, policy_version=7)
+
     def test_dependency_constants_must_be_subset_of_candidate_export(self):
         baseline, dependency, dep_target = self.fixture('B_' + 'b' * 64)
         extra_data = Fixture(); ty, proof = extra_data.base()

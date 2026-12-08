@@ -38,7 +38,9 @@ V8_LIMITS = {
     'max_direct': 8,
     'max_imported': 16,
     'max_depth': 12,
-    'max_closure': 524288,
+    'max_bundle': 262144,
+    'max_source': 250000,
+    'max_closure': 2097152,
     'max_export': 384 * 1024 * 1024,
     'max_total_export': 1536 * 1024 * 1024,
     'max_nodes': 3_750_000,
@@ -185,8 +187,8 @@ def validate_trunk_imports(trunk_imports, trunk_manifests=None):
 
 def parse_v8_bundle(raw, trunk_manifests=None):
     """Parse a Policy v8 bundle supporting `trunk_imports` alongside v2/v1 fields."""
-    require(len(raw) <= MAX_BUNDLE, 'Bundle exceeds 32768 UTF-8 bytes')
-    bundle = parse_policy(raw)
+    require(len(raw) <= V8_LIMITS['max_bundle'], f"Bundle exceeds {V8_LIMITS['max_bundle']} UTF-8 bytes")
+    bundle = parse_policy(raw, maximum=V8_LIMITS['max_bundle'])
     if bundle.get('version') == 1:
         parsed = legacy_bundle(raw)
         return {**parsed, 'lib_imports': [], 'trunk_imports': [], 'trunk_resolved': []}
@@ -221,7 +223,7 @@ def parse_v8_bundle(raw, trunk_manifests=None):
     trunk_resolved = validate_trunk_imports(all_trunk, trunk_manifests=trunk_manifests)
 
     require(isinstance(bundle['source'], str) and bundle['source'].strip()
-            and len(bundle['source'].encode('utf-8')) <= 30000
+            and len(bundle['source'].encode('utf-8')) <= V8_LIMITS['max_source']
             and not re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', bundle['source']),
             'Nonempty UTF-8 Lean source required')
     require(isinstance(bundle['theorem'], str) and len(bundle['theorem']) <= 160
@@ -270,7 +272,7 @@ def load_v8_closure(raw, manifest_raw, trunk_manifests=None, raw_stage_export_by
                 'Exact accepted artifact metadata required')
         require(item['id'] not in artifacts and item['bundle_hash'] not in hashes
                 and item['bundle_hash'] != root['bundle_hash'], 'Duplicate or self dependency')
-        data = bounded_file(item['path'], MAX_BUNDLE)
+        data = bounded_file(item['path'], V8_LIMITS['max_bundle'])
         require(sha(data) == item['bundle_hash'], 'Accepted dependency bytes changed')
         artifacts[item['id']] = {
             **item,

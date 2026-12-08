@@ -271,7 +271,7 @@ test('queryBricks, computeSnappedClosure, and pnp bricks / pnp snap CLI enforce 
   assert.equal(updatedSub.dependencies[0].id, depA.id);
   assert.deepEqual(updatedArt.dependencies, [{id: depA.id, bundle_hash: '1'.repeat(64)}]);
 
-  // Over-budget enforcement (`computeSnappedClosure`): > 8 direct, > 32 transitive, > 1 MiB.
+  // Over-budget enforcement (`computeSnappedClosure`): > 8 direct, > 32 transitive, > 2 MiB.
   const chainMap = new Map();
   for (let i = 0; i < 34; i++) {
     chainMap.set(`b-${i}`, {
@@ -282,8 +282,8 @@ test('queryBricks, computeSnappedClosure, and pnp bricks / pnp snap CLI enforce 
   }
   assert.throws(() => computeSnappedClosure(chainMap, Array.from({length: 9}, (_, i) => `b-${i}`)), /cap of 8/);
   assert.throws(() => computeSnappedClosure(chainMap, ['b-33']), /max_imported cap of 32/);
-  chainMap.set('huge', {id: 'huge', sourceBytes: 1048500, dependencies: []});
-  assert.throws(() => computeSnappedClosure(chainMap, ['huge'], 200), /1 MiB/);
+  chainMap.set('huge', {id: 'huge', sourceBytes: 2097100, dependencies: []});
+  assert.throws(() => computeSnappedClosure(chainMap, ['huge'], 200), /2 MiB/);
 
   // Real subprocess check of bin/pnp.mjs using bundled bricks.json.
   const cliOut = JSON.parse(execFileSync(process.execPath, ['bin/pnp.mjs', 'bricks', '--track', 'pq-evm-blueprints', '--limit', '2'], {
