@@ -421,7 +421,7 @@ def verify(args):
     policy_bytes, policy = policy_input(args)
     version = policy['version']
     raw = bounded_file(args.bundle, MAX_BUNDLE)
-    manifest = bounded_file(args.dependencies, 32768) if args.dependencies else b'{\n  "version": 1,\n  "artifacts": []\n}\n'
+    manifest = bounded_file(args.dependencies, 65536) if args.dependencies else b'{\n  "version": 1,\n  "artifacts": []\n}\n'
     root, artifacts, order = load_closure(raw, manifest, policy_version=version, ethlib_lint=policy_ethlib_lint(policy))
     source, imports = assemble([artifacts[key] for key in order] + [root], policy_version=version)
     if getattr(args, 'syntax_only', False):

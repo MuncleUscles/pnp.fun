@@ -36,9 +36,10 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
  assert.equal(fullLeanLimits(6).maxDirect,4);
  assert.deepEqual(fullLeanLimits(6).prefixes,['Mathlib.']);
  assert.equal(fullLeanLimits(7).maxDirect,8);
- assert.equal(fullLeanLimits(7).maxImported,16);
- assert.equal(fullLeanLimits(7).maxDepth,12);
- assert.equal(fullLeanLimits(7).maxClosure,524288);
+ assert.equal(fullLeanLimits(7).maxImported,32);
+ assert.equal(fullLeanLimits(7).maxDepth,16);
+ assert.equal(fullLeanLimits(7).maxClosure,1048576);
+ assert.equal(fullLeanLimits(7).maxClosureImports,96);
  assert.deepEqual(fullLeanLimits(7).prefixes,[
   'Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.',
   'CompPoly.','FastFields.','Statement.','Common.','LeanXmss.','XmssSecurity.',
