@@ -182,9 +182,30 @@ def s_signextend(b, x):
     return out
 
 
+def s_mul(a, b):
+    """Normalize the square of a word biased by a binary conditional constant."""
+    if not a.eq(b) or a.decl().kind() != z3.Z3_OP_BADD or a.num_args() != 2:
+        return a * b
+    for x, term in (a.children(), a.children()[::-1]):
+        if term.decl().kind() != z3.Z3_OP_BMUL or term.num_args() != 2:
+            continue
+        for coefficient, bit in (term.children(), term.children()[::-1]):
+            if not z3.is_bv_value(coefficient) or not z3.is_app_of(bit, z3.Z3_OP_ITE):
+                continue
+            _, one, zero = bit.children()
+            if not ((one.eq(ONE) and zero.eq(ZERO)) or (one.eq(ZERO) and zero.eq(ONE))):
+                continue
+            # With bit = 0, y and a both equal x. With bit = 1, y = -a.
+            # Thus y*y = a*a even with 256-bit modular overflow.
+            q = -coefficient
+            y = x + bit * (q - (x + x))
+            return y * y
+    return a * b
+
+
 SYMBOLIC = {
     0x01: lambda a, b: a + b,
-    0x02: lambda a, b: a * b,
+    0x02: s_mul,
     0x03: lambda a, b: a - b,
     0x04: lambda a, b: z3.If(b == 0, ZERO, z3.UDiv(a, b)),
     0x05: lambda a, b: z3.If(b == 0, ZERO, a / b),          # bvsdiv truncates; -2^255 / -1 wraps to -2^255
