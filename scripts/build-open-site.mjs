@@ -297,6 +297,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
   fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
+  const bricksExplorerEntry=path.join(rendererRoot,'public/open/bricks-explorer.mjs');
+  if(fs.existsSync(bricksExplorerEntry))await build({entryPoints:[bricksExplorerEntry],outfile:path.join(destination,'bricks-explorer.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {
    const manifest={...shared,version:5,objective:problem.policy.objective,guide:agentTracks.find(track=>track.id===id).guide,protocol:problem.descriptor.protocol,liveContract:problem.deployment.contract};

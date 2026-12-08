@@ -1554,29 +1554,480 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .initiative-questions details > p a { display: inline-block; margin-left: .15rem; color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .initiative-questions details > p a:hover { text-decoration-color: currentColor; }
 
-/* Composable Proof Library (typed Proof LEGO bricks on ethpq.org/research/). */
-.bricks-links { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; margin: 0 0 1.5rem; }
-.brick-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--cream); }
-.brick-card { padding: 1.25rem 0 1.35rem; border-bottom: 1px solid var(--rule); }
-.brick-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .9rem; margin: 0 0 .35rem; font: .8125rem/1.4 var(--sans); color: var(--muted); }
-.brick-track { color: var(--gold); font-weight: 600; }
+/* Composable Proof Library & Visual Proof LEGO Explorer (`ethpq.org/` + `ethpq.org/research/#bricks`). */
+[data-track-accent="blueprints"] { --brick-accent: var(--gold, #c4912a); }
+[data-track-accent="signatures"] { --brick-accent: #7488e2; }
+[data-track-accent="keccak"] { --brick-accent: #d97348; }
+[data-track-accent="soundness"] { --brick-accent: #5fae7f; }
+
+.initiative-bricks {
+  margin: clamp(3rem, 6vw, 4.75rem) 0 0;
+  padding: clamp(2.4rem, 5vw, 3.6rem) 0 0;
+  border-top: 1px solid var(--cream);
+  scroll-margin-top: 1.5rem;
+}
+.initiative-bricks .section-lead {
+  max-width: 62ch;
+  margin: 0 0 1.4rem;
+  font: 400 1.125rem/1.5 var(--serif);
+  color: var(--cream);
+}
+.bricks-teaser-stats {
+  list-style: none;
+  margin: 0 0 1.75rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 36px;
+}
+.bricks-teaser-stats li {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font: .9rem/1.35 var(--sans);
+  color: var(--muted);
+}
+.bricks-teaser-stats b {
+  font: 600 clamp(1.5rem, 2.8vw, 2.1rem)/1 var(--serif);
+  color: var(--cream);
+  font-variant-numeric: lining-nums;
+}
+.lego-towers-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.lego-towers-svg {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+.lego-towers-svg text { fill: var(--cream); font-family: var(--sans); }
+.lego-towers-svg .lego-svg-stat { font-size: 13px; fill: var(--muted); }
+.lego-towers-svg .lego-svg-stat-num { font-family: var(--serif); font-size: 16px; font-weight: 700; fill: var(--cream); }
+.lego-towers-svg .lego-svg-track { font-size: 14px; font-weight: 600; fill: var(--cream); }
+.lego-towers-svg .lego-svg-hops { font-family: var(--code); font-size: 11px; font-weight: 600; }
+.lego-towers-svg .lego-svg-meta { font-size: 11px; fill: var(--muted); }
+.lego-towers-svg .lego-svg-pill { font-size: 10.5px; font-weight: 600; }
+.lego-towers-svg .lego-svg-title { font-family: var(--serif); font-size: 13px; font-weight: 600; fill: var(--cream); }
+.lego-towers-svg .lego-svg-thm { font-family: var(--code); font-size: 11px; fill: var(--paper, var(--cream)); opacity: .9; }
+.lego-towers-svg .lego-svg-snap { font-family: var(--code); font-size: 9.5px; fill: var(--muted); }
+.lego-towers-svg a rect.lego-svg-card { transition: stroke-opacity .15s ease, fill .15s ease; }
+.lego-towers-svg a:hover rect.lego-svg-card,
+.lego-towers-svg a:focus-visible rect.lego-svg-card { stroke-opacity: 1; fill: #2c2924; }
+.lego-towers {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.lego-tower {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--brick-accent, var(--gold));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel, #1e1c19) 82%, transparent);
+}
+.lego-tower-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.lego-tower-track {
+  font: 600 .95rem/1.3 var(--sans);
+  color: var(--cream);
+}
+.lego-tower-hops {
+  font: 500 .75rem/1.3 var(--code);
+  color: var(--brick-accent, var(--gold));
+  white-space: nowrap;
+}
+.bricks-teaser-actions {
+  margin-top: 1.65rem;
+}
+
+.lego-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.lego-brick {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  cursor: pointer;
+  text-align: left;
+  color: var(--cream);
+}
+.lego-brick:focus-visible {
+  outline: 2px solid var(--brick-accent, var(--gold));
+  outline-offset: 4px;
+  border-radius: 5px;
+}
+.lego-studs {
+  display: flex;
+  gap: 6px;
+  padding: 0 12px;
+  margin-bottom: -1px;
+  position: relative;
+  z-index: 1;
+}
+.lego-studs i {
+  display: block;
+  width: 16px;
+  height: 5px;
+  border-radius: 3px 3px 0 0;
+  border: 1px solid color-mix(in srgb, var(--brick-accent, var(--gold)) 55%, var(--rule));
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--brick-accent, var(--gold)) 30%, var(--panel, #1e1c19));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 18%, transparent);
+}
+.lego-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border: 1px solid color-mix(in srgb, var(--brick-accent, var(--gold)) 42%, var(--rule));
+  border-left: 4px solid var(--brick-accent, var(--gold));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel, #1e1c19) 92%, var(--brick-accent, var(--gold)) 8%);
+  transition: transform .14s ease, border-color .14s ease, box-shadow .14s ease, background .14s ease;
+}
+.lego-brick:hover .lego-body {
+  transform: translateY(-1px);
+  border-color: var(--brick-accent, var(--gold));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+}
+.lego-brick.is-active .lego-body {
+  border-color: var(--brick-accent, var(--gold));
+  box-shadow: 0 0 0 1px var(--brick-accent, var(--gold)), 0 8px 22px rgba(0, 0, 0, .35);
+  background: color-mix(in srgb, var(--panel, #1e1c19) 84%, var(--brick-accent, var(--gold)) 16%);
+}
+.lego-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font: .75rem/1.3 var(--sans);
+  color: var(--muted);
+}
+.lego-track-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--brick-accent, var(--gold));
+  vertical-align: 1px;
+}
+.lego-pill {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font: 500 .7rem/1.3 var(--sans);
+  color: var(--cream);
+  border: 1px solid color-mix(in srgb, var(--brick-accent, var(--gold)) 45%, var(--rule));
+  background: color-mix(in srgb, var(--brick-accent, var(--gold)) 16%, transparent);
+}
+.lego-title {
+  display: block;
+  font: 600 .96rem/1.35 var(--serif);
+  color: var(--cream);
+  overflow-wrap: anywhere;
+}
+.lego-thm {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11.5px/1.35 var(--code);
+  color: var(--paper, var(--cream));
+  opacity: .92;
+}
+.lego-mini-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font: .75rem/1.3 var(--sans);
+  color: var(--muted);
+}
+.lego-mini-foot code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11.5px/1.3 var(--code);
+  color: var(--paper, var(--cream));
+}
+.lego-connector {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 6px 0;
+}
+.lego-connector::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: color-mix(in srgb, var(--brick-accent, var(--gold)) 55%, var(--rule));
+}
+.lego-connector span {
+  position: relative;
+  z-index: 1;
+  padding: 1px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--ink, #161513);
+  font: 500 .68rem/1.3 var(--code);
+  letter-spacing: .03em;
+  color: var(--muted);
+}
+
+/* Interactive Research Explorer (`ethpq.org/research/#bricks`). */
+.research-bricks { scroll-margin-top: 1.5rem; }
+.bricks-links { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; margin: 0 0 1.4rem; }
+.bricks-explorer { margin-top: .5rem; }
+.bricks-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--panel, #1e1c19);
+}
+.bricks-controls[hidden] { display: none; }
+.bricks-track-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bricks-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.bricks-field {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.bricks-search-field { flex: 2 1 260px; }
+.bricks-field input,
+.bricks-field select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--ink, #161513);
+  color: var(--cream);
+  font: .875rem/1.3 var(--sans);
+}
+.bricks-match-count {
+  font: .8125rem/1.3 var(--sans);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.bricks-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr);
+  gap: 24px;
+  align-items: start;
+}
+.bricks-left {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+.bricks-stack-panel {
+  padding: 18px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel, #1e1c19) 75%, transparent);
+}
+.bricks-stack-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.bricks-budget-text {
+  margin: 0;
+  font: 500 .875rem/1.35 var(--code);
+  color: var(--cream);
+}
+.bricks-budget-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .08);
+  overflow: hidden;
+}
+.bricks-budget-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold, #c4912a), #7488e2);
+}
+.bricks-overflow { margin: 12px 0 0; }
+
+.bricks-catalog-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin-bottom: 12px;
+}
+.bricks-catalog-sub {
+  font: .8125rem/1.3 var(--sans);
+  color: var(--muted);
+}
+.brick-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.brick-grid-empty {
+  grid-column: 1 / -1;
+  padding: 20px;
+  border: 1px dashed var(--rule);
+  border-radius: 4px;
+  color: var(--muted);
+  font: .9rem/1.4 var(--sans);
+}
+.bricks-more-wrap { margin-top: 14px; }
+.bricks-more-wrap[hidden] { display: none; }
+
+.bricks-inspector {
+  position: sticky;
+  top: 1.5rem;
+  min-width: 0;
+}
+.brick-inspector-card {
+  padding: 20px;
+  border: 1px solid color-mix(in srgb, var(--brick-accent, var(--gold)) 48%, var(--rule));
+  border-top: 4px solid var(--brick-accent, var(--gold));
+  border-radius: 6px;
+  background: var(--panel, #1e1c19);
+}
+.brick-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem .9rem; margin: 0 0 .45rem; font: .8125rem/1.4 var(--sans); color: var(--muted); }
+.brick-track { color: var(--brick-accent, var(--gold)); font-weight: 600; }
 .brick-meta a { color: var(--cream); text-decoration-color: var(--rule); text-underline-offset: 3px; }
 .brick-meta a:hover { text-decoration-color: currentColor; }
-.brick-card h3 { margin: 0 0 .8rem; font: 600 clamp(1.12rem,1.7vw,1.3rem)/1.3 var(--serif); color: var(--cream); }
-.brick-card h3 a { color: inherit; text-decoration: none; }
-.brick-card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.brick-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem 1.5rem; align-items: start; }
-.brick-col { min-width: 0; }
-.brick-col-label { margin: 0 0 .35rem; font: 600 .75rem/1.3 var(--sans); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.brick-inspector-card h3 { margin: 0 0 .7rem; font: 600 clamp(1.12rem,1.6vw,1.35rem)/1.3 var(--serif); color: var(--cream); overflow-wrap: anywhere; }
+.brick-inspector-card h3 a { color: inherit; text-decoration: none; }
+.brick-inspector-card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.brick-detail-group { margin-top: 14px; }
+.brick-detail-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 14px; }
+.brick-col-label { margin: 0 0 .35rem; font: 600 .72rem/1.3 var(--sans); text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 .brick-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
 .brick-chips li code { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1.35 var(--code); padding: 2px 6px; border: 1px solid var(--rule); border-radius: 3px; color: var(--cream); }
 .brick-empty { font: .85rem/1.4 var(--sans); color: var(--muted); }
-.brick-call { margin: 0; font: 12.5px/1.4 var(--code); color: var(--cream); overflow-wrap: anywhere; }
-.brick-stmt { margin-top: .5rem; }
+.brick-call { margin: 0; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--ink, #161513); font: 12px/1.45 var(--code); color: var(--cream); overflow-wrap: anywhere; }
+.brick-snap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--ink, #161513);
+}
+.brick-snap-cmd {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font: 12px/1.4 var(--code);
+  color: var(--paper, var(--cream));
+}
+.brick-copy-btn {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--brick-accent, var(--gold)) 60%, var(--rule));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--brick-accent, var(--gold)) 22%, transparent);
+  color: var(--cream);
+  font: 600 .75rem/1.2 var(--sans);
+}
+.brick-copy-btn:hover { background: color-mix(in srgb, var(--brick-accent, var(--gold)) 36%, transparent); }
+.brick-copy-btn[data-copied="true"] { border-color: #5fae7f; background: rgba(95, 174, 127, .24); }
+.brick-stmt { margin-top: 14px; }
 .brick-stmt > summary { font: .8125rem/1.4 var(--sans); color: var(--muted); cursor: pointer; }
-.brick-stmt .lean { margin-top: .5rem; }
-.brick-reuse { margin: 0; font: .92rem/1.4 var(--sans); color: var(--cream); }
+.brick-stmt .lean { margin-top: .5rem; max-height: 280px; overflow: auto; }
+.brick-reuse { margin: 0; font: .9rem/1.45 var(--sans); color: var(--cream); }
 .brick-credit { color: var(--gold); font-weight: 600; }
-.brick-milestones { margin: .35rem 0 0; font: .8125rem/1.4 var(--sans); color: var(--muted); }
-.brick-milestones code { font-size: 12px; color: var(--cream); }
-@media (max-width: 860px) { .brick-flow { grid-template-columns: minmax(0, 1fr); gap: .75rem; } }
+.brick-rel-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.brick-rel-btn {
+  padding: 4px 9px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cream);
+  font: 12px/1.3 var(--code);
+}
+.brick-rel-btn:hover { border-color: var(--brick-accent, var(--gold)); color: var(--paper, var(--cream)); }
+
+@media (max-width: 1120px) {
+  .lego-towers-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.lego-towers-svg {
+  display: block;
+  width: 100%;
+  min-width: 760px;
+  height: auto;
+}
+.lego-towers-svg text { fill: var(--cream); font-family: var(--sans); }
+.lego-towers-svg .lego-svg-stat { font-size: 13px; fill: var(--muted); }
+.lego-towers-svg .lego-svg-stat-num { font-family: var(--serif); font-size: 16px; font-weight: 700; fill: var(--cream); }
+.lego-towers-svg .lego-svg-track { font-size: 14px; font-weight: 600; fill: var(--cream); }
+.lego-towers-svg .lego-svg-hops { font-family: var(--code); font-size: 11px; font-weight: 600; }
+.lego-towers-svg .lego-svg-meta { font-size: 11px; fill: var(--muted); }
+.lego-towers-svg .lego-svg-pill { font-size: 10.5px; font-weight: 600; }
+.lego-towers-svg .lego-svg-title { font-family: var(--serif); font-size: 13px; font-weight: 600; fill: var(--cream); }
+.lego-towers-svg .lego-svg-thm { font-family: var(--code); font-size: 11px; fill: var(--paper, var(--cream)); opacity: .9; }
+.lego-towers-svg .lego-svg-snap { font-family: var(--code); font-size: 9.5px; fill: var(--muted); }
+.lego-towers-svg a rect.lego-svg-card { transition: stroke-opacity .15s ease, fill .15s ease; }
+.lego-towers-svg a:hover rect.lego-svg-card,
+.lego-towers-svg a:focus-visible rect.lego-svg-card { stroke-opacity: 1; fill: #2c2924; }
+.lego-towers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 960px) {
+  .bricks-stage { grid-template-columns: minmax(0, 1fr); }
+  .bricks-inspector { position: static; }
+}
+@media (max-width: 640px) {
+  .lego-towers, .brick-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lego-body { transition: none; }
+  .lego-brick:hover .lego-body { transform: none; }
+}
