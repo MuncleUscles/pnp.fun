@@ -1096,6 +1096,37 @@ class ResearchV6(gl.Contract):
         self._touch_federation()
         return {"policy": self.policy, "milestone_count": str(len(all_milestones))}
 
+    @gl.public.write
+    def update_policy_objective(self, new_policy: str, new_objective: str) -> dict:
+        """Cold upgrader rotates policy hash and updates the track objective in place.
+
+        Preserves every existing record's original policy hash before moving self.policy,
+        and leaves enrolled ratchets, milestones, records, and points unchanged.
+        """
+        self._require_upgrader()
+        self._require_migrated()
+        if not digest(new_policy):
+            fail("lowercase sha256 policy hash required")
+        if not isinstance(new_objective, str) or len(new_objective.strip()) < 30 or len(new_objective) > 2000:
+            fail("bounded objective string required")
+        base = self._base_config()
+        if new_policy == self.policy and new_objective == base.get("objective"):
+            fail("new policy hash or updated objective required")
+        if new_policy != self.policy:
+            for index in range(len(self.order)):
+                key = self.order[index]
+                stored = json.loads(self.records[key])
+                if "policy" not in stored["evidence"]:
+                    stored["evidence"]["policy"] = self.policy
+                    self.records[key] = canonical_json(stored)
+        full_cfg = self.get_config()
+        full_cfg["policy"] = new_policy
+        full_cfg["objective"] = new_objective
+        self._store_split_config(full_cfg, touch_legacy_slot=False)
+        self.policy = new_policy
+        self._touch_federation()
+        return {"policy": self.policy, "objective_length": str(len(new_objective))}
+
     @gl.public.view
     def get_milestones(self) -> list[dict]:
         items = self._load_milestones()

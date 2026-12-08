@@ -29,7 +29,7 @@ export function operatorClientOptions(account,env=process.env){
 }
 export async function run(argv=process.argv.slice(2)){
  const [command,directory,selection,...flags]=argv,send=flags.includes('--send'),output=x=>console.log(JSON.stringify(x,null,2));
- if(command==='enroll-milestones'){const {run:runUpgrade}=await import('./upgrade-open-v6.mjs');return runUpgrade(argv);}
+ if(['enroll-milestones','update-policy'].includes(command)){const {run:runUpgrade}=await import('./upgrade-open-v6.mjs');return runUpgrade(argv);}
  if(command!=='deploy'||!directory||!selection||flags.some(x=>x!=='--send')||flags.length>1)throw Error('Usage: manage-open.mjs deploy CONFIG JOURNAL [--send] | enroll-milestones PROBLEM_DIR JOURNAL [--send]');
  const stat=fs.lstatSync(directory);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>32768)throw Error('Bounded regular constructor config required');
  const configBytes=fs.readFileSync(directory);if(configBytes.length>32768)throw Error('Constructor config grew beyond byte bound');
