@@ -83,12 +83,12 @@ ALLOWED_AXIOMS = ['propext', 'Classical.choice', 'Quot.sound']
 def policy_limits(policy_version=6):
     require(type(policy_version) is int and policy_version in (6, 7), 'Unsupported full Lean policy version')
     if policy_version == 7:
-        # Multi-step cryptographic game-hopping and bridge reductions over EthLib/VCVio
-        # require deeper lemma chains (up to 16 imported artifacts, depth 12, 8 direct
-        # fan-in, 16*32 KiB = 524,288 closure bytes). Note MAX_TOTAL_EXPORT (1,536 MiB)
-        # still bounds cumulative serialized NDJSON across stages (~7-14 heavy stages).
-        return {'max_imports': 16, 'max_closure_imports': 64, 'max_direct': 8,
-                'max_imported': 16, 'max_depth': 12, 'max_closure': 524288,
+        # Multi-step cryptographic game-hopping, EVM bytecode refinement (M1..M5-v2), and
+        # bridge reductions over EthLib/VCVio require up to 32 imported artifacts, depth 16,
+        # 8 direct fan-in, and 32*32 KiB = 1,048,576 closure bytes. MAX_TOTAL_EXPORT (1,536 MiB)
+        # still bounds cumulative serialized NDJSON across stages.
+        return {'max_imports': 16, 'max_closure_imports': 96, 'max_direct': 8,
+                'max_imported': 32, 'max_depth': 16, 'max_closure': 1048576,
                 'module': V7_MODULE}
     return {'max_imports': 8, 'max_closure_imports': 32, 'max_direct': MAX_DIRECT,
             'max_imported': MAX_IMPORTED, 'max_depth': MAX_DEPTH, 'max_closure': MAX_CLOSURE,

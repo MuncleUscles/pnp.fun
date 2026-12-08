@@ -224,7 +224,7 @@ export async function resolveOpenDependencies({github,problem,claim,submission,a
    ensure(depth+heights.get(id)<=limits.maxDepth,'Credited dependency depth limit');
    return;
   }
-  ensure(pending.size+resolved.size<limits.maxImported,'Credited dependency closure exceeds '+(policyVersion===7?'sixteen':'eight')+' artifacts');
+  ensure(pending.size+resolved.size<limits.maxImported,'Credited dependency closure exceeds '+(policyVersion===7?'thirty-two':'eight')+' artifacts');
   pending.add(id);
   const artifact=await creditedArtifact(github,problem,id,readRecord,formal,readInheritance);
   ensure(!expectedHash||artifact.bundle_hash===expectedHash,'Credited dependency bundle commitment mismatch');

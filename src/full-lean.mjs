@@ -36,7 +36,7 @@ export const FULL_LEAN = Object.freeze({
  axioms:Object.freeze(['propext','Classical.choice','Quot.sound']),
 });
 const V6_LIMITS=Object.freeze({maxImports:8,maxClosureImports:32,maxDirect:4,maxImported:8,maxDepth:4,maxClosure:262144,prefixes:Object.freeze(['Mathlib.'])});
-const V7_LIMITS=Object.freeze({maxImports:16,maxClosureImports:64,maxDirect:8,maxImported:16,maxDepth:12,maxClosure:524288,prefixes:Object.freeze([
+const V7_LIMITS=Object.freeze({maxImports:16,maxClosureImports:96,maxDirect:8,maxImported:32,maxDepth:16,maxClosure:1048576,prefixes:Object.freeze([
  'Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.',
  'CompPoly.','FastFields.','Statement.','Common.','LeanXmss.','XmssSecurity.',
  'Sphincs.','FORS.','LeanDa.','PqDas.','LeanVM.','OptimalOTS.','RiscvZkvm.',

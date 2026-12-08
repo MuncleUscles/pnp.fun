@@ -410,7 +410,7 @@ class FullLeanDataTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root_dir = Path(temp)
             chain = []
-            for idx in range(12):
+            for idx in range(16):
                 deps = [{'id': chain[-1]['id'], 'bundle_hash': chain[-1]['bundle_hash']}] if chain else []
                 raw = bundle(imports=[f'EthLib.Layer{idx}', f'VCVio.Layer{idx}', f'PolyFun.Layer{idx}'], dependencies=deps)
                 path = root_dir / f'dep-{idx}.json'; path.write_bytes(raw)
@@ -420,19 +420,19 @@ class FullLeanDataTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_closure(top, manifest, policy_version=6)
             parsed_root, artifacts, order = load_closure(top, manifest, policy_version=7)
-            self.assertEqual(len(order), 12)
+            self.assertEqual(len(order), 16)
             assembled, all_imports = assemble([artifacts[k] for k in order] + [parsed_root], policy_version=7)
-            self.assertEqual(len(all_imports), 38)  # Init + 37 unique imports (>32 v6 cap, <=64 v7 cap)
+            self.assertEqual(len(all_imports), 50)  # Init + 49 unique imports (>32 v6 cap, <=96 v7 cap)
             with self.assertRaisesRegex(ValueError, 'Closure import bound'):
                 assemble([artifacts[k] for k in order] + [parsed_root], policy_version=6)
 
-            # Depth 13 fails under v7.
+            # Depth 17 fails under v7.
             extra_raw = bundle(dependencies=[{'id': chain[-1]['id'], 'bundle_hash': chain[-1]['bundle_hash']}])
-            extra_path = root_dir / 'dep-12.json'; extra_path.write_bytes(extra_raw)
-            chain13 = chain + [{'id': 'dep-12', 'bundle_hash': sha(extra_raw), 'artifact_hash': sha(extra_raw), 'path': str(extra_path)}]
-            top13 = bundle(dependencies=[{'id': 'dep-12', 'bundle_hash': sha(extra_raw)}])
+            extra_path = root_dir / 'dep-16.json'; extra_path.write_bytes(extra_raw)
+            chain17 = chain + [{'id': 'dep-16', 'bundle_hash': sha(extra_raw), 'artifact_hash': sha(extra_raw), 'path': str(extra_path)}]
+            top17 = bundle(dependencies=[{'id': 'dep-16', 'bundle_hash': sha(extra_raw)}])
             with self.assertRaisesRegex(ValueError, 'depth|path'):
-                load_closure(top13, (json.dumps({'version': 1, 'artifacts': chain13}, indent=2) + '\n').encode(), policy_version=7)
+                load_closure(top17, (json.dumps({'version': 1, 'artifacts': chain17}, indent=2) + '\n').encode(), policy_version=7)
 
     def test_dependency_constants_must_be_subset_of_candidate_export(self):
         baseline, dependency, dep_target = self.fixture('B_' + 'b' * 64)
