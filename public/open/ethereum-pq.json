@@ -371,6 +371,44 @@
           "enforceSpdx": true
         },
         "summary": "foldCoset8(uint256[8],uint256[3],uint256) returns (uint256,bool): Epoch 3, active-main upstream-pinned (leanEthereum/leanPCS@38432076 eip-draft-mulfield.md + leanVM whir.rs::fold_row). Binary-tower GF(2^128) (E = K[X]/(X^2 + YX + 1), K = GF(2)[Y]/(Y^64 + Y^4 + Y^3 + Y + 1)) k = 3 WHIR coset fold (7 multiplications) + XOR sumcheck flag in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "leanpcs-privacy-piop-sumcheck-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "276,027 gas",
+        "minStep": "2,750 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "leanEthereum/leanPCS",
+          "commit": "38432076ad4b8154f427f4e0eb851e8f799d8dc3",
+          "path": "eip-draft_leanPCS.md",
+          "function": "verifyPrivacyPiop (4-round GF(2^128) R1CS degree-3 sumcheck + OOD eqEval)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "verifyPrivacyPiop(uint256,uint256[4],uint256[4][4],uint256[2],uint256) returns (uint256,bool): Epoch 3, active-main upstream-pinned (leanEthereum/leanPCS@38432076 eip-draft_leanPCS.md). Full 4-round binary-tower GF(2^128) degree-3 R1CS privacy-pool sumcheck + multilinear eq(z, r) OOD consistency verifier for June I* post-BN254 PQ privacy proofs in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "leansphincs-144bit-wotsc-leaf-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "75,701 gas",
+        "minStep": "760 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "leanEthereum/leanVM",
+          "commit": "b813e6792f81be77b6b6bef8baae539a0426fe48",
+          "path": "formal/Statement/LeanSphincs.lean",
+          "function": "verifyWotscLeaf144 (144-bit w=16, l=36, targetSum=270 WOTS+C leaf kernel)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "verifyWotscLeaf144(bytes18,bytes32,uint32,uint256) returns (bytes18,bool): Epoch 3, active-main upstream-pinned (leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean). Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (w = 16, l = 36, targetSum = 270) chain completion + tweakable Keccak leaf compression kernel in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
       }
     ],
     "tasks": [

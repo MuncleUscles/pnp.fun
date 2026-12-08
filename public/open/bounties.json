@@ -17,7 +17,7 @@
     "trunkCheckpointSchema": "trunk-checkpoint.v1",
     "blueprintDagSchema": "blueprint-dag.v1",
     "policyVersion": 7,
-    "pqEvmBlueprintsPolicySha256": "970f40f4091ef05ec5a9584ed4e4afac82b33d3d0cbf599f80cc267425b6ea03",
+    "pqEvmBlueprintsPolicySha256": "935fd83971ec1786fe855271ebd93278885f90f3fbd73d653792d97eb5d35964",
     "leanToolchain": "lean4:4.36.0",
     "leanCommit": "611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
     "allowedAxioms": [
@@ -106,7 +106,7 @@
   ],
   "ratchets": {
     "status": "live",
-    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Epoch 3 (active-main upstream-pinned, require_source: true, enforce_spdx: MIT, max_codesize): ethfalcon-nttfw512-evm, ethfalcon-nttinv512-evm and ethfalcon-normalize512-evm (ZKNoxHQ/ETHFALCON@5d60fa17), ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm and ethdilithium-bitunpack-evm (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d on active main), and leanpcs-gf128-mulfield-coset8-evm (leanEthereum/leanPCS@38432076 answering leanPCS#13) accept rungs now alongside Epoch 2 staged keccak-f1600-24r-evm (current best 31,233 gas, PR #58) and Wave 4.1 max_codesize <= 2,048 B kernels (whir-johnson128-coset8-evm, shake256-keccak-perm-evm). Earlier n = 64 synthetic Epoch 1 targets and uncapped exp/packed-verifier Epoch 2 targets are retired (closed); keccak24 is closed (proved tight, PR #8).",
+    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Epoch 3 (active-main upstream-pinned, require_source: true, enforce_spdx: MIT, max_codesize): ethfalcon-nttfw512-evm, ethfalcon-nttinv512-evm and ethfalcon-normalize512-evm (ZKNoxHQ/ETHFALCON@5d60fa17), ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm and ethdilithium-bitunpack-evm (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d on active main), leanpcs-gf128-mulfield-coset8-evm and leanpcs-privacy-piop-sumcheck-evm (leanEthereum/leanPCS@38432076), and leansphincs-144bit-wotsc-leaf-evm (leanEthereum/leanVM@b813e679) accept rungs now alongside Epoch 2 staged keccak-f1600-24r-evm (current best 31,233 gas, PR #58) and Wave 4.1 max_codesize <= 2,048 B kernels (whir-johnson128-coset8-evm, shake256-keccak-perm-evm). Earlier n = 64 synthetic Epoch 1 targets and uncapped exp/packed-verifier Epoch 2 targets are retired (closed); keccak24 is closed (proved tight, PR #8).",
     "track": "pq-ratchets",
     "repository": "MuncleUscles/pq-ratchets",
     "policy": "v8",
@@ -115,7 +115,7 @@
     "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
     "chainId": 61999,
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0xcD4F591600FB7D34544Ffe5141ef84679616628b",
+    "intake": "0x83175B17e3203FE2fe739B1045aAB9Bf0d2dC9eE",
     "targets": [
       {
         "id": "ethfalcon-ntt64-norm-evm",
@@ -482,6 +482,54 @@
           "EF leanPCS (#13)",
           "EIP-MULFIELD (0x1f) evaluation",
           "Binary-tower WHIR verifiers"
+        ]
+      },
+      {
+        "id": "leanpcs-privacy-piop-sumcheck-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "276,027 gas",
+        "minStep": "2,750 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "leanEthereum/leanPCS",
+          "commit": "38432076ad4b8154f427f4e0eb851e8f799d8dc3",
+          "path": "eip-draft_leanPCS.md",
+          "function": "verifyPrivacyPiop (4-round GF(2^128) R1CS degree-3 sumcheck + OOD eqEval)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Establishes the worst-case plain-EVM gas floor for binary-tower GF(2^128) degree-3 R1CS sumcheck + multilinear OOD evaluation powering June I* post-BN254 post-quantum privacy proofs (RAILGUN / Privacy Pools without trusted setups).",
+        "beneficiaries": [
+          "EF leanPCS / EIP-8288",
+          "Post-BN254 PQ Privacy Pools & RAILGUN",
+          "Binary-tower PIOP verifiers"
+        ]
+      },
+      {
+        "id": "leansphincs-144bit-wotsc-leaf-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "75,701 gas",
+        "minStep": "760 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "leanEthereum/leanVM",
+          "commit": "b813e6792f81be77b6b6bef8baae539a0426fe48",
+          "path": "formal/Statement/LeanSphincs.lean",
+          "function": "verifyWotscLeaf144 (144-bit w=16, l=36, targetSum=270 WOTS+C leaf kernel)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Cuts direct L1 EVM verification gas for Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (w = 16, l = 36, targetSum = 270) hypertree leaf verification in EIP-8141 smart-contract wallets.",
+        "beneficiaries": [
+          "EF leanVM / EthLib",
+          "Hegota EIP-8141 leanSPHINCS smart wallets",
+          "144-bit hash-based account verifiers"
         ]
       }
     ]

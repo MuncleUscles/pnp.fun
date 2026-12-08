@@ -49,6 +49,8 @@ const ratchetReferences = [
   {id:'ethdilithium-nttinv256-evm', what:'Active-main ZKNox ETHDILITHIUM inverse NTT + scaling, n = 256, max_codesize ≤ 2,397 B (Epoch 3)', reference:281604, best:281604, unit:'gas'},
   {id:'ethdilithium-bitunpack-evm', what:'Active-main ZKNox ETHDILITHIUM 18-bit z unpacker, max_codesize ≤ 1,153 B (Epoch 3)', reference:142586, best:142586, unit:'gas'},
   {id:'leanpcs-gf128-mulfield-coset8-evm', what:'leanPCS binary-tower GF(2^128) MULFIELD + k = 3 WHIR coset fold, max_codesize ≤ 2,048 B (Epoch 3)', reference:161193, best:161193, unit:'gas'},
+  {id:'leanpcs-privacy-piop-sumcheck-evm', what:'leanPCS 4-round GF(2^128) R1CS degree-3 privacy-pool sumcheck + OOD eqEval, max_codesize ≤ 2,048 B (Epoch 3)', reference:276027, best:276027, unit:'gas'},
+  {id:'leansphincs-144bit-wotsc-leaf-evm', what:'Hegotá 144-bit leanSPHINCS WOTS+C (w = 16, l = 36, sum = 270) leaf kernel, max_codesize ≤ 2,048 B (Epoch 3)', reference:75701, best:75701, unit:'gas'},
 ];
 // Where a target has records in ratchet-history.json, its best is the latest of them.
 export const ratchetResults = ratchetReferences.map(row => {

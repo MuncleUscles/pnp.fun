@@ -554,7 +554,7 @@
       "id": "pq-ratchets",
       "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
       "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
-      "openDirections": 10,
+      "openDirections": 12,
       "goals": [
         {
           "id": "ethfalcon-ntt64-norm-evm",
@@ -664,6 +664,18 @@
           "tier": "Frontier",
           "state": "open",
           "plain": "Epoch 3 (active-main leanEthereum/leanPCS@38432076 eip-draft-mulfield.md + leanVM whir.rs::fold_row, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): binary-tower GF(2^128) MULFIELD + k = 3 WHIR coset fold (answering leanEthereum/leanPCS#13) below the 161,193-gas reference worst case in steps of at least 1,600 gas."
+        },
+        {
+          "id": "leanpcs-privacy-piop-sumcheck-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main leanEthereum/leanPCS@38432076 eip-draft_leanPCS.md, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): 4-round binary-tower GF(2^128) R1CS degree-3 privacy-pool sumcheck + multilinear eq(z, r) OOD consistency verifier below the 276,027-gas reference worst case in steps of at least 2,750 gas."
+        },
+        {
+          "id": "leansphincs-144bit-wotsc-leaf-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (w = 16, l = 36, targetSum = 270) chain completion + tweakable Keccak leaf compression kernel below the 75,701-gas reference worst case in steps of at least 760 gas."
         }
       ]
     }
