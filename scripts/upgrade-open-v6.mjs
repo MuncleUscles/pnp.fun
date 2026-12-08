@@ -23,7 +23,7 @@ import {loadLocalSigner,toolRoot} from './problem-agent.mjs';
 
 const need=(ok,message)=>{if(!ok)throw Error('ResearchV6 upgrade: '+message);};
 export const CONTRACT_SOURCE='contracts/research_v6.py';
-export const USAGE='Usage: upgrade-open-v6.mjs <upgrade|enroll-milestones> PROBLEM_DIR JOURNAL [--send]';
+export const USAGE='Usage: upgrade-open-v6.mjs <upgrade|enroll-milestones|update-policy> PROBLEM_DIR JOURNAL [--send]';
 const lower=value=>typeof value==='string'?value.toLowerCase():value;
 
 /** The live ratchets must be an exact, unchanged, same-order prefix of the problem's list. Returns the rest. */
@@ -38,14 +38,15 @@ export function ratchetAdditions(live,wanted){
 }
 
 export function upgradeStages(codeHash,policyHash){
- return {upgrade:'upgrade-code-'+codeHash,enroll:'enroll-ratchets-'+policyHash,enrollMilestones:'enroll-milestones-'+policyHash};
+ return {upgrade:'upgrade-code-'+codeHash,enroll:'enroll-ratchets-'+policyHash,enrollMilestones:'enroll-milestones-'+policyHash,updatePolicy:'update-policy-objective-'+policyHash};
 }
 
 /**
  * Pure plan from the reviewed problem and finalized live views. Everything in the live
- * config other than policy and ratchets must already equal the deployment constructor.
+ * config other than policy and ratchets must already equal the deployment constructor
+ * (unless allowObjectiveUpdate is explicitly enabled via the update-policy command).
  */
-export function upgradePlan({problem,codeHash,config,state}){
+export function upgradePlan({problem,codeHash,config,state,allowObjectiveUpdate=false}){
  const d=problem?.deployment;
  need(d?.protocolVersion===6,'protocolVersion 6 deployment required');
  need(typeof codeHash==='string'&&/^[a-f0-9]{64}$/.test(codeHash),'reviewed code hash required');
@@ -64,13 +65,15 @@ export function upgradePlan({problem,codeHash,config,state}){
  const liveMilestones=(config.milestones??[]).map(m=>validateMilestoneConfig(m,{allowString:true,allowClaimState:true}));
  const wantedMilestones=policyMilestones(problem.policy);
  const addedMilestones=milestoneAdditions(liveMilestones,wantedMilestones);
- // Compare the live config with the deployment constructor except for the fields enroll_ratchets / enroll_milestones move.
+ // Compare the live config with the deployment constructor except for the fields enroll_ratchets / enroll_milestones / update_policy_objective move.
  const {ratchets:_wanted,milestones:_wantedMilestones,...constructor}=openNativeConfiguration(problem);
- assertOpenConfiguration(config,{...constructor,policy:config.policy,...(live.length?{ratchets:live}:{}),...(liveMilestones.length?{milestones:liveMilestones}:{})});
+ const objectiveChanged=allowObjectiveUpdate&&config.objective!==constructor.objective;
+ assertOpenConfiguration(config,{...constructor,...(objectiveChanged?{objective:config.objective}:{}),policy:config.policy,...(live.length?{ratchets:live}:{}),...(liveMilestones.length?{milestones:liveMilestones}:{})});
  const policyChanged=config.policy!==problem.policyHash;
  need(!(added.length>0&&addedMilestones.length>0),'cannot enroll both ratchets and milestones under a single policy hash');
- need(!policyChanged||added.length>0||addedMilestones.length>0,'live policy differs from the problem policy but no ratchets are added and no milestones are added; enrollment cannot reconcile this');
- need(policyChanged||(added.length===0&&addedMilestones.length===0),added.length>0?'the problem adds ratchets without a new policy hash':'the problem adds milestones without a new policy hash');
+ const updatePolicy=allowObjectiveUpdate&&(objectiveChanged||(policyChanged&&added.length===0&&addedMilestones.length===0));
+ need(!policyChanged||added.length>0||addedMilestones.length>0||updatePolicy,'live policy differs from the problem policy but no ratchets are added and no milestones are added; enrollment cannot reconcile this');
+ need(policyChanged||(added.length===0&&addedMilestones.length===0&&!objectiveChanged),added.length>0?'the problem adds ratchets without a new policy hash':addedMilestones.length>0?'the problem adds milestones without a new policy hash':'the problem updates objective without a new policy hash');
  need(!policyChanged||openLedgerPolicies(problem).includes(config.policy),`live policy ${config.policy} is not listed in deployment.priorPolicyHashes; historical records would no longer validate`);
  need(live.length+added.length<=32,'at most 32 ratchets can be enrolled');
  need(liveMilestones.length+addedMilestones.length<=MILESTONE_LIMIT,`at most ${MILESTONE_LIMIT} milestones can be enrolled`);
@@ -79,19 +82,21 @@ export function upgradePlan({problem,codeHash,config,state}){
   codeRevision:String(revision),currentCodeHash:state.current_code_hash,expectedCodeHash:codeHash,upgradeCode,
   livePolicy:config.policy,policy:problem.policyHash,liveRatchets:live.map(r=>r.id),addedRatchets:added,enroll,
   liveMilestones:liveMilestones.map(m=>m.id),addedMilestones,enrollMilestones,
+  objectiveChanged,updatePolicy,targetObjective:constructor.objective,
   steps:[...(upgradeCode?[{stage:stages.upgrade,method:'upgrade_code',args:['<'+CONTRACT_SOURCE+' bytes>',codeHash]}]:[]),
    ...(enroll?[{stage:stages.enroll,method:'enroll_ratchets',args:[problem.policyHash,added.map(r=>r.id)]}]:[]),
-   ...(enrollMilestones?[{stage:stages.enrollMilestones,method:'enroll_milestones',args:[problem.policyHash,addedMilestones.map(m=>m.id)]}]:[])]};
+   ...(enrollMilestones?[{stage:stages.enrollMilestones,method:'enroll_milestones',args:[problem.policyHash,addedMilestones.map(m=>m.id)]}]:[]),
+   ...(updatePolicy?[{stage:stages.updatePolicy,method:'update_policy_objective',args:[problem.policyHash,constructor.objective]}]:[])]};
 }
 
 /**
  * Network-free orchestration: view(method) reads finalized state, tx(stage,method,args) is a
  * journaled send that resumes an existing stage, verify() runs the full native check.
  */
-export async function executeUpgrade({problem,code,codeHash,view,tx,verify,log=()=>{}}){
+export async function executeUpgrade({problem,code,codeHash,view,tx,verify,allowObjectiveUpdate=false,log=()=>{}}){
  const bytes=Buffer.from(code,'utf8');
  need(sha256(bytes)===codeHash,'contract code bytes do not match the reviewed code hash');
- const current=async()=>upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state')});
+ const current=async()=>upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state'),allowObjectiveUpdate});
  let plan=await current();
  const stages=upgradeStages(codeHash,problem.policyHash);
  if(plan.upgradeCode){
@@ -104,13 +109,19 @@ export async function executeUpgrade({problem,code,codeHash,view,tx,verify,log=(
   const entry=await tx(stages.enroll,'enroll_ratchets',[problem.policyHash,JSON.stringify(plan.addedRatchets)]);
   log({stage:stages.enroll,hash:entry?.hash});
   plan=await current();
-  need(!plan.enroll&&plan.livePolicy===problem.policyHash,'enroll_ratchets finalized but the live policy or ratchets still differ');
+  need(!plan.enroll&&(plan.updatePolicy||plan.livePolicy===problem.policyHash),'enroll_ratchets finalized but the live policy or ratchets still differ');
  }
  if(plan.enrollMilestones){
   const entry=await tx(stages.enrollMilestones,'enroll_milestones',[problem.policyHash,JSON.stringify(plan.addedMilestones)]);
   log({stage:stages.enrollMilestones,hash:entry?.hash});
   plan=await current();
-  need(!plan.enrollMilestones&&plan.livePolicy===problem.policyHash,'enroll_milestones finalized but the live policy or milestones still differ');
+  need(!plan.enrollMilestones&&(plan.updatePolicy||plan.livePolicy===problem.policyHash),'enroll_milestones finalized but the live policy or milestones still differ');
+ }
+ if(plan.updatePolicy){
+  const entry=await tx(stages.updatePolicy,'update_policy_objective',[problem.policyHash,plan.targetObjective]);
+  log({stage:stages.updatePolicy,hash:entry?.hash});
+  plan=await current();
+  need(!plan.updatePolicy&&plan.livePolicy===problem.policyHash,'update_policy_objective finalized but the live policy or objective still differ');
  }
  return verify();
 }
@@ -129,7 +140,8 @@ function assertCleanTree(root){
 
 export async function run(argv=process.argv.slice(2)){
  const [command,directory,journalFile,...flags]=argv,send=flags.includes('--send');
- if(!['upgrade','enroll-milestones'].includes(command)||!directory||!journalFile||flags.length>1||flags.some(flag=>flag!=='--send'))throw Error(USAGE);
+ if(!['upgrade','enroll-milestones','update-policy'].includes(command)||!directory||!journalFile||flags.length>1||flags.some(flag=>flag!=='--send'))throw Error(USAGE);
+ const allowObjectiveUpdate=command==='update-policy';
  assertCleanTree(toolRoot);
  const code=fs.readFileSync(path.join(toolRoot,CONTRACT_SOURCE),'utf8'),codeHash=sha256(Buffer.from(code,'utf8'));
  const problem=loadOpenProblem(directory),d=problem.deployment;
@@ -146,7 +158,7 @@ export async function run(argv=process.argv.slice(2)){
   const reader=clientFor();
   need(Number(await reader.getChainId())===d.chainId,'wrong native chain');
   const view=method=>read(reader,d.contract,method,[]);
-  output({...checkCommandPlan(upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state')})),
+  output({...checkCommandPlan(upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state'),allowObjectiveUpdate})),
    next:'Review the plan. Repeat with --send and OPERATOR_KEY_FILE pointing to the cold upgrader key file.'});
   return;
  }
@@ -155,13 +167,14 @@ export async function run(argv=process.argv.slice(2)){
  const client=createStudioClient(operatorClientOptions(account));
  need(Number(await client.getChainId())===d.chainId,'wrong native chain');
  const view=method=>read(client,d.contract,method,[]);
- output(checkCommandPlan(upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state')})));
- const journal=openJournal(journalFile,{version:1,action:command==='enroll-milestones'?'enroll-open-v6-milestones':'upgrade-open-v6',chainId:d.chainId,contract:lower(d.contract),
+ output(checkCommandPlan(upgradePlan({problem,codeHash,config:await view('get_config'),state:await view('get_upgrade_state'),allowObjectiveUpdate})));
+ const journalAction=command==='enroll-milestones'?'enroll-open-v6-milestones':command==='update-policy'?'update-open-v6-policy':'upgrade-open-v6';
+ const journal=openJournal(journalFile,{version:1,action:journalAction,chainId:d.chainId,contract:lower(d.contract),
   problem:d.problem,expectedCodeHash:codeHash,policy:problem.policyHash,sender:lower(account.address)});
  const tx=(stage,method,args)=>journaledTransaction({client,address:d.contract,sender:account.address,method,args,
   transactions:journal.transactions,stage,save:async()=>saveJSON(journalFile,journal)});
- const config=await executeUpgrade({problem,code,codeHash,view,tx,verify:()=>requireOpenNative(problem,client),log:value=>console.log(JSON.stringify(value))});
- output({status:'complete',contract:d.contract,policy:config.policy,ratchets:(config.ratchets??[]).map(r=>r.id),milestones:(config.milestones??[]).map(m=>m.id),codeHash});
+ const config=await executeUpgrade({problem,code,codeHash,view,tx,verify:()=>requireOpenNative(problem,client),allowObjectiveUpdate,log:value=>console.log(JSON.stringify(value))});
+ output({status:'complete',contract:d.contract,policy:config.policy,objective:config.objective,ratchets:(config.ratchets??[]).map(r=>r.id),milestones:(config.milestones??[]).map(m=>m.id),codeHash});
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)run().catch(error=>{console.error(String(error.message));process.exitCode=1;});

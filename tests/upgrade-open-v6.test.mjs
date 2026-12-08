@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {openNativeConfiguration,sha256} from '../src/open-research.mjs';
 import {executeUpgrade,openJournal,ratchetAdditions,run,upgradePlan,upgradeStages,USAGE} from '../scripts/upgrade-open-v6.mjs';
-import {ROOT,hash,address,KECCAK,EVM,OLD_POLICY_HASH,CODE_HASH,movedProblem,tempDir} from './fixtures/open-v6-moved.mjs';
+import {ROOT,hash,address,KECCAK,EVM,OLD_POLICY_HASH,CODE_HASH,movedProblem,tempDir,v8Policy,writeProblem} from './fixtures/open-v6-moved.mjs';
+import {loadOpenProblem} from '../src/open-research.mjs';
 
 const CODE=fs.readFileSync(path.join(ROOT,'contracts/research_v6.py'),'utf8');
 const strings=r=>({...r,baseline_value:String(r.baseline_value),min_step_delta:String(r.min_step_delta),hard_bound:String(r.hard_bound)});
@@ -127,4 +128,35 @@ test('openJournal binds the journal to one upgrade intent and signer',t=>{
 test('run rejects malformed arguments before touching the network',async()=>{
  for(const argv of [[],['deploy','dir','journal'],['upgrade','dir'],['upgrade','dir','journal','--send','--send'],['upgrade','dir','journal','--yes']])
   await assert.rejects(run(argv),error=>error.message===USAGE,JSON.stringify(argv));
+});
+
+test('update-policy upgrades code and rotates policy + objective without adding ratchets or milestones',async t=>{
+ const beforeDir=tempDir(t),afterDir=tempDir(t);
+ writeProblem(beforeDir,v8Policy([KECCAK]));
+ const old=loadOpenProblem(beforeDir);
+ const updatedPolicy={...v8Policy([KECCAK]),objective:'Exclusively prove Keccak-f[1600] circuit and GF(2) RMFE bounds; reject non-Keccak leanVM lemmas.'};
+ writeProblem(afterDir,updatedPolicy,{priorPolicyHashes:[OLD_POLICY_HASH]});
+ const problem=loadOpenProblem(afterDir);
+ const ledger=liveLedger(old),sent=[];
+ const view=async method=>structuredClone(method==='get_config'?ledger.config:method==='get_upgrade_state'?ledger.state:assert.fail(method));
+ const tx=async(stage,method,args)=>{
+  sent.push([stage,method]);
+  if(method==='upgrade_code'){
+   ledger.state={...ledger.state,code_revision:'2',current_code_hash:args[1]};
+  }else if(method==='update_policy_objective'){
+   assert.equal(ledger.state.current_code_hash,CODE_HASH);
+   ledger.config={...ledger.config,policy:args[0],objective:args[1]};
+  }else assert.fail(method);
+  return {hash:'0x'+'cd'.repeat(32)};
+ };
+ const stages=upgradeStages(CODE_HASH,problem.policyHash);
+ const plan=upgradePlan({problem,codeHash:CODE_HASH,config:ledger.config,state:ledger.state,allowObjectiveUpdate:true});
+ assert.deepEqual(plan.steps.map(s=>[s.stage,s.method]),[[stages.upgrade,'upgrade_code'],[stages.updatePolicy,'update_policy_objective']]);
+ const finalCfg=await executeUpgrade({problem,code:CODE,codeHash:CODE_HASH,view,tx,allowObjectiveUpdate:true,verify:async()=>ledger.config});
+ assert.equal(finalCfg.policy,problem.policyHash);
+ assert.equal(finalCfg.objective,updatedPolicy.objective);
+ assert.equal(sent.length,2);
+ // Idempotent re-run sends nothing.
+ await executeUpgrade({problem,code:CODE,codeHash:CODE_HASH,view,tx,allowObjectiveUpdate:true,verify:async()=>ledger.config});
+ assert.equal(sent.length,2);
 });

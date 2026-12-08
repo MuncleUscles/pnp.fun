@@ -270,7 +270,7 @@ test('upgrade-open-v6 and manage-open enroll-milestones plan and execute Policy 
   assert.deepEqual(ledger.config.milestones, [M1, M2]);
 
   // manage-open enroll-milestones delegates argument validation cleanly without network calls.
-  await assert.rejects(runManageOpen(['enroll-milestones']), /upgrade-open-v6\.mjs <upgrade\|enroll-milestones>/);
+  await assert.rejects(runManageOpen(['enroll-milestones']), /upgrade-open-v6\.mjs <upgrade\|enroll-milestones\|update-policy>/);
 });
 
 test('open-snapshot validates ResearchV6 compact_reason impact allocations + milestone records and restores ethereum-pq & all standings', async t => {
