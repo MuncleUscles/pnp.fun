@@ -11,8 +11,8 @@
   },
   "post-quantum-signatures": {
     "ledger": "0x0d4e5dDD6F1f96D4b7f0fC6803A3933ec695C1e7",
-    "intake": "0x1698018875C76Da471dcE886AAa880A43c5f673E",
-    "policy": "b198f596b926b58a7fa0344c1e091adb6b49c33af146501a55dd4c18b56cf56d",
+    "intake": "0x8fE7c3b40B4499b24B6a8e5ff78da17ee1Dd7e63",
+    "policy": "1a1c83a65cbb556247736d0252796d6b951bdeee28ec501d3ab3804a6a430865",
     "pagedPredecessor": {
       "chain_id": 61999,
       "address": "0xEC885d69e74De9509938aAa732d1675161299E58",
@@ -22,14 +22,17 @@
     },
     "origin": "https://muncleuscles.github.io",
     "priorPolicyHashes": [
+      "b198f596b926b58a7fa0344c1e091adb6b49c33af146501a55dd4c18b56cf56d",
       "102e7431f6f09e66eb2c46a04a61d8e3bf7fbb23424502435385202b0ef6046f"
     ]
   },
   "keccak-proving": {
     "ledger": "0x5c9f2B131E83bA4C9E55574289dD4bDCDDc61140",
-    "intake": "0x1e86347b9258CEe6C6265b913Ba6efDD52295A1D",
-    "policy": "e91e2e18f8c383b68acef3850d6e77482b0085a2b45da36813c2442b2fca1070",
+    "intake": "0x8d77C50eE11922553E6D62D9B3Ee4d2b2f9b4157",
+    "policy": "cd01845e6b488e69eead4c5a70610d00a97b0235ec6b57873ded7290c9ee285c",
     "priorPolicyHashes": [
+      "b3b35394ba6be8d76ab29844b9afcb09650fbc7bb110844308a5fcbf2ac29eb0",
+      "e91e2e18f8c383b68acef3850d6e77482b0085a2b45da36813c2442b2fca1070",
       "4ee7428143908dea73eb8fbe1ecf76c561eaddab976402d6e026b19af50fd42e",
       "17f7d25457629c32bb42468c3f573a492fb2d72f81e4b1fd6d9e46575bc386f5"
     ],
@@ -82,9 +85,10 @@
   },
   "pq-ratchets": {
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0x83175B17e3203FE2fe739B1045aAB9Bf0d2dC9eE",
-    "policy": "b009b6c79c0ab163235b8263cb6bcd67d1012e46189595aa4ca61efc04ab843b",
+    "intake": "0x6d9A06877068E63AaC42915d2D18Fa30109a7EfD",
+    "policy": "8f4edd4e8703549f8a25c23c5c75227e9e5bfccd456765f7288f408e7987a078",
     "priorPolicyHashes": [
+      "b009b6c79c0ab163235b8263cb6bcd67d1012e46189595aa4ca61efc04ab843b",
       "11eaef9de9be0dc46df03d789285272bbecdf3dbe7ab9c8e1b742ef3651c0fb8",
       "7c995436c9c03f13005180f41aa6a7d75c9750944d64df650d2214b392454880",
       "50dd614bc0208b8e37768bcbfdec30736a37b9abe9d790bea26367e4ab0d2e70",

@@ -44,7 +44,7 @@ test('only credited records are found, by track and pull request', () => {
 });
 
 test('the settled list has one row for each settled goal and leaves the open ones out', () => {
-  assert.deepEqual(goalTally(keccak.goals), {proved:14, refuted:1, open:7, retired:0, settled:15, total:22});
+  assert.deepEqual(goalTally(keccak.goals), {proved:14, refuted:1, open:6, retired:2, settled:15, total:23});
   const settled = goals.tracks.reduce((sum, track) => sum + goalTally(track.goals).settled, 0);
   const html = goalBoardMarkup(goals);
   assert.equal(html.split('<li class="problem ').length - 1, settled);

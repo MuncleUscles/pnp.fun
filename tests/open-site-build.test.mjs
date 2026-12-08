@@ -126,7 +126,7 @@ test('public agent discovery lists separate guides and Studio destinations witho
  // pq-ratchets is deployed: listed with its ledger and intake, no track is launch pending.
  assert.deepEqual(index.initiatives[0].pendingTracks,[]);
  { const ratchets=index.tracks.find(track=>track.id==='pq-ratchets'); assert.ok(index.initiatives[0].tracks.includes('pq-ratchets'));
-   assert.deepEqual([ratchets.ledger,ratchets.intake],['0xb8b9102Db3777C43113046E4470e33e5fa358A53','0x83175B17e3203FE2fe739B1045aAB9Bf0d2dC9eE']); }
+   assert.deepEqual([ratchets.ledger,ratchets.intake],['0xb8b9102Db3777C43113046E4470e33e5fa358A53','0x6d9A06877068E63AaC42915d2D18Fa30109a7EfD']); }
  assert.ok(!llmsRoot.includes('## Opening Tracks (Launch Pending, Not Yet Deployed)')&&llmsRoot.includes('## Ratchet Workflow (pq-ratchets, No Lean)')&&llmsRoot.includes('pnp ratchet-init TARGET_ID'));
  assert.ok(researchHtml.includes('<li id="track-pq-ratchets">')&&!(initiativeHtml+researchHtml).includes('class="track-pending"'));
  assert.equal(index.network.chainId,61999);

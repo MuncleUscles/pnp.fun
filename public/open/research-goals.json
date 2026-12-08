@@ -6,7 +6,7 @@
       "id": "post-quantum-signatures",
       "name": "Post-Quantum Signature Aggregation",
       "readme": "https://github.com/MuncleUscles/post-quantum-signatures#readme",
-      "openDirections": 0,
+      "openDirections": 4,
       "goals": [
         {
           "id": "Goal1_GeneralSwapMin",
@@ -90,6 +90,30 @@
           "tier": "Frontier",
           "state": "retired",
           "plain": "Retired (study-model <= 50k-hash IsLeast bounds settled in #281/#286/#287; superseded by pinned OptimalOTS 0-self-def goals) — Hardware-Wallet Signing Envelope (≤ 50,000 signer tweakable hashes & < 500,000 EIP-7623 ERC-4337 verification gas): SLH-DSA-128s signing takes ~2.1M hashes (~11 min on Secure Elements) and FALCON-512 signing needs 64-bit floating point, which hardware wallets lack. Give parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles that sign in ≤ 50,000 tweakable hashes while staying under the 500k ERC-4337 verification gas ceiling. Complements the launch-pending pq-ratchets targets mldsa-ntt64-norm-evm and sphincs-fors-wots-evm."
+        },
+        {
+          "id": "GoalLv_XmssCorrectness",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def LeanVM leanXMSS correctness (leanEthereum/leanVM@b813e679 Statement.LeanXmss): prove leanXmss_correct showing Verification.verify π (keygen π sk) msg sig = true ∧ sig.fields.leafIndex = leaf (+2,500 pts milestone)."
+        },
+        {
+          "id": "GoalLv_SphincsCorrectness",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def LeanVM leanSPHINCS correctness (leanEthereum/leanVM@b813e679 Statement.LeanSphincs): prove leanSphincs_correct showing Verification.verify π (keygen π sk) msg sig = true (+2,500 pts milestone)."
+        },
+        {
+          "id": "GoalOts_UpperRiscv_340",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove upper_riscv_340 showing ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 340 ∧ S.image.byteSize < 1048576 (<= 340 RV64IM cycles, beating live record 341; +2,000 pts milestone)."
+        },
+        {
+          "id": "GoalOts_UpperRiscvHint_309",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove upper_riscv_hint_309 showing ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 309 ∧ S.image.byteSize < 1048576 (<= 309 hinted RV64IM cycles, beating live record 310; +1,800 pts milestone)."
         }
       ]
     },
@@ -97,7 +121,7 @@
       "id": "keccak-proving",
       "name": "Keccak Proving Optimization",
       "readme": "https://github.com/MuncleUscles/keccak-proving#readme",
-      "openDirections": 7,
+      "openDirections": 6,
       "goals": [
         {
           "id": "Goal1_Slicing",
@@ -241,14 +265,20 @@
         {
           "id": "GoalOts_UpperRiscv_686",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 686 ∧ S.image.byteSize < 1048576 (< 687 RISC-V cycles)."
+          "state": "retired",
+          "plain": "Retired (superseded by ots-upper-riscv-340 / GoalOts_UpperRiscv_340 on post-quantum-signatures) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 686 ∧ S.image.byteSize < 1048576 (< 687 RISC-V cycles)."
         },
         {
           "id": "GoalOts_UpperRiscvHint_500",
           "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (superseded by ots-upper-riscv-hint-309 / GoalOts_UpperRiscvHint_309 on post-quantum-signatures) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 500 ∧ S.image.byteSize < 1048576."
+        },
+        {
+          "id": "GoalB2_Keccak256Indifferentiable",
+          "tier": "Frontier",
           "state": "open",
-          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 500 ∧ S.image.byteSize < 1048576."
+          "plain": "Pinned 0-self-def tight Keccak-256 sponge indifferentiability over EthLib@212d502f (EthLib.Cryptography.Proofs.Hash.Keccak.Indifferentiability): prove keccak256_indifferentiable_tight : Keccak256Indifferentiable (<= 12 * q^2 / 2^512; +3,000 pts milestone)."
         }
       ]
     },
@@ -557,7 +587,7 @@
       "id": "pq-ratchets",
       "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
       "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
-      "openDirections": 12,
+      "openDirections": 13,
       "goals": [
         {
           "id": "ethfalcon-ntt64-norm-evm",
@@ -679,6 +709,12 @@
           "tier": "Frontier",
           "state": "open",
           "plain": "Epoch 3 (active-main leanEthereum/leanVM@b813e679 formal/Statement/LeanSphincs.lean, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): Hegota 144-bit (18-byte) leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) chain completion + tweakable Keccak leaf compression kernel below the 75,701-gas reference worst case in steps of at least 760 gas."
+        },
+        {
+          "id": "ethfalcon-core-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main ZKNoxHQ/ETHFALCON@5d60fa17 falcon_core, require_source, enforce_spdx: MIT, max_codesize <= 4,045 B): fused n = 512, q = 12,289 Falcon core verifier (expand + NTT + vecmul + INTT + norm) below the 1,305,990-gas upstream worst case in steps of at least 13,000 gas."
         }
       ]
     }

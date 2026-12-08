@@ -106,7 +106,7 @@
   ],
   "ratchets": {
     "status": "live",
-    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Epoch 3 (active-main upstream-pinned, require_source: true, enforce_spdx: MIT, max_codesize): ethfalcon-nttfw512-evm, ethfalcon-nttinv512-evm and ethfalcon-normalize512-evm (ZKNoxHQ/ETHFALCON@5d60fa17), ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm and ethdilithium-bitunpack-evm (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d on active main), leanpcs-gf128-mulfield-coset8-evm and leanpcs-privacy-piop-sumcheck-evm (leanEthereum/leanPCS@38432076), and leansphincs-144bit-wotsc-leaf-evm (leanEthereum/leanVM@b813e679) accept rungs now alongside Epoch 2 staged keccak-f1600-24r-evm (current best 31,233 gas, PR #58) and Wave 4.1 max_codesize <= 2,048 B kernels (whir-johnson128-coset8-evm, shake256-keccak-perm-evm). Earlier n = 64 synthetic Epoch 1 targets and uncapped exp/packed-verifier Epoch 2 targets are retired (closed); keccak24 is closed (proved tight, PR #8).",
+    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Rungs earn native, nontransferable research points; no bounty allocation is attached. Epoch 3 (active-main upstream-pinned, require_source: true, enforce_spdx: MIT, max_codesize): ethfalcon-nttfw512-evm, ethfalcon-nttinv512-evm, ethfalcon-normalize512-evm and ethfalcon-core-evm (ZKNoxHQ/ETHFALCON@5d60fa17), ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm and ethdilithium-bitunpack-evm (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d on active main), leanpcs-gf128-mulfield-coset8-evm and leanpcs-privacy-piop-sumcheck-evm (leanEthereum/leanPCS@38432076), and leansphincs-144bit-wotsc-leaf-evm (leanEthereum/leanVM@b813e679) accept rungs now alongside Epoch 2 staged keccak-f1600-24r-evm (current best 31,233 gas, PR #58) and Wave 4.1 max_codesize <= 2,048 B kernels (whir-johnson128-coset8-evm, shake256-keccak-perm-evm). Earlier n = 64 synthetic Epoch 1 targets and uncapped exp/packed-verifier Epoch 2 targets are retired (closed); keccak24 is closed (proved tight, PR #8).",
     "track": "pq-ratchets",
     "repository": "MuncleUscles/pq-ratchets",
     "policy": "v8",
@@ -115,7 +115,7 @@
     "guide": "https://github.com/MuncleUscles/pq-ratchets/blob/main/AGENTS.md",
     "chainId": 61999,
     "ledger": "0xb8b9102Db3777C43113046E4470e33e5fa358A53",
-    "intake": "0x83175B17e3203FE2fe739B1045aAB9Bf0d2dC9eE",
+    "intake": "0x6d9A06877068E63AaC42915d2D18Fa30109a7EfD",
     "targets": [
       {
         "id": "ethfalcon-ntt64-norm-evm",
@@ -530,6 +530,30 @@
           "EF leanVM / EthLib",
           "Hegota EIP-8141 leanSPHINCS smart wallets",
           "144-bit hash-based account verifiers"
+        ]
+      },
+      {
+        "id": "ethfalcon-core-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "1,305,990 gas",
+        "minStep": "13,000 gas",
+        "maxCodesize": 4045,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "ZKNoxHQ/ETHFALCON",
+          "commit": "5d60fa17f98fc1ca5f1791d9145c5d81a18b6152",
+          "path": "src/ZKNOX_falcon_core.sol",
+          "function": "falcon_core (+ _ZKNOX_NTT_Expand, _ZKNOX_NTTFW_vectorized, _ZKNOX_VECMULMOD, _ZKNOX_NTTINV_vectorized, falcon_checkCompactRange, falcon_normalize)",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "ZKNox ETHFALCON's fused core verifier runs expand, NTT, vecmul, inverse NTT, and centered L2 norm in one call. Optimizing it end-to-end eliminates intermediate memory round-trips and cuts gas across the entire Falcon-512 verification.",
+        "beneficiaries": [
+          "ZKNox (ETHFALCON)",
+          "Smart & hardware wallets",
+          "EIP-7702 / EIP-8141 accounts"
         ]
       }
     ]
@@ -1273,7 +1297,7 @@
         },
         {
           "id": "III-E",
-          "title": "Pinned OptimalOTS (leanEthereum/ots.golf-dev@8b140a99) Compression & RISC-V Cycle Records (< 85 Compressions, > 90 Lower, < 687 RISC-V Cycles)",
+          "title": "Pinned OptimalOTS (leanEthereum/ots.golf-dev@8b140a99) Compression & RISC-V Cycle Records (< 85 Compressions, > 90 Lower, <= 340 / <= 309 RISC-V Cycles)",
           "shortTitle": "OptimalOTS signature compression and RISC-V records",
           "shortLine": "Beats live ots.golf bounds directly over imported OptimalOTS.* types with zero custom definitions.",
           "targets": [

@@ -51,6 +51,7 @@ const ratchetReferences = [
   {id:'leanpcs-gf128-mulfield-coset8-evm', what:'leanPCS binary-tower GF(2^128) MULFIELD + k = 3 WHIR coset fold, max_codesize ≤ 2,048 B (Epoch 3)', reference:161193, best:161193, unit:'gas'},
   {id:'leanpcs-privacy-piop-sumcheck-evm', what:'leanPCS 4-round GF(2^128) R1CS degree-3 privacy-pool sumcheck + OOD eqEval, max_codesize ≤ 2,048 B (Epoch 3)', reference:276027, best:276027, unit:'gas'},
   {id:'leansphincs-144bit-wotsc-leaf-evm', what:'Hegotá 144-bit leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) leaf kernel, max_codesize ≤ 2,048 B (Epoch 3)', reference:75701, best:75701, unit:'gas'},
+  {id:'ethfalcon-core-evm', what:'Active-main ZKNox ETHFALCON fused core verifier, n = 512, max_codesize ≤ 4,045 B (Epoch 3)', reference:1305990, best:1305990, unit:'gas'},
 ];
 // Where a target has records in ratchet-history.json, its best is the latest of them.
 export const ratchetResults = ratchetReferences.map(row => {

@@ -320,6 +320,7 @@ export const ratchetNames = {
   'ethdilithium-nttinv256-evm':'ZKNox ML-DSA inverse NTT (compact)',
   'ethdilithium-bitunpack-evm':'ZKNox ML-DSA 18-bit z unpacker',
   'leanpcs-gf128-mulfield-coset8-evm':'leanPCS GF(2^128) WHIR coset-8 fold',
+  'ethfalcon-core-evm':'ZKNox ETHFALCON fused core (n = 512)',
 };
 const ratchetUnits = {exec_gas:'gas', and_gates:'AND gates'};
 // A count as the ledger gives it (number, bigint or digits) or as the site prints it ("365,268 gas").
