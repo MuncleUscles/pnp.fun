@@ -1,0 +1,34 @@
+{
+  "id": "leansphincs-144bit-wotsc-leaf-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "verifyWotsC144(bytes32,uint256,bytes32,uint256,bytes32[16])",
+  "selector": "1b2cacbb",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "102b28e46f906cb50c2d6e341f048f08b921603aed1193a6f885978668cfa589",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "leansphincs-144bit-wotsc-leaf-v1",
+    "valid": 10,
+    "behavior": 15
+  },
+  "baseline_value": 75701,
+  "min_step_delta": 760,
+  "hard_bound": 2500,
+  "max_codesize": 2048,
+  "require_source": true,
+  "upstream": {
+    "repository": "leanEthereum/leanVM",
+    "commit": "b813e6792f81be77b6b6bef8baae539a0426fe48",
+    "path": "formal/Statement/LeanSphincs.lean",
+    "function": "Verification.otsLeaf (144-bit / 18-byte node WOTS+C chains + T_l leaf + ADRS)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3D, upstream-pinned: leanEthereum/leanVM (formal/Statement/LeanSphincs.lean, Dec 2026 soft-frozen 144-bit / 18-byte node profile) plain-EVM WOTS+C fixed-sum chain walk (16 base-4 chains, target sum 24) + 338-byte T_l one-time leaf compression + FIPS 205 32-byte ADRS word mutation kernel. All 18-byte digests/nodes sit in the top 144 bits of bytes32 (nonzero low 112 bits, dirty ADRS type/chain/step bits or counter >= 2^32 revert); returns (otsLeaf, validSum) without reverting on bad digit sum. Capped at max_codesize 2,048 bytes with SPDX-License-Identifier: MIT enforced."
+}

@@ -1,0 +1,34 @@
+{
+  "id": "leanpcs-privacy-piop-sumcheck-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "verifyPrivacyPiop(bytes32,bytes32,bytes32,uint256,uint256[18],uint256)",
+  "selector": "791cd9d1",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "382f4b89f6f4f87125f0b2d5bdc6f04b3f92c23b5bf41c048f4baf9b6d5e3020",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "leanpcs-privacy-piop-sumcheck-v1",
+    "valid": 10,
+    "behavior": 11
+  },
+  "baseline_value": 276027,
+  "min_step_delta": 2750,
+  "hard_bound": 3500,
+  "max_codesize": 2048,
+  "require_source": true,
+  "upstream": {
+    "repository": "leanEthereum/leanPCS",
+    "commit": "38432076ad4b8154f427f4e0eb851e8f799d8dc3",
+    "path": "eip-draft_leanPCS.md",
+    "function": "verifyPrivacyPiop (6-round GF(2^128) sumcheck PIOP + Fiat-Shamir + PCS_claim)",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3D, upstream-pinned: leanEthereum/leanPCS (eip-draft_leanPCS.md + eip-draft-mulfield.md) plain-EVM 6-round GF(2^128) sumcheck PIOP + Keccak-256 Fiat-Shamir + EIP-8141/8288 PCS_claim verifier for post-quantum privacy / Merkle-nullifier statements (replacing BN254 Groth16). Elements of E = K[X]/(X^2 + YX + 1) over K = GF(2)[Y]/(Y^64 + Y^4 + Y^3 + Y + 1) sit in the low 128 bits (nonzero top 128 bits revert); ok checks P_r(0) ^ P_r(1) == runningClaim across 6 degree-2 rounds (12 GF(2^128) multiplications) plus runningClaim == finalEval, and pcsClaim = keccak256(pcsCommitment || z0..z5 || finalEval). Capped at max_codesize 2,048 bytes with SPDX-License-Identifier: MIT enforced."
+}

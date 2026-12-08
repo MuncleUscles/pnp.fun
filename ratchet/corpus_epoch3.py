@@ -292,6 +292,174 @@ def corpus_leanpcs_gf128_coset8(target):
     return valid, behavior
 
 
+
+# ----------------------------------------------------------------------------- Epoch 3D: leanPCS PIOP + 144-bit leanSPHINCS
+
+
+def gf128_privacy_piop_sumcheck(pool_root, nullifier, pcs_comm, initial_claim, polys, final_eval):
+    from . import keccak_ref as K
+    b32 = lambda x: x.to_bytes(32, 'big')
+    state = int.from_bytes(K.keccak256(pool_root + nullifier + pcs_comm + b32(initial_claim)), 'big')
+    running = initial_claim
+    ok = True
+    alphas = []
+    for r in range(6):
+        c0, c1, c2 = polys[3 * r], polys[3 * r + 1], polys[3 * r + 2]
+        if (c1 ^ c2) != running:
+            ok = False
+        state = int.from_bytes(K.keccak256(b32(state) + b32(c0) + b32(c1) + b32(c2)), 'big')
+        alpha = state & M128
+        alphas.append(alpha)
+        running = c0 ^ gf128_mul(alpha, c1 ^ gf128_mul(alpha, c2))
+    if running != final_eval:
+        ok = False
+    pcs_claim = K.keccak256(
+        pcs_comm
+        + b32((alphas[0] << 128) | alphas[1])
+        + b32((alphas[2] << 128) | alphas[3])
+        + b32((alphas[4] << 128) | alphas[5])
+        + b32(final_eval)
+    )
+    return pcs_claim, ok
+
+
+def corpus_leanpcs_privacy_piop_sumcheck(target):
+    from . import keccak_ref as K
+    sel = bytes.fromhex(target['selector'])
+    b32 = lambda x: x.to_bytes(32, 'big')
+
+    def enc(pr, nf, pc, init_c, polys, fin_e):
+        return sel + pr + nf + pc + b32(init_c) + b''.join(b32(w) for w in polys) + b32(fin_e)
+
+    def build_honest(tag, idx):
+        raw = _stream(tag, idx, 96 + 16 * 13)
+        pr, nf, pc = raw[0:32], raw[32:64], raw[64:96]
+        words = [int.from_bytes(raw[96 + 16 * i: 112 + 16 * i], 'big') for i in range(13)]
+        init_c = words[0]
+        state = int.from_bytes(K.keccak256(pr + nf + pc + b32(init_c)), 'big')
+        running = init_c
+        polys = []
+        for r in range(6):
+            c0 = words[1 + 2 * r]
+            c2 = words[2 + 2 * r]
+            c1 = running ^ c2
+            polys.extend([c0, c1, c2])
+            state = int.from_bytes(K.keccak256(b32(state) + b32(c0) + b32(c1) + b32(c2)), 'big')
+            alpha = state & M128
+            running = c0 ^ gf128_mul(alpha, c1 ^ gf128_mul(alpha, c2))
+        return pr, nf, pc, init_c, polys, running
+
+    valid = []
+    for k in range(5):
+        valid.append(enc(*build_honest('leanpcs-piop/honest', k)))
+    # Edge cases: all-zero polynomial transcript (ok == True)
+    valid.append(enc(b'\x00' * 32, b'\x00' * 32, b'\x00' * 32, 0, [0] * 18, 0))
+    # Bad round sumcheck claim (ok == False, must NOT revert)
+    for k, bad_round in enumerate([0, 3, 5]):
+        pr, nf, pc, ic, polys, fe = build_honest('leanpcs-piop/bad-round', k)
+        polys = list(polys)
+        polys[3 * bad_round + 1] ^= (1 << (40 * k))
+        valid.append(enc(pr, nf, pc, ic, polys, fe))
+    # Bad finalEval (ok == False, must NOT revert)
+    pr, nf, pc, ic, polys, fe = build_honest('leanpcs-piop/bad-final', 0)
+    valid.append(enc(pr, nf, pc, ic, polys, fe ^ 1))
+
+    # Behavior: non-canonical (> 128-bit) words must revert, plus malformed calldata lengths/selectors
+    pr0, nf0, pc0, ic0, p0, fe0 = build_honest('leanpcs-piop/beh', 0)
+    behavior = [
+        enc(pr0, nf0, pc0, ic0 | (1 << 128), p0, fe0),
+        enc(pr0, nf0, pc0, ic0, p0, fe0 | (1 << 255)),
+        enc(pr0, nf0, pc0, ic0, [p0[0] | (1 << 128)] + p0[1:], fe0),
+        enc(pr0, nf0, pc0, ic0, p0[:9] + [p0[9] | (1 << 192)] + p0[10:], fe0),
+        enc(pr0, nf0, pc0, ic0, p0[:17] + [p0[17] | (1 << 128)], fe0),
+    ]
+    v = valid[0]
+    behavior += [v[:739], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+def sphincs_144bit_wotsc_leaf(pub_seed32, base_adrs, msg_digest32, counter, chain_vals32):
+    from . import keccak_ref as K
+    seed18 = pub_seed32[:18]
+    msg18 = msg_digest32[:18]
+    b32 = lambda x: x.to_bytes(32, 'big')
+    enc = int.from_bytes(
+        K.keccak256(seed18 + b32(base_adrs | (7 << 96)) + msg18 + counter.to_bytes(4, 'big')),
+        'big',
+    )
+    digit_sum = 0
+    ends = []
+    for i in range(16):
+        d = (enc >> (254 - 2 * i)) & 3
+        digit_sum += d
+        y = chain_vals32[i][:18]
+        for s in range(3):
+            nxt = K.keccak256(seed18 + b32(base_adrs | (i << 32) | s) + y)[:18]
+            if s >= d:
+                y = nxt
+        ends.append(y)
+    leaf18 = K.keccak256(seed18 + b32(base_adrs | (1 << 96)) + b''.join(ends))[:18]
+    return leaf18 + b'\x00' * 14, (digit_sum == 24)
+
+
+def corpus_leansphincs_144bit_wotsc_leaf(target):
+    from . import keccak_ref as K
+    sel = bytes.fromhex(target['selector'])
+    b32 = lambda x: x.to_bytes(32, 'big')
+    pad18 = lambda b: b[:18] + b'\x00' * 14
+
+    def enc(seed32, adrs, msg32, ctr, chains):
+        return sel + seed32 + b32(adrs) + msg32 + b32(ctr) + b''.join(chains)
+
+    def find_counter_for_sum(seed18, adrs, msg18, want_eq_24, start_ctr):
+        ctr = start_ctr
+        while True:
+            digest = int.from_bytes(
+                K.keccak256(seed18 + b32(adrs | (7 << 96)) + msg18 + ctr.to_bytes(4, 'big')),
+                'big',
+            )
+            s = sum((digest >> (254 - 2 * i)) & 3 for i in range(16))
+            if (s == 24) == want_eq_24:
+                return ctr
+            ctr += 1
+
+    def sample_case(tag, idx, want_eq_24):
+        raw = _stream(tag, idx, 18 + 16 + 18 + 16 * 18)
+        seed32 = pad18(raw[0:18])
+        layer = int.from_bytes(raw[18:22], 'big') & 0x7
+        tree = int.from_bytes(raw[22:30], 'big')
+        kp = int.from_bytes(raw[30:34], 'big')
+        adrs = (layer << 224) | (tree << 128) | (kp << 64)
+        msg32 = pad18(raw[34:52])
+        chains = [pad18(raw[52 + 18 * i: 70 + 18 * i]) for i in range(16)]
+        ctr = find_counter_for_sum(seed32[:18], adrs, msg32[:18], want_eq_24, 100 * idx)
+        return seed32, adrs, msg32, ctr, chains
+
+    valid = []
+    for k in range(5):
+        valid.append(enc(*sample_case('sphincs144/valid24', k, True)))
+    for k in range(4):
+        valid.append(enc(*sample_case('sphincs144/badsum', k, False)))
+    # All-zero edge case (find valid counter or counter 0)
+    valid.append(enc(b'\x00' * 32, 0, b'\x00' * 32, 0, [b'\x00' * 32] * 16))
+
+    s0, a0, m0, c0, ch0 = sample_case('sphincs144/beh', 0, True)
+    dirty_low = lambda b, bit: (int.from_bytes(b, 'big') | (1 << bit)).to_bytes(32, 'big')
+    behavior = [
+        enc(dirty_low(s0, 0), a0, m0, c0, ch0),
+        enc(dirty_low(s0, 111), a0, m0, c0, ch0),
+        enc(s0, a0, dirty_low(m0, 16), c0, ch0),
+        enc(s0, a0 | (1 << 96), m0, c0, ch0),          # dirty ADRS type field
+        enc(s0, a0 | (1 << 32), m0, c0, ch0),          # dirty ADRS chain field
+        enc(s0, a0 | 1, m0, c0, ch0),                  # dirty ADRS step field
+        enc(s0, a0, m0, c0 | (1 << 32), ch0),          # counter >= 2^32
+        enc(s0, a0, m0, c0, [dirty_low(ch0[0], 0)] + ch0[1:]),
+        enc(s0, a0, m0, c0, ch0[:15] + [dirty_low(ch0[15], 111)]),
+    ]
+    v = valid[0]
+    behavior += [v[:643], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
 GENERATORS = {
     'ethfalcon-nttfw512-v1': corpus_ethfalcon_nttfw512,
     'ethfalcon-nttinv512-v1': corpus_ethfalcon_nttinv512,
@@ -300,4 +468,6 @@ GENERATORS = {
     'ethdilithium-nttinv256-v1': corpus_ethdilithium_nttinv256,
     'ethdilithium-bitunpack-v1': corpus_ethdilithium_bitunpack,
     'leanpcs-gf128-coset8-v1': corpus_leanpcs_gf128_coset8,
+    'leanpcs-privacy-piop-sumcheck-v1': corpus_leanpcs_privacy_piop_sumcheck,
+    'leansphincs-144bit-wotsc-leaf-v1': corpus_leansphincs_144bit_wotsc_leaf,
 }
