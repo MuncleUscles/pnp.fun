@@ -427,6 +427,8 @@
           "state": "proved",
           "pr": 340,
           "upstream": "https://github.com/ethereum/EthLib/pull/5772",
+          "changed": "https://github.com/ethereum/EthLib/commit/c93e43a023440e9e1f365f0fe4b24c5a4d2a10fa",
+          "short": "A builder’s bid signed with a post-quantum key passes the bid checks.",
           "plain": "From PQ (.pq <= fork), external leanXMSS-signed builder bids pass processExecutionPayloadBid when builder and bid checks hold and preserve AttestationReadsKept (EthLib#5772)."
         },
         {
