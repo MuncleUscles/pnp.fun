@@ -15,7 +15,7 @@ import {
   computeSnappedClosure,
 } from '../src/bricks-index.mjs';
 import {runBricksCommand, runSnapCommand} from '../scripts/open-agent.mjs';
-import {bricksLibraryMarkup} from '../public/open/bricks-library.mjs';
+import {bricksLibraryMarkup, bricksTeaserMarkup} from '../public/open/bricks-library.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
 import {sha256} from '../src/open-research.mjs';
@@ -294,7 +294,7 @@ test('queryBricks, computeSnappedClosure, and pnp bricks / pnp snap CLI enforce 
   assert.equal(cliOut.matches.length, 2);
 });
 
-test('bricksLibraryMarkup, ethpq/research/index.html, siteLinks, pages.yml, and bundled bricks.json satisfy all invariants', () => {
+test('bricksTeaserMarkup, bricksLibraryMarkup, ethpq pages, siteLinks, pages.yml, and bundled bricks.json satisfy all invariants', () => {
   const bundled = JSON.parse(fs.readFileSync('public/open/bricks.json', 'utf8'));
   assert.equal(bundled.version, 1);
   for (const track of LEAN_BRICK_TRACKS) {
@@ -307,9 +307,26 @@ test('bricksLibraryMarkup, ethpq/research/index.html, siteLinks, pages.yml, and 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bricks-site-'));
   try {
     publishInitiativePages(dir, 'abc123');
+    const home = fs.readFileSync(path.join(dir, 'ethpq/index.html'), 'utf8');
+    assert.ok(home.includes('id="bricks-teaser"'));
+    assert.ok(home.includes('Proof LEGOs'));
+    assert.ok(home.includes('class="lego-towers-svg"'));
+    assert.ok(home.includes('class="lego-stud"'));
+    assert.ok(home.includes('href="research/#bricks"'));
+    assert.ok(home.includes('href="bricks.json"'));
+    for (const label of ['Blueprints &amp; EthLib', 'Signatures', 'Keccak', 'Protocol Soundness']) {
+      assert.ok(home.includes(label), `Missing homepage LEGO tower track: ${label}`);
+    }
+    assert.equal(/(href|src)="\/(?!\/)/.test(home), false);
+
     const research = fs.readFileSync(path.join(dir, 'ethpq/research/index.html'), 'utf8');
     assert.ok(research.includes('id="bricks"'));
+    assert.ok(research.includes('<a href="#bricks">Composable proof library</a>'));
     assert.ok(research.includes('Composable proof library'));
+    assert.ok(research.includes('data-bricks-explorer'));
+    assert.ok(research.includes('class="lego-studs"'));
+    assert.ok(research.includes('class="bricks-inspector"'));
+    assert.ok(research.includes('pnp snap '));
     assert.ok(research.includes('href="../bricks.json"'));
     assert.equal(/(href|src)="\/(?!\/)/.test(research), false);
     assert.equal(research.split('class="eyebrow"').length - 1, 0);
@@ -318,6 +335,72 @@ test('bricksLibraryMarkup, ethpq/research/index.html, siteLinks, pages.yml, and 
     assert.doesNotMatch(research, /royalt|payout|management fee|co-sponsor|used by|adopted|partner/i);
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
+  }
+
+  // Live build attaches the client explorer bundle pointing at pnp.fun origin on ethpq.org/research/.
+  const liveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bricks-live-'));
+  try {
+    publishInitiativePages(liveDir, 'abc123', undefined, true);
+    const liveResearch = fs.readFileSync(path.join(liveDir, 'ethpq/research/index.html'), 'utf8');
+    assert.ok(liveResearch.includes('src="https://pnp.fun/bricks-explorer.js?v=abc123"'));
+  } finally {
+    fs.rmSync(liveDir, {recursive: true, force: true});
+  }
+
+  // Hostile XSS and disallowed wording in brick metadata are escaped and sanitized in both views.
+  const hostileIndex = {
+    version: 1,
+    limits: {maxImported: 32, maxClosureBytes: 2097152},
+    stats: {totalBricks: 2, composedBricks: 1, maxChainHops: 1, totalDownstreamReuses: 1, totalDependencyCreditPoints: '40'},
+    bricks: [
+      {
+        id: 'pr-1-base',
+        track: 'pq-evm-blueprints',
+        pr: 1,
+        url: 'https://github.com/MuncleUscles/pq-evm-blueprints/pull/1',
+        author: '<img src=x>',
+        title: 'Base lemma Wave 3 <script>alert(1)</script>',
+        theorem: 'Base.thm',
+        call: 'B_1.Base.thm',
+        rootCall: '_root_.B_1.Base.thm',
+        sourceBytes: 1000,
+        closureCount: 1,
+        closureBytes: 1000,
+        chainDepth: 0,
+        dependencies: [],
+        usedByCount: 1,
+        transitiveUsedByCount: 1,
+        usedBy: ['pr-2-top'],
+        impactPointsEarned: '40',
+        surfaceStatement: 'theorem Base.thm : True := by -- Wave 3 royalty\n  trivial',
+      },
+      {
+        id: 'pr-2-top',
+        track: 'pq-evm-blueprints',
+        pr: 2,
+        url: 'https://github.com/MuncleUscles/pq-evm-blueprints/pull/2',
+        author: 'alice',
+        title: 'Top theorem used by royalty partner Season 1 <script>evil()</script>',
+        theorem: 'Top.thm',
+        call: 'B_2.Top.thm',
+        rootCall: '_root_.B_2.Top.thm',
+        sourceBytes: 1200,
+        closureCount: 2,
+        closureBytes: 2200,
+        chainDepth: 1,
+        dependencies: ['pr-1-base'],
+        usedByCount: 0,
+        transitiveUsedByCount: 0,
+        usedBy: [],
+        impactPointsEarned: '0',
+        surfaceStatement: 'theorem Top.thm : True := trivial',
+      },
+    ],
+  };
+  for (const markup of [bricksTeaserMarkup(hostileIndex), bricksLibraryMarkup(hostileIndex)]) {
+    assert.ok(!markup.includes('<script>'));
+    assert.ok(!markup.includes('<img '));
+    assert.doesNotMatch(markup, /Wave|Season|royalt|used by|partner/i);
   }
 
   // siteLinks rewrites /ethereum-pq/bricks.json cleanly at root and research depth without touching progress.json.
@@ -332,6 +415,8 @@ test('bricksLibraryMarkup, ethpq/research/index.html, siteLinks, pages.yml, and 
   assert.ok(pagesYml.includes('../site/ethpq/bricks.json'));
 
   // Empty index renders nothing gracefully.
+  assert.equal(bricksTeaserMarkup(null), '');
+  assert.equal(bricksTeaserMarkup({bricks: []}), '');
   assert.equal(bricksLibraryMarkup(null), '');
   assert.equal(bricksLibraryMarkup({bricks: []}), '');
 });

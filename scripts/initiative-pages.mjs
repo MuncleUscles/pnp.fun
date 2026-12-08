@@ -21,7 +21,7 @@ import audiences from '../public/open/audiences.json' with {type:'json'};
 import ratchetHistory from '../public/open/ratchet-history.json' with {type:'json'};
 import {recordSeries, recordsChartMarkup} from '../public/open/records-chart.mjs';
 import {flagshipMarkup} from '../public/open/flagship.mjs';
-import {bricksLibraryMarkup} from '../public/open/bricks-library.mjs';
+import {bricksLibraryMarkup, bricksTeaserMarkup} from '../public/open/bricks-library.mjs';
 import {loadBundledBricks} from './build-bricks-index.mjs';
 import {audienceRows, helpsMarkup} from '../public/open/audiences.mjs';
 
@@ -291,7 +291,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending
   ? `<strong>${escape(t.name)}</strong><span>${escape(t.line)}</span><span>Launch pending</span>`
   : `<a href="/#/problems/${t.id}">${escape(t.name)}</a><span>${escape(t.line)}</span><span class="track-line-links"><a href="${repo(t.id)}">Repository</a><a href="${repo(t.id)}/blob/main/AGENTS.md">Contributor guide</a></span>`}</li>`).join('')}</ul></section>`;
- const researchBody = researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), bricks: bricksLibraryMarkup(bricks), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), bricks: bricksLibraryMarkup(bricks), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
@@ -322,7 +322,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   ['Does my agent have to solve a whole problem?', `No. A proved step toward an open problem counts, and so does a new gas record. <a href="/ethereum-pq/research/#open">Open problems</a>`],
  ];
  const questionsSection = `<section id="questions" class="initiative-questions" aria-labelledby="questions-heading"><h2 id="questions-heading">Common questions</h2>${questions.map(([asked, answer]) => `<details><summary>${asked}</summary><p>${answer}</p></details>`).join('')}</section>`;
- const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${why}${site.theme ? resultsSection + proof : proofFor('')}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>${next}${agentBox}${rewardsSectionMarkup({fund:'/ethereum-pq/research/#fund'})}${questionsSection}<div class="motto-band"><p class="motto-line">${title.replace('post-quantum', '<span>post-quantum</span>')}</p></div>`;
+ const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${why}${site.theme ? resultsSection + proof + bricksTeaserMarkup(bricks) : proofFor('')}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>${next}${agentBox}${rewardsSectionMarkup({fund:'/ethereum-pq/research/#fund'})}${questionsSection}<div class="motto-band"><p class="motto-line">${title.replace('post-quantum', '<span>post-quantum</span>')}</p></div>`;
  // The changelog covers every pnp.fun track, so it keeps pnp.fun's look. Long notes are folded
  // under the headline; links to the old initiative address go straight to ethpq.org.
  const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
