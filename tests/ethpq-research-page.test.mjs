@@ -322,3 +322,23 @@ test('the Pages workflow deploys ethpq.org/research/, and llms.txt points agents
   const build = fs.readFileSync('scripts/build-open-site.mjs', 'utf8');
   assert.ok(build.includes('[Technical Brief for Researchers & Maintainers](https://ethpq.org/research/)'));
 });
+
+test('the research page credits watched external leanVM PQ soundness problems without enrolling unstatable targets', () => {
+  const {research} = rendered();
+  const start = research.indexOf('id="watching"');
+  const watching = research.slice(start, research.indexOf('</section>', start));
+  assert.ok(watching.includes('Open problems we are watching'), 'watching heading');
+  assert.ok(watching.includes('Not yet an enrolled target'), 'status badge');
+  assert.ok(watching.includes('Aria Naraghi') && watching.includes('@arianaraghi') && watching.includes('@aryaethn'));
+  for (const url of [
+    'https://ethresear.ch/t/post-quantum-soundness-of-leanvm-a-58-bit-bound-in-a-two-oracle-qrom-and-what-is-still-open/26382',
+    'https://github.com/aryaethn/leanvm-pq-soundness',
+    'https://github.com/aryaethn/leanVM/blob/fa8ac52eba602f13874bc84b629cae4094363dcb/formal/lean_vm/LeanVM/Protocol/PQBridge.lean',
+    'https://github.com/leanEthereum/leanVM/issues/1056',
+    'https://github.com/leanEthereum/leanVM/pull/760',
+  ]) assert.ok(watching.includes(url), url);
+  for (const needle of ['Q1', 'Q2', 'Model-I', 'Why not enrolled yet:', 'How to help right now']) {
+    assert.ok(watching.includes(needle), needle);
+  }
+  assert.doesNotMatch(watching, /royalt|payout|management fee|Wave|Season|co-sponsor|used by|adopted|partner|\b(?:prize|token|price|GEN|USD)\b/i);
+});

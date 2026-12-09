@@ -831,5 +831,68 @@
       "figureRounds": 24,
       "openGoal": "Goal10_KeccakUpper"
     }
-  }
+  },
+  "watching": [
+    {
+      "id": "leanvm-pq-soundness",
+      "relatedSummit": "T1",
+      "title": "Post-quantum soundness of leanVM’s Fiat–Shamir transcript (external work)",
+      "status": "Not yet an enrolled target",
+      "statusReason": "Needs upstream definitions before a zero-definition milestone can be stated: Q1 and Q2 require a two-sided compressed permutation oracle and quantum duplex/state-restoration interfaces not yet in VCVio, while the Model-I Lean bridge imports LeanVM/Protocol/* (pending Clean and ArkLib in the verifier image) and definitions in Aria’s fork.",
+      "credit": "Aria Naraghi (@arianaraghi on ethresear.ch, @aryaethn on GitHub and X), analyzed at leanEthereum/leanVM@ca09ce81",
+      "summary": "Proves roughly 58.3-bit knowledge soundness (2^57.84 queries below 1/2, vs. a 2^62.15 Grover ceiling) in an idealized two-oracle QROM (Model I, treating Keccak-256 and the transcript as independent random oracles), with obligation O5 and O2’s layout facts machine-checked across 97 no-sorry Lean theorems in PQBridge.lean and the remaining bridging steps (O1, O2’s encoding argument, O3, O4, Lemma G, and Lemma C1) proved on paper; single-permutation QRPM soundness remains open.",
+      "links": [
+        {
+          "label": "ethresear.ch/t/26382",
+          "url": "https://ethresear.ch/t/post-quantum-soundness-of-leanvm-a-58-bit-bound-in-a-two-oracle-qrom-and-what-is-still-open/26382"
+        },
+        {
+          "label": "aryaethn/leanvm-pq-soundness",
+          "url": "https://github.com/aryaethn/leanvm-pq-soundness"
+        },
+        {
+          "label": "PQBridge.lean (fa8ac52e)",
+          "url": "https://github.com/aryaethn/leanVM/blob/fa8ac52eba602f13874bc84b629cae4094363dcb/formal/lean_vm/LeanVM/Protocol/PQBridge.lean"
+        },
+        {
+          "label": "leanVM#1056",
+          "url": "https://github.com/leanEthereum/leanVM/issues/1056"
+        },
+        {
+          "label": "leanVM#760 (draft)",
+          "url": "https://github.com/leanEthereum/leanVM/pull/760"
+        }
+      ],
+      "openItems": [
+        {
+          "label": "Q1 — Two-sided compressed permutation online extraction",
+          "detail": "Extend Carolan and Majenz’s two-sided compressed permutation oracle (arXiv 2609.28469) beyond monotone database properties with a Don–Fehr–Majenz–Schaffner-style commutator bound and online Merkle multi-extraction. Until this exists, CDHZ-style Merkle extraction cannot lift from two random oracles to one shared Keccak-f[1600] permutation."
+        },
+        {
+          "label": "Q2 — Multi-call chained duplex squeezes in the QRPM",
+          "detail": "Prove a quantum state-restoration bound for challenge groups spanning m chained permutation squeezes whose loss does not degrade with chain length m. Because leanVM’s leading 2^-125 bus-fingerprint group spans 17 permutation calls (and shapes reach 38–45 calls), single-call bounds miss the dominant term."
+        },
+        {
+          "label": "Model-I paper-only steps and Lean bridge gaps",
+          "detail": "Formalize the remaining paper-only Model-I proofs—Lemma G (grinding as salted randomness), Lemma C1 (multi-call group collapse), O1 (plain scalars via identity × Merkle), O2’s encoding reduction (one transcript oracle to per-round oracles), O3 (IV statement binding via a one-leaf commitment), O4 (shared un-indexed Merkle oracle giving the (k_c + 2)/3 online factor), and recursion / AROM gaps—plus L9, the single Lean simulation theorem linking Compile.run to runHist."
+        }
+      ],
+      "howToHelp": [
+        {
+          "label": "Fork-level Lean / code work on Aria’s repo",
+          "detail": "Prove L9 (Compile.run-to-runHist sponge simulation) or the remaining PQBridge edges (admissibility in RelW/Good, every full verifier history containing a challenge, Rust L11/L12 checks) against aryaethn/leanVM (branch pq-bridge) and aryaethn/leanvm-pq-soundness."
+        },
+        {
+          "label": "Upstream library foundations",
+          "detail": "Coordinate in leanEthereum/leanVM#1056 and Verified-zkEVM/VCVio on two-sided compressed permutation extraction, un-indexed Merkle multi-extractability, and QROM state-restoration primitives."
+        },
+        {
+          "label": "Statable ethpq targets open today",
+          "detail": "Submit Tier-2 Lean proofs over pinned Policy v7 libraries such as EthLib@7e6e4b91 and LeanVM@b813e679 Statement.* (for open targets including II-A, IV-C, IV-G, IV-H, IV-I) or Tier-1 no-Lean EVM/circuit ratchets on pq-ratchets (such as leanpcs-gf128-mulfield-coset8-evm, leanpcs-privacy-piop-sumcheck-evm, and keccak-f1600-24r-evm).",
+          "href": "#open",
+          "linkLabel": "Browse enrolled open problems"
+        }
+      ]
+    }
+  ]
 }

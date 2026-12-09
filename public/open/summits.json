@@ -475,7 +475,7 @@
         "state": "planned",
         "retired": false
       },
-      "note": "Target track pq-theory is planned and not yet deployed. Security is proved in the idealised QROM rather than without assumptions. Known mathematics on paper for related schemes, with no machine-checked quantum proof for any hash-based signature yet; T1.4 makes the ladder hard even if T1.1-T1.3 fall quickly."
+      "note": "Target track pq-theory is planned and not yet deployed. Security is proved in the idealised QROM rather than without assumptions. Known mathematics on paper for related schemes, with no machine-checked quantum proof for any hash-based signature yet; T1.4 makes the ladder hard even if T1.1-T1.3 fall quickly. External leanVM transcript note: Aria Naraghi (ethresear.ch/t/26382, aryaethn/leanvm-pq-soundness, PQBridge.lean at fa8ac52e) proved a 58.3-bit Model-I bound in two-oracle QROM and reduced single-permutation QRPM soundness to open quantum lemmas Q1 and Q2 plus paper-only Model-I steps (O1, O2’s encoding argument, O3, O4, Lemma G, Lemma C1) and L9; these remain un-enrolled watched problems until upstream VCVio/leanVM definitions and LeanVM/Protocol/* (with Clean and ArkLib) are in place."
     },
     {
       "id": "T2",
