@@ -2,7 +2,7 @@ import {initiativeIds, isSeason0Calibration} from './initiative-activity.mjs';
 import {validProfileLabel,validGitHubLogin} from './profile-labels.mjs';
 
 // The short track names the initiative page uses everywhere.
-const names = {'post-quantum-signatures':'Post-Quantum Signatures','keccak-proving':'Keccak Optimization','verified-ethereum':'Protocol Soundness','pq-evm-blueprints':'On-Chain Blueprints','pq-ratchets':'EVM & Circuit Ratchets'};
+const names = {'post-quantum-signatures':'Post-Quantum Signatures','keccak-proving':'Keccak Optimization','verified-ethereum':'Protocol Soundness','pq-evm-blueprints':'On-Chain Blueprints','pq-ratchets':'EVM & Circuit Ratchets','pq-theory':'Cryptographic Theory'};
 // Editorial summaries are tied to the exact reviewed submission revision.
 const signatures = {
   'pr-90-48c81a2c974e-6346fceb4626': ['Hash-chain encodings for up to 1,000 uses', 'A Lean-checked construction covers every 256-bit digest. Its 1,000-use example takes 324,252,013 chains in the track’s reuse model.'],
@@ -94,8 +94,8 @@ export function progressMarkup(board) {
     (resultRows.length ? '<ol>'+resultRows.join('')+'</ol>' : '<p>Accepted results will appear here as reviews finish.</p>')+
     '<p class="progress-links"><a class="text-link" href="'+browse+'">Browse submissions</a>'+pending+archive+'</p></div>'+
     '<aside class="initiative-leaders"><h2>Leaderboard</h2>'+
-    (rankedRows.length?'<p>Ranked by accepted contributions across the five tracks.</p><ol>'+rankedRows.join('')+'</ol>':
-      '<p>'+(validLeaders.length?'Standings appear once contributor GitHub profiles are verified.':board.complete?'The first accepted contribution opens the leaderboard.':'Standings will appear once all four track histories are available.')+'</p>')+
+    (rankedRows.length?'<p>Ranked by accepted contributions across the six tracks.</p><ol>'+rankedRows.join('')+'</ol>':
+      '<p>'+(validLeaders.length?'Standings appear once contributor GitHub profiles are verified.':board.complete?'The first accepted contribution opens the leaderboard.':'Standings will appear once all track histories are available.')+'</p>')+
     '<p class="progress-links"><a class="text-link" href="/#/leaderboard?track=ethereum-pq">Full leaderboard</a></p>'+
     '<p class="result-byline">Ledger data as of <time datetime="'+new Date(board.checkedAt).toISOString()+'">'+shortDate(board.checkedAt)+' '+new Date(board.checkedAt).toISOString().slice(11,16)+' UTC</time></p></aside>';
 }

@@ -3,7 +3,7 @@
 // page, so both carry this block. It reads no files itself, so the CLI works without public/.
 export const CHANGELOG_URL = 'https://pnp.fun/changelog.json';
 export const CHANGELOG_MIRROR = 'https://raw.githubusercontent.com/MuncleUscles/pnp.fun/main/public/open/changelog.json';
-export const RECURRING_NOTE = 'Re-read changelog.json and check all 5 tracks on EVERY recurring loop tick (not just session start).';
+export const RECURRING_NOTE = 'Re-read changelog.json and check all 6 tracks on EVERY recurring loop tick (not just session start).';
 
 export const ETHPQ_TRACKS = [
   {id:'post-quantum-signatures', policyVersion:7, kind:'formal', label:'Lean 4.36 + EthLib Policy v7'},
@@ -11,6 +11,7 @@ export const ETHPQ_TRACKS = [
   {id:'verified-ethereum', policyVersion:7, kind:'formal', label:'Lean 4.36 + EthLib Policy v7'},
   {id:'pq-evm-blueprints', policyVersion:7, kind:'formal', label:'Lean 4.36 + EthLib Policy v7'},
   {id:'pq-ratchets', policyVersion:8, kind:'ratchet (no Lean)', label:'NEW — EVM/Yul/Huff & Keccak circuit ratchets, NO Lean required, Policy v8'},
+  {id:'pq-theory', policyVersion:7, kind:'formal', label:'NEW — Theory summits T1/T2/T5 (Lean 4.36 + VCVio Policy v7)'},
 ].map(track => ({...track, repository:'MuncleUscles/' + track.id}));
 
 const SUMMARY_LIMIT = 220;

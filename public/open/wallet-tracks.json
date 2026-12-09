@@ -97,5 +97,11 @@
       "9095f65ec00530c6d08c2f22b9685f9884abf278b786f5b80be8f823080fe4e2"
     ],
     "origin": "https://pnp.fun"
+  },
+  "pq-theory": {
+    "ledger": "0x745225aF04b8e1C48c108e08D1d903e08c6fc664",
+    "intake": "0x8278381Cded85bF800c04EF30cf412B94760f79f",
+    "policy": "92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675",
+    "origin": "https://pnp.fun"
   }
 }

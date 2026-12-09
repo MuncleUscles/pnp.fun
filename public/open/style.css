@@ -550,14 +550,14 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 
 /* The four tracks at a glance, straight under the hero: a drawing, a name and one line each.
    Each tile leads to that track's question further down. */
-/* Five tracks: one row when there is room, three over two below that, a list on a phone. No width leaves one alone on a row. */
-.track-strip { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); margin-top: clamp(1.75rem,4vw,3.25rem); border-block: 1px solid var(--rule); }
-.track-strip > a { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; padding: 1.6rem 1.25rem 1.7rem; text-decoration: none; color: var(--paper); border-left: 1px solid var(--rule); }
+/* Six tracks: one row when there is room, three over three below that, a list on a phone. No width leaves one alone on a row. */
+.track-strip { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); margin-top: clamp(1.75rem,4vw,3.25rem); border-block: 1px solid var(--rule); }
+.track-strip > a { display: grid; grid-template-columns: minmax(0,1fr); gap: 1rem; align-content: start; padding: 1.6rem 1.1rem 1.7rem; text-decoration: none; color: var(--paper); border-left: 1px solid var(--rule); }
 .track-strip > a:first-of-type { padding-left: 0; border-left: 0; }
 .track-strip > a:last-of-type { padding-right: 0; }
 .track-strip > a > svg { width: 4.75rem; height: 4.75rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
-.track-strip strong { display: block; font: 600 1.3rem/1.2 var(--serif); color: var(--cream); margin-bottom: .4rem; text-wrap: balance; }
-.track-strip span span { display: block; font-size: .9rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.track-strip strong { display: block; font: 600 1.25rem/1.2 var(--serif); color: var(--cream); margin-bottom: .4rem; text-wrap: balance; }
+.track-strip span span { display: block; font-size: .88rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 /* A track that has just opened carries a flag beside its drawing. */
 .track-new { display: inline-block; font: 700 .66rem/1 var(--sans); font-style: normal; letter-spacing: .09em; text-transform: uppercase; padding: .28rem .45rem .26rem; border-radius: 2px; background: var(--light, var(--paper)); color: var(--ink); white-space: nowrap; }
 .track-strip > a > svg, .track-strip > a > .track-new { grid-row: 1; grid-column: 1; }
@@ -567,10 +567,10 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .track-hatches { position: absolute; }
 .initiative-tracks article { scroll-margin-top: 1.25rem; }
 @media (max-width: 1100px) {
-  .track-strip { grid-template-columns: repeat(6, minmax(0,1fr)); }
-  .track-strip > a { grid-column: span 2; padding-inline: 1.4rem; }
-  .track-strip > a:nth-of-type(3) { padding-right: 0; }
-  .track-strip > a:nth-of-type(n+4) { grid-column: span 3; border-top: 1px solid var(--rule); }
+  .track-strip { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .track-strip > a { grid-column: auto; padding-inline: 1.4rem; }
+  .track-strip > a:nth-of-type(3n) { padding-right: 0; }
+  .track-strip > a:nth-of-type(n+4) { border-top: 1px solid var(--rule); }
   .track-strip > a:nth-of-type(4) { padding-left: 0; border-left: 0; }
   .track-strip > a > svg { width: 4.25rem; height: 4.25rem; }
   .track-strip > a > .track-new { margin-left: 5.1rem; }

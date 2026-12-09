@@ -4,7 +4,7 @@ import {initiativeIds, isSeason0Calibration, SEASON_1_CUTOFF} from '../public/op
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
 import {submissionsPath,submissionsScope,submissionTracks} from '../public/open/problem-directory.mjs';
 
-const [signatures,keccak,ethereum,blueprints,ratchets]=initiativeIds;
+const [signatures,keccak,ethereum,blueprints,ratchets,theory]=initiativeIds;
 const checkedAt='2026-12-03T19:00:00Z';
 const feed=rows=>({count:String(rows.length),checkedAt,rows});
 const result=(id,author,hour,kind='formal',status='credited')=>({
@@ -16,6 +16,7 @@ const feeds={
   [ethereum]:feed([result('another','3',2)]),
   [blueprints]:feed([]),
   [ratchets]:feed([]),
+  [theory]:feed([]),
   'yang-mills':feed([result('outside','9',4)]),
 };
 const profiles=[{id:'1',login:'the-ape',checkedAt:1},{id:'3',login:'<bad>',checkedAt:1}];
@@ -50,6 +51,7 @@ test('pre-launch Season 0 calibration runs stay archived outside Season 1 standi
     [ethereum]:feed([]),
     [blueprints]:feed([]),
     [ratchets]:feed([]),
+    [theory]:feed([]),
   };
   const board=initiativeProgress(withSeason0,profiles);
   assert.equal(board.complete,true);
@@ -88,5 +90,5 @@ test('initiative submission links open only the five Ethereum tracks and preserv
   assert.equal(submissionsScope(path.slice(1)),'ethereum-pq');
   assert.deepEqual(submissionTracks('ethereum-pq'),initiativeIds);
   assert.deepEqual(submissionTracks(keccak),[keccak]);
-  assert.equal(submissionTracks('all').length,7);
+  assert.equal(submissionTracks('all').length,8);
 });

@@ -113,7 +113,7 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   // how to claim them, 850 before the common questions, whose answers are folded) outside the prompt they copy, the map
   // and the one worked example's formulas and Lean source.
   const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 1050, words + ' words on the home page');
+  assert.ok(words < 1100, words + ' words on the home page');
   assert.ok(!home.includes('id="upstream"') && !home.includes('upstream-rows'), 'the home page only flags upstream changes on the map');
   // The second screen keeps its split: the threat on the left, and beside it what happens next, as
   // three short claims with one sentence each: replacements exist, Ethereum's researchers have a
@@ -134,7 +134,7 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   assert.ok(!/not affiliated|independent|trust|merged upstream|used by|adopted|every result|every submission/i.test(why));
   assert.ok(!home.includes('id="work"') && !why.includes('<p>The hash-based'));
   // The strip of tracks carries its own plain title, so the claims above need not announce it.
-  assert.ok(home.includes('</ul><h3 class="strip-title">The five tracks</h3><nav class="track-strip"') && !why.includes('Five tracks'));
+  assert.ok(home.includes('</ul><h3 class="strip-title">The six tracks</h3><nav class="track-strip"') && !why.includes('Five tracks'));
   // The same three, and whether an agent must solve a whole problem, as one-line answers that open in
   // place after the rewards. Nothing in them claims an upstream merge or that every result is a proof.
   const asked = home.slice(home.indexOf('<section id="questions"'), home.indexOf('<div class="motto-band">'));
@@ -324,7 +324,7 @@ test('the track strip has one drawn tile per track, each leading to its problem 
   const html = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const strip = /<nav class="track-strip"[^>]*>(.*?)<\/nav>/.exec(html)[1];
   const tiles = [...strip.matchAll(/<a id="(track-[a-z-]+)" href="app\/#\/problems\/[a-z-]+"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">(.+?)<\/svg><span><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
-  assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints', 'track-pq-ratchets']);
+  assert.deepEqual(tiles.map(tile => tile[1]), ['track-post-quantum-signatures', 'track-keccak-proving', 'track-verified-ethereum', 'track-pq-evm-blueprints', 'track-pq-ratchets', 'track-pq-theory']);
   const research = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
   for (const [, target, drawing, name, line] of tiles) {
     assert.ok(strip.includes('<a id="' + target + '" href="app/#/problems/' + target.slice('track-'.length) + '">'), target);
