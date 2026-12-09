@@ -28,16 +28,17 @@ from .common import RatchetError
 
 def _conjuncts(f, out):
     """Top-level conjuncts only: And, Not(Or), Not(Not). Never descends into Or/If."""
-    if z3.is_and(f):
-        for c in f.children():
-            _conjuncts(c, out)
-    elif z3.is_not(f) and z3.is_or(f.children()[0]):
-        for c in f.children()[0].children():
-            _conjuncts(z3.Not(c), out)
-    elif z3.is_not(f) and z3.is_not(f.children()[0]):
-        _conjuncts(f.children()[0].children()[0], out)
-    else:
-        out.append(f)
+    stack = [f]
+    while stack:
+        cur = stack.pop()
+        if z3.is_and(cur):
+            stack.extend(reversed(cur.children()))
+        elif z3.is_not(cur) and z3.is_or(cur.children()[0]):
+            stack.extend(z3.Not(c) for c in reversed(cur.children()[0].children()))
+        elif z3.is_not(cur) and z3.is_not(cur.children()[0]):
+            stack.append(cur.children()[0].children()[0])
+        else:
+            out.append(cur)
 
 
 class Lifter:
@@ -465,6 +466,7 @@ class Lifter:
 
 MAX_MONOMIALS = 65536
 MAX_DEGREE = 64            # per monomial: squaring chains would otherwise double it each step
+MAX_POLY_DEPTH = 128       # safe Python recursion bound inside polynomial expansion
 
 
 class _TooBig(Exception):
@@ -485,52 +487,68 @@ class ModNormalizer:
     AST: re-associated, lazily reduced or re-ordered modular arithmetic then
     compares syntactically. Atoms are any other sub-terms (variables, div, other
     moduli, If, BV2Int), themselves normalized recursively. Expansion beyond
-    MAX_MONOMIALS monomials or MAX_DEGREE factors per monomial leaves the term in
-    its original form (still exact).
+    MAX_MONOMIALS monomials, MAX_DEGREE factors per monomial, or MAX_POLY_DEPTH
+    nesting leaves the term in its original form (still exact).
     """
 
     def __init__(self):
         self.memo = {}
         self.polys = {}
         self.keep = []
+        self._poly_depth = 0
 
-    def norm(self, e):
-        key = e.get_id()
+    def norm(self, root):
+        key = root.get_id()
         hit = self.memo.get(key)
         if hit is not None:
             return hit
-        out = self._norm(e)
-        self.memo[key] = out
-        self.keep.append(e)
-        return out
-
-    def _norm(self, e):
-        if not z3.is_app(e) or e.num_args() == 0:
-            return e
-        if not (z3.is_int(e) or z3.is_bool(e)):
-            return e                                   # bit-vector sub-terms (BV2Int fallback) stay as they are
-        k = e.decl().kind()
-        if k == z3.Z3_OP_MOD and z3.is_int_value(e.arg(1)) and e.arg(1).as_long() > 0:
-            q = e.arg(1).as_long()
-            try:
-                poly = self.poly(e.arg(0), q)
-            except _TooBig:
-                return e.decl()(self.norm(e.arg(0)), e.arg(1))
-            return self.build(poly, q, e.ctx) % q
-        kids = [self.norm(c) for c in e.children()]
-        if all(a.eq(b) for a, b in zip(kids, e.children())):
-            return e
-        if k == z3.Z3_OP_ADD:
-            return z3.Sum(kids)
-        if k == z3.Z3_OP_MUL:
-            return z3.Product(kids)
-        if k == z3.Z3_OP_AND:
-            return z3.And(kids)
-        if k == z3.Z3_OP_OR:
-            return z3.Or(kids)
-        if k == z3.Z3_OP_DISTINCT:
-            return z3.Distinct(kids)
-        return e.decl()(*kids)
+        stack = [(root, False)]
+        while stack:
+            e, ready = stack.pop()
+            ek = e.get_id()
+            if ek in self.memo:
+                continue
+            if not z3.is_app(e) or e.num_args() == 0 or not (z3.is_int(e) or z3.is_bool(e)):
+                self.memo[ek] = e
+                self.keep.append(e)
+                continue
+            k = e.decl().kind()
+            if not ready and k == z3.Z3_OP_MOD and z3.is_int_value(e.arg(1)) and e.arg(1).as_long() > 0:
+                q = e.arg(1).as_long()
+                try:
+                    poly = self.poly(e.arg(0), q)
+                except _TooBig:
+                    pass
+                else:
+                    self.memo[ek] = self.build(poly, q, e.ctx) % q
+                    self.keep.append(e)
+                    continue
+            ch = e.children()
+            if not ready:
+                todo = [c for c in ch if c.get_id() not in self.memo]
+                if todo:
+                    stack.append((e, True))
+                    for c in reversed(todo):
+                        stack.append((c, False))
+                    continue
+            kids = [self.memo[c.get_id()] for c in ch]
+            if all(a.eq(b) for a, b in zip(kids, ch)):
+                out = e
+            elif k == z3.Z3_OP_ADD:
+                out = z3.Sum(kids)
+            elif k == z3.Z3_OP_MUL:
+                out = z3.Product(kids)
+            elif k == z3.Z3_OP_AND:
+                out = z3.And(kids)
+            elif k == z3.Z3_OP_OR:
+                out = z3.Or(kids)
+            elif k == z3.Z3_OP_DISTINCT:
+                out = z3.Distinct(kids)
+            else:
+                out = e.decl()(*kids)
+            self.memo[ek] = out
+            self.keep.append(e)
+        return self.memo[key]
 
     def atom(self, e):
         a = self.norm(e)
@@ -543,7 +561,13 @@ class ModNormalizer:
         hit = self.polys.get(key)
         if hit is not None:
             return hit[0]
-        out = self._poly(e, q)
+        if self._poly_depth >= MAX_POLY_DEPTH:
+            raise _TooBig()
+        self._poly_depth += 1
+        try:
+            out = self._poly(e, q)
+        finally:
+            self._poly_depth -= 1
         if len(out) > MAX_MONOMIALS:
             raise _TooBig()
         self.polys[key] = (out, e)
