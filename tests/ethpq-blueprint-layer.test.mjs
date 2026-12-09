@@ -38,8 +38,8 @@ test('the blueprint layer closes the stylesheet and touches only the ethpq theme
 test('the layer brings in no picture and no font: it is drawn from the site’s own tokens', () => {
   assert.equal(/url\(/.test(layer), false);
   assert.equal(/@font-face|@import|font-family/.test(layer), false);
-  // The hero keeps the site's picture and wording: nothing here restyles the headline or the image.
-  assert.equal(/want-headline|initiative-hero\s*>?\s*img|track-strip|size-row/.test(layer), false);
+  // The hero keeps the site's wording and the size figure its bytes: the layer places them, it does not redraw them.
+  assert.equal(/want-headline|size-row/.test(layer), false);
 });
 
 test('from 901 px the menu is one bar that stays at the top, on the static pages and the app alike', () => {
@@ -69,4 +69,57 @@ test('the results map opens on every result: no project type is picked until som
   assert.match(page, /let pinned = null,/);
   const pins = [...page.matchAll(/\bpin\(\{key:/g)].map(match => page.lastIndexOf('addEventListener(', match.index));
   assert.ok(pins.length >= 2 && pins.every(at => at > 0));
+});
+
+// Part two: the pieces the layer needs in the markup. Built once, read by the tests below.
+import os from 'node:os';
+import path from 'node:path';
+import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
+const built = (() => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'pnp-layer-'));
+  publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined);
+  const read = file => fs.readFileSync(path.join(out, file), 'utf8');
+  const pages = {home:read('ethpq/index.html'), research:read('ethpq/research/index.html'), changelog:read('ethpq/changelog/index.html'), commons:read('ethpq/commons/index.html'), pnp:read('changelog/index.html')};
+  fs.rmSync(out, {recursive:true, force:true});
+  return pages;
+})();
+
+test('every ethpq page ends on the same footer: the line, three short lists, the name, the fine print', () => {
+  for (const html of [built.home, built.research, built.changelog, built.commons]) {
+    const foot = /<footer>([\s\S]*?)<\/footer>/.exec(html)[1];
+    assert.match(foot, /^<div class="foot-about"><p class="foot-line">For a post-quantum Ethereum\.<\/p><\/div><nav class="foot-links" aria-label="Site">/);
+    assert.deepEqual([...foot.matchAll(/<div><p>([^<]+)<\/p>/g)].map(match => match[1]), ['Research', 'Take part', 'Project']);
+    assert.match(foot, /<a class="foot-mark" href="[^"]*" aria-label="ethpq home"><span aria-hidden="true">eth<span>pq<\/span><\/span><\/a>/);
+    assert.match(foot, /Not affiliated with the Ethereum Foundation\./);
+    assert.match(foot, /Judged by GenLayer/);
+    // No link twice, nothing that reads as a price, and the wording rules of the page hold here too.
+    const links = [...foot.matchAll(/<a [^>]*href="([^"]+)"/g)].map(match => match[1]).filter(href => !/^(\.\.\/|\.\/)?$/.test(href));
+    assert.equal(new Set(links).size, links.length, links.join(' '));
+    assert.doesNotMatch(foot.replace(/<[^>]+>/g, ' '), /\b(token|price|GEN)\b|royalt|payout|Wave|Season|partner|verif/i);
+  }
+  // pnp.fun keeps its own footer and gets none of this.
+  assert.equal(/foot-links|foot-mark|menu-toggle|motto-actions/.test(built.pnp), false);
+});
+
+test('the phone menu is a button that only exists once the script is there to work it', () => {
+  for (const html of [built.home, built.research, built.changelog]) {
+    assert.match(html, /<button type="button" class="menu-toggle" aria-expanded="false" aria-controls="main-navigation" hidden>Menu<\/button><nav id="main-navigation" aria-label="Main navigation">/);
+    const script = /<\/header><script>([\s\S]*?)<\/script>/.exec(html)[1];
+    assert.match(script, /b\.hidden=false/);
+    assert.match(script, /Escape/);
+  }
+  // Without the script the button stays hidden and the links stay as they were: the phone rules ask for the button.
+  const phone = layer.slice(layer.lastIndexOf('@media (max-width: 900px)'));
+  assert.match(phone, /\.menu-toggle:not\(\[hidden\]\) ~ :is\(nav, \.button, \.header-actions\) \{ display: none; \}/);
+  assert.equal(/\.menu-toggle(?!:not\(\[hidden\]\))[^{]*~[^{]*nav[^{]*\{[^}]*display: none/.test(phone), false);
+});
+
+test('the closing band offers the two next steps on ethpq, and the map turns as a globe there only', () => {
+  const actions = /<p class="motto-actions">(.*?)<\/p>/.exec(built.home)[1];
+  assert.deepEqual([...actions.matchAll(/>([^<]+)<\/a>/g)].map(match => match[1].replace(/\d+/, 'N')), ['Send my agent at it', 'All N open problems']);
+  assert.match(page, /if \(document\.documentElement\.classList\.contains\('theme-ethpq'\)\) resultsGlobe\(/);
+  const globe = fs.readFileSync(new URL('../public/open/results-globe.mjs', import.meta.url), 'utf8');
+  // The globe is drawn from the map's own dots: it fetches nothing and pins nothing.
+  assert.equal(/fetch\(|import\(|\bpin\(/.test(globe), false);
+  assert.match(globe, /prefers-reduced-motion|still/);
 });

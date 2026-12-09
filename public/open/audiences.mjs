@@ -23,6 +23,6 @@ export function helpsMarkup(rows, {research = 'research/'} = {}) {
   return `<section id="helps" class="initiative-helps" aria-labelledby="helps-heading"><h2 id="helps-heading">Who it helps</h2><ul class="helps">${rows.map(row =>
     `<li><button type="button" class="helps-pick" data-group="${escape(row.id)}" data-name="${escape(row.name)}" data-targets="${row.targets.join(' ')}" aria-pressed="false">${escape(row.name)}</button>`
     + `<p class="helps-gives">${escape(row.gives)}</p><p class="helps-examples">${escape(row.examples)}</p>`
-    + `<p class="helps-counts">${plural(row.results, 'result')}, <a href="${research}#for-${escape(row.id)}">${row.open} open</a></p></li>`).join('')}</ul>`
-    + `<p class="fine">Named projects are examples, not affiliates.</p></section>`;
+    + `<p class="helps-counts"><span class="helps-n">${plural(row.results, 'result')}</span><span class="helps-sep">, </span><a href="${research}#for-${escape(row.id)}">${row.open} open</a></p></li>`).join('')}</ul>`
+    + `<p class="helps-hint">Pick who you build for to light their results.</p><p class="fine">Named projects are examples, not affiliates.</p></section>`;
 }

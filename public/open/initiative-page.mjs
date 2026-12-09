@@ -13,6 +13,7 @@ import {progressMarkup} from './initiative-progress.mjs';
 import {siteUrl, siteLinks} from './initiative-origin.mjs';
 import {agentPrompt, agentTracks, platformGuide} from './agent-guide.mjs';
 import {setAgentAppLinks} from './agent-apps.mjs';
+import {resultsGlobe} from './results-globe.mjs';
 
 const pqSelect = document.getElementById('pq-agent-track');
 const pqText = document.getElementById('pq-agent-instructions');
@@ -241,6 +242,8 @@ if (mapFigure) {
     await read();
     if (!results || !bar) return;
     bar.hidden = false;
+    // ethpq.org shows the map as a globe; the flat map is one button away, and is what a phone opens on.
+    if (document.documentElement.classList.contains('theme-ethpq')) resultsGlobe({figure:mapFigure, views, results, still});
     slider?.addEventListener('input', () => { cancelAnimationFrame(frame); played = true; draw(Number(slider.value)); });
     bar.querySelector('.map-play')?.addEventListener('click', () => { played = true; play(); });
     if (still) { draw(order.length); return; }

@@ -109,11 +109,12 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
   for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['flagship', 'targets', 'upstream', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
-  // Someone with an agent gets a short page: under 1,050 words (700 before the external rewards and
-  // how to claim them, 850 before the common questions, whose answers are folded) outside the prompt they copy, the map
-  // and the one worked example's formulas and Lean source.
-  const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 1050, words + ' words on the home page');
+  // Someone with an agent gets a short page: under 1,075 words (700 before the external rewards and
+  // how to claim them, 850 before the common questions, whose answers are folded, 1,050 before the
+  // closing band's two buttons and the hint under the project types) outside the prompt they copy, the map
+  // and the one worked example's formulas and Lean source. The footer is the site's index, not reading, and is not counted.
+  const words = home.slice(home.indexOf('<main'), home.indexOf('</main>')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+  assert.ok(words < 1075, words + ' words on the home page');
   assert.ok(!home.includes('id="upstream"') && !home.includes('upstream-rows'), 'the home page only flags upstream changes on the map');
   // The second screen keeps its split: the threat on the left, and beside it what happens next, as
   // three short claims with one sentence each: replacements exist, Ethereum's researchers have a
@@ -308,7 +309,7 @@ test('the motto closes the page as one plain line, and the home card keeps its p
   assert.ok(html.includes('<h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div>'));
   assert.ok(html.indexOf('class="motto-band"') > html.indexOf('id="progress"'));
   assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-poster-3.jpg', import.meta.url)).size > 10_000);
-  const motto = /<div class="motto-band"><p class="motto-line">(.*?)<\/p><\/div>/.exec(html)[1];
+  const motto = /<div class="motto-band"><p class="motto-line">(.*?)<\/p>/.exec(html)[1];
   assert.equal(motto, 'Apes together migrate Ethereum to <span>post-quantum</span> cryptography.');
   assert.ok(!html.includes('pq-headline'));
   // pnp.fun's home card still sets the headline phrase by phrase.
