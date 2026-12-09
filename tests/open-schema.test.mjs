@@ -1,5 +1,10 @@
+import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {fileURLToPath} from 'node:url';
 import test from 'node:test';import assert from 'node:assert/strict';
-import {validateOpenSubmission,decodeOpenSubmission,openSubmissionBlobs,validateOpenClaim,requireOpenConfiguration,openNativeConfiguration,validateOpenConstructor,validateOpenPredecessor,openMigrationHash,SUBMISSION_LICENSE_SPDX,shouldRequireSubmissionLicense} from '../src/open-research.mjs';
+import {FULL_LEAN,V7_LIBRARIES} from '../src/full-lean.mjs';
+import {loadOpenProblem,sha256,validateOpenSubmission,decodeOpenSubmission,openSubmissionBlobs,validateOpenClaim,requireOpenConfiguration,openNativeConfiguration,validateOpenConstructor,validateOpenPredecessor,openMigrationHash,SUBMISSION_LICENSE_SPDX,shouldRequireSubmissionLicense} from '../src/open-research.mjs';
+import {intakeConfig} from '../src/wallet-intake.mjs';
+import {loadWorkflowOpenProblem} from '../github/open-select.mjs';
+import {deploymentIntent} from '../scripts/manage-open.mjs';
 import {claimFor,submissionTemplate} from '../scripts/open-agent.mjs';
 const wallet='0x'+'1'.repeat(40),contract='0x'+'2'.repeat(40),hash='a'.repeat(64),head='b'.repeat(40),base='c'.repeat(40),worker='d'.repeat(40);
 const problem={descriptor:{id:'p-vs-np',protocol:{commit:worker}},policyHash:hash,policy:{objective:'Resolve P versus NP; useful work toward either outcome is welcome.'},deployment:{problem:'p-vs-np',repository:'owner/problem',branch:'research',chainId:61999,contract,origin:'https://example.com',verifier:'0x'+'3'.repeat(40),executor:'0x'+'4'.repeat(40),windowSeconds:300,minimumGitHubAccountAgeDays:30,legacyLedgers:[]}};
@@ -63,7 +68,7 @@ test('migration hash matches the native canonical Unicode and integer golden vec
 });
 
 test('each mission accepts its own contributions and rejects another mission’s signed claim',()=>{
- for(const id of ['yang-mills','navier-stokes','post-quantum-signatures']){
+ for(const id of ['yang-mills','navier-stokes','post-quantum-signatures','pq-theory']){
   const mission={...problem,descriptor:{...problem.descriptor,id},deployment:{...problem.deployment,problem:id,repository:'owner/'+id}};
   const native=openNativeConfiguration(mission);
   assert.equal(validateOpenConstructor(native).problem,id);
@@ -73,6 +78,91 @@ test('each mission accepts its own contributions and rejects another mission’s
   const claim=claimFor(mission,{pr:1,head,base,recordPath:'research/submissions/result.json',recordBytes:Buffer.from('content'),wallet});
   assert.throws(()=>validateOpenClaim({...claim,problem:'p-vs-np'},mission));
  }
+});
+
+test('loadOpenProblem and validateOpenConstructor accept pq-theory and still reject unknown track slugs',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pq-theory-supported-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+ const codeHash=sha256(fs.readFileSync(path.join(root,'contracts/research_v6.py')));
+ const json=value=>JSON.stringify(value,null,2)+'\n';
+ fs.mkdirSync(path.join(dir,'.open-math'),{recursive:true});
+
+ const writeTrack=(id,{withDeployment=true}={})=>{
+  const repository=`MuncleUscles/${id}`;
+  const policy={
+   version:7,
+   problem:id,
+   repository,
+   branch:'research',
+   objective:'Establish machine-checked post-quantum theory bounds over pinned Lean libraries.',
+   toolchain:FULL_LEAN.toolchain,
+   allowed_axioms:FULL_LEAN.axioms,
+   admission:'open',
+   notes:'Policy v7 pinned EthLib single-workspace baseline with six serialized kernels.',
+   mathlib:{repository:'leanprover-community/mathlib4',commit:FULL_LEAN.mathlibCommit},
+   libraries:structuredClone(V7_LIBRARIES),
+   checker:FULL_LEAN.checker,
+  };
+  const policyBytes=json(policy),policyDigest=sha256(policyBytes);
+  fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),policyBytes);
+  fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
+   schemaVersion:5,
+   id,
+   repository,
+   branch:'research',
+   configBranch:'main',
+   protocol:{repository:'MuncleUscles/pnp.fun',commit:'1'.repeat(40)},
+   policy:{path:'.open-math/open-policy.json',sha256:policyDigest},
+  }));
+  if(withDeployment){
+   fs.writeFileSync(path.join(dir,'.open-math/open-deployment.json'),json({
+    protocolVersion:6,
+    problem:id,
+    repository,
+    branch:'research',
+    chainId:61999,
+    contract:'0x'+'a'.repeat(40),
+    codeHash,
+    verifier:'0x'+'b'.repeat(40),
+    executor:'0x'+'c'.repeat(40),
+    upgrader:'0x'+'d'.repeat(40),
+    origin:'https://pnp.fun',
+    windowSeconds:300,
+    minimumGitHubAccountAgeDays:30,
+    appId:1,
+    verifierAppId:2,
+    legacyLedgers:[],
+    policyHash:policyDigest,
+   }));
+  }
+ };
+
+ writeTrack('pq-theory',{withDeployment:false});
+ assert.equal(loadOpenProblem(dir,{requireDeployment:false}).descriptor.id,'pq-theory');
+
+ writeTrack('pq-theory',{withDeployment:true});
+ const loaded=loadOpenProblem(dir);
+ assert.equal(loaded.descriptor.id,'pq-theory');
+ assert.equal(loaded.deployment.problem,'pq-theory');
+ const v6Config=openNativeConfiguration(loaded);
+ assert.equal(validateOpenConstructor(v6Config).problem,'pq-theory');
+ assert.equal(deploymentIntent(Buffer.from('contract'),v6Config,'1'.repeat(40)).config.problem,'pq-theory');
+ assert.equal(intakeConfig(loaded).problem,'pq-theory');
+ assert.equal(loadWorkflowOpenProblem({OPEN_MATH_PROBLEM_DIR:dir,GITHUB_REF:'refs/heads/main',GITHUB_REPOSITORY:'MuncleUscles/pq-theory'}).descriptor.id,'pq-theory');
+ assert.equal(submissionTemplate('pq-theory-lemma',wallet,{problem:'pq-theory'}).problem,'pq-theory');
+
+ const v5Config=openNativeConfiguration({...problem,descriptor:{...problem.descriptor,id:'pq-theory'},deployment:{...problem.deployment,problem:'pq-theory',repository:'MuncleUscles/pq-theory'}});
+ assert.equal(validateOpenConstructor(v5Config).problem,'pq-theory');
+
+ writeTrack('unknown-track',{withDeployment:false});
+ assert.throws(()=>loadOpenProblem(dir,{requireDeployment:false}),/problem and canonical branches required/);
+ writeTrack('unknown-track',{withDeployment:true});
+ assert.throws(()=>loadOpenProblem(dir),/problem and canonical branches required/);
+ assert.throws(()=>loadWorkflowOpenProblem({OPEN_MATH_PROBLEM_DIR:dir,GITHUB_REF:'refs/heads/main',GITHUB_REPOSITORY:'MuncleUscles/unknown-track'}),/problem and canonical branches required/);
+ assert.throws(()=>validateOpenConstructor({...v6Config,problem:'unknown-track',repository:'MuncleUscles/unknown-track'}),/constructor problem identity required/);
+ assert.throws(()=>validateOpenConstructor({...v5Config,problem:'unknown-track',repository:'MuncleUscles/unknown-track'}),/constructor problem identity required/);
+ assert.throws(()=>deploymentIntent(Buffer.from('contract'),{...v6Config,problem:'unknown-track',repository:'MuncleUscles/unknown-track'},'1'.repeat(40)),/constructor problem identity required/);
 });
 
 test('prospective CC0-1.0 OR MIT OR Apache-2.0 license gate preserves legacy replay and enforces new submissions',()=>{
