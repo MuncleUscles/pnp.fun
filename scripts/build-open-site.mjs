@@ -309,7 +309,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  };
  const manifest = platformSite ? {
   version:6, objective:'Choose one research track and contribute through its repository and Studio ledger.',
-  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',featuredTrack:'post-quantum-signatures',featuredChallenge:'III-C',recommendedTrack:recommendedTarget.repository.split('/')[1],recommendedProblem:recommendedTarget.id,tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum','pq-ratchets'],
+  initiatives:[{id:'ethereum-pq',url:'https://pnp.fun/ethereum-pq/',featuredTrack:'post-quantum-signatures',featuredChallenge:'III-C',recommendedTrack:recommendedTarget.repository.split('/')[1],recommendedProblem:recommendedTarget.id,tracks:['pq-evm-blueprints','post-quantum-signatures','keccak-proving','verified-ethereum','pq-ratchets','pq-theory'],
    // Announced tracks with no deployment yet: a guide URL and launch targets, never a ledger or intake.
    pendingTracks:pendingAgentTracks}],
   guide:platformGuide, tracks:agentTracks, ...shared,

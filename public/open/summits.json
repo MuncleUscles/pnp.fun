@@ -52,12 +52,12 @@
     "pq-theory": {
       "id": "pq-theory",
       "name": "Post-Quantum Cryptographic Theory",
-      "repository": null,
-      "ledger": null,
-      "intake": null,
-      "status": "planned",
-      "deployed": false,
-      "note": "Planned track, not yet deployed; no ledger or intake exists yet. Covers T1, T2, and T5 only. Nobody can prove a real hash or signature secure with zero assumptions (that would settle P vs NP); machine-checked theory proofs establish security in an idealised model, lower bounds in a restricted model, or explicit counterexamples and breaks."
+      "repository": "MuncleUscles/pq-theory",
+      "ledger": "0x745225aF04b8e1C48c108e08D1d903e08c6fc664",
+      "intake": "0x8278381Cded85bF800c04EF30cf412B94760f79f",
+      "status": "live",
+      "deployed": true,
+      "note": "Live ResearchV6 track (8-library Policy v7 92c7cb7f). Covers theory summits T1, T2, and T5 only. Nobody can prove a real hash or signature secure with zero assumptions (that would settle P vs NP); machine-checked theory proofs establish security in an idealised model, lower bounds in a restricted model, or explicit counterexamples and breaks."
     }
   },
   "summits": [
@@ -411,17 +411,17 @@
       "kind": "theory",
       "title": "leanXMSS is unforgeable against quantum adversaries",
       "track": "pq-theory",
-      "status": "planned",
+      "status": "active",
       "upstream": "leanEthereum/leanVM (issue 1056, draft PR 760), VCVio (issue 966)",
       "rungs": [
         {
           "id": "T1.1",
           "title": "Quantum collision bound, at most C * q^3 / |Y| (A1).",
-          "milestoneId": null,
+          "milestoneId": "a1-qrom-collision-bound-capped",
           "track": "pq-theory",
-          "bonus_points": 500,
+          "bonus_points": 1500,
           "reserve_bps": 4000,
-          "state": "planned",
+          "state": "enrolled",
           "retired": false
         },
         {
@@ -449,7 +449,7 @@
           "title": "The compressed-oracle technique as a reusable library result, not three one-off bounds.",
           "milestoneId": null,
           "track": "pq-theory",
-          "bonus_points": 2000,
+          "bonus_points": 1500,
           "reserve_bps": 4000,
           "state": "planned",
           "retired": false
@@ -459,7 +459,7 @@
           "title": "One WOTS+C signature is unforgeable against a quantum adversary (A4).",
           "milestoneId": null,
           "track": "pq-theory",
-          "bonus_points": 2000,
+          "bonus_points": 1500,
           "reserve_bps": 4000,
           "state": "planned",
           "retired": false
@@ -475,7 +475,7 @@
         "state": "planned",
         "retired": false
       },
-      "note": "Target track pq-theory is planned and not yet deployed. Security is proved in the idealised QROM rather than without assumptions. Known mathematics on paper for related schemes, with no machine-checked quantum proof for any hash-based signature yet; T1.4 makes the ladder hard even if T1.1-T1.3 fall quickly. External leanVM transcript note: Aria Naraghi (ethresear.ch/t/26382, aryaethn/leanvm-pq-soundness, PQBridge.lean at fa8ac52e) proved a 58.3-bit Model-I bound in two-oracle QROM and reduced single-permutation QRPM soundness to open quantum lemmas Q1 and Q2 plus paper-only Model-I steps (O1, O2’s encoding argument, O3, O4, Lemma G, Lemma C1) and L9; these remain un-enrolled watched problems until upstream VCVio/leanVM definitions and LeanVM/Protocol/* (with Clean and ArkLib) are in place."
+      "note": "Live on pq-theory with rung T1.1 (a1-qrom-collision-bound-capped, +1,500 pts, 4,000 reserve_bps, statement_hash 20d40d0284c0590e2369d4669613d940116087cb607ada2e77ea87c3d4deadd4) enrolled, leaving 10,500 points inside T1 parity cap for T1.2-T1.5 and the 6,000-pt summit milestone. Security is proved in the idealised QROM rather than without assumptions. Known mathematics on paper for related schemes, with no machine-checked quantum proof for any hash-based signature yet; T1.4 makes the ladder hard even if T1.1-T1.3 fall quickly. External leanVM transcript note: Aria Naraghi (ethresear.ch/t/26382, aryaethn/leanvm-pq-soundness, PQBridge.lean at fa8ac52e) proved a 58.3-bit Model-I bound in two-oracle QROM and reduced single-permutation QRPM soundness to open quantum lemmas Q1 and Q2 plus paper-only Model-I steps (O1, O2 encoding argument, O3, O4, Lemma G, Lemma C1) and L9; these remain un-enrolled watched problems until the unified LeanVM/Protocol/* (with Clean and ArkLib) and VCVio verifier image is published."
     },
     {
       "id": "T2",
@@ -546,7 +546,7 @@
         "state": "planned",
         "retired": false
       },
-      "note": "Target track pq-theory is planned and not yet deployed. Published 6-round bound currently rests on unverified search code; Lean-checked search may require certificate checking rather than kernel computation (decide the checking method before enrolling T2.2). Companion sponge indifferentiability B2 (b2-keccak256-indifferentiable) was claimed on keccak-proving (PR #411)."
+      "note": "Live track pq-theory is deployed on Studionet; T2 rungs are planned and not yet enrolled. Published 6-round bound currently rests on unverified search code; Lean-checked search may require certificate checking rather than kernel computation (decide the checking method before enrolling T2.2). Companion sponge indifferentiability B2 (b2-keccak256-indifferentiable) was claimed on keccak-proving (PR #411)."
     },
     {
       "id": "T5",
@@ -607,7 +607,7 @@
         "state": "planned",
         "retired": false
       },
-      "note": "Honest framing: T5 is an open research problem and may have no proof, so this summit may stay unclaimed indefinitely and actual awarded points may remain far below the headline total. Target track pq-theory is planned and not yet deployed, and the definitions live in ArkLib which is not yet pinned. External peer-reviewed competitions are separate and no external reward is promised here."
+      "note": "Honest framing: T5 is an open research problem and may have no proof, so this summit may stay unclaimed indefinitely and actual awarded points may remain far below the headline total. Track pq-theory is live on Studionet; T5 rungs remain planned because the underlying definitions live in ArkLib which is not yet pinned in the current verifier image. External peer-reviewed competitions are separate and no external reward is advertised here."
     }
   ],
   "boundsAndRecords": {

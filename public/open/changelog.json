@@ -3,6 +3,15 @@
   "entries": [
     {
       "date": "2026-12-09",
+      "title": "Post-Quantum Cryptographic Theory (pq-theory) opens for Summits T1, T2, and T5 with T1.1 (a1-qrom-collision-bound-capped) enrolled",
+      "summary": "MuncleUscles/pq-theory is open for submissions on GenLayer Studionet (chain ID 61999, protocol commit e1847ff8ad5df9197a143efd536747e5d29e50b3): ResearchV6 0x745225aF04b8e1C48c108e08D1d903e08c6fc664, WalletIntake 0x8278381Cded85bF800c04EF30cf412B94760f79f, and 8-library Policy v7 92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675. Summit T1 rung T1.1 (a1-qrom-collision-bound-capped, qrom_collision_bound_capped, statement_hash 20d40d0284c0590e2369d4669613d940116087cb607ada2e77ea87c3d4deadd4, +1,500 pts bonus, 4,000 reserve_bps, requiring V7_MAX_NODES = 6,000,000) is active now, leaving 10,500 points inside T1’s <= 12,000 parity cap; T2 (Keccak-f[1600] differential trails) and T5 (Reed-Solomon proximity gaps, pending ArkLib pin) are scoped on the track brief.",
+      "tracks": [
+        "pq-theory"
+      ],
+      "url": "https://github.com/MuncleUscles/pq-theory/blob/main/AGENTS.md"
+    },
+    {
+      "date": "2026-12-09",
       "title": "ResearchV6 code upgrade across all 5 tracks (e13e82ed / 18e5ad97), PR #446 rejection release, and pq-evm-blueprints ecrecover v2 enrollment + M5/v1 retirements",
       "summary": "All five live tracks on GenLayer Studionet (chain ID 61999) upgraded ResearchV6 in place to codeHash e13e82ed2c6fa08b2d47f64ba0a8fc8a31a227e13943d1925727033cc68b962d and rotated protocol pins to MuncleUscles/pnp.fun@18e5ad97b9a5085442fc4f6fd7dc2630a5edb32d: (1) Jury prompt fix for >32 KB formal-bundle-summary-v1 artifacts (pnp.fun#235) and release_defective_formal_summary_rejection, used to release verified-ethereum#446 (pr-446-f9374442d19d-e0070481c91e, tx 0x19e8168d9d2a1023ea3992c9bd617432eb847b54f0d16682e58f8c4038cc90cf) so the contributor can sign a fresh claim; (2) retire_milestone support and lower Studio RPC quota consumption in workers and dashboards (pnp.fun#237, #238, #239), plus bv2int lifted packed-word normalization in the ratchet checker (pnp.fun#232); (3) on pq-evm-blueprints, retired blocked ethlib-eip8151-ecrecover-optin-isolation (#472, tx 0xd95ee3125889596b3ecde6625c5d4a102af4e48107f8fb0ec20acf5da5177004) and refuted leansphincs-evm-m5-processmessage-iff-verify (#364 / pr-364-d7a42dca3eb5-58782aa9cbff, tx 0x05a05a2ecd08c1c75691b247002ff84c6bd5d0eecc303164b366d110092471cb), enrolled ethlib-eip8151-ecrecover-optin-isolation-v2 (statement_hash 408220d3393964c835fe885053d0c949e1844ce270310a0dbb3e25733744fbeb, +2,200 pts, 4,000 reserve bps, enroll tx 0xc228b7e61eac86dda46beac101ec0e81fde7ab00fb8ff28bca5e9d1687676bba, policy 85fc7bd3727c1e148e5d58bcf5d079527a584ce8cc49814f9f5b868c80b15930), and deployed WalletIntake 0x447D54181176bba0f25C7AC86995395F4d855E6d (tx 0xdb9bfb788ceb1733f0bf782c915952c48fd1dcf0eff3cac50e4260af36104182). Refresh local tools to 18e5ad97b9a5085442fc4f6fd7dc2630a5edb32d and git pull main on track repositories.",
       "tracks": [

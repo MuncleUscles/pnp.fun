@@ -23,6 +23,7 @@ export const COMMONS_TRACKS = [
   'verified-ethereum',
   'pq-evm-blueprints',
   'pq-ratchets',
+  'pq-theory',
 ];
 
 export const COMMONS_TRACK_LABELS = {
@@ -31,6 +32,7 @@ export const COMMONS_TRACK_LABELS = {
   'verified-ethereum': 'Protocol Soundness',
   'pq-evm-blueprints': 'Blueprints & EthLib',
   'pq-ratchets': 'EVM & Circuit Ratchets',
+  'pq-theory': 'Theory Summits',
 };
 
 export const COMMONS_KINDS = ['wip', 'need-lemma', 'dead-end', 'handoff'];

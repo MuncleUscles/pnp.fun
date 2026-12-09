@@ -448,5 +448,28 @@
         "Closed for new work: keccak24 is proved tight at 38,400 AND gates (PR #8); synthetic n = 64 Epoch 1 kernels and uncapped exp/packed-verifier Epoch 2 targets stay on-chain for history and are superseded by EIP-170-capped active-main Epoch 3 targets."
       ]
     ]
+  },
+  {
+    "id": "pq-theory",
+    "name": "Post-Quantum Cryptographic Theory",
+    "short": "Theory summits (QROM, trails & proximity)",
+    "question": "Does leanXMSS stay unforgeable against quantum adversaries, and what concrete lower bounds hold for Keccak differential trails and Reed-Solomon proximity?",
+    "why": "Exclusively covers theory summit ladders T1 (QROM strong unforgeability of leanXMSS with explicit concrete bounds), T2 (machine-checked Keccak-f[1600] 6-round differential trail weight >= 74 and companion sponge distinguishers), and T5 (Reed-Solomon proximity gaps). Security is proved in idealised models such as the QROM rather than without assumptions, and open-problem summits such as T5 may have no proof and remain unclaimed indefinitely.",
+    "objective": "Establish machine-checked mathematical proofs, explicit security reductions, and concrete lower bounds or counterexamples EXCLUSIVELY along the defined theory summit ladders on pq-theory over Lean 4.36.0, Mathlib, and the pinned Policy v7 stack (VCVio, QuantumFoundations, EthLib, PolyFun, CompPoly, LeanVM, OptimalOTS, RiscvZkvm). In-scope territory: (1) Summit T1 — quantum strong unforgeability of leanXMSS in the quantum random-oracle model (QROM) with an explicit concrete bound, including its compressed-oracle QROM collision, preimage, and target second-preimage rungs, reusable compressed-oracle library theorems, and WOTS+C unforgeability; (2) Summit T2 — machine-checked 6-round Keccak-f[1600] differential trail weight bounds (>= 74), accepted trail-weight definitions, 2-to-5-round bounds, and sponge distinguishers (B3); and (3) Summit T5 — Reed-Solomon proximity gaps and correlated agreement bounds (Johnson-regime, beyond-Johnson list-size, small-field thresholds, and finite counterexamples). Honest framing: no assumption-free proof of hash or signature security is claimed; security proofs hold in idealised models such as the QROM, and open-problem summits such as T5 may remain unproved indefinitely. OUT OF SCOPE (must be rejected with accept: false): off-ladder side lemmas, textbook restatements, splitting one result across sequential PRs, unverified parameter sweeps, vacuous hypotheses, and work belonging to sibling tracks (pq-evm-blueprints EthLib/EL/CL/EVM refinement; verified-ethereum leanVM/leanPCS/WHIR/STARK aggregation; keccak-proving circuit AND-gate bounds and RMFE; post-quantum-signatures OTS/SPHINCS-/XMSS signature floors and encodings; pq-ratchets EVM/circuit ratchets).",
+    "source": "formal/Statement/LeanXmss.lean",
+    "tasks": [
+      [
+        "[Summit T1 · Active Rung T1.1] QROM collision bound a1-qrom-collision-bound-capped (+1,500 pts) & leanXMSS quantum security ladder",
+        "Prove a1-qrom-collision-bound-capped (qrom_collision_bound_capped over VCVio.Quantum.Oracle.Model & VCVio.Quantum.Oracle.Compressed.Equivalence, statement_hash 20d40d0284c0590e2369d4669613d940116087cb607ada2e77ea87c3d4deadd4, +1,500 pts bonus, 4,000 reserve_bps): show ∃ C <= 64 such that every q-query QROM adversary finds a collision with probability at most C * (q + 2)^3 / |Y|. Subsequent T1 rungs cover quantum preimage, target second-preimage, reusable compressed-oracle library theorems, WOTS+C unforgeability, and full leanXMSS QROM strong unforgeability."
+      ],
+      [
+        "[Summit T2 · Planned] Machine-checked Keccak-f[1600] differential trail weight bounds (>= 74 for 6 rounds)",
+        "Establish an accepted trail-weight definition in Lean 4.36, then verify 2-to-5-round and full 6-round (>= 74) differential trail weight lower bounds and the companion sponge distinguisher (B3) without relying on unverified search code."
+      ],
+      [
+        "[Summit T5 · Open Problem] Reed-Solomon proximity gaps and correlated agreement bounds",
+        "Once ArkLib definitions are pinned in the verifier image, formalize Johnson-regime correlated agreement with explicit constants, beyond-Johnson list-size bounds, small-field thresholds, or concrete finite counterexamples. Honest framing: T5 is an open mathematical problem and may have no proof."
+      ]
+    ]
   }
 ]
