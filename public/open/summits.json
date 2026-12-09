@@ -1,0 +1,865 @@
+{
+  "version": 1,
+  "updated": "2026-12-09",
+  "option": "option-1-research-v6-milestones",
+  "rules": {
+    "maxSummitTotalBonus": 12000,
+    "targetSummitBonus": 6000,
+    "targetRungTotal": 6000,
+    "milestoneBonusMin": 100,
+    "milestoneBonusMax": 10000,
+    "milestoneReserveBpsMax": 8000,
+    "maxMilestonesPerTrack": 64,
+    "oneLedgerRule": "Dependency credit routes only within one ResearchV6 contract, so every formal milestone of one summit must live on one track ledger.",
+    "retireRule": "Retired milestones (retired: true) are excluded from the summit bonus sum; budget parity is enforced as <= 12,000 rather than == 12,000 so retiring a bypassed or refuted rung lowers the total cleanly."
+  },
+  "tracks": {
+    "pq-evm-blueprints": {
+      "id": "pq-evm-blueprints",
+      "name": "Post-Quantum EVM & QROM Blueprints",
+      "repository": "MuncleUscles/pq-evm-blueprints",
+      "status": "live",
+      "deployed": true
+    },
+    "post-quantum-signatures": {
+      "id": "post-quantum-signatures",
+      "name": "Post-Quantum Signature Aggregation",
+      "repository": "MuncleUscles/post-quantum-signatures",
+      "status": "live",
+      "deployed": true
+    },
+    "keccak-proving": {
+      "id": "keccak-proving",
+      "name": "Keccak Proving Optimization",
+      "repository": "MuncleUscles/keccak-proving",
+      "status": "live",
+      "deployed": true
+    },
+    "verified-ethereum": {
+      "id": "verified-ethereum",
+      "name": "Protocol Soundness",
+      "repository": "MuncleUscles/verified-ethereum",
+      "status": "live",
+      "deployed": true
+    },
+    "pq-ratchets": {
+      "id": "pq-ratchets",
+      "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
+      "repository": "MuncleUscles/pq-ratchets",
+      "status": "live",
+      "deployed": true
+    },
+    "pq-theory": {
+      "id": "pq-theory",
+      "name": "Post-Quantum Cryptographic Theory",
+      "repository": null,
+      "ledger": null,
+      "intake": null,
+      "status": "planned",
+      "deployed": false,
+      "note": "Planned track, not yet deployed; no ledger or intake exists yet. Covers T1, T2, and T5 only. Nobody can prove a real hash or signature secure with zero assumptions (that would settle P vs NP); machine-checked theory proofs establish security in an idealised model, lower bounds in a restricted model, or explicit counterexamples and breaks."
+    }
+  },
+  "summits": [
+    {
+      "id": "S1",
+      "kind": "engineering",
+      "title": "Frame transactions are safe end to end (EthLib, EIP-8141)",
+      "track": "pq-evm-blueprints",
+      "status": "active",
+      "upstream": "ethereum/EthLib",
+      "rungs": [
+        {
+          "id": "S1.1",
+          "title": "The five merged rules (order, hash commitment, assert frames, proof-byte pricing, APPROVE scope).",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": null,
+          "state": "done",
+          "retired": false,
+          "note": "Done upstream in ethereum/EthLib (#5734, #5750, #5773, #5774, #5775) from pq-evm-blueprints (#327, #360, #334, #373, #357) prior to summit ladder enrolment."
+        },
+        {
+          "id": "S1.2",
+          "title": "Proof-only frames are never included.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S1.3",
+          "title": "The frame receipt encodes what ran.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S1.4",
+          "title": "Contract proof-frame isolation (executeFrame_contract_proofFrame_isolation).",
+          "milestoneId": "ethlib-eip8141-contract-proof-frame-isolation",
+          "track": "pq-evm-blueprints",
+          "bonus_points": 2500,
+          "reserve_bps": 4000,
+          "state": "enrolled",
+          "retired": false
+        },
+        {
+          "id": "S1.5",
+          "title": "Account verify-frame approval for a post-quantum account.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 600,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S1.6",
+          "title": "Payer safety: gas is charged only to the approved payer, including on revert.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 600,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S1.7",
+          "title": "Replay: one approval authorises one transaction.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 600,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S1.8",
+          "title": "Composition lemma: the per-frame rules lift to a whole transaction.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 700,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        }
+      ],
+      "summitMilestone": {
+        "id": "S1",
+        "title": "For every block valid under the Hegota rules, a frame transaction changes state or charges a payer only if its verify frame approved that sender and that payer, and no proof-only frame is ever executed or charged.",
+        "milestoneId": null,
+        "track": "pq-evm-blueprints",
+        "bonus_points": 6000,
+        "reserve_bps": 4000,
+        "state": "planned",
+        "retired": false
+      },
+      "note": "Fifteen pq-evm-blueprints pull requests have merged into ethereum/EthLib (pq), five of them the EIP-8141 rules. Blockers: the track EthLib pin lags upstream HEAD (which drops FrameFlags.proofCommit), and EIP-8141 remains a draft that can change. Only S1.4 is enrolled today; S1.2, S1.3, S1.5-S1.8, and the S1 summit milestone are planned."
+    },
+    {
+      "id": "S2",
+      "kind": "engineering",
+      "title": "The leanSPHINCS verifier, proved and benchmarked on the same bytecode",
+      "track": "pq-evm-blueprints",
+      "status": "active",
+      "upstream": "leanEthereum (leanVM), Safe, Ethereum Foundation",
+      "rungs": [
+        {
+          "id": "S2.1",
+          "title": "leanXMSS and leanSPHINCS correctness (honest signatures verify).",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": null,
+          "state": "done",
+          "retired": false,
+          "note": "Claimed on post-quantum-signatures (lv-xmss-correctness PR #433 and lv-sphincs-correctness PR #435); inspect before relying on them. Because dependency credit routes only within one ResearchV6 contract, they do not count as pq-evm-blueprints milestones."
+        },
+        {
+          "id": "S2.2a",
+          "title": "leanSPHINCS EVM refinement M1: 32-byte ADRS U256 word packing and in-place mutation.",
+          "milestoneId": "leansphincs-evm-m1-adrs-mutation",
+          "track": "pq-evm-blueprints",
+          "bonus_points": 1500,
+          "reserve_bps": 3500,
+          "state": "done",
+          "retired": false,
+          "pr": 344
+        },
+        {
+          "id": "S2.2b",
+          "title": "leanSPHINCS EVM refinement M2: Keccak-256 bridge, H_msg evaluation, and digest extraction.",
+          "milestoneId": "leansphincs-evm-m2-hmsg-extraction",
+          "track": "pq-evm-blueprints",
+          "bonus_points": 1500,
+          "reserve_bps": 3500,
+          "state": "done",
+          "retired": false,
+          "pr": 350
+        },
+        {
+          "id": "S2.2c",
+          "title": "leanSPHINCS EVM refinement M3: FORS 24-tree height-10 byte-slice and 432 B T_k root recovery.",
+          "milestoneId": "leansphincs-evm-m3-fors-recovery",
+          "track": "pq-evm-blueprints",
+          "bonus_points": 1800,
+          "reserve_bps": 3500,
+          "state": "done",
+          "retired": false,
+          "pr": 355
+        },
+        {
+          "id": "S2.2d",
+          "title": "leanSPHINCS EVM refinement M4: WOTS+C 64-chain target-sum leaf and height 8/8/10 hypertree.",
+          "milestoneId": "leansphincs-evm-m4-wotsc-hypertree",
+          "track": "pq-evm-blueprints",
+          "bonus_points": 2000,
+          "reserve_bps": 4000,
+          "state": "done",
+          "retired": false,
+          "pr": 361
+        },
+        {
+          "id": "S2.2e",
+          "title": "leanSPHINCS EVM refinement M5: universal LawfulGasMeter processMessage equivalence to Sphincs.verify.",
+          "milestoneId": "leansphincs-evm-m5-processmessage-iff-verify",
+          "track": "pq-evm-blueprints",
+          "bonus_points": 3000,
+          "reserve_bps": 4500,
+          "state": "enrolled",
+          "retired": true,
+          "retiredReason": "Refuted in pq-evm-blueprints#364 (pathological gas meter); superseded by leansphincs-evm-m5-v2-honest-meter-verify; excluded from summit bonus sum pending cold-upgrader retire_milestone."
+        },
+        {
+          "id": "S2.3",
+          "title": "Whole-verifier gas target (evm-staged-sphincs-v1).",
+          "kind": "ratchet",
+          "ratchetTrack": "pq-ratchets",
+          "ratchetId": "evm-staged-sphincs-v1",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": null,
+          "state": "planned",
+          "retired": false,
+          "note": "Ratchet target (passes Gate A, unenrolled on pq-ratchets pending Gate B); not a Lean milestone on pq-evm-blueprints."
+        },
+        {
+          "id": "S2.4",
+          "title": "Each bytecode stage refines its Lean function.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 600,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S2.5",
+          "title": "Stages compose: whole bytecode refines the whole specification.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 600,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        }
+      ],
+      "summitMilestone": {
+        "id": "S2",
+        "title": "The deployed leanSPHINCS verifier bytecode accepts exactly the signatures the Lean specification accepts, and runs under a stated gas ceiling on every input.",
+        "milestoneId": null,
+        "track": "pq-evm-blueprints",
+        "bonus_points": 4000,
+        "reserve_bps": 4000,
+        "state": "planned",
+        "retired": false
+      },
+      "note": "Enrolled kernel refinements M1-M4 (6,800 non-retired points total) already exceed the soft 6,000-point rung guideline, so the planned S2 summit bonus is 4,000 points to stay within the 12,000 total cap while remaining the largest milestone on the ladder (> 2,000). Unstaged M5-v2 (leansphincs-evm-m5-v2-honest-meter-verify, 3,000 pts, PR #433) proved equivalence for an earlier 4,234-byte runtime without the staged gas ceiling and stays separate in unmappedExistingMilestones. Blockers: Gate B for evm-staged-sphincs-v1, and the Lean verifier image does not yet build LeanVM/Protocol/*."
+    },
+    {
+      "id": "S3",
+      "kind": "engineering",
+      "title": "ETHFALCON accepts exactly the valid Falcon-512 signatures (ZKnox)",
+      "track": "pq-evm-blueprints",
+      "status": "planned",
+      "upstream": "ZKNoxHQ/ETHFALCON",
+      "rungs": [
+        {
+          "id": "S3.1",
+          "title": "Gas records on the n = 512 kernels (forward NTT, inverse NTT, norm check, fused core).",
+          "kind": "ratchet",
+          "ratchetTrack": "pq-ratchets",
+          "ratchetIds": [
+            "ethfalcon-nttfw512-evm",
+            "ethfalcon-nttinv512-evm",
+            "ethfalcon-normalize512-evm",
+            "ethfalcon-core-evm"
+          ],
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": null,
+          "state": "enrolled",
+          "retired": false,
+          "note": "Live ratchet targets on pq-ratchets (no Lean milestones on pq-evm-blueprints)."
+        },
+        {
+          "id": "S3.2",
+          "title": "zknox-falcon-core-equation: the core computes the Falcon equation.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S3.3",
+          "title": "NTT kernel equals the mathematical NTT over the Falcon ring.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S3.4",
+          "title": "Norm check equals the specification bound.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S3.5",
+          "title": "Decoding and hash-to-point match the specification (hash-to-point variant must be pinned).",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        }
+      ],
+      "summitMilestone": {
+        "id": "S3",
+        "title": "The ETHFALCON verifier bytecode returns true exactly when the Falcon-512 verification equation holds for the given key, message, and signature.",
+        "milestoneId": null,
+        "track": "pq-evm-blueprints",
+        "bonus_points": 6000,
+        "reserve_bps": 4000,
+        "state": "planned",
+        "retired": false
+      },
+      "note": "Upstream ZKnox prefers work on branch perf/dot-kernels rather than main. Blockers: awaiting confirmation from the ZKnox maintainer on target commit, function list, and code-size budget; functional correctness of changed reduction arithmetic requires Lean proofs on pq-evm-blueprints rather than the gas equivalence checker alone."
+    },
+    {
+      "id": "S4",
+      "kind": "engineering",
+      "title": "One theorem from bytecode to security claim (capstone)",
+      "track": "pq-evm-blueprints",
+      "status": "planned",
+      "upstream": "ethereum/EthLib, leanEthereum/leanVM",
+      "dependsOnSummits": [
+        "S1",
+        "S2",
+        "T1"
+      ],
+      "rungs": [
+        {
+          "id": "S4.1",
+          "title": "S1 summit and S2 summit share one account model.",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 3000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "S4.2",
+          "title": "Classical version: join with the upstream leanXMSS bound (about 127 bits).",
+          "milestoneId": null,
+          "track": "pq-evm-blueprints",
+          "bonus_points": 3000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        }
+      ],
+      "summitMilestone": {
+        "id": "S4",
+        "title": "A frame transaction through the deployed verifier is valid exactly when the signature is valid, and that signature scheme has the stated quantum security bound (joined with T1).",
+        "milestoneId": null,
+        "track": "pq-evm-blueprints",
+        "bonus_points": 6000,
+        "reserve_bps": 4000,
+        "state": "planned",
+        "retired": false
+      },
+      "note": "Planned capstone: enrol only after S1 and S2 are well advanced. Dependency credit on ResearchV6 routes only within pq-evm-blueprints, so T1's cross-track security claim on pq-theory cannot receive automated ResearchV6 reserve routing from S4."
+    },
+    {
+      "id": "T1",
+      "kind": "theory",
+      "title": "leanXMSS is unforgeable against quantum adversaries",
+      "track": "pq-theory",
+      "status": "planned",
+      "upstream": "leanEthereum/leanVM (issue 1056, draft PR 760), VCVio (issue 966)",
+      "rungs": [
+        {
+          "id": "T1.1",
+          "title": "Quantum collision bound, at most C * q^3 / |Y| (A1).",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T1.2",
+          "title": "Quantum preimage bound (A2).",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T1.3",
+          "title": "Quantum target second-preimage, single then multi-target (A3).",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T1.4",
+          "title": "The compressed-oracle technique as a reusable library result, not three one-off bounds.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 2000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T1.5",
+          "title": "One WOTS+C signature is unforgeable against a quantum adversary (A4).",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 2000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        }
+      ],
+      "summitMilestone": {
+        "id": "T1",
+        "title": "leanXMSS is strongly unforgeable against a quantum adversary in the quantum random-oracle model, with an explicit bound.",
+        "milestoneId": null,
+        "track": "pq-theory",
+        "bonus_points": 6000,
+        "reserve_bps": 4000,
+        "state": "planned",
+        "retired": false
+      },
+      "note": "Target track pq-theory is planned and not yet deployed. Security is proved in the idealised QROM rather than without assumptions. Known mathematics on paper for related schemes, with no machine-checked quantum proof for any hash-based signature yet; T1.4 makes the ladder hard even if T1.1-T1.3 fall quickly."
+    },
+    {
+      "id": "T2",
+      "kind": "theory",
+      "title": "Keccak differential trails, machine-checked",
+      "track": "pq-theory",
+      "status": "planned",
+      "upstream": "Keccak-f[1600] cryptanalysis and EthLib",
+      "rungs": [
+        {
+          "id": "T2.1",
+          "title": "A trail-weight definition accepted upstream.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T2.2",
+          "title": "2-round differential trail weight bound.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T2.3",
+          "title": "3-round differential trail weight bound.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1200,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T2.4",
+          "title": "4-round and 5-round differential trail weight bounds.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1800,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T2.5",
+          "title": "Tightness of the sponge bound: an explicit distinguisher (B3).",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1000,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        }
+      ],
+      "summitMilestone": {
+        "id": "T2",
+        "title": "Every 6-round differential trail of Keccak-f[1600] has weight at least 74, checked in Lean.",
+        "milestoneId": null,
+        "track": "pq-theory",
+        "bonus_points": 6000,
+        "reserve_bps": 4000,
+        "state": "planned",
+        "retired": false
+      },
+      "note": "Target track pq-theory is planned and not yet deployed. Published 6-round bound currently rests on unverified search code; Lean-checked search may require certificate checking rather than kernel computation (decide the checking method before enrolling T2.2). Companion sponge indifferentiability B2 (b2-keccak256-indifferentiable) was claimed on keccak-proving (PR #411)."
+    },
+    {
+      "id": "T5",
+      "kind": "theory",
+      "title": "Proximity gaps for Reed-Solomon codes",
+      "track": "pq-theory",
+      "status": "planned",
+      "upstream": "ArkLib, hash-based proof systems (WHIR / FRI)",
+      "rungs": [
+        {
+          "id": "T5.1",
+          "title": "Johnson-regime correlated agreement with explicit constants.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T5.2",
+          "title": "List-size bound beyond Johnson.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T5.3",
+          "title": "Below-Johnson thresholds for one small-field instance.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        },
+        {
+          "id": "T5.4",
+          "title": "A concrete counterexample instance checked by finite computation.",
+          "milestoneId": null,
+          "track": "pq-theory",
+          "bonus_points": 1500,
+          "reserve_bps": 4000,
+          "state": "planned",
+          "retired": false
+        }
+      ],
+      "summitMilestone": {
+        "id": "T5",
+        "title": "A tight proximity radius for one parameter instance of Reed-Solomon correlated agreement.",
+        "milestoneId": null,
+        "track": "pq-theory",
+        "bonus_points": 6000,
+        "reserve_bps": 4000,
+        "state": "planned",
+        "retired": false
+      },
+      "note": "Honest framing: T5 is an open research problem and may have no proof, so this summit may stay unclaimed indefinitely and actual awarded points may remain far below the headline total. Target track pq-theory is planned and not yet deployed, and the definitions live in ArkLib which is not yet pinned. External peer-reviewed competitions are separate and no external reward is promised here."
+    }
+  ],
+  "boundsAndRecords": {
+    "title": "Bounds and records (ratchet targets)",
+    "note": "Bound-step goals (T3 AND-gate count, parts of T4) are ratchet targets or existing track milestones rather than theory-track summits; they stay in pq-ratchets, keccak-proving, and post-quantum-signatures rather than pq-theory.",
+    "items": [
+      {
+        "id": "T3",
+        "title": "The AND-gate count of Keccak-f[1600]",
+        "tracks": [
+          "pq-ratchets",
+          "keccak-proving"
+        ],
+        "mechanism": "ratchet-and-track-milestones",
+        "milestoneIds": [
+          {
+            "track": "keccak-proving",
+            "milestoneId": "keccak-f1600-24r-circuit-lower-1621",
+            "state": "enrolled"
+          }
+        ],
+        "ratchetTargets": [
+          {
+            "track": "pq-ratchets",
+            "ratchetId": "keccak24",
+            "status": "closed"
+          }
+        ],
+        "note": "Open problem in general circuits (1,621..38,400 AND-gate gap; 1 round proved tight at 1,600, 2 rounds 1,614 in keccak-proving#69, 24 rounds 1,606 in keccak-proving#44; 1-round staged model closed tight at 38,400 in pq-ratchets#8). Minimum-step rule remains open (keccak-proving#407 / Goal10_KeccakUpper)."
+      },
+      {
+        "id": "T4",
+        "title": "Hash-based signature size and OTS compression/cycle bounds",
+        "tracks": [
+          "post-quantum-signatures",
+          "keccak-proving"
+        ],
+        "mechanism": "ratchet-and-track-milestones",
+        "milestoneIds": [
+          {
+            "track": "post-quantum-signatures",
+            "milestoneId": "ots-lower-generality1-91",
+            "state": "done"
+          },
+          {
+            "track": "post-quantum-signatures",
+            "milestoneId": "ots-upper-compressions-84",
+            "state": "enrolled"
+          },
+          {
+            "track": "post-quantum-signatures",
+            "milestoneId": "ots-upper-riscv-340",
+            "state": "enrolled"
+          },
+          {
+            "track": "post-quantum-signatures",
+            "milestoneId": "ots-upper-riscv-hint-309",
+            "state": "done"
+          },
+          {
+            "track": "keccak-proving",
+            "milestoneId": "keccak-poly-rmfe-k64-lower-107",
+            "state": "done"
+          }
+        ],
+        "ratchetTargets": [],
+        "note": "Partly open: post-quantum-signatures proved a 3,012-byte single-tree PORS+FP floor at 2^20 queries (PR #137), while OptimalOTS compression/cycle records and embedding-degree intervals (leanVM issue 721, k = 64 RMFE bounds) stay on post-quantum-signatures and keccak-proving."
+      }
+    ]
+  },
+  "unmappedExistingMilestones": {
+    "note": "Existing enrolled policy milestones on deployed tracks outside the seven summit ladders (or separate unstaged / cross-ledger / superseded milestones).",
+    "items": [
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-cl-a1-process-block-pq",
+        "state": "done",
+        "reason": "Consensus-layer PQ Gasper proposer block signing (PR #335), outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-cl-a2-honest-slot-aggregate-pq",
+        "state": "done",
+        "reason": "Consensus-layer PQ Gasper slot attestation aggregation (PR #356), outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-cl-a4-external-payload-bid-pq",
+        "state": "done",
+        "reason": "Consensus-layer external builder bid acceptance (PR #340), outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-cl-2060-quorum-drift-pq",
+        "state": "done",
+        "reason": "Consensus-layer EthLib#2060 quorum drift bound (PR #389), outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-el-a1-protocol-verifier-secp256k1",
+        "state": "enrolled",
+        "retired": true,
+        "reason": "Blocked at EthLib@7e6e4b91 (#413) and replaced by ethlib-el-a1-v2-protocol-verifier-secp256k1; outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-el-a1-v2-protocol-verifier-secp256k1",
+        "state": "done",
+        "reason": "Protocol verifier canonical low-s recovery (PR #420), adjacent to EIP-8141 but not mapped to S1.1-S1.8."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-el-a2-frame-tx-hash-injective",
+        "state": "done",
+        "reason": "PR #358 showed the enrolled existential phrasing vacuous while PR #360 proved frameTransactionHash_binds without claiming the milestone; S1.1 covers all five merged rules."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "leansphincs-evm-m5-v2-honest-meter-verify",
+        "state": "done",
+        "reason": "Proved honest-meter equivalence for an earlier 4,234-byte runtime without the staged gas ceiling (PR #433); kept unmapped so S2 stays within the 12,000 cap with S2.2a-d (6,800) + planned staged rungs + S2 summit (4,000)."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-eip8151-ecrecover-optin-isolation",
+        "state": "enrolled",
+        "reason": "EIP-8151 ECRECOVER opt-in isolation, outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-eip8141-proof-frame-elision-bridge",
+        "state": "done",
+        "reason": "EIP-8141/8288 proof-frame witness elision bridge (PR #423), outside S1.1-S1.8."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-eip8151-erc2612-ecrecover-brick",
+        "state": "done",
+        "reason": "EIP-8151 ERC-2612/Permit2 silencing (PR #424), outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-eip8151-multisig-threshold-liveness",
+        "state": "enrolled",
+        "retired": true,
+        "reason": "Superseded by ethlib-eip8151-multisig-threshold-liveness-v2 after #418; outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-eip8151-multisig-threshold-liveness-v2",
+        "state": "done",
+        "reason": "EIP-8151 multisig liveness v2 (PR #429), outside S1-S4."
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-eip8151-paymaster-0x01-vs-0x81a1-divergence",
+        "state": "done",
+        "reason": "EIP-8151 paymaster 0x01 vs 0x81a1 divergence (PR #426), outside S1-S4."
+      },
+      {
+        "track": "post-quantum-signatures",
+        "milestoneId": "lv-xmss-correctness",
+        "state": "done",
+        "reason": "Claimed on post-quantum-signatures (PR #433); referenced in S2.1 note because S2 lives on pq-evm-blueprints."
+      },
+      {
+        "track": "post-quantum-signatures",
+        "milestoneId": "lv-sphincs-correctness",
+        "state": "done",
+        "reason": "Claimed on post-quantum-signatures (PR #435); referenced in S2.1 note because S2 lives on pq-evm-blueprints."
+      },
+      {
+        "track": "post-quantum-signatures",
+        "milestoneId": "ots-upper-riscv-686",
+        "state": "enrolled",
+        "retired": true,
+        "reason": "Superseded by ots-upper-riscv-340 on post-quantum-signatures."
+      },
+      {
+        "track": "post-quantum-signatures",
+        "milestoneId": "ots-upper-riscv-hint-500",
+        "state": "enrolled",
+        "retired": true,
+        "reason": "Superseded by ots-upper-riscv-hint-309 on post-quantum-signatures."
+      },
+      {
+        "track": "keccak-proving",
+        "milestoneId": "keccak256-64byte-merkle-circuit-upper-36992",
+        "state": "done",
+        "reason": "64-byte Merkle-node keccak256 upper bound (PR #404), outside S1-S4/T1-T5."
+      },
+      {
+        "track": "keccak-proving",
+        "milestoneId": "keccak256-twoblock-digest-circuit-lower-258",
+        "state": "done",
+        "reason": "Two-block keccak256 circuit lower bound (PR #397), outside S1-S4/T1-T5."
+      },
+      {
+        "track": "keccak-proving",
+        "milestoneId": "b2-keccak256-indifferentiable",
+        "state": "done",
+        "reason": "Tight Keccak-256 sponge indifferentiability B2 (PR #411) on keccak-proving; paired with planned T2.5 distinguisher B3 on pq-theory."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-eip8141-leansphincs-execute-proof-frame",
+        "state": "done",
+        "reason": "Claimed on verified-ethereum (PR #352), outside S1-S4."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-eip8298-setcodefrom-retires-eoa-and-7702",
+        "state": "done",
+        "reason": "Claimed on verified-ethereum (PR #353), outside S1-S4."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-leanvm-guest-claims-bridge-ethlib",
+        "state": "done",
+        "reason": "Claimed on verified-ethereum (PR #349), outside S1-S4."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-leanvm-verifier-wire-and-merkle",
+        "state": "done",
+        "reason": "Claimed on verified-ethereum (PR #360), outside S1-S4."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-leanpcs-proof-frame-elision-bridge",
+        "state": "enrolled",
+        "retired": true,
+        "reason": "Moved out of verified-ethereum scope to pq-evm-blueprints (#383/#404)."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-mulfield-gf128-tower-wire-algebra",
+        "state": "done",
+        "reason": "Claimed on verified-ethereum (PR #387), outside S1-S4."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-leanpcs-ood-multilinear-consistency",
+        "state": "done",
+        "reason": "Claimed on verified-ethereum (PR #391), outside S1-S4."
+      },
+      {
+        "track": "verified-ethereum",
+        "milestoneId": "ve-leanvm-whir-novel-fold-algebra",
+        "state": "done",
+        "reason": "Claimed on verified-ethereum (PR #388), outside S1-S4."
+      }
+    ]
+  }
+}
