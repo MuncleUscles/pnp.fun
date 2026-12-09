@@ -99,6 +99,8 @@ test('a live page stands alone when it cannot be joined to the rows already held
  }
  const rejected=feed(158,170);rejected.rows[0]={...rejected.rows[0],status:'rejected',reservePoints:undefined};
  assert.equal(extendTrackFeed(rejected,next).rows.length,14);
+ const expired=feed(158,170);expired.rows[0]={...expired.rows[0],status:'expired',reservePoints:undefined};
+ assert.equal(extendTrackFeed(expired,next).rows.length,14);
 });
 test('a track page says whether it shows the published copy or a live read, and whether a read is running',()=>{
  const when='Dec 7, 2026, 10:13 AM';

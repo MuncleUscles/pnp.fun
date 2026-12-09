@@ -178,7 +178,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   } catch { /* A selection this build cannot work out is then left out. */ }
   const {trackReads,read:primaryRead} = createDashboardReaders({client:clientFor(), contract:p.deployment.contract, trackContracts:otherTrackContracts});
   await Promise.all(Object.entries(trackReads).map(async ([id, readLedger]) => {
-   try { trackActivity[id] = await readTrackFeed(id, readLedger, {unchangedPage:publishedFeedRows(previousSite,id)}); }
+   const previousRows = publishedFeedRows(previousSite, id);
+   try { trackActivity[id] = await readTrackFeed(id, readLedger, {unchangedPage: previousRows, previous: new Map(previousRows.map(row => [row.id, row]))}); }
    catch (error) { console.warn('Could not publish activity for', id, error.message); }
   }));
   const primary = JSON.parse(fs.readFileSync(path.join(destination,'ledger-snapshot.json'),'utf8'));

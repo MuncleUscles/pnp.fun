@@ -257,3 +257,70 @@ test('a refused attribution capture keeps the last published copy, byte for byte
  // The real validator is the default: a body that is not a snapshot of this track is not kept.
  assert.equal(await lastPublishedAttribution('keccak-proving',problem,{request:page(text)}),null);
 });
+
+test('snapshot build passes previous settled rows to readTrackFeed so one open record does not re-read the whole page',async t=>{
+ const {abi}=await import('genlayer-js');
+ const {fromRlp}=await import('viem');
+ const id='yang-mills',f=fixture(t,'MuncleUscles/p-vs-np');
+ f.write(f.protocol,'scripts/capture-open-ledger.mjs',`import fs from 'node:fs';\nfs.writeFileSync(process.argv[3],JSON.stringify({version:1,completedAt:'2026-12-09T10:00:00Z',count:'0',offset:0,records:[],impacts:[]}));\n`);
+ execFileSync('git',['add','.'],{cwd:f.protocol});
+ execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false','-c','core.hooksPath=/dev/null','commit','-qm','Update snapshot fixture'],{cwd:f.protocol});
+ const protocolCommit=execFileSync('git',['rev-parse','HEAD'],{cwd:f.protocol,encoding:'utf8'}).trim();
+ f.descriptor.protocol.commit=protocolCommit;
+ f.write(f.problem,'.open-math/open.json',json(f.descriptor));
+ const prevRows=[
+  {id:'pr-1',status:'rejected',evidence:{wallet:'0x'+'1'.repeat(40),head:'a'.repeat(40),bundle_hash:'1'.repeat(64),artifact_hash:'2'.repeat(64),statement_hash:'3'.repeat(64),protocol_commit:protocolCommit}},
+  {id:'pr-2',status:'expired',evidence:{wallet:'0x'+'1'.repeat(40),head:'b'.repeat(40),bundle_hash:'4'.repeat(64),artifact_hash:'5'.repeat(64),statement_hash:'6'.repeat(64),protocol_commit:protocolCommit}},
+  {id:'pr-3',status:'submitted',evidence:{wallet:'0x'+'1'.repeat(40),head:'c'.repeat(40),bundle_hash:'7'.repeat(64),artifact_hash:'8'.repeat(64),statement_hash:'9'.repeat(64),protocol_commit:protocolCommit}},
+ ];
+ const previousSite={trackActivity:{[id]:{ledger:deployments[id].ledger,rows:prevRows}}};
+ const points={problem:id,transferable:false,total_awarded:'0',total_initial_points:'0',total_impact_points:'0',total_note_points:'0',total_returned_points:'0',total_award_budgets:'0',total_reserved_points:'0'};
+ const openRecord={status:'submitted',digest:'a'.repeat(64),credited_points:'0',verdict:null,evidence:{
+  id:'pr-3',problem:id,repository:'MuncleUscles/'+id,branch:'research',contract:deployments[id].ledger,policy:deployments[id].policy,
+  protocol_commit:'d'.repeat(40),worker_commit:'d'.repeat(40),head:'c'.repeat(40),base:'e'.repeat(40),wallet:'0x'+'1'.repeat(40),
+  pr:3,github_author_id:101,claim_comment_created_at:'2026-12-09T09:00:00Z',evidence_kind:'formal',verification:'verified',
+  claim:'Open claim text.',context:'{}',research_direction:'Open direction.',formal_statement:'theorem t : True',
+  dependencies:[],verified_dependencies:[],bundle_hash:'7'.repeat(64),artifact_hash:'8'.repeat(64),statement_hash:'9'.repeat(64),
+ }};
+ const prevInterval=process.env.STUDIO_READ_INTERVAL_MS;
+ process.env.STUDIO_READ_INTERVAL_MS='100';
+ t.after(()=>{if(prevInterval===undefined)delete process.env.STUDIO_READ_INTERVAL_MS;else process.env.STUDIO_READ_INTERVAL_MS=prevInterval;});
+ const getCalls=[];
+ const encode=v=>'0x'+Buffer.from(abi.calldata.encode(v)).toString('hex');
+ t.mock.method(globalThis,'fetch',async(url,options={})=>{
+  if(url==='https://pnp.fun/problem.json')return new Response(JSON.stringify(previousSite),{status:200});
+  if(String(url).startsWith('https://api.github.com/user/'))return new Response(JSON.stringify({id:101,login:'ape-101'}),{status:200});
+  if(String(url).startsWith('https://pnp.fun/'))return new Response('',{status:404});
+  const body=JSON.parse(options.body??'{}');
+  if(body.method==='sim_getConsensusContract')return new Response(JSON.stringify({id:body.id,jsonrpc:'2.0',result:{address:body.params?.[0]?.contractAddress??'0x'+'1'.repeat(40),abi:[]}}));
+  if(body.method==='gen_call'){
+   const {to,data}=body.params[0];
+   const [calldataHex]=fromRlp(data);
+   const decoded=abi.calldata.decode(Uint8Array.from(Buffer.from(calldataHex.slice(2),'hex')));
+   const fn=decoded.get('method')??decoded.get(''),args=decoded.get('args')??[];
+   const trackId=Object.keys(otherTrackContracts).find(k=>otherTrackContracts[k].toLowerCase()===to.toLowerCase());
+   let value;
+   if(trackId!==id){
+    if(fn==='get_config')value={problem:trackId,repository:'MuncleUscles/'+trackId,policy:deployments[trackId].policy,verifier:'0x'+'2'.repeat(40)};
+    else if(fn==='count_contributions')value=0;
+    else if(fn==='get_points')value={problem:trackId,transferable:false,total_awarded:'0',total_initial_points:'0',total_impact_points:'0',total_note_points:'0',total_returned_points:'0',total_award_budgets:'0',total_reserved_points:'0'};
+    else if(fn==='list_contributions')value={items:[],total:0,next_offset:null};
+    else value={};
+   }else{
+    if(fn==='get_config')value={problem:id,repository:'MuncleUscles/'+id,policy:deployments[id].policy,verifier:'0x'+'2'.repeat(40)};
+    else if(fn==='count_contributions')value=3;
+    else if(fn==='get_points')value=points;
+    else if(fn==='list_contributions')value={items:['pr-1','pr-2','pr-3'],total:3,next_offset:null};
+    else if(fn==='get'){getCalls.push(args[0]);assert.equal(args[0],'pr-3');value=openRecord;}
+    else if(fn==='get_impact')value={downstream:args[0],status:'not-requested'};
+    else value={};
+   }
+   return new Response(JSON.stringify({id:body.id,jsonrpc:'2.0',result:encode(value)}));
+  }
+  return new Response('',{status:404});
+ });
+ await buildOpenSite({directory:f.problem,destination:f.output,snapshot:true,protocolCheckout:f.protocol},{rendererRoot:f.renderer});
+ assert.deepEqual(getCalls,['pr-3']);
+ const built=JSON.parse(fs.readFileSync(path.join(f.output,'problem.json'),'utf8'));
+ assert.deepEqual(built.trackActivity[id].rows.map(r=>r.id),['pr-1','pr-2','pr-3']);
+});

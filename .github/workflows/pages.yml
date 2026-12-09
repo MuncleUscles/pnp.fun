@@ -4,7 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    - cron: '19 * * * *'
+    - cron: '19 */3 * * *'
 permissions:
   contents: read
   actions: read
@@ -110,7 +110,7 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: renderer
       # A push changes how the site looks, not what the ledgers hold. It republishes the data of
-      # the last deploy and reads no ledger. The hourly run and a manual run read the ledgers.
+      # the last deploy and reads no ledger. Scheduled runs and manual runs read the ledgers.
       - name: Read the data of the last deploy
         if: github.event_name == 'push'
         env:

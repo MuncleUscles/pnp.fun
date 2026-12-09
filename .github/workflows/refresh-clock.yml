@@ -1,8 +1,9 @@
 name: Refresh clock
-# GitHub delivers only a few of this repository's scheduled events a day, so the hourly refresh of
-# the site cannot depend on them. One run of this workflow waits behind the wait timer of the
+# GitHub delivers only a few of this repository's scheduled events a day, so the site refresh
+# cannot depend on them. One run of this workflow waits behind the 55-minute wait timer of the
 # refresh-clock environment, which uses no runner. When the timer ends, the run starts the next
-# wait and then the Pages workflow. The schedule below only restarts the chain if it ever stops.
+# wait and triggers the Pages workflow roughly every 150-180 minutes (every third tick). The
+# schedule below only restarts the chain if it ever stops.
 on:
   workflow_dispatch:
   schedule:
@@ -67,5 +68,13 @@ jobs:
           }
           failed=0
           start refresh-clock.yml || failed=1
-          start pages.yml || failed=1
+          now=$(date +%s)
+          last_refresh=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?branch=main&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event != "push" and (.conclusion == "success" or .conclusion == null)) | .created_at | fromdateiso8601] | max // 0') || last_refresh=0
+          case "$last_refresh" in ''|*[!0-9]*) last_refresh=0 ;; esac
+          if [ "$last_refresh" -eq 0 ] || [ $(( now - last_refresh )) -ge 9000 ]; then
+            start pages.yml || failed=1
+          else
+            echo "::notice::Skipping site refresh; last snapshot started $(( (now - last_refresh) / 60 )) minutes ago."
+          fi
           exit "$failed"
