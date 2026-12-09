@@ -106,6 +106,9 @@ export function exampleResultMarkup(selected, map) {
   if (!statement) return '';
   const node = map.nodes.find(item => item.track === statement.repository && item.pr === statement.pr);
   const source = [result.definition, statement.lean].filter(Boolean).join('\n\n');
+  // The Studio transaction in which GenLayer validators judged this result's merit. The checkers
+  // above decide that the proof is correct; the validators decide whether it advances the problem.
+  const review = /^0x[0-9a-f]{64}$/.test(statement.review ?? '') ? statement.review : '';
   const k = '<msubsup><mi>𝔽</mi><mn>2</mn><mi>k</mi></msubsup>', poly = '<msub><mi>𝔽</mi><mn>2</mn></msub><mo stretchy="false">[</mo><mi>x</mi><mo stretchy="false">]</mo>';
   const of = letter => `<mi>e</mi><mo stretchy="false">(</mo><mi>${letter}</mi><mo stretchy="false">)</mo>`;
   return `<div class="example-result"><h3>Example result</h3><article class="theorem"><div class="theorem-statement">`
@@ -118,5 +121,6 @@ export function exampleResultMarkup(selected, map) {
     + `<dl class="theorem-facts"><div><dt>Targets</dt><dd><a href="https://github.com/leanEthereum/leanVM/issues/721">leanVM issue 721</a></dd></div>`
     + `<div><dt>Proof</dt><dd>${pull(statement.repository, statement.pr)}</dd></div>`
     + `<div><dt>Checked by</dt><dd>Six Lean 4.36 checkers</dd></div>`
+    + (review ? `<div><dt>Judged by</dt><dd><a href="https://explorer-studio.genlayer.com/tx/${review}">GenLayer validators</a></dd></div>` : '')
     + (node ? `<div><dt>Built on by</dt><dd>${number(node.used)} later results</dd></div>` : '') + `</dl></article></div>`;
 }

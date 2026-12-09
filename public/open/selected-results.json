@@ -38,6 +38,7 @@
      "repository": "keccak-proving",
      "pr": 34,
      "by": "MuncleUscles",
+     "review": "0x3a77b28dd7c022f7db57a32c74184834711fb826a757da3a17f54f3407e69941",
      "lean": "theorem result : ∀ k : ℕ,30≤k → k≤64 → Packing k (2*k-12)"
     },
     {
