@@ -278,6 +278,17 @@ export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint
  return text;
 }
 
+const AGENT_ATTRIBUTION_FIELDS=['model','harness','reviewer_model','effort','workflow'];
+function validateAgentMetadata(agent){
+ need(agent&&typeof agent==='object'&&!Array.isArray(agent),'attribution.agent must be an object');
+ const keys=Object.keys(agent);
+ need(keys.length>=1&&keys.every(k=>AGENT_ATTRIBUTION_FIELDS.includes(k)),'attribution.agent keys must be a subset of model, harness, reviewer_model, effort, workflow');
+ for(const k of keys){
+  const v=agent[k];
+  need(typeof v==='string'&&v===v.trim()&&v.length>=1&&v.length<=80&&!/[\u0000-\u001f\u007f]/.test(v)&&!v.startsWith('REPLACE:'),`attribution.agent.${k} must be 1..80 plaintext chars`);
+ }
+}
+
 export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np',requireLicense}={}){
  const id=typeof problem==='string'?problem:problem.descriptor.id;
  const enforceLicense=requireLicense??shouldRequireSubmissionLicense(problem);
@@ -303,9 +314,11 @@ export function validateOpenSubmission(s,{wallet:signer,problem='p-vs-np',requir
  need(Array.isArray(s.dependencies)&&s.dependencies.length<=8,'bounded contribution dependencies required');
  const seen=new Set();for(const dep of s.dependencies){need(exact(dep,['id','use','importance'])&&str(dep.id,1,100)&&str(dep.use,30,1500)&&str(dep.importance,30,1500)&&!seen.has(dep.id),'unique dependency with substantive use required'+` (${span('id',dep?.id,1,100)}; ${span('use',dep?.use,30,1500)}; ${span('importance',dep?.importance,30,1500)})`);seen.add(dep.id);}
  const hasLicense=Object.hasOwn(s.attribution??{},'license');
- need(exact(s.attribution,['wallet','contributions',...(hasLicense?['license']:[])])&&wallet(s.attribution.wallet)&&s.attribution.wallet.toLowerCase()===signer?.toLowerCase()&&str(s.attribution.contributions,20,1500),'attribution must match signing wallet'+` (and ${span('contributions',s.attribution?.contributions,20,1500)})`);
+ const hasAgent=Object.hasOwn(s.attribution??{},'agent');
+ need(exact(s.attribution,['wallet','contributions',...(hasLicense?['license']:[]),...(hasAgent?['agent']:[])])&&wallet(s.attribution.wallet)&&s.attribution.wallet.toLowerCase()===signer?.toLowerCase()&&str(s.attribution.contributions,20,1500),'attribution must match signing wallet'+` (and ${span('contributions',s.attribution?.contributions,20,1500)})`);
  if(hasLicense)need(s.attribution.license===SUBMISSION_LICENSE_SPDX,`attribution.license must equal ${SUBMISSION_LICENSE_SPDX}`);
  if(enforceLicense)need(hasLicense,`attribution.license must equal ${SUBMISSION_LICENSE_SPDX} for new submissions on this track`);
+ if(hasAgent)validateAgentMetadata(s.attribution.agent);
  need(![s.title,s.claim,s.novelty,s.limitations,s.research_direction,s.attribution.contributions].some(t=>t.startsWith('REPLACE:')),'replace template guidance with actual evidence');
  return s;
 }

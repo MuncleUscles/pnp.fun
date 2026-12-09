@@ -74,13 +74,15 @@ jobs:
           ref: main
           path: track-configs/pq-ratchets
           persist-credentials: false
-      - name: Fetch Lean track research and evidence branches for Proof LEGO index
+      - name: Fetch track research and evidence branches for Proof LEGO and model stats
         working-directory: track-configs
         run: |
           for id in post-quantum-signatures keccak-proving verified-ethereum pq-evm-blueprints; do
-            git -C "$id" fetch --depth=1 --filter=blob:limit=65536 origin research:refs/remotes/origin/research || true
             git -C "$id" fetch --depth=1 origin evidence:refs/remotes/origin/evidence || true
+            git -C "$id" fetch --depth=1 --filter=blob:limit=65536 origin research:refs/remotes/origin/research || true
           done
+          git -C pq-ratchets fetch --depth=1 --filter=blob:limit=262144 origin evidence:refs/remotes/origin/evidence || true
+          git -C pq-ratchets fetch --depth=1 --filter=blob:limit=65536 origin research:refs/remotes/origin/research || true
       - name: Resolve the verifier selected by the trusted problem configuration
         id: verifier
         working-directory: problem
@@ -163,6 +165,7 @@ jobs:
           fi
           cp ../site/ethpq/index.html ../site/ethpq/CNAME ../site/ethpq/.nojekyll .
           cp ../site/ethpq/changelog.json ../site/ethpq/agent.json ../site/ethpq/llms.txt ../site/ethpq/bricks.json .
+          cp ../site/ethpq/model-stats.json .
           mkdir -p app blueprints changelog research
           cp ../site/ethpq/app/index.html app/index.html
           cp ../site/ethpq/blueprints/index.html blueprints/index.html

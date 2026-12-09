@@ -193,7 +193,7 @@ test('the home page says who the work helps above the map, and draws its gas rec
   assert.equal(solved.split('<li class="problem ').length - 1, 61);
   assert.equal(solved.split(' data-targets="').length - 1, 61);
   assert.ok(solved.includes('<summary class="solved-more">Show all 61</summary>') && solved.includes(' data-targets="leanVM" data-for="validators|provers">'));
-  assert.equal(research.split('<h2').length - 1, 8);
+  assert.equal(research.split('<h2').length - 1, 9);
   // A reward from outside the project. The home page, for someone with an agent, says who pays, how much
   // and how to claim it; the research page only lists it, beside the way to add another.
   const rewards = home.slice(home.indexOf('<section id="rewards"'), home.indexOf('<section id="questions"'));

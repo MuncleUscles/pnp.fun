@@ -21,6 +21,7 @@ import {blueprintFigure,blueprintKey,stepStates} from '../public/open/blueprint-
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
 import {loadPublishedData,PublishedDataUnavailable} from './published-data.mjs';
 import {buildAndWriteBricks} from './build-bricks-index.mjs';
+import {buildAndWriteModelStats} from './build-model-stats.mjs';
 // Keep the job credential outside the environment inherited by child processes.
 const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
 delete process.env.PNP_PROFILE_READ_TOKEN;
@@ -292,13 +293,16 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   }
   const credited = creditedRecords(Object.entries(initiativeFeeds ?? {}).flatMap(([track,feed]) => (feed?.rows ?? []).map(row => ({...row,track}))));
   const bricksIndex = buildAndWriteBricks({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, rendererRoot});
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex});
+  const modelStats = buildAndWriteModelStats({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, bricksIndex, rendererRoot});
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats});
   // ethpq.org's copy of the app page. A local preview loads the site's files from its own server.
   fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
   fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   const bricksExplorerEntry=path.join(rendererRoot,'public/open/bricks-explorer.mjs');
   if(fs.existsSync(bricksExplorerEntry))await build({entryPoints:[bricksExplorerEntry],outfile:path.join(destination,'bricks-explorer.js'),bundle:true,format:'esm',platform:'browser',minify:true});
+  const modelFrontierEntry=path.join(rendererRoot,'public/open/model-frontier-client.mjs');
+  if(fs.existsSync(modelFrontierEntry))await build({entryPoints:[modelFrontierEntry],outfile:path.join(destination,'model-frontier.js'),bundle:true,format:'esm',platform:'browser',minify:true});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {
    const manifest={...shared,version:5,objective:problem.policy.objective,guide:agentTracks.find(track=>track.id===id).guide,protocol:problem.descriptor.protocol,liveContract:problem.deployment.contract};
