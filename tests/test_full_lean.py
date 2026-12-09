@@ -535,7 +535,7 @@ class FullLeanDataTests(unittest.TestCase):
         self.assertEqual(MAX_NODES, 2_000_000)
         self.assertEqual(verifier.MAX_TOTAL_EXPORT, 512 * 1024 * 1024)
         self.assertEqual(V7_MAX_EXPORT, 384 * 1024 * 1024)
-        self.assertEqual(V7_MAX_NODES, 3_750_000)
+        self.assertEqual(V7_MAX_NODES, 6_000_000)
         self.assertEqual(verifier.V7_MAX_TOTAL_EXPORT, 1536 * 1024 * 1024)
 
         # Node bound enforcement is real, not just a constant.

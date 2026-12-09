@@ -32,7 +32,7 @@ const canonicalMilestone = m => JSON.stringify([m.id, m.title, m.statement_hash,
 export function validateMilestoneConfig(item, {allowString = false, allowClaimState = false} = {}) {
   need(object(item), 'milestone object required');
   if (allowClaimState) {
-    const allowed = new Set([...MILESTONE_CONFIG_FIELDS, 'claimed_by', 'merge_commit', 'claimed']);
+    const allowed = new Set([...MILESTONE_CONFIG_FIELDS, 'claimed_by', 'merge_commit', 'claimed', 'retired', 'retired_reason']);
     const keys = Object.keys(item);
     need(MILESTONE_CONFIG_FIELDS.every(k => Object.hasOwn(item, k)) && keys.every(k => allowed.has(k)), 'exact milestone fields required');
     const hasClaimedBy = item.claimed_by !== undefined && item.claimed_by !== null;
@@ -43,6 +43,16 @@ export function validateMilestoneConfig(item, {allowString = false, allowClaimSt
       need(typeof item.merge_commit === 'string' && COMMIT.test(item.merge_commit) && item.merge_commit !== '0'.repeat(40), 'valid milestone merge_commit required');
     }
     if (Object.hasOwn(item, 'claimed')) need(item.claimed === hasClaimedBy, 'milestone claimed flag disagrees with claimed_by');
+    if (Object.hasOwn(item, 'retired') && item.retired !== undefined && item.retired !== null) {
+      need(typeof item.retired === 'boolean', 'milestone retired flag must be boolean');
+    }
+    const hasRetired = item.retired === true;
+    const hasRetiredReason = item.retired_reason !== undefined && item.retired_reason !== null;
+    need(hasRetired === hasRetiredReason, 'milestone retired and retired_reason must appear together');
+    if (hasRetired) {
+      need(!hasClaimedBy, 'milestone cannot be both claimed and retired');
+      need(typeof item.retired_reason === 'string' && item.retired_reason.length >= 20 && item.retired_reason.length <= 2000, 'valid milestone retired_reason required');
+    }
   } else {
     need(exact(item, MILESTONE_CONFIG_FIELDS), 'exact milestone fields required');
   }

@@ -969,7 +969,7 @@ class ResearchV6(gl.Contract):
             fail("bounded milestone list required")
         specs = []
         for m in raw_milestones:
-            if not isinstance(m, dict) or not MILESTONE_FIELDS <= set(m) or not set(m) <= MILESTONE_FIELDS | {"claimed_by", "merge_commit"}:
+            if not isinstance(m, dict) or not MILESTONE_FIELDS <= set(m) or not set(m) <= MILESTONE_FIELDS | {"claimed_by", "merge_commit", "retired", "retired_reason"}:
                 fail("exact milestone configuration fields required")
             specs.append({k: m[k] for k in MILESTONE_FIELDS})
         self._checked_milestones(specs)
@@ -984,6 +984,23 @@ class ResearchV6(gl.Contract):
                 rec = self._load(cb)
                 if rec["status"] != "credited" or rec["evidence"]["statement_hash"] != m["statement_hash"] or rec.get("milestone_id") != m["id"] or rec.get("merge_commit") != mc:
                     fail("claimed milestone does not match its credited record")
+            ret = m.get("retired")
+            ret_reason = m.get("retired_reason")
+            if ret is not None and type(ret) is not bool:
+                fail("milestone retired flag must be boolean")
+            if bool(ret) != (ret_reason is not None):
+                fail("milestone retirement fields must appear together")
+            if ret:
+                if cb is not None:
+                    fail("milestone cannot be both claimed and retired")
+                if not isinstance(ret_reason, str) or not 20 <= len(ret_reason) <= 2000:
+                    fail("bounded retirement reason required")
+        if "config:base" in self.extra_state:
+            existing_retired = {em["id"]: em for em in self._load_milestones() if em.get("retired")}
+            incoming_by_id = {m["id"]: m for m in raw_milestones}
+            for rid, em in existing_retired.items():
+                if rid not in incoming_by_id or not incoming_by_id[rid].get("retired") or incoming_by_id[rid].get("retired_reason") != em.get("retired_reason"):
+                    fail("retired milestone cannot be unretired")
         self._store_split_config(cfg, touch_legacy_slot=False)
         return {"split": True, "milestone_count": str(len(raw_milestones)), "ratchet_count": str(len(self.ratchet_order))}
 
@@ -1127,6 +1144,38 @@ class ResearchV6(gl.Contract):
         return {"policy": self.policy, "milestone_count": str(len(all_milestones))}
 
     @gl.public.write
+    def retire_milestone(self, milestone_id: str, reason: str) -> dict:
+        """Cold upgrader irreversibly withdraws an unclaimed enrolled milestone."""
+        self._require_upgrader()
+        self._require_migrated()
+        if not isinstance(milestone_id, str) or not 1 <= len(milestone_id) <= 64:
+            fail("bounded milestone id required")
+        if not isinstance(reason, str) or not 20 <= len(reason) <= 2000:
+            fail("bounded retirement reason required")
+        milestones = self._load_milestones()
+        target = None
+        for m in milestones:
+            if m["id"] == milestone_id:
+                target = m
+                break
+        if target is None:
+            fail("unknown milestone")
+        if target.get("claimed_by"):
+            fail("milestone already claimed")
+        if target.get("retired"):
+            fail("milestone already retired")
+        target["retired"] = True
+        target["retired_reason"] = reason
+        base = self._base_config()
+        full_cfg = dict(base)
+        full_cfg["milestones"] = milestones
+        if self.extra_state.get("config:has_ratchets", "") == "1" or len(self.ratchet_order) > 0:
+            full_cfg["ratchets"] = [json.loads(self.ratchet_configs[self.ratchet_order[index]]) for index in range(len(self.ratchet_order))]
+        self._store_split_config(full_cfg, touch_legacy_slot=False)
+        self._touch_federation()
+        return {"id": milestone_id, "retired": True, "statement_hash": target["statement_hash"]}
+
+    @gl.public.write
     def update_policy_objective(self, new_policy: str, new_objective: str) -> dict:
         """Cold upgrader rotates policy hash and updates the track objective in place.
 
@@ -1160,7 +1209,8 @@ class ResearchV6(gl.Contract):
     @gl.public.view
     def get_milestones(self) -> list[dict]:
         items = self._load_milestones()
-        return [{**m, "claimed": bool(m.get("claimed_by")), "claimed_by": m.get("claimed_by"), "merge_commit": m.get("merge_commit")} for m in items]
+        return [{**m, "claimed": bool(m.get("claimed_by")), "claimed_by": m.get("claimed_by"), "merge_commit": m.get("merge_commit"),
+                 "retired": bool(m.get("retired")), "retired_reason": m.get("retired_reason")} for m in items]
 
     @gl.public.view
     def get_upgrade_state(self) -> dict:
@@ -1267,7 +1317,7 @@ class ResearchV6(gl.Contract):
 
     def _open_milestone(self, statement_hash: str):
         for m in self._load_milestones():
-            if m["statement_hash"] == statement_hash and not m.get("claimed_by"):
+            if m["statement_hash"] == statement_hash and not m.get("claimed_by") and not m.get("retired"):
                 return {
                     "id": m["id"],
                     "title": m["title"],
@@ -1840,7 +1890,7 @@ class ResearchV6(gl.Contract):
                 ids = json.loads(self.extra_state.get("milestone:order", "[]"))
                 for mid in ids:
                     m = json.loads(self.extra_state["milestone:item:" + mid])
-                    if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by"):
+                    if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by") and not m.get("retired"):
                         m["claimed_by"] = key
                         m["merge_commit"] = merge_commit
                         self.extra_state["milestone:item:" + mid] = canonical_json(m)
@@ -1855,7 +1905,7 @@ class ResearchV6(gl.Contract):
                 cfg = json.loads(self.config)
                 milestones = cfg.get("milestones", [])
                 for m in milestones:
-                    if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by"):
+                    if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by") and not m.get("retired"):
                         m["claimed_by"] = key
                         m["merge_commit"] = merge_commit
                         self._store_split_config(cfg, touch_legacy_slot=False)

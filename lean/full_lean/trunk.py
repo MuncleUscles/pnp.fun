@@ -15,7 +15,7 @@ from open_check import (
 from problem_check import require, sha, stable_json, parse_policy
 from full_lean.bundle import ALLOWED_AXIOMS, TOOLCHAIN, MATHLIB_COMMIT
 from full_lean.export import (
-    Export, audit, semantics, proof_references, qualified, display_name,
+    Export, V7_MAX_EXPORT, V7_MAX_NODES, audit, semantics, proof_references, qualified, display_name,
 )
 from full_lean.legacy_adapters import compilation_bundle
 
@@ -41,9 +41,9 @@ V8_LIMITS = {
     'max_bundle': 262144,
     'max_source': 250000,
     'max_closure': 2097152,
-    'max_export': 384 * 1024 * 1024,
+    'max_export': V7_MAX_EXPORT,
     'max_total_export': 1536 * 1024 * 1024,
-    'max_nodes': 3_750_000,
+    'max_nodes': V7_MAX_NODES,
     'trunk_depth_cost': 0,
     'trunk_export_cost': 0,
 }
