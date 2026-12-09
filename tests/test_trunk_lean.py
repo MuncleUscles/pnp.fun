@@ -276,6 +276,7 @@ class TrunkLeanTests(unittest.TestCase):
             audit_v8_candidate(hijack.export(), baseline_env, target, trunk_entries)
 
     def test_validate_trunk_imports_rejects_bad_formats_and_duplicates(self):
+        self.assertEqual(V8_LIMITS['max_nodes'], 6_000_000)
         with self.assertRaisesRegex(ValueError, 'Invalid trunk import'):
             validate_trunk_imports(['EthLib.NotATrunk'])
         with self.assertRaisesRegex(ValueError, 'Duplicate trunk import'):
