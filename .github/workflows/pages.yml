@@ -171,6 +171,10 @@ jobs:
           cp ../site/ethpq/blueprints/index.html blueprints/index.html
           cp ../site/ethpq/changelog/index.html changelog/index.html
           cp ../site/ethpq/research/index.html research/index.html
+          mkdir -p commons open
+          cp ../site/ethpq/commons/index.html commons/index.html
+          cp ../site/ethpq/open/commons.json open/commons.json
+          cp ../site/ethpq/commons.json .
           git add --all
           if git diff --cached --quiet; then
             echo "ethpq.org already shows this page."

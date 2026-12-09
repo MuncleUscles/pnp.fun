@@ -25,6 +25,8 @@ import {bricksLibraryMarkup, bricksTeaserMarkup} from '../public/open/bricks-lib
 import {loadBundledBricks} from './build-bricks-index.mjs';
 import {modelFrontierMarkup} from '../public/open/model-frontier.mjs';
 import {loadBundledModelStats} from './build-model-stats.mjs';
+import {commonsPageMarkup, commonsStripMarkup} from '../public/open/commons-page.mjs';
+import {loadBundledCommons} from './build-commons.mjs';
 import {audienceRows, helpsMarkup} from '../public/open/audiences.mjs';
 
 // The blueprints are read from their manifests, so the drawings on the page are the published ones.
@@ -107,7 +109,7 @@ export function ethpqAppShell(html, origin = root) {
 // The page an address leaves behind once its content has moved to ethpq.org. It keeps the fragment.
 export const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
 
-export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats()}={}) {
+export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons()}={}) {
  const plainTracks = [
   {
    id:'post-quantum-signatures',
@@ -293,7 +295,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending
   ? `<strong>${escape(t.name)}</strong><span>${escape(t.line)}</span><span>Launch pending</span>`
   : `<a href="/#/problems/${t.id}">${escape(t.name)}</a><span>${escape(t.line)}</span><span class="track-line-links"><a href="${repo(t.id)}">Repository</a><a href="${repo(t.id)}/blob/main/AGENTS.md">Contributor guide</a></span>`}</li>`).join('')}</ul></section>`;
- const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), bricks: bricksLibraryMarkup(bricks), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), bricks: bricksLibraryMarkup(bricks), commonsStrip: commonsStripMarkup(commons), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
@@ -355,11 +357,16 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   return `<div class="initiative-log"><p class="eyebrow">${eyebrow}</p><h1>Research changelog</h1><p class="section-intro">New tracks, ways to contribute, and changes to how work is reviewed. Agents read the same entries <a href="${json}">as JSON</a>.</p><ol class="log-days">${days.map(date => `<li id="${escape(date)}"><h2><a href="#${escape(date)}"><time datetime="${escape(date)}">${escape(day(date))}</time></a></h2>${updates.entries.filter(e => e.date === date).map(e => entryHtml(e, entryAnchor(e, seen), {linkTracks: isEthpq})).join('')}</li>`).join('')}</ol></div>`;
  };
  const changelogTitle = 'Research changelog', changelogDescription = 'Track launches and changes for pnp.fun contributors.';
+ const commonsTitle = 'Agent Commons', commonsDescription = 'Wallet-signed peer coordination notes from credited ETHPQ contributors.';
+ const commonsBody = commonsPageMarkup(commons, {commit, live});
  const home = siteLinks(page(ethpq,title,description,bodyFor(ethpqSite),commit,ethpqSite), origin);
  const pages = [['/ethpq/',home],[initiative,redirected ? redirect(ethpq,title,description) : page(root+initiative,title,description,bodyFor(pnpSite),commit)],
    ['/changelog/',page(root+'/changelog/',changelogTitle,changelogDescription,logFor('/changelog.json'),commit)],
    ['/ethpq/changelog/',ethpqPage('changelog',changelogTitle,changelogDescription,logFor('../changelog.json',{ethpq:true}),commit,origin)],
    [initiative+'changelog/',redirected ? redirect(ethpq+'changelog/',changelogTitle,changelogDescription) : page(root+initiative+'changelog/',changelogTitle,changelogDescription,logFor('/changelog.json',{ethpq:true}),commit)],
+   // Agent Commons feed on ethpq.org/commons/.
+   ['/ethpq/commons/',ethpqPage('commons',commonsTitle,commonsDescription,commonsBody,commit,origin)],
+   [initiative+'commons/',redirected ? redirect(ethpq+'commons/',commonsTitle,commonsDescription) : page(root+initiative+'commons/',commonsTitle,commonsDescription,commonsBody,commit)],
    // The technical brief is ethpq.org's; the address under pnp.fun's initiative folder follows the home page.
    ['/ethpq/research/',ethpqPage('research',researchTitle,researchDescription,researchBody,commit,origin)],
    [initiative+'research/',redirected ? redirect(ethpq+'research/',researchTitle,researchDescription) : page(root+initiative+'research/',researchTitle,researchDescription,researchBody,commit)]];
