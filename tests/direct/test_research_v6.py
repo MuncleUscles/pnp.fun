@@ -1747,7 +1747,7 @@ def test_milestone_validation_in_constructor_and_enroll_milestones(direct_vm, di
 
 def test_confirm_merge_milestone_zero_deps_non_divisible_reserve_and_single_claim(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
     c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=[MILESTONE_A]))
-    assert c.get_milestones() == [{**MILESTONE_A, "claimed": False, "claimed_by": None, "merge_commit": None}]
+    assert c.get_milestones() == [{**MILESTONE_A, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": False, "retired_reason": None}]
     # Scores (2, 3, 2) -> bands = 7 -> base_budget = 650, base_reserve = 130.
     # MILESTONE_A: bonus = 1000, reserve_bps = 3333 -> bonus_reserve = 333 -> budget = 1650, reserve = 463 (463 % 3 == 1).
     win = submit6(c, direct_vm, direct_alice, direct_owner, "pr-10-cl-a1", statement_hash=MILESTONE_A["statement_hash"])
@@ -1773,15 +1773,15 @@ def test_confirm_merge_milestone_zero_deps_non_divisible_reserve_and_single_clai
     pts = c.get_points(address(direct_owner))
     assert pts["points"] == pts["initial_points"] == pts["total_awarded"] == pts["total_award_budgets"] == "1650"
     assert pts["returned_points"] == "463" and pts["total_reserved_points"] == "0"
-    assert c.get_milestones() == [{**MILESTONE_A, "claimed": True, "claimed_by": "pr-10-cl-a1", "merge_commit": merge_sha}]
+    assert c.get_milestones() == [{**MILESTONE_A, "claimed": True, "claimed_by": "pr-10-cl-a1", "merge_commit": merge_sha, "retired": False, "retired_reason": None}]
 
     # Extending milestones via full prefix [MILESTONE_A, MILESTONE_B] preserves MILESTONE_A's claimed state!
     upgrader(direct_vm)
     assert c.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A, MILESTONE_B])) == {"policy": NEW_POLICY, "milestone_count": "2"}
     assert c.get("pr-10-cl-a1")["evidence"]["policy"] == POLICY
     live_ms = c.get_milestones()
-    assert live_ms[0] == {**MILESTONE_A, "claimed": True, "claimed_by": "pr-10-cl-a1", "merge_commit": merge_sha}
-    assert live_ms[1] == {**MILESTONE_B, "claimed": False, "claimed_by": None, "merge_commit": None}
+    assert live_ms[0] == {**MILESTONE_A, "claimed": True, "claimed_by": "pr-10-cl-a1", "merge_commit": merge_sha, "retired": False, "retired_reason": None}
+    assert live_ms[1] == {**MILESTONE_B, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": False, "retired_reason": None}
     # Enrolling an already-credited statement_hash as a new milestone is rejected.
     other = credited6(c, direct_vm, direct_alice, direct_bob, direct_charlie, "pr-11-already", github_author_id=2, policy=NEW_POLICY)
     upgrader(direct_vm)
@@ -2346,3 +2346,242 @@ def test_in_place_upgrade_from_live_v6_enables_formal_summary_release(direct_vm,
     judge6(v6, direct_vm, direct_bob, retried, accept=True, scores=(2, 2, 2))
     after_deadline(v6, direct_vm, "post-upgrade-retried-formal")
     assert merge6(v6, direct_vm, direct_bob, retried)["status"] == "credited"
+
+
+# ---------------------------------------------------------------- retire_milestone
+
+
+MILESTONE_C = {
+    "id": "b2-keccak256-indifferentiable",
+    "title": "EthLib keccak256 sponge indifferentiability bound",
+    "statement_hash": digest("statement:b2-keccak256-indifferentiable"),
+    "bonus_points": 3000,
+    "reserve_bps": 4000,
+}
+
+
+def test_retire_milestone_guards_and_authorization(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    from genlayer.py.types import Address
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=[MILESTONE_A, MILESTONE_B]))
+    reason = "Proved upstream in ethereum/EthLib#5840; withdraw bonus to avoid paying copies."
+
+    # Non-upgrader callers are rejected.
+    for sender in [direct_alice, direct_bob, direct_owner, direct_charlie, Address(UPGRADER2)]:
+        direct_vm.sender = sender
+        with direct_vm.expect_revert("cold upgrader required"):
+            c.retire_milestone(MILESTONE_A["id"], reason)
+
+    # Bad milestone_id and bad reason lengths are rejected.
+    upgrader(direct_vm)
+    for bad_id in ["", "m" * 65, 123]:
+        with direct_vm.expect_revert("bounded milestone id required"):
+            c.retire_milestone(bad_id, reason)
+    for bad_reason in ["", "too short reason", "x" * 2001, None]:
+        with direct_vm.expect_revert("bounded retirement reason required"):
+            c.retire_milestone(MILESTONE_A["id"], bad_reason)
+    with direct_vm.expect_revert("unknown milestone"):
+        c.retire_milestone("nonexistent-milestone", reason)
+
+    # Already-claimed milestone cannot be retired.
+    claimed_ev = submit6(c, direct_vm, direct_alice, direct_owner, "pr-claimed-ms", statement_hash=MILESTONE_B["statement_hash"])
+    judge6(c, direct_vm, direct_bob, claimed_ev, scores=(2, 2, 2))
+    after_deadline(c, direct_vm, "pr-claimed-ms")
+    assert merge6(c, direct_vm, direct_bob, claimed_ev)["milestone_id"] == MILESTONE_B["id"]
+
+    upgrader(direct_vm)
+    with direct_vm.expect_revert("milestone already claimed"):
+        c.retire_milestone(MILESTONE_B["id"], reason)
+
+    # First retirement succeeds; repeated retirement is rejected (irreversible).
+    retired_res = c.retire_milestone(MILESTONE_A["id"], reason)
+    assert retired_res == {"id": MILESTONE_A["id"], "retired": True, "statement_hash": MILESTONE_A["statement_hash"]}
+    with direct_vm.expect_revert("milestone already retired"):
+        c.retire_milestone(MILESTONE_A["id"], reason + " retry")
+
+    # Frozen upgrades block retire_milestone.
+    assert c.freeze_upgrades()["upgrades_frozen"] is True
+    with direct_vm.expect_revert("permanently frozen"):
+        c.retire_milestone(MILESTONE_A["id"], reason)
+
+    # Incomplete paged migration blocks retire_milestone (_require_migrated).
+    pages = pages_for(v5_ledger)
+    setup = config6(direct_alice, direct_bob,
+                    milestones=[MILESTONE_A],
+                    paged_predecessor={"chain_id": 61999, "address": v5_ledger["address"], "count": v5_ledger["count"],
+                                       "pages": len(pages), "root": chain_root(v5_ledger, pages)})
+    migrating = fresh(direct_vm, direct_deploy, V6, setup, hook=predecessor_hook(v5_ledger, {"calls": []}))
+    upgrader(direct_vm)
+    with direct_vm.expect_revert("read-only"):
+        migrating.retire_milestone(MILESTONE_A["id"], reason)
+
+
+def test_retire_milestone_clears_jury_bonus_and_survives_prefix_enroll_and_split(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie, monkeypatch):
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=[MILESTONE_C, MILESTONE_B]))
+    reason = "b2-keccak256-indifferentiable merged upstream in ethereum/EthLib#5840 on 2026-12-09."
+
+    # Earlier settled claim for an unrelated proof stays completely untouched.
+    settled_prior = credited6(c, direct_vm, direct_alice, direct_bob, direct_charlie, "pr-prior-settled", github_author_id=2, scores=(2, 2, 2))
+    prior_rec_before = c.get("pr-prior-settled")
+    prior_pts_before = c.get_points(address(direct_charlie))
+
+    # In-flight submission for MILESTONE_C judged BEFORE retirement also receives no bonus on confirm_merge!
+    inflight_c = submit6(c, direct_vm, direct_alice, direct_owner, "pr-inflight-retired", github_author_id=3, statement_hash=MILESTONE_C["statement_hash"])
+    judge6(c, direct_vm, direct_bob, inflight_c, scores=(2, 3, 2))
+    after_deadline(c, direct_vm, "pr-inflight-retired")
+
+    upgrader(direct_vm)
+    rev_before = int(store(c).federation_revision)
+    assert c.retire_milestone(MILESTONE_C["id"], reason) == {"id": MILESTONE_C["id"], "retired": True, "statement_hash": MILESTONE_C["statement_hash"]}
+    assert int(store(c).federation_revision) == rev_before + 1
+
+    # Prior settled record & points unchanged.
+    assert c.get("pr-prior-settled") == prior_rec_before
+    assert c.get_points(address(direct_charlie)) == prior_pts_before
+
+    # get_milestones exposes retired=True + retired_reason while keeping existing fields unchanged.
+    assert c.get_milestones() == [
+        {**MILESTONE_C, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": True, "retired_reason": reason},
+        {**MILESTONE_B, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": False, "retired_reason": None},
+    ]
+
+    # Pre-judged in-flight submission whose statement_hash matches retired MILESTONE_C earns NO bonus on confirm_merge.
+    merged_inflight = merge6(c, direct_vm, direct_bob, inflight_c)
+    assert merged_inflight["award_budget"] == "650"
+    assert merged_inflight["impact_reserve"] == "130"
+    assert "milestone_id" not in merged_inflight and "milestone_bonus" not in merged_inflight
+    assert "milestone_id" not in c.get("pr-inflight-retired")
+    assert c.get_milestones()[0]["claimed"] is False and c.get_milestones()[0]["claimed_by"] is None
+
+    # New submission with a different bundle/statement or released statement cannot see enrolled_milestone in jury data.
+    # Here we use a fresh ledger with retired MILESTONE_C vs active control MILESTONE_B to test both adjudicate and confirm_merge.
+    c2 = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=[MILESTONE_C, MILESTONE_B]))
+    upgrader(direct_vm)
+    c2.retire_milestone(MILESTONE_C["id"], reason)
+
+    sub_retired = submit6(c2, direct_vm, direct_alice, direct_owner, "pr-post-retire", github_author_id=4, statement_hash=MILESTONE_C["statement_hash"])
+    sub_control = submit6(c2, direct_vm, direct_alice, direct_charlie, "pr-control-active", github_author_id=5, statement_hash=MILESTONE_B["statement_hash"])
+
+    captured = {}
+    orig = direct_vm._match_llm_mock
+    direct_vm.sender = direct_bob
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", lambda p: (captured.setdefault("retired", json.loads(p.split("\nUNTRUSTED_DATA=", 1)[1])), orig(p))[1])
+        initial_review(direct_vm, "pr-post-retire", scores=(2, 3, 2))
+        v_ret = c2.adjudicate("pr-post-retire", 0, raw(sub_retired))
+    assert "enrolled_milestone" not in captured["retired"]
+    assert v_ret["award"] == "650"
+
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", lambda p: (captured.setdefault("control", json.loads(p.split("\nUNTRUSTED_DATA=", 1)[1])), orig(p))[1])
+        initial_review(direct_vm, "pr-control-active", scores=(2, 3, 2))
+        v_ctrl = c2.adjudicate("pr-control-active", 0, raw(sub_control))
+    assert captured["control"]["enrolled_milestone"] == MILESTONE_B
+    assert v_ctrl["award"] == "650"
+
+    after_deadline(c2, direct_vm, "pr-post-retire", "pr-control-active")
+    res_ret = merge6(c2, direct_vm, direct_bob, sub_retired)
+    res_ctrl = merge6(c2, direct_vm, direct_bob, sub_control)
+    assert res_ret["award_budget"] == "650" and res_ret["impact_reserve"] == "130"
+    assert "milestone_id" not in res_ret and "milestone_bonus" not in res_ret
+    assert res_ctrl["award_budget"] == "5650" and res_ctrl["milestone_id"] == MILESTONE_B["id"] and res_ctrl["milestone_bonus"] == "5000"
+
+    # enroll_milestones appending MILESTONE_A via full prefix [MILESTONE_C, MILESTONE_B, MILESTONE_A] keeps retirement and claims!
+    upgrader(direct_vm)
+    assert c2.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_C, MILESTONE_B, MILESTONE_A])) == {"policy": NEW_POLICY, "milestone_count": "3"}
+    ms_after_enroll = c2.get_milestones()
+    assert ms_after_enroll[0] == {**MILESTONE_C, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": True, "retired_reason": reason}
+    assert ms_after_enroll[1]["claimed"] is True and ms_after_enroll[1]["retired"] is False
+    assert ms_after_enroll[2] == {**MILESTONE_A, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": False, "retired_reason": None}
+
+    # Cannot re-enroll a retired milestone id or statement_hash via tail mode.
+    with direct_vm.expect_revert("already enrolled"):
+        c2.enroll_milestones("f" * 64, json.dumps([{**MILESTONE_C, "id": "rebranded-c"}]))
+    with direct_vm.expect_revert("already enrolled"):
+        c2.enroll_milestones("f" * 64, json.dumps([{**MILESTONE_C, "statement_hash": digest("other-stmt")}]))
+
+    # update_policy_objective preserves retired state.
+    third_policy = "b" * 64
+    c2.update_policy_objective(third_policy, "Updated objective string of sufficient length to rotate policy in place.")
+    assert c2.get_milestones()[0]["retired"] is True and c2.get_milestones()[0]["retired_reason"] == reason
+
+    # split_config validates retirement fields, blocks un-retiring, and preserves retirement across recovery.
+    view_cfg = c2.get_config()
+    assert c2.split_config(json.dumps(view_cfg))["milestone_count"] == "3"
+    assert c2.get_milestones()[0]["retired"] is True
+
+    unretire_cfg = copy.deepcopy(view_cfg)
+    del unretire_cfg["milestones"][0]["retired"]
+    del unretire_cfg["milestones"][0]["retired_reason"]
+    with direct_vm.expect_revert("retired milestone cannot be unretired"):
+        c2.split_config(json.dumps(unretire_cfg))
+
+    bad_both_cfg = copy.deepcopy(view_cfg)
+    bad_both_cfg["milestones"][1]["retired"] = True
+    bad_both_cfg["milestones"][1]["retired_reason"] = reason
+    with direct_vm.expect_revert("cannot be both claimed and retired"):
+        c2.split_config(json.dumps(bad_both_cfg))
+
+    # Recovery from wiped extra_state + corrupted self.config preserves retirement too.
+    raw_es = store(c2).extra_state
+    for k in list(raw_es):
+        del raw_es[k]
+    store(c2).config = "{corrupted\x00}"
+    assert c2.split_config(json.dumps(view_cfg))["split"] is True
+    assert c2.get_config() == view_cfg
+    assert c2.get_milestones()[0]["retired"] is True and c2.get_milestones()[0]["retired_reason"] == reason
+
+
+def test_in_place_upgrade_from_live_v6_enables_retire_milestone(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie, monkeypatch):
+    c, *_ = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
+    v6 = upgrade_live_to_current(direct_vm, c)
+    upgrader(direct_vm)
+    assert v6.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A, MILESTONE_C])) == {"policy": NEW_POLICY, "milestone_count": "2"}
+
+    # Claim MILESTONE_A first, then retire MILESTONE_C after upgrade.
+    claimed_a = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "pr-live-ms-a",
+                          github_author_id=60, policy=NEW_POLICY, statement_hash=MILESTONE_A["statement_hash"])
+    rec_a_before = v6.get("pr-live-ms-a")
+    pts_owner_before = v6.get_points(address(direct_owner))
+
+    upgrader(direct_vm)
+    reason = "Upgraded live ledger withdraws b2-keccak256-indifferentiable after upstream merge."
+    assert v6.retire_milestone(MILESTONE_C["id"], reason) == {"id": MILESTONE_C["id"], "retired": True, "statement_hash": MILESTONE_C["statement_hash"]}
+    assert v6.get("pr-live-ms-a") == rec_a_before
+    assert v6.get_points(address(direct_owner)) == pts_owner_before
+
+    # Retired MILESTONE_C yields no enrolled_milestone prompt data and no bonus on confirm_merge.
+    sub_c = submit6(v6, direct_vm, direct_alice, direct_charlie, "pr-live-ms-c",
+                    github_author_id=61, policy=NEW_POLICY, statement_hash=MILESTONE_C["statement_hash"])
+    captured = []
+    orig = direct_vm._match_llm_mock
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "pr-live-ms-c", scores=(2, 2, 2))
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", lambda p: (captured.append(json.loads(p.split("\nUNTRUSTED_DATA=", 1)[1])), orig(p))[1])
+        v6.adjudicate("pr-live-ms-c", 0, raw(sub_c))
+    assert "enrolled_milestone" not in captured[0]
+    after_deadline(v6, direct_vm, "pr-live-ms-c")
+    merged_c = merge6(v6, direct_vm, direct_bob, sub_c)
+    assert merged_c["award_budget"] == "475" and "milestone_id" not in merged_c
+
+    # Appending MILESTONE_B afterwards preserves both claimed MILESTONE_A and retired MILESTONE_C.
+    upgrader(direct_vm)
+    assert v6.enroll_milestones("f" * 64, json.dumps([MILESTONE_A, MILESTONE_C, MILESTONE_B]))["milestone_count"] == "3"
+    ms = v6.get_milestones()
+    assert ms[0]["claimed"] is True and ms[0]["claimed_by"] == claimed_a["id"] and ms[0]["retired"] is False
+    assert ms[1]["claimed"] is False and ms[1]["retired"] is True and ms[1]["retired_reason"] == reason
+    assert ms[2]["claimed"] is False and ms[2]["retired"] is False
+
+    # Pre-split monolithic self.config (without config:base) also retires cleanly and transitions to split extra_state.
+    pre_split_cfg = v6.get_config()
+    raw_es = store(v6).extra_state
+    for k in list(raw_es):
+        del raw_es[k]
+    store(v6).config = json.dumps(pre_split_cfg, sort_keys=True)
+    reason_b = "Retire MILESTONE_B from pre-split monolithic config storage."
+    assert v6.retire_milestone(MILESTONE_B["id"], reason_b) == {"id": MILESTONE_B["id"], "retired": True, "statement_hash": MILESTONE_B["statement_hash"]}
+    assert "config:base" in store(v6).extra_state
+    ms_after = v6.get_milestones()
+    assert ms_after[0]["claimed"] is True and ms_after[0]["retired"] is False
+    assert ms_after[1]["retired"] is True and ms_after[1]["retired_reason"] == reason
+    assert ms_after[2]["retired"] is True and ms_after[2]["retired_reason"] == reason_b

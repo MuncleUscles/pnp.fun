@@ -18,11 +18,11 @@ MAX_LINE = 8 * 1024 * 1024
 MAX_NODES = 2_000_000
 MAX_STATEMENT = 32768
 # Policy v7 bounds: empirically sized to fit inside an 8 GiB container
-# (~1.22 GiB for 3.51M interned nodes in Export.read, < 2.2 GiB peak in
-# audit_driver.py once temporary baseline/dependency node tables are released,
-# and ~5.9 GiB peak in ExportBaseline.lean).
+# (~2.29 GiB RSS for 6.0M unique interned nodes+exprs in Python 3.12, well under
+# 8 GiB in audit_driver.py once temporary baseline/dependency node tables are
+# released; ~5.9 GiB peak in ExportBaseline.lean).
 V7_MAX_EXPORT = 384 * 1024 * 1024
-V7_MAX_NODES = 3_750_000
+V7_MAX_NODES = 6_000_000
 BUNDLE_NAMESPACE = re.compile(r'B_[a-f0-9]{64}')
 
 

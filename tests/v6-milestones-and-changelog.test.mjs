@@ -71,11 +71,15 @@ test('MERIT_BAND_CURVE and milestone schema validation enforce exact bounds and 
   assert.deepEqual(MERIT_BAND_CURVE, {3: 150, 4: 225, 5: 325, 6: 475, 7: 650, 8: 900, 9: 1200});
   assert.equal(MILESTONE_LIMIT, 64);
   assert.deepEqual(validateMilestones([M1, M2]), [M1, M2]);
-  // Live claim state (claimed_by + merge_commit, string ints from RPC) validates and normalizes to the 5-key spec.
+  // Live claim/retirement state validates and normalizes to the 5-key spec.
   const claimedLive = {...M1, bonus_points: '2000', reserve_bps: '4000', claimed_by: 'pr-12-aaaaaaaaaaaa-bbbbbbbbbbbb', merge_commit: commit('f'), claimed: true};
+  const retiredReason = 'Proved upstream in ethereum/EthLib#5840; withdraw milestone bonus.';
+  const retiredLive = {...M2, bonus_points: '3500', reserve_bps: '2500', retired: true, retired_reason: retiredReason};
   assert.deepEqual(validateMilestoneConfig(claimedLive, {allowString: true, allowClaimState: true}), M1);
+  assert.deepEqual(validateMilestoneConfig(retiredLive, {allowString: true, allowClaimState: true}), M2);
   assert.deepEqual(milestoneAdditions([claimedLive], [M1, M2]), [M2]);
-  assert.deepEqual(milestoneAdditions([claimedLive, M2], [M1, M2]), []);
+  assert.deepEqual(milestoneAdditions([claimedLive, retiredLive], [M1, M2]), []);
+  assert.deepEqual(milestoneAdditions([retiredLive], [M2, M1]), [M1]);
 
   assert.throws(() => validateMilestoneConfig({...M1, id: 'Bad_Id'}), /milestone slug/);
   assert.throws(() => validateMilestoneConfig({...M1, title: 'too sh'}), /bounded milestone title/);
@@ -84,9 +88,13 @@ test('MERIT_BAND_CURVE and milestone schema validation enforce exact bounds and 
   assert.throws(() => validateMilestoneConfig({...M1, bonus_points: 10001}), /100\.\.10000/);
   assert.throws(() => validateMilestoneConfig({...M1, reserve_bps: -1}), /0\.\.8000/);
   assert.throws(() => validateMilestoneConfig({...M1, reserve_bps: 8001}), /0\.\.8000/);
+  assert.throws(() => validateMilestoneConfig({...M1, claimed_by: 'pr-1'}, {allowClaimState: true}), /must appear together/);
+  assert.throws(() => validateMilestoneConfig({...M1, retired: true}, {allowClaimState: true}), /must appear together/);
+  assert.throws(() => validateMilestoneConfig({...M1, retired: true, retired_reason: 'too short'}, {allowClaimState: true}), /retired_reason/);
+  assert.throws(() => validateMilestoneConfig({...claimedLive, retired: true, retired_reason: retiredReason}, {allowClaimState: true}), /both claimed and retired/);
+  assert.throws(() => validateMilestoneConfig(retiredLive, {allowClaimState: false}), /exact milestone fields/);
   assert.throws(() => validateMilestones([M1, {...M2, id: M1.id}]), /unique milestone slug/);
   assert.throws(() => validateMilestones([M1, {...M2, statement_hash: M1.statement_hash}]), /unique milestone statement_hash/);
-  assert.throws(() => validateMilestoneConfig({...M1, claimed_by: 'pr-1'}, {allowClaimState: true}), /must appear together/);
   assert.throws(() => milestoneAdditions([{...M1, bonus_points: 2500}], [M1, M2]), /append-only/);
 });
 
@@ -108,14 +116,14 @@ test('Policy v7 milestones + priorPolicyHashes load, validate live claimed confi
   });
   assert.throws(() => loadOpenProblem(v5Dir), /protocolVersion 6/);
 
-  // Live configuration validates both before and AFTER M1 is claimed on chain!
+  // Live configuration validates both before and AFTER M1 is claimed or M2 is retired on chain!
   const liveClaimedConfig = {
     ...openNativeConfiguration(problem),
     window: '300',
     minimum_account_age_days: '30',
     milestones: [
       {...M1, bonus_points: '2000', reserve_bps: '4000', claimed_by: 'pr-19-aaaaaaaaaaaa-bbbbbbbbbbbb', merge_commit: commit('9')},
-      {...M2, bonus_points: '3500', reserve_bps: '2500'},
+      {...M2, bonus_points: '3500', reserve_bps: '2500', retired: true, retired_reason: 'Withdrawn milestone after upstream merge in EthLib.'},
     ],
   };
   const upgradeState = {upgrader: problem.deployment.upgrader, upgrades_frozen: false, code_revision: '2', current_code_hash: CODE_HASH};
