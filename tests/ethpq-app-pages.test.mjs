@@ -53,7 +53,7 @@ test('the route sets the theme, the tab title and the agent button from the same
 test('the masthead carries both lockups and the theme shows one', () => {
   const masthead = html.slice(html.indexOf('<header class="masthead">'), html.indexOf('</header>'));
   assert.ok(masthead.includes('<a class="wordmark site-pnp" href="#/" aria-label="pnp.fun home">pnp.fun</a>'));
-  assert.ok(masthead.includes('<div class="lockup site-ethpq"><a class="lockup-mark" href="https://ethpq.org/" tabindex="-1" aria-hidden="true"><img src="assets/ethpq-mark.webp" alt="" width="64" height="64"></a><a class="wordmark" href="https://ethpq.org/" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="#/">runs on pnp.fun</a></div>'));
+  assert.ok(masthead.includes('<div class="lockup site-ethpq"><a class="lockup-mark" href="https://ethpq.org/" tabindex="-1" aria-hidden="true"><img src="assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="https://ethpq.org/" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="#/">runs on pnp.fun</a></div>'));
   assert.match(css, /^\.site-ethpq \{ display: none; \}$/m);
   assert.match(css, /^:root\.theme-ethpq \.site-pnp, :root\.theme-ethpq \.pnp-only \{ display: none; \}$/m);
   assert.match(css, /^:root\.theme-ethpq \.site-ethpq \{ display: flex;/m);
@@ -119,7 +119,11 @@ test('ethpq.org serves its own copy of the app page, with pnp.fun only as the na
   assert.deepEqual(relative, []);
   for (const list of [...shell.matchAll(/\bsrcset="([^"]*)"/g)]) for (const item of list[1].split(',')) assert.match(item.trim(), /^https:\/\/pnp\.fun\//);
   // The lockup names the host and goes there; in-app links stay hash routes on ethpq.org.
-  assert.equal((shell.match(/<a class="run-on" href="https:\/\/pnp\.fun\/">runs on pnp\.fun<\/a>/g) ?? []).length, 2);
+  assert.equal((shell.match(/<a class="run-on" href="https:\/\/pnp\.fun\/">runs on pnp\.fun<\/a>/g) ?? []).length, 1);
+  // The footer is ethpq.org's own four columns; the ledger links of the app's footer stay, in a list above it.
+  assert.ok(shell.includes('<footer class="ethpq-foot"><div class="foot-about">') && !shell.includes('class="site-footer"'));
+  assert.ok(shell.includes('<section class="app-ledgers') && shell.includes('<ul class="footer-tracks">') && shell.includes('class="app-legal"'));
+  assert.ok(shell.includes('<a href="#/leaderboard?track=ethereum-pq">Leaderboard</a>') && shell.includes('<a href="https://ethpq.org/research/">For researchers</a>'));
   assert.ok(shell.includes('data-ethpq-href="#/contributions?track=ethereum-pq"'));
   // A local preview loads the site's files from its own server.
   assert.ok(ethpqAppShell(html, '').includes('<script type="module" src="/app.js"></script>'));

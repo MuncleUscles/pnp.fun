@@ -1126,11 +1126,6 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
    STIX Two for text and JetBrains Mono for code. The header and hero keep the poster's type and
    texture. Everything is scoped to the theme, so pnp.fun is unchanged, and the faces load only
    where a page uses them. */
-@font-face { font-family: 'Geist'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwSGFWNOITddY4.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-@font-face { font-family: 'Geist'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwcGFWNOITd.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrkdmhHkjkotbA.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrcdmhHkjko.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
-@font-face { font-family: 'Geist Serif'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(assets/geist-serif.woff2) format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx7cwgknk-6nFg.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwgknk-4.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx7cwgknk-6nFg.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -2369,523 +2364,943 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
   .commons-strip-list { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ethpq.org, the blueprint layer (9 Dec 2026). Taken from Pablo's redesign and rebuilt on the
-   site's own type, palette and pictures: the menu is one bar that stays at the top, the page is
-   drawn on two rails with a ruled line and a pair of ticks where each section starts, the
-   leaderboard is a stack of plates, the agent card is the one blue sheet, the example result is
-   the one paper sheet, external rewards sit in a panel and the questions sit beside their title.
-   Every rule is scoped to the theme, so pnp.fun is unchanged. */
+/* ethpq.org as one poster. This layer gives every ethpq page one flat ground, one display face,
+   one label face and one reading face, squared controls, a header that stays at the top, and
+   bands of colour the width of the window. Everything is scoped to the theme, so pnp.fun is unchanged; the ethpq card on
+   pnp.fun's home keeps the palette above.
+
+   The faces are Futura and Helvetica Neue as they ship with macOS and iOS: named, never served,
+   so no font file is added. Other systems get the next face in each list.
+
+   The brand's tokens go in this first block. Nothing below it names a colour or a face. */
+@font-face { font-family: "ethpq display"; font-weight: 800; src: local("Futura-CondensedExtraBold"), local("Futura Condensed ExtraBold"); }
+/* Labels are Futura 100 where the device has it (Adobe Fonts), and the system's Futura where it does not. */
+@font-face { font-family: "ethpq label"; font-weight: 500; src: local("Futura100-Medium"), local("Futura 100 Medium"), local("Futura-Medium"), local("Futura Medium"); }
+@font-face { font-family: "ethpq label"; font-weight: 700; src: local("Futura100-Bold"), local("Futura 100 Bold"), local("Futura-Bold"), local("Futura Bold"); }
 :root.theme-ethpq {
-  --bp-line: rgba(234,217,181,.13); --bp-tick: rgba(234,217,181,.5); --bp-edge: rgba(234,217,181,.24);
-  --bp-measure: 84rem; --bp-gutter: clamp(.5rem,2.5vw,2.5rem); --bp-gap: clamp(2.75rem,5vw,4.5rem);
-  --bp-inset: max(var(--bp-gutter), calc((100% - var(--bp-measure)) / 2 + var(--bp-gutter)));
+  --ink: #161513; --panel: #1c1b17;
+  --cream: #ece6d8; --paper: #ead9b5; --muted: #a39c8c; --rule: rgba(234,217,181,.24); --frame: #a39c8c;
+  --rust: #7488e2; --rust-deep: #5267b5; --light: #a3b5e5; --accent: var(--rust); --on-accent: #161513;
+  --p-ink: #161513; --p-deep: #0e0d0c; --p-cream: #ece6d8; --p-blue: #7488e2; --p-blue-deep: #3f5196; --p-gold: #d9a84a; --p-red: #b03a24;
+  --on-light-muted: rgba(22,21,19,.74); --on-light-rule: rgba(22,21,19,.32); --tile: #211f1b;
+  --gold: #d9a84a;
+  --display: "ethpq display", Impact, "Arial Narrow", sans-serif;
+  --label: "ethpq label", "Century Gothic", "Trebuchet MS", sans-serif;
+  --serif: 'Helvetica Neue', Arial, sans-serif;
+  --h-hero: clamp(3.4rem,7.5vw,9rem); --h-feature: clamp(2.5rem,4.6vw,4.25rem); --h-section: clamp(1.9rem,3vw,2.75rem); --h-part: clamp(1.15rem,1.5vw,1.3rem);
+  --gutter: clamp(0px, (100vw - 56.25rem) * .157, 10rem); --inset: clamp(1.25rem,5vw,5rem);
 }
-/* The app's sections are 1,320 px wide with 26 px of padding; its rails stand half of that outside the text. */
-:root.theme-ethpq:has(body > .masthead) { --bp-measure: 1320px; --bp-gutter: 13px; }
+/* One flat ground. The header and hero stop painting their own. */
+.theme-ethpq .initiative-header, .theme-ethpq .masthead, .theme-ethpq .initiative-hero { --serif: inherit; --cream: inherit; --muted: inherit; --rule: inherit; }
+.theme-ethpq .initiative-header::before, .theme-ethpq .masthead::before, .theme-ethpq .initiative-hero::before { content: none; }
 
-/* Rails. Two hairlines the height of the page, half a gutter outside the text. */
-.theme-ethpq body { position: relative; }
-.theme-ethpq body::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--bp-inset); right: var(--bp-inset); z-index: 1; border-inline: 1px solid var(--bp-line); pointer-events: none; }
+/* One measure: the header, the page and the footer share a centred box, with the content inset
+   from it. Bands of colour run the full width of the window. */
+.theme-ethpq .initiative-page, .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { width: min(100% - 2 * var(--gutter), 100rem); max-width: none; padding-inline: var(--inset); }
 
-/* A section starts on a line across the window, with a tick where it crosses each rail. The mark is
-   placed against the page, not the section, so it needs no viewport units: it keeps the place the
-   section's first line would have and is pulled up by the section's own top padding. */
-.theme-ethpq main.initiative-page > :is(section, .motto-band), .theme-ethpq .research-brief > .research-section { margin-top: var(--bp-gap); padding-top: var(--bp-gap); border-top: 0; }
-/* The first line is the foot of the hero's ground. */
-.theme-ethpq main.initiative-page > .initiative-hero + section { margin-top: 0; }
-.theme-ethpq main.initiative-page > :is(section, .motto-band)::before, .theme-ethpq .research-brief > .research-section::before, :root.theme-ethpq body > footer::before {
-  content: ""; position: absolute; left: calc(var(--bp-inset) - 6px); right: calc(var(--bp-inset) - 6px); height: 13px; margin-top: calc(-1 * var(--bp-gap) - 6px); align-self: start; justify-self: stretch; pointer-events: none;
-  background: linear-gradient(var(--bp-tick) 0 0) 6px 0 / 1px 13px no-repeat, linear-gradient(var(--bp-tick) 0 0) 0 6px / 13px 1px no-repeat, linear-gradient(var(--bp-tick) 0 0) right 6px top 0 / 1px 13px no-repeat, linear-gradient(var(--bp-tick) 0 0) right 0 top 6px / 13px 1px no-repeat;
-  border-image: linear-gradient(transparent 6px, var(--bp-line) 6px 7px, transparent 7px) fill 0 / 0 / 0 100vmax;
-}
-:root.theme-ethpq body > footer { --bp-gap: 2rem; margin-top: clamp(2.75rem,5vw,4.5rem); padding-top: var(--bp-gap); border-top: 0; }
-/* In the app the footer's line closes the page, so the last section on show drops its own rule. */
-.theme-ethpq main:not(.initiative-page) > .section:not(:has(~ .section:not([hidden]))) { border-bottom: 0; }
-@media print { .theme-ethpq body::before, .theme-ethpq main.initiative-page > :is(section, .motto-band)::before, .theme-ethpq .research-brief > .research-section::before, :root.theme-ethpq body > footer::before { display: none; } }
-
-/* The menu. From 901 px it is one bar that floats 12 px from the top and stays there: the mark and
-   the name, the five links, the button. It is as wide as what it holds. */
-:root.theme-ethpq :is(.initiative-header, .masthead) { position: relative; z-index: 40; border: 1px solid var(--bp-edge); background: rgba(22,21,19,.9); }
-/* The home page's hero keeps its lighter ground; it now runs up behind the bar to the top of the window. */
-.theme-ethpq .initiative-hero::before { top: -24rem; }
-@media (min-width: 901px) {
-  :root.theme-ethpq { scroll-padding-top: 5rem; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) { position: sticky; top: 12px; z-index: 40; display: flex; align-items: stretch; justify-content: flex-start; gap: 0; width: fit-content; max-width: calc(100% - 24px); min-height: 48px; margin: 12px auto 0; padding: 0; -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup { display: flex; align-items: center; gap: .55rem; padding: 0 12px 0 14px; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup-mark { display: block; padding: 0; border: 0; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup-mark img { height: 1.75rem; margin: 0; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup .wordmark { padding: 0 0 .12em; font-size: 1.55rem; line-height: 1; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup .run-on { display: none; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) nav { flex: 0 0 auto; display: flex; align-items: stretch; justify-content: flex-start; gap: 0; margin: 0; padding: 0 8px 0 0; font-size: .84rem; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) nav a { display: flex; align-items: center; padding: 0 10px; border-bottom: 0; font-size: inherit; color: rgba(248,234,203,.74); text-decoration: none; white-space: nowrap; transition: color 150ms ease-out; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) nav a:hover, :root.theme-ethpq :is(.initiative-header, .masthead) nav a[aria-current=page] { color: var(--cream); }
-  :root.theme-ethpq .masthead .header-actions { display: flex; align-items: center; margin: 0; }
-  :root.theme-ethpq :is(.initiative-header > .button, .masthead .header-actions .button) { align-self: center; min-height: 36px; margin: 5px; padding: 0 16px; font-size: .8125rem; }
-}
-/* Under 901 px the same frame holds two rows, as before: the name and the button, then the links. It stands between the rails and scrolls with the page. */
-@media (max-width: 900px) {
-  :root.theme-ethpq :is(.initiative-header, .masthead) { width: auto; max-width: none; margin: 10px var(--bp-inset) 0; padding: 8px 12px; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) nav { flex-wrap: wrap; justify-content: flex-start; column-gap: 1rem; }
-}
-
-/* Latest results and the leaderboard are two even columns. The results stay a ruled list; the
-   leaderboard is a stack of plates, the first in the initiative's blue and the next two in
-   lighter washes of it. A whole plate is the link to its contributor. */
-@media (min-width: 900px) { .theme-ethpq .initiative-progress { grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: clamp(2rem,5vw,6rem); } }
-.theme-ethpq .initiative-results ol { border-top: 1px solid var(--bp-edge); }
-.theme-ethpq .initiative-results ol > li:first-child { border-top: 0; }
-.theme-ethpq .initiative-leaders > p:first-of-type { margin: 0 0 1rem; padding-top: .9rem; border-top: 1px solid var(--bp-edge); }
-.theme-ethpq .initiative-leaders ol { display: grid; gap: .5rem; }
-.theme-ethpq .initiative-leaders ol > li:nth-child(n) { position: relative; align-items: center; column-gap: .875rem; padding: .8rem 1.15rem .8rem 1rem; border: 1px solid var(--bp-line); background: rgba(234,217,181,.035); transition: background-color 150ms ease-out, border-color 150ms ease-out; }
-.theme-ethpq .initiative-leaders ol > li:nth-child(1) { background: var(--rust); border-color: var(--rust); color: #fff; }
-.theme-ethpq .initiative-leaders ol > li:nth-child(2) { background: #343b5d; border-color: #47507c; }
-.theme-ethpq .initiative-leaders ol > li:nth-child(3) { background: #2a2d3f; border-color: #3a3f5a; }
-.theme-ethpq .initiative-leaders li a { font-weight: 700; }
-.theme-ethpq .initiative-leaders li a::after { content: ""; position: absolute; inset: -1px; }
-.theme-ethpq .initiative-leaders li a:hover { color: inherit; text-decoration: none; }
-.theme-ethpq .initiative-leaders li a:focus-visible { outline: 0; }
-.theme-ethpq .initiative-leaders li:has(a:focus-visible) { outline: 2px solid var(--cream); outline-offset: 2px; }
-.theme-ethpq .initiative-leaders li small { font-size: .75rem; line-height: 1.45; }
-.theme-ethpq .initiative-leaders li:nth-child(1) small { color: #eef1fb; }
-.theme-ethpq .initiative-leaders li:nth-child(2) small, .theme-ethpq .initiative-leaders li:nth-child(3) small { color: #c3c9e4; }
-.theme-ethpq .initiative-leaders .initiative-rank { font-style: normal; font-size: .9rem; color: var(--light); }
-.theme-ethpq .initiative-leaders li:nth-child(1) .initiative-rank { color: inherit; }
-.theme-ethpq .initiative-leaders li strong { font: 500 1.75rem/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
-@media (hover: hover) and (pointer: fine) {
-  .theme-ethpq .initiative-leaders ol > li:nth-child(n):has(a:hover) { background: rgba(234,217,181,.08); border-color: var(--bp-edge); }
-  .theme-ethpq .initiative-leaders ol > li:nth-child(1):has(a:hover) { background: #6076c4; border-color: #6076c4; }
-  .theme-ethpq .initiative-leaders ol > li:nth-child(2):has(a:hover) { background: #3d4670; border-color: #56619a; }
-  .theme-ethpq .initiative-leaders ol > li:nth-child(3):has(a:hover) { background: #32364d; border-color: #474d6e; }
-}
-@media (prefers-reduced-motion: reduce) { .theme-ethpq .initiative-leaders ol > li:nth-child(n) { transition: none; } }
-
-/* The example result is the one paper sheet on the page: ink on paper, with the checked statement as a dark inset. */
-.theme-ethpq .initiative-proof .theorem { --cream: #201f1c; --muted: rgba(32,31,28,.72); --rule: rgba(32,31,28,.22); padding: clamp(1.25rem,2.8vw,2.5rem); border: 0; background: var(--paper); color: #201f1c; }
-.theme-ethpq .initiative-proof .theorem pre.lean { background: #201f1c; border: 0; color: #f8eacb; }
-.theme-ethpq .initiative-proof .theorem-facts { margin-top: 1.75rem; padding-top: 1.1rem; }
-.theme-ethpq .initiative-proof .theorem :is(a, summary):focus-visible { outline: 2px solid #201f1c; outline-offset: 2px; }
-@media (min-width: 1001px) { .theme-ethpq .initiative-proof .theorem { grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: 0 clamp(1.5rem,3vw,3rem); } }
-
-/* Your agent. The card is the one blue sheet, the thing here to act on. Its own button is ink, so it reads on the blue. */
-.theme-ethpq .initiative-agent .agent-card { --cream: #fff; --muted: #e6eaf8; --rule: rgba(255,255,255,.34); padding: clamp(1.25rem,2.4vw,2rem); border: 0; background: var(--rust); color: #fff; box-shadow: none; transform: none; }
-.theme-ethpq .initiative-agent .agent-card .open-in-app, .theme-ethpq .initiative-agent .agent-card .agent-prompt > summary { color: #fff; }
-.theme-ethpq .initiative-agent .agent-card .open-in-app:hover { background: #fff; color: #201f1c; }
-.theme-ethpq .initiative-agent .agent-card .fine, .theme-ethpq .initiative-agent .agent-card .fine a, .theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button) { color: #eef1fb; }
-.theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button):hover { color: #fff; }
-.theme-ethpq .initiative-agent .agent-card .button, .theme-ethpq .initiative-agent .agent-card .button:hover { background: #201f1c; border-color: #201f1c; color: #f8eacb; }
-.theme-ethpq .initiative-agent .agent-card .button:hover { background: #000; border-color: #000; }
-.theme-ethpq .initiative-agent .agent-card label { color: #fff; }
-.theme-ethpq .initiative-agent .agent-card :is(a, button, summary, select, textarea):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-
-/* External rewards. A reward is a panel; its figure and the numbers of its steps take the initiative's blue. */
-.theme-ethpq .reward-list { border-top: 0; }
-.theme-ethpq .reward { padding: clamp(1.25rem,2.4vw,2rem); border: 1px solid var(--bp-edge); background: rgba(234,217,181,.035); }
-.theme-ethpq .reward + .reward { margin-top: .75rem; }
-.theme-ethpq .reward-amount b { margin-bottom: .2rem; color: var(--light); }
-.theme-ethpq .reward-steps > li::marker { font-weight: 700; color: var(--light); }
-
-/* Common questions. From 900 px the title stands on the left and the questions on the right. The
-   plus is drawn, so its upright bar folds away when an answer opens; the answer grows to its own
-   height where the browser can do that, and opens at once where it cannot. */
+/* Type. Display: headlines and big numbers. Label: the mark, buttons and small labels. Both are
+   only ever set in capitals. Everything you read, part headings included, is the sans. Nothing
+   is italic except the variables in the maths. */
+.theme-ethpq h1, .theme-ethpq h2 { font-family: var(--display); font-weight: 800; font-style: normal; text-transform: uppercase; letter-spacing: -.01em; }
+.theme-ethpq main h2 { letter-spacing: -.01em; }
+.theme-ethpq .status-counts b, .theme-ethpq .reward-amount b, .theme-ethpq .record-cut b, .theme-ethpq .agent-steps li::before { font-family: var(--display); font-weight: 800; }
+.theme-ethpq .helps-examples, .theme-ethpq .footer-motto, .theme-ethpq .initiative-rank, .theme-ethpq .theorem-statement em, .theme-ethpq .theorem-statement i,
+.theme-ethpq .map-label.none .map-name, .theme-ethpq .lean .cm, .theme-ethpq .annotation { font-style: normal; }
+.theme-ethpq .research-head h1 { font-family: var(--display); font-weight: 800; letter-spacing: -.01em; }
+.theme-ethpq .motto-line { font: 800 min(4.6cqi, 2.75rem)/1.1 var(--display); text-transform: uppercase; letter-spacing: 0; }
+.theme-ethpq .initiative-page .initiative-why > h2, .theme-ethpq .initiative-page .initiative-next > h2 { max-width: none; }
+/* The argument: the headline on the left, the two sizes drawn to scale on the right, and the
+   three points in a row under them. */
 @media (min-width: 900px) {
-  .theme-ethpq .initiative-page > .initiative-questions { display: grid; grid-template-columns: minmax(0,5fr) minmax(0,7fr); column-gap: clamp(2rem,5vw,6rem); align-items: start; }
-  .theme-ethpq .initiative-page .initiative-questions > h2 { grid-column: 1; grid-row: 1 / span 40; margin: 0; }
-  .theme-ethpq .initiative-questions > details { grid-column: 2; max-width: none; }
+  .theme-ethpq .initiative-why:has(> .why-points) { grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto auto auto auto; column-gap: clamp(2rem,4vw,4rem); }
+  .theme-ethpq .initiative-why:has(> .why-points) > h2 { grid-column: 1; grid-row: 1; margin-bottom: 0; }
+  .theme-ethpq .initiative-why > .size-figure { grid-column: 2; grid-row: 1; align-self: start; }
+  .theme-ethpq .initiative-why > .why-points { grid-column: 1 / -1; grid-row: 2; margin-top: clamp(2.5rem,4.4vw,4rem); }
 }
-.theme-ethpq .initiative-questions summary { align-items: center; padding: 1.1rem 0; transition: color 150ms ease-out; }
-.theme-ethpq .initiative-questions summary::after, .theme-ethpq .initiative-questions details[open] > summary::after { content: ""; width: .875rem; height: .875rem; background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 2px 100% no-repeat; color: var(--light); transition: transform 260ms cubic-bezier(.32,.72,0,1), background-size 260ms cubic-bezier(.32,.72,0,1); }
-.theme-ethpq .initiative-questions details[open] > summary::after { background-size: 100% 2px, 2px 0%; transform: rotate(180deg); }
-@media (hover: hover) and (pointer: fine) { .theme-ethpq .initiative-questions summary:hover { color: var(--light); } }
-@media (prefers-reduced-motion: no-preference) {
-  .theme-ethpq .initiative-questions { interpolate-size: allow-keywords; }
-  .theme-ethpq .initiative-questions details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 220ms cubic-bezier(.32,.72,0,1), opacity 140ms ease-out, content-visibility 220ms allow-discrete; }
-  .theme-ethpq .initiative-questions details[open]::details-content { block-size: auto; opacity: 1; transition: block-size 320ms cubic-bezier(.32,.72,0,1), opacity 260ms ease-out 60ms, content-visibility 320ms allow-discrete; }
+.theme-ethpq .next-label { font: 500 .8125rem/1.4 var(--label); letter-spacing: .08em; text-transform: uppercase; }
+.theme-ethpq .why-points p, .theme-ethpq .track-strip span span { font-size: 1.0625rem; line-height: 1.45; }
+.theme-ethpq .initiative-questions summary { font-weight: 600; font-size: clamp(1.1rem,1.5vw,1.25rem); }
+.theme-ethpq .initiative-questions details > p { font-size: 1.0625rem; }
+/* Three sizes of heading. Feature: the argument, the map, what is proved, how to join. Section:
+   the rest. Part: what sits inside a section. */
+.theme-ethpq .initiative-page .initiative-why > h2, .theme-ethpq .initiative-page .initiative-helps > h2,
+.theme-ethpq .initiative-page .initiative-proof > h2, .theme-ethpq .initiative-page .initiative-agent h2 { font-size: var(--h-feature); line-height: .98; }
+.theme-ethpq .initiative-page .initiative-progress h2,
+.theme-ethpq .initiative-page .initiative-next > h2, .theme-ethpq .initiative-page .initiative-rewards > h2,
+.theme-ethpq .initiative-page .initiative-questions > h2 { font-size: var(--h-section); line-height: 1.02; }
+.theme-ethpq .initiative-page .strip-title, .theme-ethpq .initiative-proof h3, .theme-ethpq .initiative-page .why-points h3 { font: 700 var(--h-part)/1.25 var(--serif); letter-spacing: -.005em; }
+
+/* Controls are square, and say what they do in label capitals. */
+.theme-ethpq .button, .theme-ethpq .next-links .text-link:first-child { border-radius: 0; font-family: var(--label); font-weight: 500; text-transform: uppercase; letter-spacing: .01em; }
+.theme-ethpq .button:not(.secondary):not(.outline) { color: var(--on-accent); }
+.theme-ethpq .button.secondary { border-color: var(--paper); color: var(--cream); }
+.theme-ethpq .button.secondary:hover { background: var(--paper); color: var(--ink); }
+
+/* The lockup is the final ETHPQ logo: the O of the name with the diamond cut out of it, then the name, over the line that says where it runs.
+   One length sets it all, --logo, the height of that O. The other sizes are the drawing's own: the O is 270 units tall and 283.3 wide, the name starts 44.8 after it.
+   The name is drawn, not typed, so it is the same letters on a device with no Futura. The words stay in the page for readers and for search. */
+.theme-ethpq .lockup { --logo: 1.79rem; column-gap: 0; row-gap: .22rem; }
+/* The logo is the wordmark alone (Edgars, 10 Dec): lowercase "ethpq", bold italic serif, "pq" in the blue. The mark image stays
+   in the markup for the other pages that use it, and is hidden here. --logo still sets the size: the wordmark is 1.5 of it tall. */
+.theme-ethpq .lockup-mark { display: none !important; }
+.theme-ethpq .lockup .wordmark, .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) .wordmark { font: italic 700 2.25rem/1 Georgia, serif; letter-spacing: -.02em; text-transform: none; padding: 0; }
+.theme-ethpq .lockup .wordmark span { color: var(--p-blue, #7488e2); }
+@supports (background-image: url("data:image/svg+xml,%3Csvg/%3E")) {
+  .theme-ethpq .lockup .wordmark { --name: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1098 408'%3E%3Cpath fill='%23dcd5c6' d='M480 0C478 0 474 0 471 1C467 1 462 1 459 1C454 1 449 2 438 2C435 2 430 2 428 3C424 3 420 3 417 3C414 3 409 3 406 4C402 4 398 4 395 4C377 5 379 5 378 7C378 8 378 9 377 10C377 11 377 12 377 12C377 12 376 13 376 14C376 15 376 16 376 16C376 17 375 17 375 18C374 19 375 19 379 19C381 20 384 20 384 20C384 20 388 20 392 21C395 22 399 23 402 25C404 26 404 27 406 28C407 30 409 32 409 32C409 33 409 33 409 33C410 36 411 45 410 50C410 52 409 56 408 58C408 58 408 60 408 60C408 61 408 62 407 63C407 64 406 66 406 68C406 69 406 71 405 72C405 73 404 75 404 76C404 78 404 80 403 81C403 82 402 84 402 85C402 86 402 88 401 89C401 90 401 92 400 92C400 93 400 94 400 95C400 95 400 97 399 98C399 99 398 101 398 102C398 103 398 104 398 104C398 105 398 106 397 107C397 108 396 110 396 111C396 112 396 114 395 115C395 116 394 118 394 120C394 121 394 123 393 124C393 125 393 126 393 126C393 127 392 128 392 128C392 129 392 131 391 133C391 134 391 136 390 136C390 137 390 138 390 138C390 139 390 140 389 141C389 142 388 144 388 146C388 147 388 148 388 149C387 150 387 151 387 151C387 152 386 153 386 155C386 156 386 158 385 159C385 160 385 161 385 161C385 161 384 162 384 163C384 164 384 166 383 167C383 169 383 170 382 171C382 171 382 173 382 173C382 174 382 175 381 176C380 179 380 182 380 184C379 184 379 185 379 186C379 187 378 188 378 189C378 190 378 192 377 194C377 195 376 197 376 198C376 199 376 201 375 202C375 203 375 205 374 206C374 206 374 207 374 208C374 208 374 210 373 211C372 215 372 217 372 218C372 219 371 220 371 221C371 221 370 223 370 224C370 225 370 227 369 228C369 229 369 230 369 230C369 231 368 232 368 233C368 234 368 236 367 237C367 238 366 240 366 241C366 242 366 244 365 246C365 247 364 249 364 250C364 251 364 252 364 252C364 253 364 254 363 254C363 255 362 257 362 259C362 260 362 262 362 262C361 263 361 264 361 264C361 265 360 266 360 268C360 269 360 271 359 272C359 273 359 274 358 275C358 275 358 277 358 277C358 278 358 279 357 281C357 282 356 284 356 285C356 286 356 287 356 287C356 287 356 288 355 289C355 290 354 292 354 293C354 296 354 296 353 299C353 299 352 301 352 302C352 304 352 306 351 307C351 307 351 309 351 309C351 309 350 310 350 310C350 311 350 312 350 313C350 314 349 315 349 315C349 315 349 316 349 316L349 317L383 317C415 317 416 317 417 316C417 316 417 315 417 314C418 313 418 311 418 310C418 309 419 307 419 306C420 305 420 303 420 303C420 302 420 301 420 301C421 300 421 298 421 297C422 296 422 294 422 293C422 292 423 291 423 291C423 290 423 289 423 288C424 288 424 286 424 284C424 283 425 281 425 281C425 280 426 279 426 279C426 278 426 277 426 275C426 274 427 272 427 271C428 270 428 268 428 267C428 266 429 264 429 263C430 261 430 260 430 259C430 259 430 258 430 257C431 256 431 255 431 254C432 252 432 250 432 249C432 249 433 248 433 247C433 247 433 246 433 245C434 244 434 242 434 241C434 239 435 237 435 236C436 235 436 233 436 232C436 231 437 229 437 228C438 227 438 226 438 225C438 225 438 224 438 223C438 222 439 220 439 219C440 218 440 216 440 216C440 215 440 214 440 214C441 213 441 211 441 210C442 209 442 207 442 206C442 205 443 203 443 202C444 200 444 198 444 197C444 196 445 195 445 194C445 194 445 192 446 192C446 191 446 190 446 188C446 187 447 185 447 184C448 183 448 182 448 182C448 182 448 181 448 180C448 179 449 177 449 175C450 170 450 170 452 168C454 166 458 164 461 161C463 159 466 157 468 156C469 155 470 155 470 154C470 154 471 154 471 154C471 154 471 154 472 154C472 153 473 152 476 151C478 150 480 149 481 149C481 149 481 149 482 149C482 148 483 148 484 148C484 148 485 147 485 147C495 144 500 143 507 145C508 145 509 145 510 145C510 146 511 146 511 146C518 149 522 161 520 173C520 174 519 175 519 176C518 179 517 185 516 188C516 189 516 190 516 191C516 192 515 194 514 197C514 198 514 199 514 199C514 199 514 200 513 201C513 202 512 203 512 204C512 205 512 207 511 208C511 209 511 210 511 210C511 210 510 211 510 212C510 213 510 214 509 215C509 216 508 218 508 219C508 220 508 221 508 221C508 221 508 222 507 223C507 224 506 225 506 226C506 227 506 229 505 230C505 231 505 232 504 232C504 233 504 234 504 235C504 235 504 236 503 237C503 238 502 240 502 241C502 242 502 244 501 245C500 247 500 251 499 254C499 255 498 257 498 258C497 265 496 280 497 285C499 295 504 303 512 309C514 311 514 311 516 312C516 312 517 313 518 313C518 313 519 314 519 314C520 314 520 314 522 315C523 315 524 316 524 316C524 316 525 316 526 316C526 317 526 317 527 317C527 317 528 317 529 317C540 321 562 321 574 316C574 316 576 316 576 316C576 316 578 315 579 315C580 314 581 314 582 314C584 313 585 313 586 312C586 312 586 312 587 312C588 312 588 311 589 311C590 311 590 311 591 310C591 310 592 310 592 310C593 310 594 309 594 309C595 309 596 308 596 308C597 308 598 308 598 307C599 307 600 307 600 307C600 307 601 307 603 305C604 305 604 305 605 305C609 303 609 303 610 301C610 300 610 299 610 298C610 297 611 295 611 295C611 294 612 293 612 291C612 290 612 289 613 288C613 287 613 286 613 286C613 285 613 285 611 286C610 286 609 287 608 287C608 287 607 287 606 287C604 288 602 289 601 289C600 289 599 289 599 290C585 293 567 289 567 282C567 282 566 282 566 281C565 278 564 269 565 263C566 255 567 250 568 247C568 246 569 245 569 245C569 244 569 243 569 243C570 240 571 238 571 235C572 234 572 233 572 232C572 231 573 230 573 230C573 230 573 229 573 228C574 227 574 226 574 224C574 223 575 222 575 221C576 220 576 219 576 219C576 219 576 218 576 217C576 216 577 215 577 213C578 212 578 211 578 210C578 209 579 207 579 206C580 205 580 204 580 203C580 202 581 201 581 201C581 200 581 200 581 199C582 198 582 196 582 195C582 194 583 193 583 192C584 191 584 190 584 190C584 190 584 189 584 188C585 186 585 185 586 181C588 174 589 165 590 155C590 150 589 143 588 139C587 138 587 138 587 137C586 136 585 133 584 132C584 131 584 130 583 130C577 121 568 114 556 112C548 110 534 109 524 111C524 111 522 111 522 112C520 112 519 112 518 112C517 113 516 113 516 113C516 113 513 113 510 114C510 115 509 115 508 115C508 115 508 115 507 115C506 116 506 116 506 116C506 116 505 116 504 116C504 117 503 117 503 117C503 117 502 117 502 117C501 118 500 118 500 118C498 119 494 121 494 121C487 124 488 124 484 126C483 127 482 128 482 128C481 128 480 129 480 129C479 129 473 133 470 135C468 137 465 139 464 140C456 147 456 147 457 141C458 140 458 139 458 138C458 138 458 137 458 136C458 135 459 133 459 132C460 131 460 129 460 129C460 128 460 127 460 126C461 126 461 124 461 123C462 122 462 120 462 119C462 118 463 116 463 116C463 115 464 114 464 113C464 113 464 111 464 110C465 107 466 104 466 103C466 102 466 101 466 101C467 100 467 98 467 97C468 96 468 94 468 93C468 92 469 91 469 91C469 90 469 89 469 88C470 88 470 86 470 84C470 83 471 81 471 80C472 79 472 78 472 78C472 77 472 76 472 75C472 75 473 73 473 71C474 70 474 68 474 68C474 67 474 66 474 66C475 64 476 62 476 58C476 57 477 56 477 55C477 54 477 53 478 53C478 52 478 51 478 49C478 48 479 46 479 45C480 44 480 43 480 42C480 41 480 40 480 40C481 39 481 38 481 36C482 35 482 33 482 32C482 31 483 29 483 28C484 27 484 25 484 23C484 22 485 20 485 19C486 18 486 17 486 17C486 17 486 16 486 15C486 14 487 12 487 10C488 9 488 7 488 6C489 3 489 3 487 1C486 0 486 0 480 0ZM270 56C270 57 270 58 270 59C268 65 268 66 268 66C268 67 268 67 268 67C268 68 268 69 267 70C267 71 267 72 266 72C266 74 266 76 265 78C265 79 264 81 264 82C264 83 264 85 263 86C263 89 262 90 262 92C262 93 262 94 261 95C261 96 261 97 261 97C261 97 260 98 260 99C260 100 260 102 259 103C259 105 258 107 258 107C258 109 257 111 257 113C257 114 256 115 256 116L256 118L237 118H218L218 118C217 119 217 120 217 120C216 122 216 124 215 127C215 127 215 128 215 129C214 130 214 133 213 135C213 136 213 137 213 138V139L231 139H250V140C250 140 250 141 249 142C249 143 248 145 248 146C248 148 248 150 247 151C246 154 246 155 246 156C246 157 246 158 245 159C245 160 245 161 245 161C245 162 244 163 244 164C244 165 244 167 243 168C243 169 242 171 242 172C242 173 242 175 242 175C241 176 241 177 241 178C241 178 240 180 240 181C240 182 240 184 239 185C239 186 238 188 238 189C238 192 238 193 237 195C237 196 236 197 236 198C236 200 235 202 234 207C234 208 234 210 233 211C233 212 233 214 232 214C232 215 232 216 232 217C232 217 232 219 231 220C231 221 230 223 230 224C230 225 230 227 229 228C229 229 229 231 228 231C228 232 228 233 228 234C228 234 228 236 227 237C227 238 226 240 226 241C226 242 226 244 225 245C224 250 224 253 223 256C223 257 222 259 222 260C222 261 222 263 222 263C222 264 222 265 221 266C220 271 220 285 221 289C222 290 222 291 222 291C222 292 222 293 223 294C223 295 224 296 224 297C224 297 224 298 224 298C224 298 225 299 225 300C227 303 233 309 236 312C238 313 240 315 241 315C242 315 242 316 243 316C244 316 245 317 246 317C247 318 248 318 248 319C249 319 249 319 250 319C250 319 250 319 251 319C252 320 252 320 252 320C252 320 254 320 254 320C266 324 286 324 302 319C304 319 305 319 305 319C306 319 307 318 308 318C308 318 310 318 311 317C312 317 314 317 314 316C315 316 316 316 316 316C317 316 317 316 318 315C318 315 319 315 319 315C320 315 320 315 321 314C322 314 323 314 324 313C326 313 327 312 327 312C327 312 328 312 328 312C328 312 330 311 331 311C332 311 333 310 334 310C334 310 335 309 335 309C336 309 336 309 338 308C338 308 340 307 340 307C340 307 341 307 342 306C344 306 344 306 345 301C345 300 345 299 346 298C346 298 346 296 346 295C346 294 347 292 347 291C348 287 348 287 346 287C345 288 341 289 336 290C335 291 334 291 333 291C332 291 331 292 328 292C317 295 306 294 300 291C297 290 296 290 295 289C293 288 291 285 290 283C290 283 290 283 290 282C290 282 290 280 289 277C289 276 289 271 289 270C289 269 289 268 290 266C290 264 291 259 291 256C292 255 292 254 292 253C292 253 292 252 292 251C292 250 293 248 293 247C294 245 294 243 294 242C294 241 295 239 295 238C296 237 296 235 296 235C296 234 296 233 296 233C297 232 297 230 297 229C298 228 298 227 298 226C298 225 298 224 298 224C299 223 299 222 299 220C300 218 300 218 300 215C301 215 301 213 301 212C302 210 302 208 302 207C302 206 303 204 303 203C304 202 304 200 304 200C304 199 304 198 304 198C305 197 305 195 305 194C306 193 306 192 306 191C306 190 306 189 306 189C307 188 307 187 307 185C308 184 308 183 308 182C308 182 308 181 308 180C309 179 309 178 309 177C310 175 310 173 310 172C310 171 311 169 311 168C312 167 312 165 312 165C312 164 312 163 312 163C313 162 313 160 313 159C314 157 314 157 314 154C315 153 315 152 315 150C316 149 316 148 316 147C316 147 316 145 316 145C317 144 317 142 318 141L318 139H346H373L373 138C374 138 374 137 374 137C374 137 374 135 374 135C374 134 375 133 375 133C375 132 375 131 375 130C376 129 376 128 376 127C376 127 376 126 376 125C377 124 377 123 377 122C378 121 378 120 378 119L378 118H350C319 118 322 118 323 115C324 114 324 113 324 113C324 113 324 112 324 111C324 110 325 108 325 106C326 105 326 103 326 102C326 101 327 100 327 100C327 100 327 99 327 98C328 97 328 95 328 94C328 92 329 90 329 89C330 88 330 87 330 86C330 85 330 84 330 84C331 83 331 82 331 80C332 79 332 77 332 76C332 75 333 73 333 72C334 71 334 69 334 69C335 65 336 62 336 59C336 58 337 57 337 56C336 56 271 56 270 56ZM127 110C127 110 124 110 122 110C114 111 107 112 102 113C101 114 100 114 100 114C100 114 98 114 98 114C97 115 96 115 95 115C92 116 92 116 91 116C90 117 89 117 88 117C88 117 86 118 86 118C85 118 84 119 83 119C82 119 82 120 81 120C80 120 80 120 79 120C79 121 77 122 75 122C71 124 66 126 64 128C64 128 62 129 62 129C62 129 61 129 60 130C60 130 59 131 59 131C58 131 58 131 58 131C58 132 57 132 56 132C55 133 52 135 50 136C40 143 29 155 22 166C20 168 18 172 16 174C15 177 14 179 12 182C12 184 11 185 11 186C11 186 10 186 10 187C10 188 9 189 8 192C8 193 8 194 7 194C6 197 4 204 3 208C2 216 0 223 0 234C0 238 1 250 2 252C2 253 2 254 2 255C2 256 4 265 5 268C6 269 6 270 6 270C7 272 7 273 8 275C8 276 9 277 10 278C10 279 10 280 11 280C13 285 17 291 22 297C25 299 31 304 34 306C35 307 36 307 36 307C38 309 44 312 48 313C48 314 49 314 50 314C50 315 51 315 51 315C51 315 52 315 52 315C53 316 53 316 54 316C54 316 54 316 55 316C56 317 56 317 56 317C57 317 57 317 58 317C58 318 59 318 60 318C60 318 60 318 61 318C64 319 75 322 80 322C82 322 84 322 85 322C87 323 102 323 106 323C113 322 116 322 118 321C118 321 120 321 120 321C120 321 122 321 122 320C124 320 126 320 127 319C129 319 131 318 134 317C135 317 136 317 136 317C136 317 137 317 138 316C138 316 138 316 139 316C139 316 140 316 140 315C141 315 141 315 142 315C142 315 142 315 143 314C144 314 144 314 144 314C144 314 145 314 148 312C148 312 148 312 149 312C149 312 157 308 159 307C160 306 160 306 161 306C161 306 162 305 162 305C164 304 165 303 166 303C166 303 168 302 169 301C170 300 172 299 172 299C172 299 172 298 173 298C174 297 175 297 175 297C182 292 195 279 202 271C206 266 206 265 205 265C205 265 201 262 198 259C197 258 195 256 194 255C190 253 191 253 190 254C189 255 188 255 188 256C188 256 187 257 186 259C181 265 174 271 170 275C169 276 168 276 168 276C168 276 167 277 167 277C167 277 166 278 165 278C164 279 163 280 163 280C162 280 162 281 161 281C160 282 159 282 156 284C151 286 148 287 143 289C142 289 141 289 140 289C140 290 138 290 138 290C138 290 136 290 136 290C135 290 134 291 133 291C132 291 130 291 128 291C116 293 103 291 95 287C95 287 94 286 94 286C89 284 83 277 80 272C80 271 80 271 79 269C78 267 78 266 77 263C76 259 75 258 74 253C73 248 72 239 72 235V233L76 232C78 232 81 232 82 232C90 231 104 229 110 228C111 227 112 227 113 227C114 227 116 226 122 225C123 225 124 225 126 224C126 224 128 224 128 224C128 224 129 224 130 223C132 223 133 222 135 222C136 222 137 222 138 221C138 221 140 221 141 220C142 220 144 220 144 219C146 219 149 218 151 217C152 217 154 217 154 216C155 216 156 216 156 216C156 216 157 216 158 215C158 215 159 215 159 215C159 215 160 215 160 214C161 214 162 214 162 214C162 214 163 214 163 213C164 213 164 213 164 213C165 213 165 213 166 212C166 212 166 212 167 212C167 212 172 209 174 209C174 208 175 208 176 208C177 207 178 206 180 205C182 204 185 202 186 201C187 200 188 200 188 199C196 194 206 181 208 171C212 158 211 144 205 134C201 128 195 123 188 119C186 119 184 118 184 117C183 117 182 117 182 117C182 117 181 117 181 116C180 116 180 116 179 116C179 116 178 116 178 115C177 115 177 115 176 115C176 115 175 115 174 114C174 114 173 114 173 114C172 114 172 114 171 114C170 113 169 113 168 113C167 113 165 112 165 112C156 111 133 109 127 110ZM126 128C127 128 128 128 128 129C129 129 129 129 130 129C130 129 130 129 130 129C131 130 132 130 132 130C136 133 139 138 141 142C141 143 141 143 142 144C145 153 145 171 142 181C141 183 141 183 140 184C138 189 136 192 133 195C128 200 125 202 119 205C114 208 112 208 108 210C107 210 106 210 105 210C104 211 103 211 103 211C103 211 102 211 100 211C99 212 97 212 94 213C93 213 91 213 90 213C88 214 86 214 84 214C83 214 81 215 80 215C78 215 76 215 76 215C72 216 72 216 72 214C73 211 74 205 74 201C74 200 75 199 75 198C75 198 75 197 75 195C76 194 76 192 76 191C77 186 79 178 80 176C80 175 81 174 81 174C81 174 81 173 81 173C82 172 82 171 82 171C83 169 83 168 83 167C84 166 85 163 86 162C86 159 87 159 87 158C87 158 88 156 89 155C90 153 90 152 91 151C91 150 92 150 92 149C92 149 92 148 93 148C93 147 94 147 94 146C94 146 94 146 94 145C95 145 96 144 96 143C100 137 106 131 111 129C113 128 114 128 117 127C118 127 124 127 126 128Z'/%3E%3Cpath fill='%237488e2' d='M779 110C778 110 777 110 775 111C774 111 772 111 771 111C770 111 768 112 764 113C763 113 762 113 761 114C761 114 760 114 760 114C760 114 759 114 758 114C758 115 757 115 757 115C757 115 756 115 756 115C755 116 754 116 754 116C754 116 754 116 753 116C752 117 751 117 751 117C747 119 740 123 738 123C738 124 738 124 738 124C737 124 736 125 736 125C736 125 735 126 734 126C734 126 732 128 729 129C728 130 720 136 720 136C719 137 713 142 713 142C712 142 712 141 710 138C708 135 708 134 707 132C706 132 706 131 706 131C703 126 697 120 690 117C688 116 688 116 685 115C682 114 676 113 675 113C675 113 674 113 672 112C668 112 656 112 652 112C647 113 641 114 637 115C634 116 632 117 631 117C630 118 629 118 628 118C628 118 626 119 626 119C624 119 624 120 622 120C620 121 619 121 618 122C617 122 616 122 616 122C616 123 615 123 614 123C612 124 611 124 611 124C610 125 610 125 610 125C608 125 607 126 604 127C604 127 603 128 602 128C601 128 600 129 600 133C600 134 599 135 599 136C599 136 598 137 598 138C596 147 596 147 598 146C600 145 602 145 607 143C610 142 612 142 613 142C613 142 615 141 616 141C622 140 633 141 637 144C642 147 645 156 644 167C643 172 643 172 641 179C641 181 640 183 640 184C638 192 638 195 638 197C637 200 637 200 636 202C636 204 636 205 636 206C635 206 635 207 635 208C635 209 634 210 634 211C634 213 634 215 633 216C633 217 633 218 633 218C633 218 632 219 632 220C632 221 632 223 631 224C631 226 631 227 630 228C630 228 630 229 630 230C630 231 630 232 629 233C629 234 629 236 628 237C628 237 628 238 628 239C628 239 628 241 627 242C627 243 626 245 626 246C626 248 626 250 625 251C625 252 624 254 624 255C624 257 624 259 623 260C623 261 622 263 622 264C622 265 622 267 621 268C621 269 620 271 620 273C620 274 620 276 619 277C619 278 618 280 618 281C618 283 618 285 617 286C617 287 616 289 616 290C616 291 616 293 615 295C615 296 614 298 614 299C614 300 614 302 613 303C613 305 612 307 612 308C612 309 612 311 611 312C611 313 610 315 610 317C610 318 610 320 610 320C609 323 609 323 608 326C608 327 608 329 607 330C607 331 606 333 606 334C605 340 605 341 604 343C604 344 604 346 603 347C603 349 603 350 602 351C602 354 602 354 601 356C601 358 600 360 600 361C600 362 600 363 600 363C600 363 600 364 599 365C598 368 598 370 598 372C598 373 597 375 596 376C594 382 591 386 587 388C586 388 586 388 586 389C584 389 580 391 578 391C578 391 577 391 576 391C576 391 574 392 573 392C572 392 570 392 569 392C566 393 561 394 559 394C557 394 557 394 556 396C556 397 556 399 555 400C555 400 555 401 555 402C555 403 554 404 554 405C554 407 554 407 554 408C554 408 701 408 702 408C702 407 702 407 702 403C703 402 704 399 704 397C705 394 705 394 702 394C695 393 690 392 684 391C683 390 682 390 682 390C668 387 663 380 666 367C666 366 667 364 667 364C667 363 667 362 668 362C668 361 668 359 668 358C668 357 669 355 669 354C670 353 670 352 670 352C670 351 670 350 670 349C670 349 671 347 671 345C672 344 672 342 672 341C672 340 673 338 673 337C674 335 674 333 674 332C674 331 675 330 675 329C675 328 676 327 676 327C676 326 676 325 676 323C678 318 678 315 678 313C680 309 680 308 681 309C681 310 682 310 682 310C682 310 682 310 683 311C685 312 692 316 696 317C702 320 708 321 714 322C716 322 718 322 720 322C724 323 740 323 744 322C750 322 755 321 759 320C760 320 762 319 763 319C764 319 765 319 765 318C766 318 768 318 769 317C770 317 771 316 772 316C772 316 772 316 772 316C773 316 773 316 774 316C774 315 775 315 776 314C781 312 786 310 792 306C793 305 796 304 797 303C798 303 798 302 799 301C800 301 801 300 801 300C804 298 806 296 807 296C807 295 808 294 809 293C815 289 824 279 828 273C828 273 829 272 829 271C830 270 834 264 835 263C835 263 835 262 836 262C836 261 836 260 837 260C837 260 837 259 838 258C839 256 843 247 844 245C844 244 845 243 845 242C846 242 846 241 846 241C846 241 846 240 846 240C846 239 847 239 847 238C847 238 847 238 847 237C848 236 848 236 848 236C848 235 848 235 848 235C848 234 849 233 849 232C849 232 850 230 850 229C850 229 850 227 850 227C851 226 851 225 851 224C852 221 853 218 853 215C854 214 854 211 854 210C854 209 855 207 855 205C855 203 855 201 855 199C857 187 855 168 851 156C850 151 847 145 845 141C844 140 844 140 844 139C837 127 824 118 810 113C805 112 804 112 796 110C793 110 780 110 779 110ZM757 141C764 143 769 146 773 151C774 152 777 156 777 156C777 156 777 157 777 157C778 157 778 158 778 158C778 158 778 159 778 159C778 160 779 161 780 165C780 167 781 168 781 168C781 169 781 170 781 171C783 179 782 204 780 218C780 219 780 221 780 221C780 222 780 223 779 224C779 227 778 229 778 231C778 232 778 233 777 234C777 235 777 236 776 237C776 239 775 241 775 243C774 244 774 245 774 246C774 247 773 249 772 251C772 252 772 252 771 254C771 255 770 256 770 256C770 257 770 257 770 257C770 257 770 258 769 258C769 259 768 260 768 261C766 265 763 272 762 274C762 275 761 275 761 276C760 278 759 278 757 282C752 289 740 301 737 301C737 301 737 301 736 301C736 302 731 304 729 305C724 306 717 306 713 305C712 305 710 305 710 305C710 305 709 304 708 304C708 304 708 304 707 304C707 304 706 304 706 304C706 303 705 303 705 303C704 303 703 302 702 301C697 298 690 289 690 285C690 285 690 284 689 283C688 279 688 274 688 271C688 270 689 269 689 267C690 266 690 264 690 264C690 263 690 262 690 262C691 261 691 260 691 258C692 257 692 255 692 254C692 253 693 251 693 249C694 248 694 246 694 245C694 244 695 242 695 241C696 239 696 237 696 236C697 234 697 233 698 231C698 230 698 229 698 227C698 226 699 224 699 223C700 221 700 218 701 214C702 213 702 211 702 210C702 208 703 206 703 205C704 204 704 203 704 202C704 202 704 200 704 200C705 199 705 198 705 196C706 195 706 193 706 192C706 191 707 189 707 187C708 186 708 184 708 183C708 182 709 180 709 179C710 177 710 175 710 174C711 172 711 170 712 169C712 168 712 167 712 166C712 165 713 163 713 163C713 161 714 159 718 156C718 155 720 154 720 154C721 153 722 153 722 152C722 152 724 151 725 150C727 149 732 145 735 144C736 144 737 143 738 143C739 142 741 142 746 141C748 141 755 141 757 141ZM969 110C968 110 966 110 964 110C959 111 952 112 948 113C947 114 946 114 945 114C943 115 942 115 941 116C940 116 940 116 940 116C939 116 939 116 938 116C938 117 937 117 937 117C937 117 936 117 936 117C935 118 934 118 933 118C932 119 931 119 930 119C929 120 921 124 920 125C919 125 918 126 918 126C918 126 917 126 916 127C916 127 915 127 914 128C912 129 910 130 909 131C908 132 908 133 907 133C906 134 900 138 898 140C896 142 888 151 886 153C884 155 883 156 883 156C883 156 879 161 879 162C878 163 874 169 874 169C874 170 873 170 873 171C872 171 872 172 872 173C870 175 870 175 869 177C867 181 864 188 864 188C864 188 864 189 863 190C862 192 862 192 861 195C861 196 860 197 860 197C860 197 860 198 860 199C859 201 858 202 858 203C858 204 858 204 858 204C858 205 858 205 857 206C857 208 856 212 854 218C852 228 852 243 852 253C853 263 854 270 856 276C856 277 857 278 857 278C857 278 857 279 857 279C858 280 858 280 858 281C858 281 858 281 858 282C858 282 859 283 859 283C859 283 859 284 859 285C860 285 860 287 861 288C862 289 862 291 863 291C863 292 864 293 864 293C864 294 866 296 867 298C870 302 876 308 880 311C880 311 881 312 882 312C882 312 882 313 883 313C884 313 884 314 885 314C886 315 890 317 891 317C891 317 891 317 892 317C893 318 901 320 904 321C904 321 906 321 907 321C917 324 934 323 943 320C944 320 945 320 945 320C945 320 946 320 946 319C947 319 948 319 948 319C948 319 949 319 950 318C950 318 950 318 951 318C951 318 952 318 952 317C952 317 953 317 954 317C954 317 954 317 955 316C955 316 956 316 956 316C956 316 960 314 961 314C961 313 962 313 962 313C962 313 962 313 963 313C967 311 966 311 970 309C971 308 971 308 973 306C974 306 975 305 976 305C976 304 979 303 983 300C988 296 988 296 988 297C989 297 989 298 988 299C988 300 988 302 987 304C987 305 986 307 986 308C986 309 986 311 985 312C984 318 984 320 983 321C983 322 982 324 982 326C982 327 982 329 981 330C981 331 980 333 980 334C979 340 979 342 978 343C978 344 978 346 977 348C977 349 976 351 976 352C976 354 976 356 974 361C974 363 973 366 972 369C972 370 972 371 972 372C970 378 966 385 961 388C960 388 960 388 960 389C956 390 949 392 937 393C936 393 933 394 932 394L930 394L929 396C929 397 928 399 928 400C928 402 928 404 927 405C927 406 927 407 927 407L927 408H1001H1074L1075 406C1075 405 1076 404 1076 403C1076 402 1076 401 1076 400C1078 394 1078 394 1076 394C1071 393 1064 392 1061 391C1060 391 1059 391 1059 391C1058 391 1057 391 1056 390C1056 390 1054 390 1053 389C1042 386 1038 379 1040 368C1040 367 1041 364 1041 363C1042 359 1043 356 1043 354C1044 353 1044 352 1044 351C1044 351 1044 350 1044 349C1045 349 1045 347 1045 346C1046 344 1046 342 1046 341C1046 341 1047 340 1047 339C1047 339 1047 338 1047 337C1048 336 1048 334 1048 333C1048 331 1049 329 1049 328C1050 328 1050 327 1050 326C1050 326 1050 325 1050 324C1050 323 1051 321 1051 320C1052 317 1052 315 1053 312C1053 311 1054 309 1054 309C1054 308 1054 307 1054 306C1055 303 1056 301 1056 298C1056 297 1057 295 1057 294C1058 293 1058 292 1058 291C1058 291 1058 290 1058 289C1058 288 1059 286 1059 285C1060 284 1060 282 1060 281C1060 280 1061 279 1061 278C1061 278 1061 277 1061 276C1062 275 1062 273 1062 272C1062 271 1063 269 1063 269C1063 268 1064 267 1064 266C1064 266 1064 264 1064 263C1064 262 1065 260 1065 259C1066 258 1066 256 1066 256C1066 255 1066 254 1066 253C1067 253 1067 251 1067 250C1068 249 1068 247 1068 246C1068 245 1069 243 1069 243C1069 242 1069 241 1070 241C1070 240 1070 238 1070 237C1070 236 1071 234 1071 233C1072 232 1072 231 1072 231C1072 230 1072 229 1072 228C1072 228 1073 226 1073 224C1074 223 1074 221 1074 220C1074 219 1075 218 1075 218C1075 217 1075 216 1075 215C1076 215 1076 213 1076 211C1076 210 1077 208 1077 207C1078 206 1078 204 1078 203C1078 201 1079 199 1079 198C1080 197 1080 196 1080 195C1080 195 1080 193 1080 193C1081 192 1081 191 1081 189C1082 188 1082 186 1082 185C1082 184 1083 183 1083 182C1083 181 1083 180 1084 180C1084 179 1084 178 1084 176C1085 173 1086 170 1086 169C1086 168 1086 167 1086 167C1087 166 1087 165 1087 163C1088 162 1088 160 1088 159C1088 158 1089 156 1089 155C1090 154 1090 152 1090 150C1090 149 1091 147 1091 146C1092 145 1092 144 1092 144C1092 144 1092 143 1092 142C1092 141 1093 139 1093 137C1094 136 1094 134 1094 133C1094 132 1095 131 1095 131C1095 131 1095 130 1095 129C1096 126 1097 123 1097 122C1097 122 1097 121 1097 120C1098 119 1098 118 1098 117L1098 116L1097 115C1095 113 1095 113 1093 113C1092 114 1090 114 1088 114C1086 115 1084 115 1083 115C1082 116 1080 116 1078 116C1077 117 1074 117 1074 117C1072 118 1070 118 1068 118C1064 119 1061 120 1059 120C1058 121 1056 121 1056 121C1056 121 1055 121 1054 121C1052 122 1050 122 1049 122C1048 123 1047 123 1046 123C1046 123 1045 123 1044 123C1039 124 1038 125 1036 125C1032 126 1032 126 1030 124C1028 123 1028 122 1027 122C1027 122 1026 121 1026 121C1024 120 1018 117 1017 116C1016 116 1015 116 1015 116C1011 114 1004 112 1000 112C992 110 987 110 978 110C973 110 969 110 969 110ZM997 131C1003 132 1006 134 1010 138C1013 141 1015 143 1016 146C1019 151 1020 160 1019 164C1019 165 1018 167 1018 168C1018 170 1018 172 1017 173C1017 174 1017 175 1016 176C1016 178 1016 179 1015 182C1014 186 1014 189 1013 191C1013 192 1012 193 1012 194C1012 195 1012 197 1011 199C1011 200 1010 202 1010 203C1010 204 1010 205 1010 205C1010 206 1010 207 1009 207C1009 208 1008 210 1008 212C1008 213 1008 215 1007 216C1007 217 1007 218 1007 218C1007 219 1006 220 1006 220C1006 223 1005 226 1005 227C1004 228 1004 230 1003 233C1003 234 1003 235 1003 235C1003 236 1002 237 1002 238C1002 239 1002 241 1001 242C1001 243 1000 245 1000 246C1000 247 1000 248 1000 248C1000 249 1000 250 999 251C999 252 998 254 998 255C998 256 998 258 997 259C997 260 997 262 996 262C996 265 996 266 995 268C995 269 995 270 995 270C995 272 990 277 984 282C974 289 967 292 958 292C953 292 947 291 944 289C944 289 943 289 942 289C940 288 938 286 936 284C934 281 930 275 930 274C930 274 930 273 929 272C929 272 929 271 929 271C929 271 928 270 928 269C926 262 925 238 926 229C926 228 926 226 927 224C927 222 927 220 927 219C928 217 928 216 928 215C928 211 929 210 929 207C930 201 932 197 932 195C932 194 933 193 933 193C933 192 933 192 933 191C934 190 934 188 935 185C936 181 937 180 938 179C938 178 938 178 938 178C938 177 938 177 938 176C938 176 939 175 939 175C939 175 939 174 939 174C940 173 940 172 940 172C942 169 944 163 946 161C946 161 946 160 947 159C947 159 950 155 951 153C955 147 966 136 968 136C968 136 968 136 969 135C970 135 972 133 975 132C976 132 979 131 982 131C983 130 984 130 984 130C985 130 994 130 997 131Z'/%3E%3C/svg%3E"); display: block; width: calc(var(--logo) * 1.5 * 1098 / 408); height: calc(var(--logo) * 1.5); font-size: 0; color: transparent; background: var(--name) left center / contain no-repeat; }
 }
-@media (prefers-reduced-motion: reduce) { .theme-ethpq .initiative-questions summary, .theme-ethpq .initiative-questions summary::after { transition: none; } }
+@media (forced-colors: active) { .theme-ethpq .lockup .wordmark { background: none; font-size: 2rem; color: CanvasText; } }
+.theme-ethpq .lockup .run-on { font: 500 .625rem/1.2 var(--label); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 
-/* ethpq.org, the blueprint layer, part two (9 Dec 2026). The rest of the redesign, rebuilt the same
-   way: the site's own type, palette and pictures, and every rule under the theme. The hero is cut in
-   two by a centre line and closes on the three numbers as one ruled strip; the argument sets its
-   three points side by side; the five tracks are cells from rail to rail; the six project types are
-   tabs over the map, which is a globe; records are panels; solved problems are one figure a track;
-   the page closes on the motto with its two calls, and a footer that sets the name across the width. */
-:root.theme-ethpq { --bp-pad: clamp(1.25rem,5vw,5rem); --bp-out: calc(var(--bp-pad) - var(--bp-gutter)); --bp-panel: rgba(234,217,181,.035);
-  --bp-cross: linear-gradient(var(--bp-tick) 0 0) 6px 0 / 1px 13px no-repeat, linear-gradient(var(--bp-tick) 0 0) 0 6px / 13px 1px no-repeat, linear-gradient(var(--bp-tick) 0 0) right 6px top 0 / 1px 13px no-repeat, linear-gradient(var(--bp-tick) 0 0) right 0 top 6px / 13px 1px no-repeat;
-  --bp-rule: linear-gradient(transparent 6px, var(--bp-line) 6px 7px, transparent 7px) fill 0 / 0 / 0 100vmax; }
-:root.theme-ethpq:has(body > .masthead) { --bp-pad: 26px; }
-
-/* The hero reaches both rails. Its three numbers are a strip across the foot, one cell each. */
-.theme-ethpq .initiative-hero { margin-inline: calc(-1 * var(--bp-out)); padding-bottom: 0; }
-.theme-ethpq .initiative-hero > :is(.hero-title, .hero-pitch) { padding-inline: var(--bp-out); }
-:root.theme-ethpq .initiative-hero > .initiative-numbers { position: relative; align-self: stretch; margin: clamp(1.5rem,3vw,2.5rem) 0 0; }
-.theme-ethpq .initiative-hero > .initiative-numbers:not(:empty)::before { content: ""; position: absolute; left: -6px; right: -6px; top: -6px; height: 13px; pointer-events: none; background: var(--bp-cross); border-image: var(--bp-rule); }
-:root.theme-ethpq .initiative-hero .initiative-numbers dl { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 0; margin: 0; white-space: normal; }
-:root.theme-ethpq .initiative-hero .initiative-numbers dl > div { gap: .4rem; padding: clamp(.9rem,1.7vw,1.35rem) var(--bp-out); }
-.theme-ethpq .initiative-hero .initiative-numbers dl > div + div { border-left: 1px solid var(--bp-line); }
-:root.theme-ethpq .initiative-hero .initiative-numbers dd { font: 500 clamp(1.7rem,3.3vw,2.85rem)/1 var(--serif); letter-spacing: -.02em; }
-:root.theme-ethpq .initiative-hero .initiative-numbers dt { margin: 0; font-size: .8125rem; line-height: 1.35; color: var(--muted); }
+/* The header is a bar the width of the window. From 901 px it stays at the top as you scroll. */
+.theme-ethpq .initiative-header { width: 100%; max-width: none; margin: 0; padding-block: 12px; padding-inline: calc(max(var(--gutter), (100% - 100rem) / 2) + var(--inset)); border: 0; border-bottom: 1px solid var(--rule); background: var(--ink); }
+.theme-ethpq .initiative-header::after { content: none; }
+.theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { border-top: 1px solid var(--rule); }
 @media (min-width: 901px) {
-  /* Words on the left, the researcher on the right, and the centre line between them down to the numbers. */
-  :root.theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-areas: ". art" "title art" "pitch art" ". art" "numbers numbers"; grid-template-rows: minmax(1.25rem,1fr) auto auto minmax(1.25rem,1fr) auto; column-gap: 0; }
-  :root.theme-ethpq .initiative-hero > :is(.hero-title, .hero-pitch) { padding-right: clamp(1rem,2.5vw,2.5rem); }
-  :root.theme-ethpq .initiative-hero > .hero-title { align-self: end; }
-  :root.theme-ethpq .initiative-hero > .hero-pitch { align-self: start; }
-  :root.theme-ethpq .initiative-hero > img { grid-area: art; align-self: stretch; box-sizing: border-box; width: 100%; height: 100%; max-width: 100%; min-height: 0; margin: 0; padding: clamp(.75rem,2vw,2rem) max(.5rem, calc(var(--bp-out) - 1rem)) clamp(.75rem,2vw,2rem) clamp(.75rem,2vw,2rem); border-left: 1px solid var(--bp-line); aspect-ratio: auto; object-fit: contain; }
-  :root.theme-ethpq .initiative-hero > .initiative-numbers { margin-top: 0; }
-  .theme-ethpq .hero-pitch .actions .button.secondary { order: -1; }
+  .theme-ethpq .initiative-header { position: sticky; top: 0; z-index: 40; }
+  .theme-ethpq .initiative-page section, .theme-ethpq .initiative-page [id] { scroll-margin-top: 6rem; }
 }
+@media (min-width: 1181px) { .theme-ethpq .initiative-header nav { gap: clamp(1.6rem,2.1vw,2.5rem); } }
+/* Labels are the label face in capitals: the menu, the names on the map, column heads. */
+.theme-ethpq .initiative-header nav a, .theme-ethpq .masthead nav a, .theme-ethpq .initiative-page th, .theme-ethpq .next-label { font-family: var(--label); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; }
+.theme-ethpq .initiative-header nav a, .theme-ethpq .masthead nav a { font-size: .8125rem; }
+.theme-ethpq .map-name { font-family: var(--label); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
 
-/* The argument: the claim beside the two sizes, then its three points side by side. */
+/* The hero. The headline, the line under it and the pitch sit centred against the drawing; the
+   three numbers are a band across the frame that the drawing stands behind. */
+.theme-ethpq .initiative-page:has(> .initiative-hero) { padding-top: 0; }
+.theme-ethpq .initiative-hero { padding-bottom: 0; }
+.theme-ethpq .initiative-hero h1.want-headline { font: 800 var(--h-hero)/1 var(--display); letter-spacing: -.03em; position: relative; z-index: 1; }
+.theme-ethpq .want-headline em { color: inherit; }
+.theme-ethpq .want-headline::after { content: none; }
+.theme-ethpq .want-sub { margin-top: clamp(.6rem,.9vw,1.1rem); font: 800 clamp(1.4rem,2.1vw,2.5rem)/1 var(--display); text-transform: uppercase; color: var(--gold); }
+.theme-ethpq .hero-lede { max-width: 33rem; margin: 2rem 0 1.5rem; font-size: 1.125rem; line-height: 1.55; letter-spacing: .02em; }
+.theme-ethpq .initiative-hero .actions { gap: .75rem; }
+.theme-ethpq .initiative-hero .actions .button { min-height: 56px; padding: 14px 24px; font-size: 1rem; }
+.theme-ethpq .initiative-hero > img { mix-blend-mode: normal; aspect-ratio: 756 / 744; object-fit: cover; object-position: top center; }
+.theme-ethpq .initiative-hero > .initiative-numbers { margin: 0 calc(-1 * var(--inset)); min-height: clamp(6rem,12vw,14.4rem); background: var(--panel); box-shadow: 0 0 0 100vmax var(--panel); clip-path: inset(0 -100vmax); color: var(--cream); }
+.theme-ethpq .initiative-hero .initiative-numbers dl { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0; margin: 0; white-space: normal; }
+.theme-ethpq .initiative-hero .initiative-numbers dl > div { align-items: center; justify-content: flex-end; gap: .6rem; padding: clamp(.9rem,1.5vw,1.5rem) .5rem; text-align: center; }
+.theme-ethpq .initiative-hero .initiative-numbers dl > div + div { border-left: 1px solid var(--rule); }
+.theme-ethpq .initiative-hero .initiative-numbers dd { font: 800 var(--h-hero)/1 var(--display); letter-spacing: -.03em; }
+.theme-ethpq .initiative-hero .initiative-numbers dt { margin: 0; font: 500 clamp(.7rem,1.1vw,1rem)/1.4 var(--label); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+@media (max-width: 900px) {
+  .theme-ethpq .initiative-hero { padding-top: clamp(1.5rem,5vw,2.5rem); }
+  .theme-ethpq .initiative-hero h1.want-headline { font-size: clamp(3.4rem,17.5cqi,5.75rem); }
+  .theme-ethpq .want-sub { font-size: clamp(1.25rem,6cqi,2rem); }
+  .theme-ethpq .initiative-hero > .initiative-numbers { margin-top: clamp(1.5rem,5vw,2.5rem); }
+}
 @media (min-width: 901px) {
-  :root.theme-ethpq .initiative-why { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(0,1fr); column-gap: clamp(2rem,4vw,3.25rem); align-items: start; }
-  :root.theme-ethpq .initiative-why > h2 { grid-column: 1; grid-row: 1; margin: 0; }
-  :root.theme-ethpq .initiative-why > .size-figure { grid-column: 2; grid-row: 1; justify-self: end; width: 100%; max-width: 26rem; margin: .35rem 0 0; }
-  :root.theme-ethpq .initiative-why { grid-template-rows: auto; }
-  :root.theme-ethpq .initiative-why > :is(.why-points, .strip-title, .track-strip) { grid-column: 1 / -1; }
-  :root.theme-ethpq .initiative-why > .why-points { grid-row: 2; }
-  :root.theme-ethpq .initiative-why > .strip-title { grid-row: 3; }
-  :root.theme-ethpq .initiative-why > .track-strip { grid-row: 4; }
-  :root.theme-ethpq .why-points { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: clamp(1.25rem,2.5vw,2rem); max-width: none; margin-top: clamp(2rem,4.4vw,3.5rem); }
-  :root.theme-ethpq .why-points > li { display: block; padding: 1.4rem 0 0; border-top: 1px solid var(--bp-edge); }
-  .theme-ethpq .why-points > li::before { content: none; }
+  .theme-ethpq .initiative-hero { grid-template-columns: minmax(0,1fr) 52.5%; grid-template-areas: ". art" "title art" "pitch art" ". art" "numbers numbers"; grid-template-rows: minmax(2.5rem,1fr) auto auto minmax(2.5rem,1fr) auto; column-gap: 0; }
+  .theme-ethpq .initiative-hero h1.want-headline { font-size: var(--h-hero); }
+  .theme-ethpq .hero-pitch { align-self: start; }
+  .theme-ethpq .hero-pitch .hero-lede { margin-top: 2rem; }
+  .theme-ethpq .initiative-hero > img { grid-row: 1 / span 4; align-self: end; width: 100%; margin: clamp(1.5rem,2.1vw,2.5rem) 0 0; }
+  .theme-ethpq .initiative-hero > .initiative-numbers { align-self: stretch; }
 }
 
-/* The five tracks: cells from rail to rail, ruled like the page. The icons are the site's own. */
-:root.theme-ethpq .initiative-page .strip-title { margin-top: clamp(2.75rem,6vw,5.5rem); }
-@media (min-width: 1001px) {
-  :root.theme-ethpq .track-strip { margin: 1.4rem calc(-1 * var(--bp-out)) 0; border-block: 1px solid var(--bp-line); }
-  :root.theme-ethpq .track-strip > a { gap: .9rem; padding: 1.25rem clamp(.9rem,1.5vw,1.25rem) 1.4rem; border-left: 1px solid var(--bp-line); transition: background-color 150ms ease-out; }
-  :root.theme-ethpq .track-strip > a:first-of-type { border-left: 0; }
-  :root.theme-ethpq .track-strip > a > svg { width: 3.5rem; height: 3.5rem; }
-  :root.theme-ethpq .track-strip > a > .track-new { justify-self: end; margin-left: 0; }
-  :root.theme-ethpq .track-strip strong { font-size: 1.15rem; }
-  @media (hover: hover) and (pointer: fine) { .theme-ethpq .track-strip > a:hover { background: rgba(234,217,181,.05); } }
+/* Each accent has one job. Blue is ethpq and what you can act on. Gold is the line under the
+   headline and a record. */
+.theme-ethpq .why-points > li::before { background: var(--muted); }
+.theme-ethpq .size-figure .bytes-hash { color: var(--light); }
+.theme-ethpq .ratchet-figure, .theme-ethpq .record-cuts { --record: var(--gold); }
+.theme-ethpq .lean .kw { color: var(--light); }
+.theme-ethpq .lean .nm { color: var(--gold); }
+.theme-ethpq .reward-amount b { font-size: 2.4rem; line-height: 1.05; color: var(--cream); }
+/* The map is the one thing no other page has: a band across the frame, like the numbers. */
+.theme-ethpq .initiative-map { position: relative; isolation: isolate; padding-block: clamp(2.5rem,6vw,5rem); }
+.theme-ethpq .initiative-map::before { content: ""; position: absolute; z-index: -1; inset-block: 0; left: calc(50% - 50vw); width: 100vw; background: var(--panel); }
+.theme-ethpq .initiative-map .map-label rect { fill: var(--panel); }
+.theme-ethpq .initiative-map + section { margin-top: clamp(3rem,7vw,6rem); }
+.theme-ethpq pre.lean, .theme-ethpq .map-tip { background: var(--panel); }
+/* Gas records: a one-line name sits on the same line as the last line of a two-line one. */
+.theme-ethpq .record-name { display: flex; align-items: flex-end; min-height: 2.5em; }
+.theme-ethpq .record-cut { margin-top: .6rem; }
+/* The problem most wanted: its first link is the thing to do, so it is a button. */
+.theme-ethpq .next-links { align-items: center; }
+.theme-ethpq .next-links .text-link:first-child { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 12px 22px; background: var(--rust); border: 1px solid var(--rust); color: var(--on-accent); text-decoration: none; }
+.theme-ethpq .next-links .text-link:first-child:hover { background: var(--rust-deep); border-color: var(--rust-deep); }
+/* The agent card is the one light surface on the page. It sits square, like everything round it. */
+.theme-ethpq .initiative-agent { border-top-color: var(--rule); }
+.theme-ethpq .initiative-agent .agent-card { transform: none; box-shadow: none; border-color: var(--paper); }
+/* Phones: five links wrap as three and two, not four and one. */
+@media (max-width: 700px) {
+  .theme-ethpq .initiative-header nav, .theme-ethpq .masthead nav { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; column-gap: .75rem; }
+  .theme-ethpq .initiative-header nav a, .theme-ethpq .masthead nav a { font-size: clamp(.66rem,3.1vw,.78rem); letter-spacing: .04em; min-height: 36px; }
 }
-@media (prefers-reduced-motion: reduce) { .theme-ethpq .track-strip > a { transition: none; } }
 
-/* Who it helps: six project types as a row of tabs over the map. Picking one lights its results
-   and opens one line about it; before a pick the line says what the tabs do. */
-:root.theme-ethpq .helps { display: flex; flex-wrap: wrap; align-items: center; gap: 0 clamp(.9rem,1.8vw,2.25rem); margin: 0; padding: 0; border-top: 1px solid var(--bp-edge); }
-:root.theme-ethpq .helps > li { display: contents; }
-:root.theme-ethpq .helps-pick { order: 1; display: flex; align-items: center; min-height: 3.25rem; margin: -1px 0 0; padding: 0; border: 0; border-top: 2px solid transparent; border-radius: 0; background: none; font: 500 .9375rem/1.15 var(--sans); letter-spacing: 0; color: var(--muted); white-space: nowrap; cursor: pointer; touch-action: manipulation; transition: color 150ms ease-out, border-color 150ms ease-out; }
-:root.theme-ethpq .helps-pick::before { content: none; }
-:root.theme-ethpq .helps-pick[aria-pressed="true"] { border-top-color: var(--light); color: var(--cream); }
-.theme-ethpq .helps-pick:focus-visible { outline: 2px solid var(--cream); outline-offset: 4px; }
-@media (hover: hover) and (pointer: fine) { :root.theme-ethpq .helps-pick:hover { color: var(--cream); } }
+/* Grounds. The page is a neutral house with one accent: ink for most sections, the deepest ink
+   for who it helps and the map, cream for the argument, the ledger and the motto, and the
+   collective's blue once, for the agent. A section names its ground and, on a light ground,
+   swaps the text tokens to ink. */
+.theme-ethpq .initiative-page:has(> .initiative-hero) { padding-bottom: 0; }
+.theme-ethpq .initiative-page > section, .theme-ethpq .initiative-page > .motto-band { position: relative; isolation: isolate; margin-top: 0; padding-block: clamp(2.25rem,4.5vw,4rem); border: 0; }
+.theme-ethpq .initiative-page > section::before, .theme-ethpq .initiative-page > .motto-band::before { content: ""; position: absolute; z-index: -1; inset-block: 0; left: calc(50% - 50vw); width: 100vw; transform: none; background: var(--ground, transparent); border: 0; }
+.theme-ethpq .initiative-page > .initiative-why, .theme-ethpq .initiative-page > .initiative-helps, .theme-ethpq .initiative-page > .initiative-map, .theme-ethpq .initiative-page > .initiative-progress, .theme-ethpq .initiative-page > .initiative-next, .theme-ethpq .initiative-page > .initiative-agent, .theme-ethpq .initiative-page > .initiative-questions, .theme-ethpq .initiative-page > .motto-band { padding-block: clamp(3.5rem,7.5vw,7rem); }
+.theme-ethpq .initiative-page > .initiative-map + section, .theme-ethpq .initiative-page > .initiative-next + .initiative-agent { margin-top: 0; }
+.theme-ethpq .initiative-why, .theme-ethpq .initiative-progress, .theme-ethpq .initiative-agent, .theme-ethpq .initiative-page > .motto-band {
+  --cream: var(--p-ink); --paper: var(--p-ink); --muted: var(--on-light-muted); --rule: var(--on-light-rule); --light: var(--p-blue-deep); --accent: var(--p-ink); color: var(--p-ink); }
+.theme-ethpq .initiative-why, .theme-ethpq .initiative-progress, .theme-ethpq .initiative-page > .motto-band { --ground: var(--p-cream); }
+.theme-ethpq .initiative-agent { --ground: var(--p-blue); --light: var(--p-ink); }
+.theme-ethpq .initiative-helps, .theme-ethpq .initiative-map { --ground: var(--p-deep); --panel: var(--p-deep); }
+.theme-ethpq .initiative-page > .initiative-helps { padding-bottom: 0; }
+.theme-ethpq .initiative-page > .initiative-rewards + .initiative-questions { border-top: 1px solid var(--rule); }
+
+/* The argument is the cream sheet; the five tracks under it go back to ink, each with a
+   pictogram in the accent on a dark tile. */
+.theme-ethpq .initiative-page > .initiative-why { padding-bottom: 0; }
+.theme-ethpq .initiative-why > .strip-title, .theme-ethpq .initiative-why > .track-strip {
+  --cream: var(--p-cream); --paper: #ead9b5; --muted: #a39c8c; --rule: rgba(234,217,181,.24); --light: #a3b5e5; color: var(--p-cream);
+  background: var(--p-ink); box-shadow: 0 0 0 100vmax var(--p-ink); clip-path: inset(0 -100vmax); }
+.theme-ethpq .initiative-page .initiative-why > .strip-title { margin: clamp(3.5rem,7.5vw,7rem) 0 0; padding: clamp(3.5rem,7.5vw,7rem) 0 clamp(1.5rem,3vw,2.5rem); font: 800 var(--h-feature)/.98 var(--display); letter-spacing: -.01em; text-transform: uppercase; color: var(--p-cream); }
+/* The section ends in a fraction of a pixel; an ink strip under its last rows keeps the cream from showing through. */
+.theme-ethpq .initiative-page > .initiative-why::after { content: ""; position: absolute; z-index: -1; bottom: 0; left: 50%; width: 100vw; height: 6px; transform: translateX(-50%); background: var(--p-ink); }
+.theme-ethpq .initiative-why > .track-strip { margin-top: -1px; padding-top: 1px; padding-bottom: clamp(3.5rem,7.5vw,7rem); border: 0; gap: 1rem; }
+.theme-ethpq .track-strip > a, .theme-ethpq .track-strip > a:first-of-type, .theme-ethpq .track-strip > a:last-of-type { padding: 0; border: 0; gap: 1.1rem; }
+.theme-ethpq .track-strip > a > svg { display: none; }
+.theme-ethpq .track-strip > a::before { content: ""; grid-row: 1; grid-column: 1; aspect-ratio: 5 / 4; background-color: var(--tile); background-repeat: no-repeat; background-position: center; background-size: auto 46%; box-shadow: inset 0 0 0 1px var(--rule); transition: background-color .15s ease; }
+.theme-ethpq .track-strip > a:hover::before { background-color: #2b2924; }
+.theme-ethpq .track-strip > a:nth-of-type(1)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22 fill=%22none%22%3E%3Cpath d='M60 36V44M26 50V44H94V50M26 74V84M12 92V84H40V92M94 74V84M80 92V84H108V92' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='46' y='8' width='28' height='28' fill='%237488e2'/%3E%3Crect x='14' y='50' width='24' height='24' fill='%237488e2'/%3E%3Crect x='82' y='50' width='24' height='24' fill='%237488e2'/%3E%3Crect x='2' y='92' width='20' height='20' fill='%237488e2'/%3E%3Crect x='30' y='92' width='20' height='20' fill='%237488e2'/%3E%3Crect x='70' y='92' width='20' height='20' fill='%237488e2'/%3E%3Crect x='98' y='92' width='20' height='20' fill='%237488e2'/%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(2)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22 fill=%22none%22%3E%3Crect x='3' y='3' width='18' height='18' fill='%237488e2'/%3E%3Crect x='29' y='5' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='51' y='3' width='18' height='18' fill='%237488e2'/%3E%3Crect x='77' y='5' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='99' y='3' width='18' height='18' fill='%237488e2'/%3E%3Crect x='5' y='29' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='27' y='27' width='18' height='18' fill='%237488e2'/%3E%3Crect x='53' y='29' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='75' y='27' width='18' height='18' fill='%237488e2'/%3E%3Crect x='101' y='29' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='3' y='51' width='18' height='18' fill='%237488e2'/%3E%3Crect x='29' y='53' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='51' y='51' width='18' height='18' fill='%237488e2'/%3E%3Crect x='77' y='53' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='99' y='51' width='18' height='18' fill='%237488e2'/%3E%3Crect x='5' y='77' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='27' y='75' width='18' height='18' fill='%237488e2'/%3E%3Crect x='53' y='77' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='75' y='75' width='18' height='18' fill='%237488e2'/%3E%3Crect x='101' y='77' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='3' y='99' width='18' height='18' fill='%237488e2'/%3E%3Crect x='29' y='101' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='51' y='99' width='18' height='18' fill='%237488e2'/%3E%3Crect x='77' y='101' width='14' height='14' stroke='%237488e2' stroke-width='4'/%3E%3Crect x='99' y='99' width='18' height='18' fill='%237488e2'/%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(3)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22 fill=%22none%22%3E%3Cpath d='M60 6L108 22V58C108 88 86 106 60 114C34 106 12 88 12 58V22L60 6Z' fill='%237488e2'/%3E%3Cpath d='M38 60L54 76L84 42' stroke='%23211f1b' stroke-width='10'/%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(4)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22 fill=%22none%22%3E%3Cpath fill-rule='evenodd' d='M10 110H110L10 10V110ZM30 90V58L62 90H30Z' fill='%237488e2'/%3E%3Cpath d='M76 20H110V54H76V20ZM76 37H110M93 20V54' stroke='%237488e2' stroke-width='4'/%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(5)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 120 120%22 fill=%22none%22%3E%3Cpath d='M8 22H44V58H80V94H112' stroke='%237488e2' stroke-width='12'/%3E%3Ccircle cx='44' cy='22' r='9' fill='%237488e2'/%3E%3Ccircle cx='80' cy='58' r='9' fill='%237488e2'/%3E%3Ccircle cx='112' cy='94' r='8' fill='%237488e2'/%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a > .track-new { justify-self: end; align-self: start; margin: .7rem .7rem 0 0; background: var(--p-cream); color: var(--p-ink); border-radius: 0; font-family: var(--label); font-weight: 500; }
+.theme-ethpq .track-strip strong { font: 700 1.2rem/1.2 var(--serif); }
+@media (max-width: 860px) {
+  .theme-ethpq .track-strip > a, .theme-ethpq .track-strip > a:nth-of-type(n+4) { grid-template-columns: 5.5rem minmax(0,1fr); padding: 1rem 0; align-items: center; }
+  .theme-ethpq .track-strip > a::before { aspect-ratio: 1; }
+  .theme-ethpq .track-strip > a > .track-new { grid-row: 1; margin: 0; justify-self: start; }
+}
+
+/* Who it helps and the map it lights are one block. The six audiences are a row of tabs over the
+   globe: picking one lights its results and opens one line about it. "All results" stays as a
+   heading for screen readers. */
+.theme-ethpq .initiative-page .initiative-helps > h2 { margin-bottom: clamp(1.5rem,2.4vw,2.5rem); scroll-margin-top: 6rem; }
+.theme-ethpq .helps { display: flex; flex-wrap: wrap; align-items: center; gap: 0 clamp(.75rem,1.6vw,2.25rem); border-top: 1px solid var(--rule); }
+.theme-ethpq .helps li { display: contents; }
+.theme-ethpq .helps-pick { order: 1; display: flex; align-items: center; min-height: 3.25rem; margin-top: -1px; border-top: 2px solid transparent; font: 800 clamp(1rem,1.32vw,1.5rem)/1.15 var(--display); letter-spacing: -.01em; text-transform: uppercase; white-space: nowrap; color: var(--muted); touch-action: manipulation; transition: color 150ms ease-out, border-color 150ms ease-out; }
+.theme-ethpq .helps-pick::before { content: none; }
+.theme-ethpq .helps-pick[aria-pressed="true"] { border-top-color: var(--p-blue); color: var(--p-cream); }
+.theme-ethpq .helps:not(:has([aria-pressed="true"])) .helps-pick { color: var(--p-cream); }
+.theme-ethpq .helps-pick:focus-visible { outline: 2px solid var(--p-cream); outline-offset: 4px; border-radius: 0; }
+@media (hover: hover) and (pointer: fine) { .theme-ethpq .helps-pick:hover { color: var(--p-cream); } }
+/* The line under the tabs: what the picked audience gets, examples of it, and its counts. */
 .theme-ethpq .helps::before { content: ""; order: 2; flex-basis: 100%; height: 0; }
-:root.theme-ethpq .helps > li > p { order: 3; display: none; align-items: center; min-height: 1.75rem; margin: 0; padding: 0; }
-:root.theme-ethpq .helps > li:has([aria-pressed="true"]) > p { display: flex; }
-:root.theme-ethpq .helps-gives { font: 400 1rem/1.5 var(--sans); color: var(--cream); }
-:root.theme-ethpq .helps-examples { font: italic 400 .875rem/1.5 var(--serif); color: var(--muted); }
-:root.theme-ethpq .helps > li:has([aria-pressed="true"]) > .helps-counts { gap: .625rem; margin-left: auto; }
+.theme-ethpq .helps li > p { order: 3; display: none; align-items: center; min-height: 1.75rem; margin: 0; }
+.theme-ethpq .helps li:has([aria-pressed="true"]) > p { display: flex; }
+.theme-ethpq .helps-gives { font: 400 1rem/1.5 var(--serif); color: var(--p-cream); }
+.theme-ethpq .helps-examples { font: 400 .8125rem/1.5 var(--serif); color: var(--muted); }
+.theme-ethpq .helps li:has([aria-pressed="true"]) > .helps-counts { gap: .625rem; margin-left: auto; }
 .theme-ethpq .helps-sep { display: none; }
-.theme-ethpq .helps-n { font-size: .8125rem; line-height: 1.4; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
-/* Open problems are a tag in the accent: the one thing in the line to act on. */
-:root.theme-ethpq .helps-counts a { position: relative; display: inline-flex; padding: .22rem .6rem .2rem; background: var(--rust); color: #fff; font: 600 .78rem/1.5 var(--sans); text-decoration: none; white-space: nowrap; transition: background-color 150ms ease-out; }
+.theme-ethpq .helps-n { font: 400 .8125rem/1.4 var(--serif); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+/* Open problems are a tag in the accent: the one thing here to act on. */
+.theme-ethpq .helps-counts a { position: relative; display: inline-flex; padding: .25rem .625rem .2rem; background: var(--p-blue); color: var(--p-ink); font: 500 .6875rem/1.5 var(--label); letter-spacing: .03em; text-transform: uppercase; text-decoration: none; white-space: nowrap; touch-action: manipulation; transition: background-color 150ms ease-out; }
 .theme-ethpq .helps-counts a::before { content: ""; position: absolute; inset: -.625rem -.375rem; }
-.theme-ethpq .helps-counts a:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { :root.theme-ethpq .helps-counts a:hover { background: var(--rust-deep); } }
-.theme-ethpq .helps-hint { display: flex; align-items: center; min-height: 1.75rem; margin: 0; font-size: .8125rem; line-height: 1.4; color: var(--muted); }
+.theme-ethpq .helps-counts a:focus-visible { outline: 2px solid var(--p-cream); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .theme-ethpq .helps-counts a:hover { background: var(--p-cream); } }
+/* Before a pick the line says what the tabs do. The note about named projects shows with the names. */
+.theme-ethpq .helps-hint { display: flex; align-items: center; min-height: 1.75rem; margin: 0; font: 500 .6875rem/1.5 var(--label); letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
 .theme-ethpq .initiative-helps:has([aria-pressed="true"]) .helps-hint { display: none; }
-:root.theme-ethpq .initiative-helps > .fine { margin: .25rem 0 0; font-size: .75rem; line-height: 1.5; visibility: hidden; }
-:root.theme-ethpq .initiative-helps:has([aria-pressed="true"]) > .fine { visibility: visible; }
+.theme-ethpq .initiative-helps > .fine { margin: .25rem 0 0; font-size: .75rem; line-height: 1.5; visibility: hidden; }
+.theme-ethpq .initiative-helps:has([aria-pressed="true"]) > .fine { visibility: visible; }
+.theme-ethpq .initiative-page > .initiative-helps + .initiative-map { padding-top: 1rem; }
+.theme-ethpq .initiative-helps + .initiative-map > h2, .theme-ethpq .initiative-helps + .initiative-map > .map-lead { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 699px) {
-  :root.theme-ethpq .helps { gap: 0 1.25rem; }
-  :root.theme-ethpq .helps-pick { min-height: 2.75rem; }
-  :root.theme-ethpq .helps > li > p { margin-right: .9rem; }
-  :root.theme-ethpq .helps > li:has([aria-pressed="true"]) > .helps-counts { margin-left: 0; flex-basis: 100%; }
+  .theme-ethpq .helps { gap: 0 1.25rem; }
+  .theme-ethpq .helps-pick { min-height: 2.75rem; font-size: 1.0625rem; }
+  .theme-ethpq .helps li:has([aria-pressed="true"]) > .helps-counts { margin-left: 0; flex-basis: 100%; }
 }
-@media (prefers-reduced-motion: reduce) { :root.theme-ethpq .helps-pick, :root.theme-ethpq .helps-counts a { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .theme-ethpq .helps-pick, .theme-ethpq .helps-counts a { transition: none; } }
 
-/* The map under the tabs. The tabs are its heading on screen; "All results" stays for screen readers. */
-:root.theme-ethpq main.initiative-page > .initiative-helps + .initiative-map { margin-top: clamp(1.25rem,2.4vw,2rem); padding-top: clamp(1.25rem,2.4vw,2rem); }
-.theme-ethpq main.initiative-page > .initiative-helps + .initiative-map::before { margin-top: calc(-1 * clamp(1.25rem,2.4vw,2rem) - 6px); }
-.theme-ethpq .initiative-helps + .initiative-map > :is(h2, .map-lead) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* The controls are one row over the map: what is lit on the left, time and view on the right. The row
-   keeps its place before the script shows it, so the map does not jump. */
-:root.theme-ethpq .initiative-map .map-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .625rem .5rem; min-height: 2.5rem; margin: 0 0 .75rem; }
-:root.theme-ethpq .initiative-map .map-bar[hidden] { display: flex; visibility: hidden; }
-:root.theme-ethpq .initiative-map .map-bar .map-showing { order: -3; margin: 0 auto 0 0; font-size: .8125rem; }
-:root.theme-ethpq .initiative-map .map-bar .map-showing[hidden] { display: block; visibility: hidden; }
-:root.theme-ethpq .initiative-map .map-bar .map-showing > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-:root.theme-ethpq .initiative-map .map-bar .map-time { order: -2; flex: 0 1 16rem; max-width: none; }
-:root.theme-ethpq .initiative-map .map-bar .map-clock { order: -1; min-width: 13.5rem; margin: 0 1rem 0 .25rem; font: 500 .8125rem/1.3 var(--sans); font-variant-numeric: tabular-nums; color: var(--cream); }
-:root.theme-ethpq :is(.map-play, .map-all, .map-view) { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 2.5rem; padding: .5rem 1rem; border: 1px solid var(--cream); font: 500 .8125rem/1.3 var(--sans); color: var(--cream); cursor: pointer; touch-action: manipulation; }
-:root.theme-ethpq .map-view { border-color: rgba(248,234,203,.4); }
-@media (hover: hover) and (pointer: fine) { :root.theme-ethpq :is(.map-play, .map-all, .map-view):hover { background: var(--cream); border-color: var(--cream); color: #201f1c; } }
-@media (pointer: coarse) { :root.theme-ethpq :is(.map-play, .map-all, .map-view) { min-height: 2.75rem; } }
-:root.theme-ethpq :is(.map-play, .map-all, .map-view):focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
-/* The time slider is a hairline with a diamond for its handle. */
-:root.theme-ethpq .map-time { -webkit-appearance: none; appearance: none; height: 2.5rem; margin: 0; padding: 0; border: 0; border-radius: 0; background: linear-gradient(rgba(248,234,203,.34) 0 0) center / 100% 1px no-repeat; cursor: pointer; touch-action: pan-y; }
-.theme-ethpq .map-time::-webkit-slider-runnable-track { height: 100%; background: none; }
-.theme-ethpq .map-time::-moz-range-track { background: none; }
-.theme-ethpq .map-time::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: .8rem; height: 1.05rem; margin-top: calc(1.25rem - .525rem); border: 0; border-radius: 0; box-shadow: none; background: var(--light); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
-.theme-ethpq .map-time::-moz-range-thumb { width: .8rem; height: 1.05rem; border: 0; border-radius: 0; box-shadow: none; background: var(--light); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
-.theme-ethpq .map-time:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
-.theme-ethpq .map-hint { margin: 1rem 0 0; font-size: .8125rem; line-height: 1.3; color: var(--muted); }
-.theme-ethpq .map-hint[hidden] { display: none; }
-:root.theme-ethpq .initiative-map .map-legend { margin-top: 1.25rem; padding-top: 1.1rem; gap: .5rem 2rem; }
-@media (max-width: 699px) {
-  :root.theme-ethpq .initiative-map .map-bar { justify-content: flex-start; }
-  :root.theme-ethpq .initiative-map .map-bar .map-clock { order: -4; flex: 1 1 auto; min-width: 0; margin: 0; }
-  :root.theme-ethpq .initiative-map .map-bar .map-showing { flex: none; margin: 0; }
-  :root.theme-ethpq .initiative-map .map-bar .map-time { flex: 1 1 100%; }
+/* The ledger on cream: two columns that start on one line, ruled in ink; the leaderboard loses
+   its panel and its scores are set as display numerals. */
+.theme-ethpq .initiative-leaders { background: none; border: 0; padding: 0; }
+.theme-ethpq .initiative-page .initiative-progress h2 { margin: 0 0 1rem; padding-bottom: 1rem; border-bottom: 3px solid var(--p-ink); font: 800 var(--h-section)/1.02 var(--display); }
+.theme-ethpq .initiative-results ol > li:first-child, .theme-ethpq .initiative-leaders ol > li:first-child { border-top: 0; }
+.theme-ethpq .initiative-leaders li > strong { font: 800 1.9rem/1 var(--display); }
+.theme-ethpq .initiative-leaders .initiative-rank { font: 800 1.35rem/1.1 var(--display); color: var(--p-blue-deep); }
+
+/* Proved so far, in three plain parts with one level each. The section title is the display face;
+   each part's title is Futura 100 Bold, as on a track card; the text under both is quiet. Gas
+   records are cards, solved problems are one row of figures, and the example is a cream sheet.
+   Gold stays for records alone. */
+.theme-ethpq .initiative-page .initiative-proof > h2 { margin-bottom: clamp(2rem,3.6vw,3.5rem); }
+.theme-ethpq .initiative-proof h3 { margin: 0; font: 700 clamp(1rem,1.25vw,1.5rem)/1.3 var(--label); letter-spacing: -.01em; text-transform: uppercase; color: var(--p-cream); }
+.theme-ethpq .proof-cuts, .theme-ethpq .proof-solved { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; gap: .375rem 2rem; }
+.theme-ethpq .initiative-proof .proof-solved, .theme-ethpq .initiative-proof .example-result { margin-top: clamp(3rem,5.2vw,5rem); }
+.theme-ethpq .initiative-proof .text-link { position: relative; grid-column: 2; grid-row: 1; margin: 0; font: 500 .75rem/1.4 var(--label); letter-spacing: .08em; text-transform: uppercase; touch-action: manipulation; }
+.theme-ethpq .initiative-proof .text-link::before { content: ""; position: absolute; inset: -.875rem 0; }
+.theme-ethpq .initiative-proof .proof-cuts > .fine { grid-column: 1 / -1; grid-row: 2; max-width: 34rem; font: 400 .875rem/1.5 var(--serif); color: var(--muted); }
+/* A record: its name, how many times less gas, the steps that got there, and both figures. */
+.theme-ethpq .initiative-proof .record-panels { grid-column: 1 / -1; gap: 1rem; margin: 1.25rem 0 0; }
+.theme-ethpq .initiative-proof .record-panel { display: grid; grid-template-rows: auto auto 1fr auto; gap: .625rem; padding: clamp(.9rem,1.3vw,1.25rem); background: var(--sheet, #211f1b); border: 1px solid var(--edge, #625a4a); }
+.theme-ethpq .initiative-proof .record-name { display: block; min-height: 2.7em; font: 400 .875rem/1.35 var(--serif); color: rgba(236,230,216,.72); }
+.theme-ethpq .initiative-proof .record-cut { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .5rem; margin: 0; font: 500 .6875rem/1.4 var(--label); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.theme-ethpq .initiative-proof .record-cut b { margin: 0; font: 800 clamp(2.25rem,3.2vw,3rem)/1 var(--display); letter-spacing: -.01em; color: var(--p-gold); font-variant-numeric: lining-nums tabular-nums; }
+.theme-ethpq .initiative-proof .record-range { margin: 0; font: 400 .75rem/1.4 var(--serif); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Solved problems: one figure per track, and no more. The mark for each problem is on the research page. */
+.theme-ethpq .proof-solved > h3 { display: block; }
+.theme-ethpq .proof-solved .solved-mark, .theme-ethpq .proof-solved .wall-ticks { display: none; }
+.theme-ethpq .proof-solved .solved-wall { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 1.75rem 1rem; margin-top: 1.25rem; padding-top: 1.5rem; border-top: 1px solid var(--edge, #625a4a); border-bottom: 0; }
+.theme-ethpq .proof-solved .solved-wall > li { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: .5rem; padding: 0; border: 0; }
+.theme-ethpq .proof-solved .solved-wall > li > strong { grid-column: 1; grid-row: 1; min-width: 0; text-align: start; font: 800 clamp(2.25rem,3.2vw,3rem)/1 var(--display); letter-spacing: -.01em; color: var(--p-cream); font-variant-numeric: lining-nums tabular-nums; }
+.theme-ethpq .proof-solved .solved-wall > li > a { position: relative; grid-column: 1; grid-row: 2; justify-self: start; font: 500 .75rem/1.35 var(--label); letter-spacing: .05em; text-transform: uppercase; color: rgba(236,230,216,.8); touch-action: manipulation; }
+.theme-ethpq .proof-solved .solved-wall > li > a::before { content: ""; position: absolute; inset: -.875rem 0; }
+/* The example is a sheet of paper on the dark page: ink on cream, with the checked statement as a dark inset. */
+.theme-ethpq .initiative-proof .example-result h3 { margin: 0 0 1.25rem; }
+.theme-ethpq .initiative-proof .theorem { --cream: var(--p-ink); --muted: rgba(22,21,19,.64); --rule: rgba(22,21,19,.18); gap: 0 clamp(2rem,3.6vw,3.5rem); padding: clamp(1.25rem,2.8vw,2.75rem); border: 0; background: var(--p-cream); color: var(--p-ink); }
+.theme-ethpq .initiative-proof .theorem-statement p { font-size: 1.125rem; line-height: 1.5; }
+.theme-ethpq .initiative-proof .theorem pre.lean { background: var(--p-ink); border: 0; color: var(--p-cream); }
+.theme-ethpq .initiative-proof .theorem-facts { margin-top: 2rem; padding-top: 1.25rem; }
+.theme-ethpq .initiative-proof .theorem-facts dt { font: 500 .6875rem/1.4 var(--label); letter-spacing: .05em; text-transform: uppercase; }
+.theme-ethpq .initiative-proof .theorem-facts a { position: relative; touch-action: manipulation; }
+.theme-ethpq .initiative-proof .theorem-facts a::before { content: ""; position: absolute; inset: -.8125rem 0; }
+.theme-ethpq .initiative-proof .theorem :is(a, summary):focus-visible { outline: 2px solid var(--p-ink); outline-offset: 2px; }
+@media (max-width: 700px) {
+  .theme-ethpq .proof-solved .solved-wall { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .theme-ethpq .initiative-proof .text-link { grid-column: 1 / -1; grid-row: auto; justify-self: start; margin-top: 1.25rem; }
 }
-/* The map as a globe (results-globe.mjs): a wire sphere on the page's ground. Each group sits on it
-   with its label outside, and a link is an arc lifted off the surface. The flat map's rules for
-   replay and for lit groups still apply, because an arc wears its line's classes. */
+@media (max-width: 460px) { .theme-ethpq .proof-solved .solved-wall { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+
+/* The agent card is a black sheet on the blue: it takes the dark text tokens back. */
+.theme-ethpq .initiative-agent .agent-card { --cream: var(--p-cream); --paper: #ead9b5; --muted: #a39c8c; --rule: rgba(234,217,181,.24); --light: #a3b5e5; --accent: var(--p-blue); --rust: var(--p-blue); --rust-deep: #a3b5e5; background: var(--p-ink); color: var(--p-cream); border: 0; }
+.theme-ethpq .initiative-agent .agent-card .open-in-app, .theme-ethpq .initiative-agent .agent-card .agent-prompt > summary { color: var(--p-cream); }
+.theme-ethpq .initiative-agent .agent-card .open-in-app:hover { background: var(--p-cream); color: var(--p-ink); }
+.theme-ethpq .initiative-agent .agent-card .open-in-label { font: 500 .8125rem/1.4 var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--p-gold); }
+.theme-ethpq .initiative-agent .agent-card .fine, .theme-ethpq .initiative-agent .agent-card .fine a, .theme-ethpq .initiative-agent .agent-card a { color: #a39c8c; }
+.theme-ethpq .initiative-agent .agent-card a:hover { color: var(--p-cream); }
+.theme-ethpq .initiative-agent .agent-card .button { color: var(--p-ink); }
+
+/* The problem most wanted: its label is a stamp, in gold. */
+.theme-ethpq .initiative-next .next-label { display: inline-block; justify-self: start; margin-bottom: 1.4rem; padding: .45rem .9rem .4rem; border: 2px solid var(--p-gold); font: 800 1.2rem/1 var(--display); letter-spacing: .02em; color: var(--p-gold); }
+
+/* The motto at headline size, on cream. */
+.theme-ethpq .motto-band { border: 0; }
+.theme-ethpq .motto-line { font: 800 clamp(2.2rem,5.4vw,6.25rem)/.98 var(--display); letter-spacing: -.02em; color: var(--p-ink); white-space: normal; text-wrap: balance; }
+/* The researcher from the top of the page comes back beside the motto, pointing into it. He
+   stands on the band's lower edge, so the footer cuts him off at the coat as the hero does. */
+.theme-ethpq .initiative-page > .motto-band { display: grid; grid-template-columns: minmax(0,1fr); align-items: center; padding-bottom: 0; }
+.theme-ethpq .initiative-page > .motto-band::after { content: ""; justify-self: center; width: min(100%, 22rem); margin-top: 2rem; aspect-ratio: 756 / 744; background: url(assets/ethpq-hero.webp) top center / cover no-repeat; }
+@media (min-width: 760px) {
+  .theme-ethpq .initiative-page > .motto-band { grid-template-columns: clamp(15rem,33%,36rem) minmax(0,1fr); column-gap: clamp(1.5rem,4vw,5rem); padding-top: clamp(2rem,3.5vw,3.5rem); }
+  .theme-ethpq .initiative-page > .motto-band::after { grid-column: 1; grid-row: 1; align-self: end; width: 100%; margin: 0; }
+  .theme-ethpq .motto-band .motto-line { grid-column: 2; grid-row: 1; padding-bottom: clamp(2rem,3.5vw,3.5rem); text-align: left; }
+}
+
+/* The footer, as drawn in Figma (frame Footer): what ethpq is beside every link in three columns,
+   the name across the full width, and the small print under it. The name is a drawing, so it
+   fills the width whatever fonts the device has. */
+.theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 3rem; margin-top: 0; padding-block: clamp(3.5rem,5vw,6rem) clamp(1.5rem,2.5vw,3rem); border: 0; background: var(--p-deep); box-shadow: 0 0 0 100vmax var(--p-deep); clip-path: inset(0 -100vmax); color: var(--muted); }
+.theme-ethpq :is(.initiative-page + footer, .ethpq-foot) p { margin: 0; }
+.theme-ethpq .foot-about { display: grid; gap: 1rem; align-content: start; }
+.theme-ethpq .foot-about p { max-width: 27.5rem; font: 400 1rem/1.6 var(--serif); }
+.theme-ethpq .foot-about .foot-line { max-width: none; font: 800 clamp(1.75rem,2.1vw,2.5rem)/1 var(--display); text-transform: uppercase; color: var(--p-gold); }
+.theme-ethpq .foot-links { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 2rem clamp(1.25rem,2.5vw,3rem); align-items: start; }
+.theme-ethpq .foot-links div { display: grid; gap: .75rem; justify-items: start; }
+.theme-ethpq .foot-links p, .theme-ethpq .foot-run { font: 500 .6875rem/1.5 var(--label); letter-spacing: .12em; text-transform: uppercase; }
+.theme-ethpq .foot-links a { font: 400 1rem/1.6 var(--serif); color: var(--p-cream); text-decoration: none; }
+.theme-ethpq .foot-links a:hover, .theme-ethpq .foot-run a:hover { color: var(--p-gold); }
+.theme-ethpq .foot-mark { grid-column: 1 / -1; display: block; color: var(--p-cream); }
+.theme-ethpq .foot-mark svg { display: block; width: 100%; height: auto; fill: currentColor; }
+.theme-ethpq .foot-mark .foot-ring { fill: var(--p-blue); }
+.theme-ethpq .foot-fine { grid-column: 1 / -1; grid-row: var(--foot-last, 3); align-self: center; max-width: calc(100% - 21rem); margin-top: -1.5rem; font: 400 .8125rem/1.55 var(--serif); }
+.theme-ethpq .foot-run { grid-column: 1 / -1; grid-row: var(--foot-last, 3); align-self: center; justify-self: end; margin-top: -1.5rem; white-space: nowrap; }
+.theme-ethpq .foot-run a { color: inherit; text-decoration: none; }
+@media (max-width: 1199px) {
+  .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { --foot-last: 4; grid-template-columns: minmax(0,1fr); gap: 2.5rem; }
+  .theme-ethpq .foot-links { justify-content: start; column-gap: clamp(2rem,6vw,5rem); }
+}
+@media (max-width: 899px) {
+  .theme-ethpq .foot-fine { grid-row: auto; max-width: none; margin-top: -1.25rem; }
+  .theme-ethpq .foot-run { grid-row: auto; justify-self: start; margin-top: -1.75rem; }
+}
+@media (max-width: 560px) { .theme-ethpq .foot-links { grid-template-columns: repeat(2, minmax(0,1fr)); justify-content: stretch; } }
+
+/* The results map as a globe (results-globe.mjs): a wire sphere on the section's own ground. Each
+   group sits on it with its label outside, and a link is an arc lifted off the surface. The flat
+   map's rules for replay and for lit groups still apply. */
 .theme-ethpq .results-map.globe svg { overflow: visible; cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
 .theme-ethpq .results-map.globe svg.turning { cursor: grabbing; }
 .theme-ethpq .results-map.globe .map-wide { max-width: 74rem; margin-inline: auto; }
-.theme-ethpq .map-globe .globe-edge { fill: none; stroke: var(--cream); stroke-opacity: .22; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.theme-ethpq .map-globe .globe-grid { fill: none; stroke: var(--cream); stroke-opacity: .09; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.theme-ethpq .map-globe .globe-edge { fill: none; stroke: var(--p-cream); stroke-opacity: .22; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.theme-ethpq .map-globe .globe-grid { fill: none; stroke: var(--p-cream); stroke-opacity: .09; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .theme-ethpq .results-map.globe .map-links { display: none; }
-.theme-ethpq .map-arcs path { fill: none; stroke: var(--cream); stroke-opacity: .34; stroke-width: 1; vector-effect: non-scaling-stroke; transition: opacity .25s ease, stroke-opacity .25s ease; }
+.theme-ethpq .map-arcs path { fill: none; stroke: var(--p-cream); stroke-opacity: .34; stroke-width: 1; vector-effect: non-scaling-stroke; transition: opacity .25s ease, stroke-opacity .25s ease; }
 .theme-ethpq .map-arcs path.far { stroke-opacity: .12; }
 .theme-ethpq .map-arcs path.off { opacity: 0; }
 .theme-ethpq .results-map svg.focus .map-arcs path:not(.lit) { opacity: .12; }
 .theme-ethpq .results-map svg.focus .map-arcs path.lit { stroke-opacity: .8; }
 .theme-ethpq .map-arcs path.flow { stroke-opacity: .95; stroke-dasharray: 5 4; animation: map-flow .9s linear infinite; }
+.theme-ethpq .results-map.globe .map-dots circle:not(.note):not(.changed):not(.on) { stroke: var(--p-deep); }
+.theme-ethpq .results-map.globe .map-dots .note { fill: var(--p-deep); }
 .theme-ethpq .results-map.globe .map-dots circle.far:not(.off) { opacity: .26; pointer-events: none; }
 .theme-ethpq .results-map.globe svg.focus .map-dots circle.far.lit { opacity: .5; }
 .theme-ethpq .results-map.globe .map-label.far { opacity: 0; pointer-events: none; }
-.theme-ethpq .results-map.globe .map-label rect { rx: 0; }
+.theme-ethpq .initiative-map .map-label rect { fill: var(--p-deep); stroke: rgba(236,230,216,.34); rx: 0; }
+.theme-ethpq .map-play, .theme-ethpq .map-all, .theme-ethpq .map-view { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 2.5rem; touch-action: manipulation; cursor: pointer; padding: .55rem 1rem .5rem; border: 1px solid var(--p-cream); border-radius: 0; font: 500 .75rem/1.3 var(--label); letter-spacing: .1em; text-transform: uppercase; color: var(--p-cream); }
+.theme-ethpq .map-view { border-color: rgba(236,230,216,.4); }
+@media (hover: hover) and (pointer: fine) { .theme-ethpq .map-play:hover, .theme-ethpq .map-all:hover, .theme-ethpq .map-view:hover { background: var(--p-cream); border-color: var(--p-cream); color: var(--p-ink); } }
+@media (pointer: coarse) { .theme-ethpq .map-play, .theme-ethpq .map-all, .theme-ethpq .map-view { min-height: 2.75rem; } }
+.theme-ethpq .map-play:focus-visible, .theme-ethpq .map-all:focus-visible, .theme-ethpq .map-view:focus-visible { outline: 2px solid var(--p-gold); outline-offset: 2px; }
+.theme-ethpq .map-hint { margin: 1rem 0 0; font: 500 .7rem/1.3 var(--label); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.theme-ethpq .map-hint[hidden] { display: none; }
+.theme-ethpq .initiative-map .map-legend { margin-top: 1.5rem; padding-top: 1.25rem; gap: .5rem 2rem; }
+.theme-ethpq .initiative-map .map-legend b { font: 500 .7rem/1.4 var(--label); letter-spacing: .1em; text-transform: uppercase; }
+/* The controls are one row over the globe: the way back on the left, time and view on the right.
+   The row keeps its place before the script shows it, so the globe does not jump. */
+.theme-ethpq .initiative-map .map-bar { justify-content: flex-end; gap: .625rem 1rem; min-height: 2.5rem; margin: 0 0 .75rem; }
+.theme-ethpq .initiative-map .map-bar[hidden] { display: flex; visibility: hidden; }
+.theme-ethpq .initiative-map .map-bar .map-showing { order: -3; margin: 0 auto 0 0; }
+.theme-ethpq .initiative-map .map-bar .map-showing[hidden] { display: block; visibility: hidden; }
+.theme-ethpq .initiative-map .map-bar .map-showing > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.theme-ethpq .initiative-map .map-bar .map-time { order: -2; flex: 0 1 16rem; max-width: none; }
+.theme-ethpq .initiative-map .map-bar .map-clock { order: -1; min-width: 15.5rem; margin-right: .5rem; font: 500 .75rem/1.3 var(--label); letter-spacing: .1em; text-transform: uppercase; font-variant-numeric: tabular-nums; color: var(--p-cream); }
+/* The time slider is a hairline with the collective's diamond as its handle. The part already
+   played is drawn by the handle itself, so it needs no script. */
+.theme-ethpq .map-time { -webkit-appearance: none; appearance: none; height: 2.5rem; margin: 0; padding: 0; border: 0; border-radius: 0; background: linear-gradient(rgba(236,230,216,.3) 0 0) center / 100% 1px no-repeat; overflow: hidden; cursor: pointer; touch-action: pan-y; }
+.theme-ethpq .map-time::-webkit-slider-runnable-track { background: none; }
+.theme-ethpq .map-time::-moz-range-track { background: none; }
+.theme-ethpq .map-time::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: .75rem; height: 1rem; border: 0; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 16%22%3E%3Cpath fill=%22%237488e2%22 d=%22M6 0 12 8 6 16 0 8Z%22/%3E%3C/svg%3E") center / 100% 100% no-repeat; border-image: linear-gradient(90deg, #ece6d8 50%, transparent 0) 0 1 / calc(50% - 1px) 100vw / 0 100vw; }
+.theme-ethpq .map-time::-moz-range-thumb { width: .75rem; height: 1rem; border: 0; border-radius: 0; box-shadow: none; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 16%22%3E%3Cpath fill=%22%237488e2%22 d=%22M6 0 12 8 6 16 0 8Z%22/%3E%3C/svg%3E") center / 100% 100% no-repeat; border-image: linear-gradient(90deg, #ece6d8 50%, transparent 0) 0 1 / calc(50% - 1px) 100vw / 0 100vw; }
+.theme-ethpq .map-time:focus-visible { outline: 2px solid var(--p-cream); outline-offset: 2px; }
+@media (pointer: coarse) { .theme-ethpq .map-time { height: 2.75rem; } }
+@media (max-width: 699px) {
+  .theme-ethpq .initiative-map .map-bar { justify-content: flex-start; }
+  .theme-ethpq .initiative-map .map-bar .map-clock { order: -4; flex: 1 1 auto; min-width: 0; margin: 0; align-self: center; }
+  .theme-ethpq .initiative-map .map-bar .map-showing { order: -3; flex: none; margin: 0; }
+  .theme-ethpq .initiative-map .map-bar .map-time { flex: 1 1 100%; }
+}
 @media (prefers-reduced-motion: reduce) { .theme-ethpq .map-arcs path { transition: none; } .theme-ethpq .map-arcs path.flow { animation: none; } }
 
-/* Proved so far. A record is a panel: its name, how many times less gas, the steps that got there,
-   and both figures. Solved problems are one figure per track; the mark for each problem is on the
-   research page. Each part's link sits on its title's line. */
-@media (min-width: 701px) {
-  :root.theme-ethpq :is(.proof-cuts, .proof-solved) { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 2rem; align-items: baseline; }
-  :root.theme-ethpq :is(.proof-cuts, .proof-solved) > h3 { grid-column: 1; margin-bottom: 0; }
-  :root.theme-ethpq :is(.proof-cuts, .proof-solved) > .text-link { grid-column: 2; grid-row: 1; margin: 0; font-size: .875rem; }
-  :root.theme-ethpq :is(.proof-cuts, .proof-solved) > :is(.fine, ul) { grid-column: 1 / -1; }
-}
-:root.theme-ethpq .proof-cuts > .fine { margin: .35rem 0 0; }
-:root.theme-ethpq .record-panels { gap: 1rem; margin-top: 1.25rem; }
-:root.theme-ethpq .record-panel { padding: 1.05rem; border: 1px solid var(--bp-edge); background: var(--bp-panel); }
-:root.theme-ethpq .solved-wall { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem,1fr)); gap: 1.5rem 1rem; margin-top: 1.1rem; padding-top: 1.4rem; border-top: 1px solid var(--bp-edge); }
-:root.theme-ethpq .solved-wall > li { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: .45rem; padding: 0; border: 0; }
-:root.theme-ethpq .solved-wall .wall-ticks, :root.theme-ethpq .proof-solved .solved-mark { display: none; }
-:root.theme-ethpq .solved-wall strong { order: -1; min-width: 0; font: 500 clamp(1.7rem,2.6vw,2.1rem)/1 var(--serif); text-align: left; }
-:root.theme-ethpq .solved-wall a { font: 500 .875rem/1.35 var(--sans); color: var(--cream); }
+/* The argument, as drawn in Figma (frame Argument). The two signatures are squares whose areas are
+   in proportion: 65 bytes to 3,704, so the sides are 1 to 7.55. The build still writes the rows of
+   dots; here each drawing's own box is the square and its dots are hidden, and so is the caption,
+   which describes the dots. */
+.theme-ethpq .initiative-page .initiative-why > h2 { font-size: clamp(2.4rem,3.9vw,4rem); line-height: .96; letter-spacing: -.02em; text-wrap: balance; }
+.theme-ethpq .size-figure { --big: clamp(9rem,16.4vw,18.9rem); display: grid; grid-template-columns: auto auto; justify-content: start; align-items: end; gap: .75rem clamp(1.25rem,2.1vw,2.5rem); max-width: none; margin: clamp(1.75rem,4vw,2.5rem) 0 0; }
+.theme-ethpq .size-figure svg { grid-row: 1; margin: 0; }
+.theme-ethpq .size-figure svg > * { display: none; }
+.theme-ethpq .size-figure .bytes-now { grid-column: 1; width: calc(var(--big) * .1325); height: calc(var(--big) * .1325); background: var(--p-ink); }
+.theme-ethpq .size-figure .bytes-hash { grid-column: 2; width: var(--big); height: var(--big); background: var(--p-blue); }
+.theme-ethpq .size-figure .size-row { grid-row: 2; display: flex; flex-direction: column-reverse; align-items: flex-start; align-self: start; gap: .75rem; margin: 0; color: var(--p-ink); }
+.theme-ethpq .size-figure .size-row:nth-of-type(1) { grid-column: 1; }
+.theme-ethpq .size-figure .size-row:nth-of-type(2) { grid-column: 2; }
+.theme-ethpq .size-figure .size-row b { font: 700 clamp(1.6rem,2.2vw,2.5rem)/1 var(--label); letter-spacing: -.02em; white-space: nowrap; color: var(--p-ink); }
+.theme-ethpq .size-figure .size-row span { font: 500 .8125rem/1.5 var(--label); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.theme-ethpq .size-figure figcaption { display: none; }
+@media (min-width: 900px) { .theme-ethpq .size-figure { margin-top: 0; justify-content: end; } }
+.theme-ethpq .why-points { display: grid; gap: 0 1.5rem; max-width: none; margin-top: clamp(2rem,5vw,3rem); }
+.theme-ethpq .why-points > li { display: block; padding: 1.5rem 0; border-top: 2px solid var(--p-ink); }
+.theme-ethpq .why-points > li::before { content: none; }
+.theme-ethpq .initiative-page .why-points h3 { margin: 0 0 .4rem; font: 800 clamp(1.5rem,2.2vw,2rem)/1.3 var(--display); letter-spacing: -.01em; text-transform: uppercase; text-wrap: balance; }
+.theme-ethpq .why-points p { max-width: 27em; font-size: 1rem; line-height: 1.6; color: var(--p-ink); }
+@media (min-width: 760px) { .theme-ethpq .why-points { grid-template-columns: repeat(3, minmax(0,1fr)); } }
 
-/* The problem most wanted: its label is a stamp in gold, the problem on the left, why and what to do on the right. */
-:root.theme-ethpq .next-label { width: fit-content; margin: 0 0 1.25rem; padding: .4rem .85rem .35rem; border: 2px solid var(--gold); font: 600 .8125rem/1.35 var(--sans); color: var(--gold); }
+/* Panels. The footer drawn in Figma (frame 35:1863) sets the surface for every box on a dark
+   ground: a flat sheet one step lighter than the ink, inside a warm hairline. The three numbers,
+   a track, the checked statement, a reward and the agent's card wear it, and each lines up with
+   the text column. Only the footer has a gradient. */
+.theme-ethpq { --edge: #625a4a; --edge-lit: #8d836c; --sheet: #211f1b; }
+.theme-ethpq .initiative-header { border-bottom-color: var(--edge); }
+
+/* The numbers are three cards across the width of the text: the label on the left, the figure
+   on the right. The researcher stands on their top edge. */
+.theme-ethpq .initiative-hero { padding-bottom: clamp(2rem,3.5vw,3.5rem); }
+.theme-ethpq .initiative-hero > .initiative-numbers { min-height: 0; margin-inline: 0; background: none; box-shadow: none; clip-path: none; }
+.theme-ethpq .initiative-hero .initiative-numbers dl { gap: clamp(.5rem,1.25vw,1.5rem); }
+.theme-ethpq .initiative-hero .initiative-numbers dl > div:nth-child(n) { padding: clamp(.75rem,1.25vw,1.5rem); background: var(--sheet); border: 1px solid var(--edge); }
 @media (min-width: 901px) {
-  :root.theme-ethpq .initiative-next:has(> .next-label) { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: clamp(2rem,5vw,4rem); align-items: start; }
-  :root.theme-ethpq .initiative-next > .next-label { grid-column: 1 / -1; }
-  :root.theme-ethpq .initiative-next:has(> .next-label) > h2 { grid-column: 1; grid-row: 2 / span 2; margin: 0; }
-  :root.theme-ethpq .initiative-next:has(> .next-label) > .next-line { grid-column: 2; padding-top: .35rem; }
-  :root.theme-ethpq .initiative-next:has(> .next-label) > .next-links { grid-column: 2; align-items: center; }
+  .theme-ethpq .initiative-hero .initiative-numbers dl > div:nth-child(n) { flex-direction: row; justify-content: space-between; align-items: center; gap: 1rem; text-align: left; }
+  .theme-ethpq .initiative-hero .initiative-numbers dd { font-size: clamp(2.5rem,3.33vw,4rem); }
+  .theme-ethpq .initiative-hero .initiative-numbers dt { font-size: clamp(.75rem,.84vw,1rem); letter-spacing: .03em; color: var(--p-cream); }
 }
-/* Its first link is the thing to do, so it is a button. */
-:root.theme-ethpq .initiative-next:has(> .next-label) .next-links > .text-link:first-child { display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0 1.4rem; background: var(--rust); border: 1px solid var(--rust); color: #fff; font: 700 .875rem/1 var(--sans); text-decoration: none; transition: background-color 150ms ease-out, border-color 150ms ease-out; }
-@media (hover: hover) and (pointer: fine) { :root.theme-ethpq .initiative-next:has(> .next-label) .next-links > .text-link:first-child:hover { background: var(--rust-deep); border-color: var(--rust-deep); } }
-.theme-ethpq .initiative-next .next-links > .text-link:first-child:focus-visible { outline: 2px solid var(--cream); outline-offset: 2px; }
 
-/* The close: the motto at the size of a section title, set left, with the two things to do next. */
-:root.theme-ethpq .motto-band { text-align: left; container-type: normal; }
-:root.theme-ethpq .motto-line { max-width: 18ch; font: 700 clamp(1.9rem,3.8vw,3rem)/1.08 var(--serif); letter-spacing: -.02em; text-align: left; white-space: normal; text-wrap: balance; color: var(--cream); }
+/* A track is a panel: its icon at the top left, then its name in the label face and what it
+   asks for. The five icons are Pablo's, from the Cards frame in Figma (26:859), as exported. */
+.theme-ethpq .track-strip > a:nth-of-type(n) { position: relative; padding: clamp(.9rem,1.3vw,1.25rem); background: var(--sheet); border: 1px solid var(--edge); transition: border-color 150ms ease-out; }
+.theme-ethpq .track-strip > a::before, .theme-ethpq .track-strip > a:hover::before { aspect-ratio: auto; height: clamp(2.25rem,2.5vw,3rem); background-color: transparent; background-position: left center; background-size: auto 100%; box-shadow: none; }
+.theme-ethpq .track-strip > a:nth-of-type(1)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconKey2%22%3E%3Cpath id=%22Vector%22 d=%22M42 17C42 23.0752 37.0752 28 31 28C30.0782 28 29.1828 27.8866 28.327 27.673L25 31H20V36L16 40H8V32L20.327 19.673C20.1134 18.8173 20 17.9219 20 17C20 10.9249 24.9248 6 31 6C37.0752 6 42 10.9249 42 17Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%237488E2%22/%3E%3Cpath id=%22Vector_2%22 d=%22M30.8 17H31H31.2M32 17C32 17.5523 31.5522 18 31 18C30.4478 18 30 17.5523 30 17C30 16.4477 30.4478 16 31 16C31.5522 16 32 16.4477 32 17Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%237488E2%22/%3E%3C/g%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(2)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconFirewall%22%3E%3Cpath id=%22Vector%22 d=%22M24 8H8V18M24 8V18M24 8H40V18M8 18H16M8 18V30M24 18H16M24 18H32M40 18H32M40 18V30M16 18V30M32 18V30M8 30H16M8 30V40H24M40 30H32M40 30V40H24M16 30H24M24 30V40M24 30H32%22 stroke-width=%224%22 stroke=%22%237488E2%22/%3E%3C/g%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(3)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconUmbrellaSecurity%22%3E%3Cpath id=%22Vector%22 d=%22M23.9992 32V38.1534C23.9992 40.2778 22.2772 42 20.1528 42C18.3191 42 16.7404 40.7058 16.3808 38.9078L15.9993 37M23.9992 6V10M23.9992 10C32.5656 10 39.7344 15.984 41.5532 24H6.44531C8.26421 15.984 15.4329 10 23.9992 10Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%237488E2%22/%3E%3C/g%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(4)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconCanvasGrid%22%3E%3Cpath id=%22Vector%22 d=%22M40 8H8V40H40V8Z%22 stroke-width=%224%22 stroke=%22%237488E2%22/%3E%3Cpath id=%22Vector_2%22 d=%22M24 8V13M24 40V35M8 24H13M40 24H35%22 stroke-width=%224%22 stroke=%22%237488E2%22/%3E%3Cpath id=%22Vector_3%22 d=%22M18 24H30M24 18V30%22 stroke-width=%224%22 stroke=%22%237488E2%22/%3E%3C/g%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip > a:nth-of-type(5)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconDdependencies%22%3E%3Cpath id=%22Vector%22 d=%22M24 8H40V16H24V8Z%22 stroke-width=%224%22 stroke=%22%237488E2%22/%3E%3Cpath id=%22Vector_2%22 d=%22M8 32H24V40H8V32Z%22 stroke-width=%224%22 stroke=%22%237488E2%22/%3E%3Cpath id=%22Vector_3%22 d=%22M16 32V24H32V16%22 stroke-width=%224%22 stroke=%22%237488E2%22/%3E%3C/g%3E%3C/svg%3E"); }
+.theme-ethpq .track-strip strong { font: 700 clamp(1rem,1.25vw,1.5rem)/1.3 var(--label); letter-spacing: -.01em; text-transform: uppercase; }
+.theme-ethpq .track-strip span span { font-size: clamp(.8125rem,.9vw,.9375rem); line-height: 1.55; }
+.theme-ethpq .track-strip > a > .track-new { position: absolute; top: clamp(.9rem,1.3vw,1.25rem); right: clamp(.9rem,1.3vw,1.25rem); margin: 0; }
+@media (hover: hover) and (pointer: fine) { .theme-ethpq .track-strip > a:nth-of-type(n):hover { border-color: var(--edge-lit); } }
+@media (max-width: 860px) { .theme-ethpq .track-strip > a::before { height: 2.5rem; } }
+@media (min-width: 701px) and (max-width: 860px) { .theme-ethpq .track-strip > a:nth-of-type(n) { grid-template-columns: minmax(0,1fr); align-items: start; } }
+@media (max-width: 700px) {
+  .theme-ethpq .track-strip > a:nth-of-type(n) { grid-template-columns: 3.25rem minmax(0,1fr); }
+  .theme-ethpq .track-strip > a:has(> .track-new) strong { padding-right: 3.25rem; }
+}
+
+.theme-ethpq pre.lean { background: var(--sheet); border-color: var(--edge); border-radius: 0; }
+.theme-ethpq .reward-list { display: grid; gap: 1rem; border-top: 0; }
+.theme-ethpq .reward { padding: clamp(1.25rem,2.2vw,2rem); background: var(--sheet); border: 1px solid var(--edge); }
+.theme-ethpq .initiative-agent .agent-card { background: var(--sheet); border: 1px solid var(--edge); }
+
+/* The footer is the panel itself, the width of the text, on the deepest ink. It has no lower
+   edge: it runs off the end of the page. What ethpq is sits beside its line, in the collective's
+   blue; the links are three even columns; the name is blue too; the small print closes it. */
+.theme-ethpq .foot-mark { color: var(--p-blue); }
+.theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { --foot-last: 4; grid-template-columns: minmax(0,1fr) auto; gap: 3rem 2rem; width: min(100% - 2 * var(--gutter) - 2 * var(--inset), 100rem - 2 * var(--inset)); padding: clamp(3.5rem,5vw,6rem) clamp(1.5rem,6.25vw,7.5rem) clamp(1.5rem,2.5vw,3rem); border: 1px solid var(--edge); border-bottom: 0; background: linear-gradient(#211f1b, var(--p-deep)); box-shadow: 0 0 0 100vmax var(--p-deep); }
+.theme-ethpq .foot-about { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem 3rem; }
+.theme-ethpq .foot-about .foot-line { color: var(--p-blue); white-space: nowrap; }
+.theme-ethpq .foot-links { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0,1fr)); justify-content: stretch; gap: 2rem 3rem; }
+.theme-ethpq .foot-links p, .theme-ethpq .foot-run { letter-spacing: .03em; }
+.theme-ethpq .foot-links a:hover, .theme-ethpq .foot-run a:hover { color: #a3b5e5; }
+/* The small print sits 24 px under the name, half the gap between the other rows. */
+.theme-ethpq :is(.initiative-page + footer, .ethpq-foot) .foot-fine { grid-column: 1; max-width: none; margin-top: -1.5rem; text-wrap: balance; }
+.theme-ethpq :is(.initiative-page + footer, .ethpq-foot) .foot-run { grid-column: 2; margin-top: -1.5rem; }
+@media (max-width: 899px) {
+  .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) .foot-fine { grid-column: 1 / -1; }
+  .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) .foot-run { grid-column: 1 / -1; margin-top: -2rem; }
+}
+@media (max-width: 700px) { .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { width: 100%; padding-inline: var(--inset); border-inline: 0; } }
+@media (max-width: 560px) {
+  .theme-ethpq .foot-about .foot-line { white-space: normal; }
+  .theme-ethpq .foot-links { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+
+/* The argument and the five tracks are one dark section: the tracks come out of the argument, so
+   nothing divides them. The argument takes the ink ground and the text colours of a dark sheet,
+   and "The five tracks" is a heading inside it, not the start of another section. */
+.theme-ethpq .initiative-why { --ground: var(--p-ink); --cream: inherit; --paper: inherit; --muted: inherit; --rule: inherit; --light: inherit; --accent: inherit; color: var(--p-cream); }
+.theme-ethpq .initiative-page > .initiative-why { padding-top: clamp(2.5rem,5vw,5rem); }
+.theme-ethpq .size-figure .bytes-now { background: var(--p-cream); }
+.theme-ethpq .size-figure .size-row, .theme-ethpq .size-figure .size-row b, .theme-ethpq .why-points p { color: var(--p-cream); }
+.theme-ethpq .why-points > li { border-top-color: var(--p-cream); }
+.theme-ethpq .initiative-page .initiative-why > .strip-title { margin-top: clamp(1.5rem,3vw,3rem); padding: 0 0 clamp(1rem,1.6vw,1.5rem); font-size: clamp(1.5rem,2.2vw,2rem); line-height: 1.3; }
+.theme-ethpq .initiative-why > .track-strip { padding-bottom: clamp(3rem,6vw,6rem); }
+
+/* The questions: each is a heading in the display face, and its answer is quiet reading text. */
+.theme-ethpq .initiative-questions summary { align-items: center; padding: 1.1rem 0; font: 800 clamp(1.25rem,1.7vw,1.625rem)/1.15 var(--display); letter-spacing: -.005em; text-transform: uppercase; text-wrap: balance; color: var(--p-cream); }
+.theme-ethpq .initiative-questions summary::after { color: var(--p-blue); }
+.theme-ethpq .initiative-questions details > p { margin-bottom: 1.5rem; font: 400 1rem/1.6 var(--serif); color: #a39c8c; }
+.theme-ethpq .initiative-questions details > p a { color: var(--p-cream); }
+
+/* The motto is the call that closes the page, on the same deep ink as the footer under it, so the
+   two read as one block: the line and what to do on the left, the researcher on the right,
+   standing on the footer's edge. */
+.theme-ethpq .initiative-page > .motto-band { --ground: var(--p-deep); --cream: inherit; --paper: inherit; --muted: inherit; --rule: inherit; --light: inherit; --accent: inherit; color: var(--p-cream); row-gap: 0; }
+.theme-ethpq .motto-band .motto-line { font-size: clamp(2.2rem,3.33vw,4rem); color: var(--p-cream); text-align: left; }
 .theme-ethpq .motto-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.5rem 0 0; }
-.theme-ethpq .motto-actions .button.secondary { order: -1; }
-
-/* The footer: what ethpq is beside every link in three columns, the name across the width, and the
-   small print. On the app the footer keeps its own contents. */
-:root.theme-ethpq body > footer:not(.site-footer) { display: grid; grid-template-columns: minmax(0,1fr); gap: 2.25rem; align-items: start; padding-bottom: 2rem; font-size: .875rem; color: var(--muted); container-type: inline-size; }
-.theme-ethpq .foot-about { display: grid; gap: .9rem; }
-.theme-ethpq .foot-about p { margin: 0; max-width: 24rem; font-size: .9375rem; line-height: 1.6; }
-:root.theme-ethpq .foot-about .foot-line { max-width: 18ch; font: 500 clamp(1.6rem,2.6vw,2rem)/1.1 var(--serif); letter-spacing: -.015em; color: var(--light); text-wrap: balance; }
-.theme-ethpq .foot-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem,1fr)); gap: 1.75rem clamp(1.25rem,2.4vw,2.4rem); }
-.theme-ethpq .foot-links > div { display: grid; gap: .7rem; align-content: start; justify-items: start; }
-.theme-ethpq .foot-links p { margin: 0; font: 500 .8125rem/1.35 var(--sans); color: var(--muted); }
-:root.theme-ethpq .foot-links a { margin: 0; font: 500 .8125rem/1.35 var(--sans); color: var(--cream); text-decoration: none; }
-@media (hover: hover) and (pointer: fine) { :root.theme-ethpq .foot-links a:hover { text-decoration: underline; text-underline-offset: .2em; } }
-:root.theme-ethpq .foot-mark { display: block; margin: 0; color: var(--light); text-decoration: none; overflow: hidden; }
-:root.theme-ethpq .foot-mark > span { display: block; font: italic 700 41cqi/.82 var(--serif); letter-spacing: -.045em; white-space: nowrap; padding-bottom: .12em; }
-.theme-ethpq .foot-mark > span > span { color: var(--cream); }
-:root.theme-ethpq :is(.foot-fine, .foot-run) { margin: 0; font-size: .8125rem; line-height: 1.55; }
-.theme-ethpq .foot-fine { max-width: 26rem; }
-:root.theme-ethpq .foot-run a { margin: 0; color: inherit; text-decoration: none; }
-@media (hover: hover) and (pointer: fine) { :root.theme-ethpq .foot-run a:hover { color: var(--cream); } }
-@media (min-width: 801px) {
-  :root.theme-ethpq body > footer:not(.site-footer) { grid-template-columns: minmax(0,2fr) minmax(0,3fr); column-gap: clamp(2rem,5vw,4rem); }
-  .theme-ethpq .foot-mark { grid-column: 1 / -1; }
-  .theme-ethpq .foot-run { justify-self: end; align-self: end; text-align: right; }
+.theme-ethpq .motto-actions .button { min-height: 56px; padding: 14px 28px; font-size: 1rem; letter-spacing: .03em; }
+@media (min-width: 760px) {
+  .theme-ethpq .initiative-page > .motto-band { grid-template-columns: minmax(0,1fr) clamp(15rem,40%,36.5rem); grid-template-rows: 1fr auto auto 1fr; column-gap: clamp(1.5rem,4vw,5rem); padding-top: clamp(1.5rem,3vw,3rem); }
+  .theme-ethpq .initiative-page > .motto-band::after { grid-column: 2; grid-row: 1 / -1; }
+  .theme-ethpq .motto-band .motto-line { grid-column: 1; grid-row: 2; padding-bottom: 0; }
+  .theme-ethpq .motto-band .motto-actions { grid-column: 1; grid-row: 3; }
 }
 
-/* Phones: the links fold behind Menu. The page's script shows the button; without it the links stay
-   in view. Open, they are a sheet under the bar, one ruled row each. */
-@media (max-width: 900px) {
-  :root.theme-ethpq :is(.initiative-header, .masthead) .menu-toggle:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; margin: 0 0 0 auto; padding: 0 1rem; border: 1px solid var(--bp-edge); border-radius: 0; background: none; font: 500 .9375rem/1 var(--sans); color: var(--cream); cursor: pointer; }
-  :root.theme-ethpq .menu-toggle:not([hidden])::after { content: none; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] { font-size: 0; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"]::before { content: "Close"; font-size: .9375rem; }
-  :root.theme-ethpq :is(.initiative-header, .masthead):has(.menu-toggle:not([hidden])) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 .75rem; position: sticky; top: 10px; }
-  :root.theme-ethpq .menu-toggle:not([hidden]) ~ :is(nav, .button, .header-actions) { display: none; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ nav { display: grid; flex: 1 1 100%; grid-template-columns: minmax(0,1fr); gap: 0; margin: 8px -12px 0; padding: 0; border-top: 1px solid var(--bp-edge); font-size: 1rem; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ nav a { display: flex; align-items: center; min-height: 3.5rem; margin: 0; padding: 0 12px; border-bottom: 1px solid var(--bp-line); font: 500 1.35rem/1.2 var(--serif); color: var(--cream); text-decoration: none; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ :is(.button, .header-actions) { display: flex; flex: 1 1 100%; justify-content: center; margin: 12px 0 4px; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ .header-actions .button { flex: 1 1 100%; justify-content: center; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .menu-toggle:not([hidden]) { order: 0; }
-  :root.theme-ethpq .menu-toggle:not([hidden]) ~ nav { order: 1; }
-  :root.theme-ethpq .menu-toggle:not([hidden]) ~ :is(.button, .header-actions) { order: 2; }
-  /* Open, the bar becomes a sheet the height of the screen: links at the top, the one action at the foot. */
-  :root.theme-ethpq :is(.initiative-header, .masthead):has(.menu-toggle:not([hidden])[aria-expanded="true"]) { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto minmax(0,1fr) auto; height: calc(100dvh - 20px); overflow-y: auto; background: #161513; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ nav { grid-column: 1 / -1; align-self: start; align-content: start; }
-  :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ :is(.button, .header-actions) { grid-column: 1 / -1; align-self: end; margin: 12px 0 6px; min-height: 3rem; }
-}
-/* The app's footer: the changelog link and its dot stay in the line they belong to. */
-:root.theme-ethpq .site-footer p > .site-ethpq { display: inline; }
+/* Levels. Three kinds of text, told apart by face and by colour. A section's title is the display
+   face in cream. What sits under it (a point of the argument, a question, a track) is Futura 100
+   Bold in capitals, smaller, also cream. Reading text is Helvetica Neue in the quiet colour. */
+.theme-ethpq { --edge-low: #35322d; --quiet: #a39c8c; }
+.theme-ethpq .hero-lede { font-size: 1.0625rem; letter-spacing: .01em; color: var(--quiet); }
+.theme-ethpq .initiative-page .why-points h3 { margin: 0 0 .6rem; font: 700 clamp(1.0625rem,1.46vw,1.5rem)/1.25 var(--label); letter-spacing: -.005em; word-spacing: .06em; }
+.theme-ethpq .why-points p { font-size: .9375rem; color: var(--quiet); }
+.theme-ethpq .why-points a { color: var(--p-cream); }
+.theme-ethpq .why-points > li { padding: 1.5rem 0 0; border-top: 1px solid var(--edge); }
+.theme-ethpq .size-figure .size-row span { color: var(--quiet); }
+/* Air. The argument, its three points and the tracks each get room of their own. */
+.theme-ethpq .why-points { gap: 2rem clamp(1.5rem,2.5vw,3rem); margin-top: clamp(3rem,6vw,5.5rem); }
+.theme-ethpq .initiative-page .initiative-why > .strip-title { margin-top: clamp(4rem,8vw,7.5rem); padding-bottom: clamp(1.5rem,2.2vw,2.25rem); font-size: clamp(2rem,3vw,3.25rem); line-height: 1; }
+.theme-ethpq .initiative-why > .track-strip { gap: clamp(.75rem,1.25vw,1.5rem); }
 
-/* ethpq.org, the blueprint layer, part three (9 Dec 2026): Pablo's type, palette, name mark, track icons
-   and size figure. Reading text is Geist, titles and figures are Geist Serif, code is Geist Mono; the
-   ground is one flat near-black and nothing is rounded. */
-:root.theme-ethpq {
-  --ink: #0f0e0d; --cream: #dcd5c6; --muted: #958e7f; --rule: #35322b; --panel: #151412; --accent: #5f73d1; --gold: #d9a84a; --light: #93a6de; --paper: #d9c9a6;
-  --sans: "Geist", "Helvetica Neue", Arial, sans-serif; --serif: var(--sans); --display: "Geist Serif", Georgia, serif; --code: "Geist Mono", ui-monospace, Menlo, monospace;
-  --bp-line: #35322b; --bp-edge: #35322b; --bp-rule: #35322b; --bp-panel: #151412; --bp-quiet: #a39c8c;
-  --name: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='328.1 -10 1111.9 290'%3E%3Cpath d='M469.2 43.4H366.7V104.9H466.2V141.2H366.7V226.6H469.2V262.9H328.1V7.2H469.2V43.4ZM590.4 43.4V262.9H551.8V43.4H493V7.2H649.1V43.4H590.4ZM722.1 107.2H832.5V7.2H871.1V262.9H832.5V143.5H722.1V262.9H683.5V7.2H722.1V107.2ZM995 124.5H1017C1041.5 124.5 1053.7 113.9 1053.7 92.6C1053.7 71.4 1041.5 60.7 1017 60.7H995V124.5ZM995 262.9H928.5V7.1H1034.3C1063.1 7.1 1085 14.6 1100.2 29.5C1115.5 44.4 1123.2 65.5 1123.2 92.6C1123.2 119.8 1115.5 140.8 1100.2 155.7C1085 170.6 1063.1 178.1 1034.3 178.1H995V262.9ZM1146.9 135C1146.9 116 1150.4 98.4 1157.4 82.1C1164.4 65.6 1174.1 51.2 1186.6 39C1199 26.8 1213.8 17.3 1231 10.5C1248.4 3.5 1267.5 0 1288.4 0C1308.9 0 1327.9 3.5 1345.3 10.5C1362.8 17.3 1377.7 26.8 1390.1 39C1402.8 51.2 1412.6 65.6 1419.7 82.1C1426.7 98.4 1430.2 116 1430.2 135C1430.2 152.7 1427.2 169.1 1421.3 184.2C1415.7 199.4 1407.4 212.8 1396.6 224.6L1440 270L1378.9 279.5L1355.5 255.5C1345.6 260 1335 263.5 1323.6 266C1312.5 268.7 1300.8 270 1288.4 270C1267.5 270 1248.4 266.7 1231 259.9C1213.8 252.9 1199 243.2 1186.6 231C1174.1 218.8 1164.4 204.6 1157.4 188.3C1150.4 171.8 1146.9 154 1146.9 135ZM1216.4 135C1216.4 145.2 1218.4 154.6 1222.2 163.2C1226 171.8 1231.2 179.2 1237.8 185.6C1244.4 191.9 1251.9 196.9 1260.5 200.5C1269.4 203.9 1278.6 205.6 1288.4 205.6C1294.2 205.6 1300.1 204.9 1306 203.6L1268 163.5L1330.8 155.7L1348.4 174.4C1356.5 163.1 1360.6 149.9 1360.6 135C1360.6 124.8 1358.7 115.5 1354.8 106.9C1351 98.3 1345.7 90.8 1338.9 84.5C1332.3 78.1 1324.7 73.3 1315.8 69.9C1307.2 66.3 1298.1 64.5 1288.4 64.5C1278.6 64.5 1269.4 66.3 1260.5 69.9C1251.9 73.3 1244.4 78.1 1237.8 84.5C1231.2 90.8 1226 98.3 1222.2 106.9C1218.4 115.5 1216.4 124.8 1216.4 135Z'/%3E%3C/svg%3E");
-  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 283 290'%3E%3Cpath fill-rule='evenodd' d='M141.5 3.5a141.5 141.5 0 1 0 0 283a141.5 141.5 0 1 0 0-283ZM141.5 37 229.5 145 141.5 253 53.5 145Z'/%3E%3C/svg%3E");
-  font-family: var(--sans);
-}
-:root.theme-ethpq :is(.initiative-header, .masthead, .initiative-hero) { --serif: var(--sans); --cream: #dcd5c6; --muted: #958e7f; --rule: #35322b; }
-:root.theme-ethpq :is(.initiative-header, .masthead, .initiative-hero)::before { background: var(--ink); }
-:root.theme-ethpq :is(.button, button, input, select, textarea, .agent-card, .record-panel, .badge, pre, .theorem-card, .track-new) { border-radius: 0; }
-/* Titles and figures. */
-:root.theme-ethpq :is(main, .section) :is(h1, h2), :root.theme-ethpq .motto-band .motto-line { font-family: var(--display); font-weight: 400; font-style: normal; letter-spacing: -.015em; }
-:root.theme-ethpq main.initiative-page h2 { font-size: clamp(2rem,3.75vw,3rem); line-height: 1.1; }
-:root.theme-ethpq main :is(h3, h4) { font-family: var(--sans); font-weight: 600; letter-spacing: -.01em; }
-:root.theme-ethpq .initiative-why > .strip-title { font: 400 1.5rem/1.2 var(--display); letter-spacing: -.009em; }
-:root.theme-ethpq .initiative-hero .initiative-numbers dd, :root.theme-ethpq .record-cut b, :root.theme-ethpq .reward-amount b, :root.theme-ethpq .solved-wall strong, :root.theme-ethpq .foot-about .foot-line { font-family: var(--display); font-weight: 400; font-style: normal; }
-:root.theme-ethpq .initiative-hero .initiative-numbers dd { letter-spacing: -.02em; }
-/* The hero line: sentence case, two lines, as wide as its column. */
-:root.theme-ethpq .initiative-hero h1.want-headline { font: 400 min(21.5cqi, 7.5rem)/1 var(--display); letter-spacing: -.021em; text-transform: none; white-space: nowrap; }
-:root.theme-ethpq .want-headline em { font-style: normal; color: inherit; }
-:root.theme-ethpq .want-headline::after { content: none; }
-:root.theme-ethpq .want-sub { margin-top: 1.5rem; font: 500 1.2rem/1.35 var(--sans); color: var(--accent); }
-:root.theme-ethpq .initiative-hero .hero-lede { font-size: 1.0625rem; line-height: 1.45; color: var(--cream); }
-/* Buttons: flat, square, the label in Geist. */
-:root.theme-ethpq .button { min-height: 2.75rem; padding: 0 1.25rem; border-radius: 0; font: 500 .875rem/1 var(--sans); background: var(--accent); border-color: var(--accent); color: var(--cream); box-shadow: none; }
-:root.theme-ethpq .button:hover { background: #7084dc; border-color: #7084dc; color: #fff; }
-:root.theme-ethpq .button:is(.secondary, .outline) { background: transparent; border-color: #554e40; color: var(--cream); }
-:root.theme-ethpq .button:is(.secondary, .outline):hover { background: rgba(220,213,198,.07); border-color: var(--cream); color: var(--cream); }
-/* The name is drawn, not typed: the mark, then ETHPQ. The letters stay in the page for readers. */
-:root.theme-ethpq .lockup .lockup-mark { padding-right: 0; border-right: 0; }
-:root.theme-ethpq .lockup .lockup-mark img { width: 1.575rem; height: 1.575rem; margin: 0; }
-@supports (mask-image: none) or (-webkit-mask-image: none) {
-  :root.theme-ethpq .lockup .wordmark { width: 6.18rem; height: 1.61rem; padding: 0; font-size: 0; background: var(--cream); -webkit-mask: var(--name) center / 100% 100% no-repeat; mask: var(--name) center / 100% 100% no-repeat; }
-  :root.theme-ethpq .foot-mark > span { aspect-ratio: 1440 / 290; padding: 0; font-size: 0; background: var(--accent); -webkit-mask: var(--mark) left center / auto 100% no-repeat, var(--name) right center / auto 100% no-repeat; mask: var(--mark) left center / auto 100% no-repeat, var(--name) right center / auto 100% no-repeat; }
-}
-@media (forced-colors: active) { :root.theme-ethpq .lockup .wordmark, :root.theme-ethpq .foot-mark > span { background: CanvasText; } }
-:root.theme-ethpq .lockup { column-gap: .25rem; }
-/* The five tracks: a line icon each, the name in Geist. */
-:root.theme-ethpq .track-strip > a > svg { display: none; }
-:root.theme-ethpq .track-strip > a::before { content: ""; display: block; width: 1.75rem; height: 1.75rem; background: left center / auto 100% no-repeat; }
-:root.theme-ethpq .track-strip > a:nth-of-type(1)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconKey2%22%3E%3Cpath id=%22Vector%22 d=%22M42 17C42 23.0752 37.0752 28 31 28C30.0782 28 29.1828 27.8866 28.327 27.673L25 31H20V36L16 40H8V32L20.327 19.673C20.1134 18.8173 20 17.9219 20 17C20 10.9249 24.9248 6 31 6C37.0752 6 42 10.9249 42 17Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_2%22 d=%22M30.8 17H31H31.2M32 17C32 17.5523 31.5522 18 31 18C30.4478 18 30 17.5523 30 17C30 16.4477 30.4478 16 31 16C31.5522 16 32 16.4477 32 17Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
-:root.theme-ethpq .track-strip > a:nth-of-type(2)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconFirewall%22%3E%3Cpath id=%22Vector%22 d=%22M24 8H8V18M24 8V18M24 8H40V18M8 18H16M8 18V30M24 18H16M24 18H32M40 18H32M40 18V30M16 18V30M32 18V30M8 30H16M8 30V40H24M40 30H32M40 30V40H24M16 30H24M24 30V40M24 30H32%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
-:root.theme-ethpq .track-strip > a:nth-of-type(3)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconUmbrellaSecurity%22%3E%3Cpath id=%22Vector%22 d=%22M23.9992 32V38.1534C23.9992 40.2778 22.2772 42 20.1528 42C18.3191 42 16.7404 40.7058 16.3808 38.9078L15.9993 37M23.9992 6V10M23.9992 10C32.5656 10 39.7344 15.984 41.5532 24H6.44531C8.26421 15.984 15.4329 10 23.9992 10Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
-:root.theme-ethpq .track-strip > a:nth-of-type(4)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconCanvasGrid%22%3E%3Cpath id=%22Vector%22 d=%22M40 8H8V40H40V8Z%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_2%22 d=%22M24 8V13M24 40V35M8 24H13M40 24H35%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_3%22 d=%22M18 24H30M24 18V30%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
-:root.theme-ethpq .track-strip > a:nth-of-type(5)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconDdependencies%22%3E%3Cpath id=%22Vector%22 d=%22M24 8H40V16H24V8Z%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_2%22 d=%22M8 32H24V40H8V32Z%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_3%22 d=%22M16 32V24H32V16%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
-:root.theme-ethpq .track-strip strong { font: 600 1.125rem/1.3 var(--sans); letter-spacing: -.01em; }
-:root.theme-ethpq .track-strip span span { color: var(--bp-quiet); }
-:root.theme-ethpq .track-strip .track-new { background: var(--cream); color: var(--ink); border: 0; font: 500 .8125rem/1 var(--sans); letter-spacing: 0; text-transform: none; padding: .35rem .45rem; }
-/* The size figure: two squares to scale, 65 bytes beside 3,704. */
-:root.theme-ethpq .initiative-why > .size-figure { --big: clamp(9rem,16.4vw,13.1rem); display: grid; grid-template-columns: auto auto; justify-content: start; align-items: end; gap: .75rem clamp(1.25rem,2.1vw,2.5rem); width: auto; max-width: none; }
-:root.theme-ethpq .size-figure svg { grid-row: 1; margin: 0; }
-:root.theme-ethpq .size-figure svg > * { display: none; }
-:root.theme-ethpq .size-figure .bytes-now { grid-column: 1; width: calc(var(--big) * .1325); height: calc(var(--big) * .1325); background: var(--cream); }
-:root.theme-ethpq .size-figure .bytes-hash { grid-column: 2; width: var(--big); height: var(--big); background: var(--accent); }
-:root.theme-ethpq .size-figure .size-row { grid-row: 2; display: flex; flex-direction: column-reverse; align-items: flex-start; align-self: start; gap: .75rem; margin: 0; color: var(--cream); }
-:root.theme-ethpq .size-figure .size-row:nth-of-type(1) { grid-column: 1; }
-:root.theme-ethpq .size-figure .size-row:nth-of-type(2) { grid-column: 2; }
-:root.theme-ethpq .size-figure .size-row b { font: 400 2rem/1.1 var(--display); letter-spacing: -.01em; white-space: nowrap; color: var(--cream); }
-:root.theme-ethpq .size-figure .size-row span { font: 500 .8125rem/1.35 var(--sans); white-space: nowrap; color: var(--muted); }
-:root.theme-ethpq .size-figure figcaption { display: none; }
-@media (min-width: 901px) { :root.theme-ethpq .initiative-why > .size-figure { justify-content: end; justify-self: end; } }
-/* The page is narrower than it was: the rails close in as the window widens, and the text sits a
-   steady step inside them. */
-:root.theme-ethpq:not(:has(body > .masthead)) { --bp-gutter: clamp(.5rem, calc(18.2vw - 141px), 7.5625rem); --bp-measure: 90rem; --bp-pad: calc(var(--bp-gutter) + clamp(1rem,2.5vw,2.25rem)); }
-:root.theme-ethpq .initiative-page, :root.theme-ethpq body > footer:not(.site-footer) { max-width: var(--bp-measure); padding-inline: var(--bp-pad); }
-:root.theme-ethpq :is(.initiative-header, .masthead, .site-footer) .lockup .wordmark { font-size: 0; letter-spacing: 0; }
-:root.theme-ethpq .initiative-hero .initiative-numbers dt::first-letter { text-transform: uppercase; }
+/* The menu, as drawn in Figma (frame 51:2102): three pieces 56 px tall that float 20 px from the
+   top with nothing behind them. The name on a sheet, the links on a sheet, and the button. The
+   page shows between them, and the gaps let a click through. The three need 1,100 px, so narrower
+   windows keep the plain bar. The button has an ink hairline, so it stays a button over a blue sheet. */
 @media (min-width: 901px) {
-  :root.theme-ethpq :is(.initiative-header, .masthead) { border: 1px solid var(--bp-line); background: rgba(15,14,13,.9); }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup { padding: 0 1.25rem 0 1rem; }
-  :root.theme-ethpq :is(.initiative-header, .masthead) nav a { padding: 0 .875rem; font: 500 .875rem/1 var(--sans); color: rgba(220,213,198,.72); }
-  :root.theme-ethpq :is(.initiative-header, .masthead) nav a:is(:hover, [aria-current=page]) { color: var(--cream); }
-  :root.theme-ethpq :is(.initiative-header, .masthead) .button { min-height: 2.25rem; padding: 0 1rem; }
+  .theme-ethpq .initiative-header { justify-content: center; gap: 20px; padding: 20px; border: 0; background: none; pointer-events: none; }
+  .theme-ethpq .initiative-header > * { pointer-events: auto; }
+  .theme-ethpq .initiative-header .lockup { --logo: 1.93rem; display: flex; align-items: center; height: 56px; padding: 0 1rem; background: var(--sheet); border: 1px solid var(--edge-low); }
+  .theme-ethpq .initiative-header .lockup .run-on { display: none; }
+  .theme-ethpq .initiative-header nav { flex: none; align-items: center; gap: clamp(1.1rem,2.6vw,2.5rem); height: 56px; padding: 0 1.5rem; background: var(--sheet); border: 1px solid var(--edge-low); }
+  .theme-ethpq .initiative-header nav a { padding: .5rem 0; font-size: .8125rem; line-height: 1.5; letter-spacing: .08em; transition: color 150ms ease-out; }
+  .theme-ethpq .initiative-header .button { min-height: 56px; padding: 14px 24px; font-size: .8125rem; letter-spacing: .08em; box-shadow: 0 0 0 1px var(--p-ink); }
 }
-/* Sizes and weights, as measured on the design: small labels are medium weight, running text 15 to 17 px. */
-:root.theme-ethpq .button.small { font-size: .875rem; }
-:root.theme-ethpq .initiative-hero .initiative-numbers dt { font-weight: 500; }
-:root.theme-ethpq .initiative-hero .initiative-numbers dd { font-size: clamp(2.2rem,3.6vw,2.9rem); }
-:root.theme-ethpq .why-points li > h3, :root.theme-ethpq .initiative-results li > h3, :root.theme-ethpq .reward-how > h3, :root.theme-ethpq .agent-steps li > strong { font-size: 1.125rem; }
-:root.theme-ethpq .why-points li > p, :root.theme-ethpq .track-strip span span { font-size: .9375rem; }
-:root.theme-ethpq .helps-pick { font-size: .875rem; }
-:root.theme-ethpq :is(.helps-hint, .map-legend span, .record-cut, .record-range, .initiative-rank, .next-label, .next-links a, .open-in-label, .open-in-app, .reward-by, .foot-run), :root.theme-ethpq :is(.proof-cuts, .proof-solved) > .text-link { font-weight: 500; }
-:root.theme-ethpq .map-legend span b { font-weight: 500; }
-:root.theme-ethpq .proof-cuts > .fine, :root.theme-ethpq .initiative-leaders > p { font-size: .875rem; }
-:root.theme-ethpq .record-panel .record-name { font-size: .875rem; font-weight: 400; }
-:root.theme-ethpq .record-cut b, :root.theme-ethpq .reward-amount b { font-size: 2rem; }
-:root.theme-ethpq .record-range, :root.theme-ethpq .initiative-rank, :root.theme-ethpq .open-in-label, :root.theme-ethpq .open-in-app, :root.theme-ethpq :is(.proof-cuts, .proof-solved) > .text-link { font-size: .8125rem; }
-:root.theme-ethpq .theorem-statement p { font-size: 1.125rem; }
-:root.theme-ethpq .theorem-statement p em { font-style: normal; }
-:root.theme-ethpq .initiative-next > .next-line, :root.theme-ethpq .reward-lead, :root.theme-ethpq .reward-amount { font-size: 1.0625rem; }
-:root.theme-ethpq .initiative-leaders li a, :root.theme-ethpq .initiative-leaders .progress-links a { font-weight: 600; }
-:root.theme-ethpq .initiative-results .progress-links { font-size: 1rem; }
-:root.theme-ethpq .initiative-results .progress-links a { font-weight: 400; }
-:root.theme-ethpq .initiative-leaders .result-byline { font-size: .7875rem; }
-:root.theme-ethpq body > footer:not(.site-footer) { font-size: .9rem; }
-/* Colour, as measured on the design: one blue, ink on it; panels a shade above the ground; stronger edges on boxes. */
-:root.theme-ethpq { --rust: #5f73d1; --rust-deep: #7084dc; --bp-box: #554e40; --bp-sheet: #181714; --bp-on-blue: #1c2036; }
-:root.theme-ethpq :is(.initiative-header, .masthead) .button { font-size: .875rem; }
-:root.theme-ethpq .why-points > li, :root.theme-ethpq .solved-wall, :root.theme-ethpq .initiative-results > ol, :root.theme-ethpq .initiative-leaders > p { border-color: var(--bp-box); }
-:root.theme-ethpq .map-legend i:not(.key-link) { border-radius: 0; }
-:root.theme-ethpq .record-panels > .record-panel, :root.theme-ethpq .reward-list > .reward { background: var(--bp-sheet); border-color: var(--bp-box); }
-:root.theme-ethpq .record-panel .record-name { color: rgba(236,230,216,.72); }
-:root.theme-ethpq .record-cut b { color: var(--gold); }
-:root.theme-ethpq .reward-what .reward-by { color: var(--cream); }
-:root.theme-ethpq .reward-amount b, :root.theme-ethpq .foot-about .foot-line, :root.theme-ethpq .foot-mark { color: var(--accent); }
-:root.theme-ethpq .initiative-proof .example-result > .theorem { --cream: #0f0e0d; --muted: rgba(22,21,19,.64); --rule: rgba(22,21,19,.18); background: #dcd5c6; color: #0f0e0d; }
-:root.theme-ethpq .initiative-proof .theorem pre.lean { background: #0f0e0d; color: #dcd5c6; }
-:root.theme-ethpq .example-result > .theorem :is(.theorem-statement, .theorem-lean, .theorem-facts, p, b, em, dd, dd a) { color: #0f0e0d; }
-:root.theme-ethpq .example-result > .theorem :is(.theorem-statement p code, .theorem-lean .fine) { color: rgba(22,21,19,.64); }
-:root.theme-ethpq .example-result > .theorem .theorem-facts { border-color: rgba(22,21,19,.18); }
-:root.theme-ethpq .initiative-leaders ol > li:nth-child(1) { background: var(--accent); border-color: var(--accent); color: var(--ink); }
-:root.theme-ethpq .initiative-leaders ol > li:nth-child(1) :is(.initiative-rank, div, a, strong) { color: var(--ink); }
-:root.theme-ethpq .initiative-leaders li:nth-child(1) small { color: var(--bp-on-blue); }
-:root.theme-ethpq .initiative-leaders li strong { font: 400 2rem/1 var(--display); }
-:root.theme-ethpq .initiative-leaders > .progress-links { color: var(--muted); }
-:root.theme-ethpq .next-links > a.text-link:first-child { background: var(--accent); border-color: var(--accent); color: var(--ink); }
-:root.theme-ethpq .agent-steps > li, :root.theme-ethpq .agent-needs, :root.theme-ethpq .agent-needs a { color: var(--bp-quiet); }
-:root.theme-ethpq .initiative-agent .agent-card { background: var(--accent); color: var(--ink); }
-:root.theme-ethpq .initiative-agent .agent-card :is(.open-in, .open-in-apps, .open-in-apps > li, .actions, .agent-prompt, .agent-prompt > summary) { color: var(--ink); }
-:root.theme-ethpq .initiative-agent .agent-card .open-in-app { color: var(--ink); border-color: var(--ink); }
-:root.theme-ethpq .initiative-agent .agent-card :is(.open-in-label, .fine, .fine a), :root.theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button) { color: var(--bp-on-blue); }
-:root.theme-ethpq .initiative-agent .agent-card .actions > .button { background: var(--ink); border-color: var(--ink); color: var(--cream); }
-:root.theme-ethpq .initiative-agent .agent-card .agent-prompt > select { background-color: var(--ink); color: var(--cream); }
-:root.theme-ethpq .initiative-proof :is(.proof-cuts, .proof-solved, .example-result) > h3 { font-size: 1.125rem; }
-:root.theme-ethpq .record-panel .record-name { min-height: 2.7em; }
-:root.theme-ethpq .solved-wall strong { font: 400 clamp(1.7rem,2.6vw,2.1rem)/1 var(--display); }
-:root.theme-ethpq .solved-wall a { font-weight: 400; font-size: .8125rem; }
-:root.theme-ethpq .theorem-facts dt { font: 500 .8125rem/1.35 var(--sans); letter-spacing: 0; text-transform: none; }
-:root.theme-ethpq .agent-steps li::before { font: 400 1.625rem/1 var(--display); }
-:root.theme-ethpq .reward-how ol > li::marker { font: 500 1rem/1 var(--code); color: var(--accent); }
-:root.theme-ethpq .initiative-questions summary { font: 500 .8125rem/1.35 var(--sans); letter-spacing: 0; }
-:root.theme-ethpq .initiative-page [class*="brick"] { border-radius: 0; }
-:root.theme-ethpq .motto-band .motto-line { max-width: 11em; }
-:root.theme-ethpq .foot-about .foot-line { max-width: 13em; }
-:root.theme-ethpq .foot-links a { font-weight: 500; }
-:root.theme-ethpq body > footer:not(.site-footer) { padding-top: clamp(2.5rem,5vw,4rem); }
-:root.theme-ethpq :is(.initiative-header, .masthead) .lockup .run-on { display: none; }
-/* The research page and the app pages take the same faces: figures in the display face, labels in sentence case, nothing pill-shaped. */
-:root.theme-ethpq :is(.status-counts b, .cut-times strong, .chart-best b, .bricks-teaser-stats b, .goal-tally strong, .track-totals dd, .ledger-strip strong, .record-points strong, .detail-score, .forecast-community strong, .probability-label output, .forecast-history-row strong, .bounty-referees dd, .large-symbol, .process-icon) { font-family: var(--display); font-weight: 400; font-style: normal; letter-spacing: -.02em; }
-:root.theme-ethpq :is(.priority-badge, .problem-tags li, .watching-status, .lego-pill, .lego-connector span, .pill, .tag, .chip) { border-radius: 0; }
-:root.theme-ethpq .eyebrow { text-transform: none; letter-spacing: 0; font-weight: 500; }
-:root.theme-ethpq .section-heading .annotation { font-style: normal; }
-/* The hero picture: the brush drawing, upright (1200 by 1381). It sets the height of the hero from 901 px; below, it sits under the line at a hand's width. */
-:root.theme-ethpq .initiative-hero > img { aspect-ratio: 1200 / 1381; object-fit: contain; }
-@media (min-width: 901px) { :root.theme-ethpq .initiative-hero > img { align-self: center; height: auto; max-height: 46rem; padding-block: clamp(1.5rem,4vw,3.2rem); } }
-@media (max-width: 900px) { :root.theme-ethpq .initiative-hero > img { width: min(86%, 21rem); max-width: 100%; margin: .5rem auto 1rem; justify-self: center; } }
+@media (min-width: 901px) and (hover: hover) and (pointer: fine) { .theme-ethpq .initiative-header nav a:hover { color: #a3b5e5; } }
 
+/* The hero. The researcher is shown whole, down to the torn edge of the drawing, and never taller
+   than the window allows, so the three numbers fit under him. They float: clear of him, clear of
+   each other, with room under them. */
+.theme-ethpq .initiative-hero > img { aspect-ratio: 1512 / 1680; }
+.theme-ethpq .initiative-hero .initiative-numbers dt { color: var(--quiet); }
+@media (min-width: 901px) {
+  .theme-ethpq .initiative-hero { grid-template-rows: minmax(1rem,1fr) auto auto minmax(1rem,1fr) auto; padding-bottom: clamp(3rem,5vw,5rem); }
+  .theme-ethpq .initiative-hero > img { justify-self: end; width: min(100%, max(20rem, (100svh - 19.5rem) * .9)); margin: 0; }
+  .theme-ethpq .initiative-hero > .initiative-numbers { margin-top: clamp(2rem,3.5vw,3.5rem); }
+  .theme-ethpq .initiative-hero .initiative-numbers dt { color: var(--quiet); }
+}
+
+/* A track answers the pointer: the sheet lifts a step, its edge lights, and its icon makes one
+   small move of its own. The key turns, the wall's middle course slides, the umbrella tilts, the
+   blueprint turns a quarter, the ratchet steps up. A press darkens the sheet. */
+.theme-ethpq .track-strip > a:nth-of-type(n) { --ih: clamp(2.25rem,2.5vw,3rem); padding: clamp(1rem,1.25vw,1.5rem); gap: clamp(1rem,1.1vw,1.25rem); transition: border-color 150ms ease-out, background-color 150ms ease-out; }
+.theme-ethpq .track-strip > a::before, .theme-ethpq .track-strip > a:hover::before { width: var(--ih); height: var(--ih); transition: transform 220ms cubic-bezier(.32,.72,0,1), background-position 220ms cubic-bezier(.32,.72,0,1); }
+.theme-ethpq .track-strip > a:nth-of-type(1)::before { transform-origin: 64.6% 35.4%; }
+.theme-ethpq .track-strip > a:nth-of-type(2)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22%3E%3Cpath d=%22M16 18V30M32 18V30%22 stroke=%22%237488E2%22 stroke-width=%224%22/%3E%3C/svg%3E"), url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22%3E%3Cpath d=%22M8 8H40V40H8ZM8 18H40M8 30H40M24 8V18M24 30V40%22 stroke=%22%237488E2%22 stroke-width=%224%22/%3E%3C/svg%3E"); background-position: 0 0, 0 0; background-size: 100% 100%; }
+.theme-ethpq .track-strip > a:hover strong, .theme-ethpq .track-strip > a:focus-visible strong { text-decoration: none; }
+.theme-ethpq .track-strip > a:focus-visible { outline: 2px solid var(--p-cream); outline-offset: 2px; }
+.theme-ethpq .track-strip > a:nth-of-type(n):active { background-color: #1b1916; }
+@media (hover: hover) and (pointer: fine) {
+  .theme-ethpq .track-strip > a:nth-of-type(n):hover { background-color: #292620; border-color: var(--edge-lit); }
+  .theme-ethpq .track-strip > a:nth-of-type(n):active { background-color: #1b1916; }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .theme-ethpq .track-strip > a:nth-of-type(1):hover::before { transform: rotate(-22deg); }
+  .theme-ethpq .track-strip > a:nth-of-type(2):hover::before { background-position: calc(var(--ih) / 12) 0, 0 0; }
+  .theme-ethpq .track-strip > a:nth-of-type(3):hover::before { transform: rotate(-14deg); }
+  .theme-ethpq .track-strip > a:nth-of-type(4):hover::before { transform: rotate(90deg); }
+  .theme-ethpq .track-strip > a:nth-of-type(5):hover::before { transform: translate(calc(var(--ih) / 14), calc(var(--ih) / -14)); }
+}
+@media (max-width: 860px) { .theme-ethpq .track-strip > a::before, .theme-ethpq .track-strip > a:hover::before { width: 2.5rem; height: 2.5rem; } }
+
+/* Latest results and the leaderboard are two different things, so they look it: the results are a
+   list on the cream sheet, the leaderboard is a card in the collective's blue. */
+.theme-ethpq aside.initiative-leaders { --muted: #1c2036; --rule: rgba(22,21,19,.28); padding: clamp(1.25rem,2.2vw,2rem); background: var(--p-blue); color: var(--p-ink); }
+.theme-ethpq .initiative-leaders .initiative-rank { color: var(--p-ink); }
+.theme-ethpq .initiative-leaders > p, .theme-ethpq .initiative-leaders small { color: #1c2036; }
+.theme-ethpq .initiative-leaders :is(a, summary):focus-visible { outline: 2px solid var(--p-ink); outline-offset: 2px; }
+
+/* Your agent: the section is the page's ink and the card is the blue sheet, the one thing here to
+   act on. Its own button is ink, so it reads on the blue. */
+.theme-ethpq .initiative-agent { --ground: var(--p-ink); --cream: var(--p-cream); --paper: #ead9b5; --muted: #a39c8c; --rule: rgba(234,217,181,.24); --light: #a3b5e5; --accent: var(--p-blue); color: var(--p-cream); }
+.theme-ethpq .initiative-agent .agent-card { --cream: var(--p-ink); --paper: var(--p-ink); --muted: #1c2036; --rule: rgba(22,21,19,.3); background: var(--p-blue); color: var(--p-ink); border: 0; }
+.theme-ethpq .initiative-agent .agent-card .open-in-app, .theme-ethpq .initiative-agent .agent-card .agent-prompt > summary { color: var(--p-ink); }
+.theme-ethpq .initiative-agent .agent-card .open-in-app:hover { background: var(--p-ink); color: var(--p-cream); }
+.theme-ethpq .initiative-agent .agent-card .open-in-label, .theme-ethpq .initiative-agent .agent-card .fine, .theme-ethpq .initiative-agent .agent-card .fine a, .theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button) { color: #1c2036; }
+.theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button):hover { color: var(--p-ink); }
+.theme-ethpq .initiative-agent .agent-card .button { background: var(--p-ink); border-color: var(--p-ink); color: var(--p-cream); }
+.theme-ethpq .initiative-agent .agent-card :is(a, button, summary, select):focus-visible { outline: 2px solid var(--p-ink); outline-offset: 2px; }
+
+/* The questions take the whole width: their title on the left, the questions on the right. A
+   question is the second level, Futura 100 Bold; its answer is quiet reading text. */
+.theme-ethpq .initiative-questions summary { padding: 1.25rem 0; font: 700 clamp(1rem,1.25vw,1.25rem)/1.3 var(--label); letter-spacing: 0; word-spacing: .06em; text-wrap: balance; }
+.theme-ethpq .initiative-questions details > p { max-width: 40rem; }
+@media (min-width: 900px) {
+  .theme-ethpq .initiative-page > .initiative-questions { display: grid; grid-template-columns: minmax(0,5fr) minmax(0,7fr); column-gap: clamp(2rem,5vw,6rem); align-items: start; }
+  .theme-ethpq .initiative-page .initiative-questions > h2 { grid-column: 1; grid-row: 1 / span 40; margin: 0; padding-top: .9rem; }
+  .theme-ethpq .initiative-questions > details { grid-column: 2; max-width: none; }
+}
+
+/* The close. The researcher beside the motto is whole too, and stands clear of the footer. */
+.theme-ethpq .initiative-page > .motto-band { padding-bottom: clamp(2rem,4vw,4rem); }
+.theme-ethpq .initiative-page > .motto-band::after { aspect-ratio: 1512 / 1680; }
+
+/* Corners. Every sheet, card and control has a 12 px corner; one token sets it. The footer is
+   rounded at the top only, because it runs off the end of the page. The two signature squares are
+   a drawing to scale, so the small one's corner is to scale too. Small tags become pills. */
+.theme-ethpq { --corner: 12px; }
+.theme-ethpq .button, .theme-ethpq .next-links .text-link:first-child,
+.theme-ethpq .initiative-header .lockup, .theme-ethpq .initiative-header nav,
+.theme-ethpq .initiative-hero .initiative-numbers dl > div:nth-child(n),
+.theme-ethpq .track-strip > a:nth-of-type(n), .theme-ethpq .track-strip > a > .track-new,
+.theme-ethpq pre.lean, .theme-ethpq .initiative-proof .theorem pre.lean, .theme-ethpq .map-tip, .theme-ethpq .reward,
+.theme-ethpq .initiative-proof .theorem, .theme-ethpq .initiative-proof .record-panel,
+.theme-ethpq .initiative-agent .agent-card, .theme-ethpq .agent-card .open-in-app, .theme-ethpq .agent-card select, .theme-ethpq .agent-card pre, .theme-ethpq .agent-card textarea,
+.theme-ethpq aside.initiative-leaders, .theme-ethpq .initiative-next .next-label, .theme-ethpq .helps-counts a,
+.theme-ethpq .map-play, .theme-ethpq .map-all, .theme-ethpq .map-view,
+.theme-ethpq .size-figure .bytes-hash { border-radius: var(--corner); }
+.theme-ethpq .size-figure .bytes-now { border-radius: calc(var(--corner) * .1325); }
+.theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { border-radius: var(--corner) var(--corner) 0 0; }
+.theme-ethpq .initiative-map .map-label rect { rx: var(--corner); }
+.theme-ethpq :is(.button, .open-in-app, .track-strip > a, .map-play, .map-all, .map-view):focus-visible { border-radius: var(--corner); }
+
+/* Scroll. Nothing here plays on its own: each move is tied to the scroll position, forwards and
+   back, so the page only moves when the reader moves it. The hash-based signature grows from
+   the size of today's to its real size. The footer comes up from below to meet the page, and the name rises into it.
+   Browsers without scroll timelines, and readers who ask for less motion, get the finished page. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .theme-ethpq .size-figure .bytes-hash { transform-origin: 0 100%; animation: pq-grow linear both; animation-timeline: view(); animation-range: entry 0% cover 42%; }
+    .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { animation: pq-foot linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+    .theme-ethpq .initiative-page > .motto-band::before { bottom: -16rem; }
+    .theme-ethpq .foot-mark { overflow: clip; }
+    .theme-ethpq .foot-mark svg { animation: pq-name linear both; animation-timeline: view(); animation-range: entry 0% entry 95%; }
+  }
+}
+@keyframes pq-grow { from { transform: scale(.1325); } }
+@keyframes pq-foot { from { transform: translateY(clamp(4rem,24vh,15rem)); } }
+@keyframes pq-name { from { transform: translateY(100%); } }
+
+/* One dark ground. Pablo, 7 Dec: "I don't want two dual colors ... everything is Ink". The darker
+   ground keeps its name and is ink, so every section, the closing band and the footer share it. */
+:root.theme-ethpq { --p-deep: var(--p-ink); }
+
+/* Labels in his frames are Futura 100 Demibold. Where that face is missing, the system's Medium. */
+@font-face { font-family: "ethpq label"; font-weight: 600; src: local("Futura100-Demibold"), local("Futura 100 Demibold"), local("Futura-Medium"), local("Futura Medium"); }
+
+/* The menu, as redrawn in Figma (frame 58:2174): one bar of dark glass, 20 px from the top and over
+   the page, holding the name on its sheet, the links and the button. It takes no room of its own,
+   so the hero starts at the top of the window behind it. It needs about 1,130 px. */
+@media (min-width: 901px) {
+  .theme-ethpq { scroll-padding-top: 112px; }
+  .theme-ethpq .initiative-header { top: 20px; width: fit-content; margin: 20px auto -92px; gap: 20px; padding: 8px; border-radius: 20px; background: rgba(33,31,27,.8); -webkit-backdrop-filter: blur(48px); backdrop-filter: blur(48px); pointer-events: auto; }
+  .theme-ethpq .initiative-header .lockup { --logo: 2rem; padding: 0 16px; border: 0; }
+  .theme-ethpq .initiative-header nav { gap: clamp(1rem, (100vw - 1100px) / 4, 2.5rem); padding: 0 24px; background: none; border: 0; }
+  .theme-ethpq .initiative-header nav a, .theme-ethpq .initiative-header .button { font-size: .875rem; font-weight: 600; line-height: 20px; letter-spacing: .08em; }
+  .theme-ethpq .initiative-header .button { box-shadow: none; }
+}
+/* Cream on every blue button, as drawn in the menu and the hero. */
+.theme-ethpq .button:not(.secondary):not(.outline), .theme-ethpq .button:not(.secondary):not(.outline):hover { color: var(--p-cream); }
+
+/* The hero, as redrawn in Figma (frame 29:3). The first screen is the hero and the three numbers.
+   The researcher is the 3D figure, fading out at the bottom of the hero, on the plain ink
+   ground (the fan of blue light of the frame came off on 7 Dec: "me gusta más solo el mono"). The words are centred in the height on the left half. */
+/* Three lines, as drawn: I want, your, agent. */
+.theme-ethpq .want-headline em::after { content: '\A'; white-space: pre; }
+.theme-ethpq .want-sub { margin-top: clamp(.6rem,.83vw,1rem); color: var(--p-blue); }
+.theme-ethpq .hero-lede { max-width: 33.75rem; font-size: clamp(1.0625rem,1.04vw,1.25rem); line-height: 1.5; letter-spacing: 0; color: var(--p-cream); }
+.theme-ethpq .initiative-hero .actions .button { padding: 16px 28px; font-weight: 600; letter-spacing: .03em; line-height: 1.5; }
+.theme-ethpq .initiative-hero .actions .button.secondary { background: #32343e; border-color: #32343e; color: var(--p-cream); }
+.theme-ethpq .initiative-hero > img { aspect-ratio: 784.6 / 923; object-fit: cover; object-position: top center; }
+.theme-ethpq .initiative-hero .initiative-numbers dt { color: var(--p-cream); }
+@media (min-width: 901px) {
+  .theme-ethpq .initiative-hero { position: relative; isolation: isolate; grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: minmax(4.5rem,1fr) auto auto minmax(2rem,1fr) auto; min-height: min(100svh, 62vw); padding: 2.5rem 0 0; }
+  /* He stands on the bottom edge and never grows wider than his half of the window. */
+  .theme-ethpq .initiative-hero > img { position: absolute; z-index: -1; grid-row: 1 / span 4; grid-column: 2; top: auto; bottom: 0; left: 0; width: auto; height: min(100%, 58vw); max-width: none; margin: 0; }
+  .theme-ethpq .hero-pitch .hero-lede { margin: 2rem 0; }
+  .theme-ethpq .initiative-hero > .initiative-numbers { margin-top: 0; }
+  .theme-ethpq .initiative-hero .initiative-numbers dl > div:nth-child(n) { padding: clamp(1rem,1.25vw,1.5rem); }
+  .theme-ethpq .initiative-hero .initiative-numbers dt { color: var(--p-cream); }
+}
+@media (min-width: 901px) and (max-width: 1180px) { .theme-ethpq .initiative-hero .actions .button { padding-inline: 18px; font-size: .9375rem; } }
+/* Narrower windows (Pablo, 7 Dec): everything centred. The words, the researcher, the two buttons side by
+   side, the line of pitch, then the three numbers. He comes straight after the headline so he is on the
+   first screen of a phone. The pitch's box is dissolved so its buttons and its line can be placed apart. */
+@media (max-width: 900px) {
+  .theme-ethpq .initiative-hero { position: relative; isolation: isolate; --art: min(100%, 26rem); grid-template-columns: minmax(0,1fr); grid-template-areas: "title" "art" "acts" "lede" "numbers"; grid-template-rows: auto; column-gap: 0; padding-bottom: 0; }
+  .theme-ethpq .hero-title { text-align: center; }
+  .theme-ethpq .initiative-hero h1.want-headline { margin-inline: auto; }
+  .theme-ethpq .hero-pitch { display: contents; }
+  .theme-ethpq .hero-pitch .actions { grid-area: acts; justify-self: center; width: min(100%, 24rem); flex-wrap: nowrap; gap: .5rem; margin: 0; }
+  .theme-ethpq .initiative-hero .actions .button { flex: 1 1 0; min-width: 0; min-height: 48px; padding: 10px 8px; font-size: clamp(.75rem,3.4vw,.875rem); line-height: 1.2; white-space: normal; text-align: center; text-wrap: balance; }
+  .theme-ethpq .hero-pitch .hero-lede { grid-area: lede; margin: 1.5rem auto; text-align: center; text-wrap: balance; }
+  .theme-ethpq .initiative-hero > img { justify-self: center; width: var(--art); height: auto; margin: clamp(1.5rem,5vw,2.5rem) 0 0; }
+  .theme-ethpq .initiative-hero > .initiative-numbers { margin-top: 0; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .theme-ethpq .initiative-hero .actions .button.secondary:hover { background: #3f4250; border-color: #3f4250; color: var(--p-cream); }
+}
+
+/* The closing band carries the same figure as the hero. He is cut at the waist, so he stands on the
+   footer's top edge: the band has no room under him. */
+.theme-ethpq .initiative-page > .motto-band { padding-bottom: 0; }
+.theme-ethpq .initiative-page > .motto-band::after { aspect-ratio: 784.6 / 923; }
+
+/* Fourth review, 7 Dec (night). Pablo went down the built page section by section; each block
+   below answers one of his notes. */
+
+/* Menu. "La tipografía del navbar es muy grande y está muy thick. Debería ser más thick solo en
+   el botón". Links are Futura 100 Medium, one size down; only the button keeps the Demibold. The
+   name has no sheet of its own any more: it sits straight on the glass. */
+.theme-ethpq .initiative-header nav a { font-weight: 500; }
+@media (min-width: 901px) {
+  .theme-ethpq .initiative-header .lockup { padding: 0 8px 0 16px; background: none; }
+  .theme-ethpq .initiative-header nav { padding: 0 20px 0 12px; }
+  .theme-ethpq .initiative-header nav a { font-size: .75rem; font-weight: 500; letter-spacing: .09em; }
+  .theme-ethpq .initiative-header .button { min-height: 48px; padding: 10px 20px; font-size: .8125rem; }
+}
+
+/* Hero. The researcher does not end on a hard cut: his last sixth fades into the ground, here
+   and in the closing band. The second button is quiet, a hairline and no fill. */
+.theme-ethpq .initiative-hero > img, .theme-ethpq .initiative-page > .motto-band::after { -webkit-mask-image: linear-gradient(#000 80%, transparent 99%); mask-image: linear-gradient(#000 80%, transparent 99%); }
+.theme-ethpq .initiative-hero .actions .button.secondary, .theme-ethpq .motto-actions .button.secondary { background: transparent; border-color: var(--edge); color: var(--p-cream); font-weight: 500; }
+@media (hover: hover) and (pointer: fine) {
+  .theme-ethpq .initiative-hero .actions .button.secondary:hover, .theme-ethpq .motto-actions .button.secondary:hover { background: rgba(236,230,216,.06); border-color: var(--p-cream); color: var(--p-cream); }
+}
+
+/* The five tracks. They are no longer dealt by the scroll position ("no me mola ... como que van
+   apareciendo"): when the row comes into view they come up one after another, once, and that is
+   all. The page script adds .deal before the row is seen and .dealt when it is; with no script,
+   or less motion asked for, the row is simply there. */
+@media (prefers-reduced-motion: no-preference) {
+  .theme-ethpq .track-strip.deal > a:nth-of-type(n) { opacity: 0; transform: translateY(1.5rem); }
+  .theme-ethpq .track-strip.deal.dealt > a:nth-of-type(n) { opacity: 1; transform: none; transition: opacity 420ms ease-out calc(var(--n) * 90ms), transform 560ms cubic-bezier(.32,.72,0,1) calc(var(--n) * 90ms), border-color 150ms ease-out, background-color 150ms ease-out; }
+  .theme-ethpq .track-strip > a:nth-of-type(1) { --n: 0; }
+  .theme-ethpq .track-strip > a:nth-of-type(2) { --n: 1; }
+  .theme-ethpq .track-strip > a:nth-of-type(3) { --n: 2; }
+  .theme-ethpq .track-strip > a:nth-of-type(4) { --n: 3; }
+  .theme-ethpq .track-strip > a:nth-of-type(5) { --n: 4; }
+}
+
+/* Who it helps. The page script opens it on the first project type, so the row reads as tabs
+   from the start: one is lit, the others are quiet and answer the pointer. */
+.theme-ethpq .helps-pick { color: var(--quiet); cursor: pointer; transition: color 150ms ease-out, border-color 150ms ease-out; }
+.theme-ethpq .helps:not(:has([aria-pressed="true"])) .helps-pick { color: var(--quiet); }
+.theme-ethpq .helps-pick[aria-pressed="true"] { color: var(--p-cream); }
+
+/* The map's bar: Replay and the view button sit close together, as one pair. */
+.theme-ethpq .initiative-map .map-bar { column-gap: .5rem; }
+.theme-ethpq .initiative-map .map-bar .map-clock { margin-right: 1rem; }
+
+/* Latest results and the leaderboard: two even columns on the ink ground. The results are a plain
+   list. The leaderboard is a stack of pills: the first in the collective's blue, the second and
+   third in two lighter washes of it, the rest on the sheet. A whole pill is the link to the
+   contributor, so the pointer answers anywhere on it. */
+.theme-ethpq .initiative-progress { --ground: var(--p-ink); --cream: var(--p-cream); --paper: #ead9b5; --muted: var(--quiet); --rule: var(--edge-low); --light: #a3b5e5; --accent: var(--p-blue); color: var(--p-cream); }
+.theme-ethpq .initiative-page .initiative-progress h2 { margin-bottom: 1.25rem; padding-bottom: 0; border-bottom: 0; }
+.theme-ethpq .initiative-results ol { border-top: 1px solid var(--edge); }
+.theme-ethpq .initiative-results ol > li:first-child { border-top: 0; }
+.theme-ethpq .initiative-results li h3 { font-size: clamp(1rem,1.25vw,1.1875rem); }
+.theme-ethpq aside.initiative-leaders { --muted: var(--quiet); --rule: var(--edge-low); padding: 0; background: none; color: var(--p-cream); border-radius: 0; }
+.theme-ethpq .initiative-leaders > p:first-of-type { min-height: 0; margin: 0 0 1rem; padding-top: 1rem; border-top: 1px solid var(--edge); font-size: .875rem; color: var(--quiet); }
+.theme-ethpq .initiative-leaders > p, .theme-ethpq .initiative-leaders > p a { color: var(--quiet); }
+.theme-ethpq .initiative-leaders > .progress-links a { color: var(--p-cream); }
+.theme-ethpq .initiative-leaders ol { display: grid; gap: .5rem; }
+.theme-ethpq .initiative-leaders ol > li:nth-child(n) { position: relative; align-items: center; column-gap: .875rem; padding: .875rem 1.25rem .875rem 1.125rem; background: var(--sheet); border: 1px solid var(--edge-low); border-radius: var(--corner); transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+.theme-ethpq .initiative-leaders ol > li:nth-child(1) { background: var(--p-blue); border-color: var(--p-blue); color: var(--p-ink); }
+.theme-ethpq .initiative-leaders ol > li:nth-child(2) { background: #2d3252; border-color: #414873; }
+.theme-ethpq .initiative-leaders ol > li:nth-child(3) { background: #222536; border-color: #33374f; }
+.theme-ethpq .initiative-leaders li a { font: 700 1rem/1.3 var(--sans); text-decoration: none; }
+.theme-ethpq .initiative-leaders li a::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; }
+.theme-ethpq .initiative-leaders li a:focus-visible { outline: 0; }
+.theme-ethpq .initiative-leaders li:has(a:focus-visible) { outline: 2px solid var(--p-cream); outline-offset: 2px; }
+.theme-ethpq .initiative-leaders li small { font-size: .75rem; line-height: 1.45; color: var(--quiet); }
+.theme-ethpq .initiative-leaders li:nth-child(1) small { color: #1c2036; }
+.theme-ethpq .initiative-leaders li:nth-child(2) small, .theme-ethpq .initiative-leaders li:nth-child(3) small { color: #b9bfdd; }
+.theme-ethpq .initiative-leaders .initiative-rank { color: inherit; }
+.theme-ethpq .initiative-leaders li:nth-child(n+2) .initiative-rank { color: var(--p-blue); }
+@media (hover: hover) and (pointer: fine) {
+  .theme-ethpq .initiative-leaders ol > li:nth-child(n):has(a:hover) { background: #2b2924; border-color: var(--edge); }
+  .theme-ethpq .initiative-leaders ol > li:nth-child(1):has(a:hover) { background: #8a9bea; border-color: #8a9bea; }
+  .theme-ethpq .initiative-leaders ol > li:nth-child(2):has(a:hover) { background: #353b61; border-color: #535c91; }
+  .theme-ethpq .initiative-leaders ol > li:nth-child(3):has(a:hover) { background: #2a2e45; border-color: #444a6b; }
+  .theme-ethpq .initiative-leaders li a:hover { color: inherit; }
+}
+@media (min-width: 900px) { .theme-ethpq .initiative-progress { grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: clamp(2rem,5vw,6rem); } }
+
+/* Your agent. The four apps carry their own marks and are set in Futura like every other
+   control. A mark is drawn in the button's own colour, so it turns with the text on hover. */
+.theme-ethpq .initiative-agent .agent-card .open-in-app { gap: .4375rem; padding: .5rem .75rem .5rem .625rem; font: 600 .75rem/1.2 var(--label); letter-spacing: .05em; text-transform: uppercase; }
+.theme-ethpq .initiative-agent .agent-card .open-in-apps { gap: .375rem; }
+.theme-ethpq .agent-card .open-in-app[data-app]::before { flex: none; width: 1rem; height: 1rem; background: currentColor; -webkit-mask: var(--app) center / contain no-repeat; mask: var(--app) center / contain no-repeat; }
+.theme-ethpq .agent-card .open-in-app[data-app="claude"] { --app: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z'/%3E%3C/svg%3E"); }
+.theme-ethpq .agent-card .open-in-app[data-app="codex"] { --app: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z'/%3E%3C/svg%3E"); }
+.theme-ethpq .agent-card .open-in-app[data-app="grok-build"] { --app: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815'/%3E%3C/svg%3E"); }
+.theme-ethpq .agent-card .open-in-app[data-app="antigravity"] { --app: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z'/%3E%3C/svg%3E"); }
+.theme-ethpq .agent-card .open-in-app:is([data-app="claude"], [data-app="codex"], [data-app="grok-build"], [data-app="antigravity"])::before { content: ""; }
+
+/* External rewards: the figure and the three steps take the collective's blue. */
+.theme-ethpq .reward-amount b { color: var(--p-blue); }
+.theme-ethpq .reward-by { font: 600 .75rem/1.5 var(--label); letter-spacing: .08em; text-transform: uppercase; color: var(--p-cream); }
+.theme-ethpq .reward-steps > li::marker { font: 700 1rem/1 var(--label); color: var(--p-blue); }
+
+/* Common questions. An answer opens by growing to its own height while its text fades in and
+   settles, and closes a little faster. The plus is drawn, so its upright bar can fold away into
+   a minus. Where a browser cannot grow a box to "auto" the answer still fades; where it cannot
+   style the answer's box at all, it opens at once as before. */
+.theme-ethpq .initiative-questions summary { align-items: center; transition: color 150ms ease-out; }
+.theme-ethpq .initiative-questions summary::after, .theme-ethpq .initiative-questions details[open] > summary::after { content: ""; width: .875rem; height: .875rem; background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 2px 100% no-repeat; color: var(--p-blue); transition: transform 260ms cubic-bezier(.32,.72,0,1), background-size 260ms cubic-bezier(.32,.72,0,1); }
+.theme-ethpq .initiative-questions details[open] > summary::after { background-size: 100% 2px, 2px 0%; transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .theme-ethpq .initiative-questions summary:hover { color: #a3b5e5; } }
+@media (prefers-reduced-motion: no-preference) {
+  .theme-ethpq .initiative-questions { interpolate-size: allow-keywords; }
+  .theme-ethpq .initiative-questions details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 220ms cubic-bezier(.32,.72,0,1), opacity 140ms ease-out, content-visibility 220ms allow-discrete; }
+  .theme-ethpq .initiative-questions details[open]::details-content { block-size: auto; opacity: 1; transition: block-size 320ms cubic-bezier(.32,.72,0,1), opacity 260ms ease-out 60ms, content-visibility 320ms allow-discrete; }
+  .theme-ethpq .initiative-questions details > p { transform: translateY(-.375rem); transition: transform 320ms cubic-bezier(.32,.72,0,1); }
+  .theme-ethpq .initiative-questions details[open] > p { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .theme-ethpq .initiative-questions summary, .theme-ethpq .initiative-questions summary::after { transition: none; } }
+
+/* Footer in four columns ("debería ser a 4 columnas"): the line and what the project is on the
+   left, then Research, Take part and Project. The links are Futura, like the menu's. */
+.theme-ethpq .foot-links p { color: var(--quiet); }
+.theme-ethpq .foot-links a { font: 500 .8125rem/1.5 var(--label); letter-spacing: .06em; text-transform: uppercase; }
+@media (min-width: 1001px) {
+  .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) { --foot-last: 3; grid-template-columns: minmax(0,2fr) minmax(0,3fr); column-gap: clamp(2rem,5vw,6rem); }
+  .theme-ethpq .foot-about { grid-column: 1; display: grid; gap: 1rem; align-content: start; }
+  .theme-ethpq .foot-about .foot-line { white-space: normal; }
+  .theme-ethpq .foot-about p { max-width: 24rem; font-size: .9375rem; }
+  .theme-ethpq .foot-links { grid-column: 2; gap: 2rem clamp(1.5rem,3vw,3rem); }
+  .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) .foot-fine { grid-column: 1 / -1; max-width: calc(100% - 21rem); }
+  .theme-ethpq :is(.initiative-page + footer, .ethpq-foot) .foot-run { grid-column: 1 / -1; }
+}
+
+/* Reading text. Pablo, 7 Dec: Helvetica "feels a bit off" next to Futura. DM Sans went in first
+   and he turned it down the next morning: "sí me mola la Instrument". Instrument Sans is free and
+   served by Google Fonts (one variable file, Latin and extended Latin). Helvetica Neue stays
+   behind it for the moment before it loads. */
+@font-face { font-family: 'Instrument Sans'; font-style: normal; font-weight: 400 700; font-stretch: 100%; font-display: swap; src: url(https://fonts.gstatic.com/s/instrumentsans/v4/pxiTypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr0She1ZuWi3hKpA.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Instrument Sans'; font-style: normal; font-weight: 400 700; font-stretch: 100%; font-display: swap; src: url(https://fonts.gstatic.com/s/instrumentsans/v4/pxiTypc9vsFDm051Uf6KVwgkfoSxQ0GsQv8ToedPibnr0SZe1ZuWi3g.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+:root.theme-ethpq { --serif: "Instrument Sans", "Helvetica Neue", Arial, sans-serif; --sans: "Instrument Sans", "Helvetica Neue", Arial, sans-serif; }
+
+/* Menu, 8 Dec: "el logo me parece muy grande". The name is two thirds of its size, and the bar
+   comes down with it: 56 px tall where it was 72. */
+@media (min-width: 901px) {
+  .theme-ethpq { scroll-padding-top: 96px; }
+  .theme-ethpq .initiative-header { margin-bottom: -76px; padding: 6px; border-radius: 18px; }
+  .theme-ethpq .initiative-header .lockup { --logo: 1.375rem; height: 44px; padding: 0 6px 0 14px; }
+  .theme-ethpq .initiative-header nav { height: 44px; }
+  .theme-ethpq .initiative-header .button { min-height: 44px; padding: 8px 18px; }
+}
+
+/* The glass bar from 901 px up, not 1,181. Pablo works in a window about 1,000 px wide and kept
+   seeing the old plain bar there ("sigo viendo el navbar estirado", 8 Dec). Under 1,000 px the
+   whole bar is set tighter so the five links still fit. */
+@media (min-width: 901px) and (max-width: 999px) {
+  .theme-ethpq .initiative-header { gap: 10px; }
+  .theme-ethpq .initiative-header .lockup { padding: 0 4px 0 12px; }
+  .theme-ethpq .initiative-header nav { gap: .625rem; padding: 0 8px 0 4px; }
+  .theme-ethpq .initiative-header nav a { letter-spacing: .05em; }
+  .theme-ethpq .initiative-header .button { padding: 8px 12px; letter-spacing: .05em; }
+}
+
+/* The floating bar takes no room of its own, which suits the home page: its hero starts behind the
+   bar. Research, blueprints and the changelog start with a title, which the bar was covering. They
+   leave it its room. */
+@media (min-width: 901px) {
+  .theme-ethpq .initiative-page > .research-brief:first-child, .theme-ethpq .initiative-page > .initiative-log:first-child { padding-top: 76px; }
+}
+
+/* The researcher whole. Pablo, 8 Dec: "que el mono no se me corte por la mitad del cuerpo". The hero
+   has the full-body pointing figure and the closing band the running one, from 02 Brand's Full Body
+   set. Neither is cropped any more, so neither fades out at the foot. */
+.theme-ethpq .initiative-hero > img { aspect-ratio: 1139 / 1800; object-fit: contain; object-position: bottom center; -webkit-mask-image: none; mask-image: none; }
+.theme-ethpq .initiative-page > .motto-band::after { aspect-ratio: 1600 / 1456; background: url(assets/ethpq-run.webp) bottom center / contain no-repeat; -webkit-mask-image: none; mask-image: none; }
+/* On a phone the whole figure is tall, so it is drawn narrower: the two buttons stay on the first screen. */
+@media (max-width: 900px) { .theme-ethpq .initiative-hero > img { width: min(72%, 17rem); } }
+/* From 901 px the figure stops short of the floating bar, so the bar never sits on his head. */
+@media (min-width: 901px) { .theme-ethpq .initiative-hero > img { height: min(100% - 44px, 58vw); } }
+
+/* The app under ethpq wears the home page's bar and footer. Pablo, 8 Dec: "entro en How It Works o
+   Leaderboard y tampoco está adaptado el branding". From 901 px the app's header is the same glass
+   bar; it keeps its own room, because an app page starts with a title, not with a hero. The footer
+   is the four columns (footer.ethpq-foot, written by the ethpq app shell); the ledger links the old
+   footer carried sit in a quiet list above it. */
+@media (min-width: 901px) {
+  .theme-ethpq .masthead { position: sticky; top: 20px; z-index: 40; display: flex; align-items: center; justify-content: center; gap: 20px; width: fit-content; max-width: calc(100% - 40px); margin: 20px auto 0; padding: 6px; border: 0; border-radius: 18px; background: rgba(33,31,27,.8); -webkit-backdrop-filter: blur(48px); backdrop-filter: blur(48px); }
+  .theme-ethpq .masthead .lockup { --logo: 1.375rem; display: flex; align-items: center; height: 44px; padding: 0 6px 0 14px; }
+  .theme-ethpq .masthead .lockup .run-on { display: none; }
+  .theme-ethpq .masthead nav { flex: none; display: flex; align-items: center; gap: clamp(1rem, (100vw - 1100px) / 4, 2.5rem); height: 44px; margin: 0; padding: 0 20px 0 12px; }
+  .theme-ethpq .masthead nav a { padding: .5rem 0; font-size: .75rem; font-weight: 500; line-height: 20px; letter-spacing: .09em; white-space: nowrap; transition: color 150ms ease-out; }
+  .theme-ethpq .masthead .header-actions { display: flex; margin: 0; }
+  .theme-ethpq .masthead .header-actions .button { min-height: 44px; padding: 8px 18px; font-size: .8125rem; font-weight: 600; line-height: 20px; letter-spacing: .08em; box-shadow: none; }
+  .theme-ethpq .masthead + main, .theme-ethpq .masthead ~ main { scroll-margin-top: 6rem; }
+}
+@media (min-width: 901px) and (max-width: 999px) {
+  .theme-ethpq .masthead { gap: 10px; }
+  .theme-ethpq .masthead .lockup { padding: 0 4px 0 12px; }
+  .theme-ethpq .masthead nav { gap: .625rem; padding: 0 8px 0 4px; }
+  .theme-ethpq .masthead nav a { letter-spacing: .05em; }
+  .theme-ethpq .masthead .header-actions .button { padding: 8px 12px; letter-spacing: .05em; }
+}
+@media (min-width: 901px) and (hover: hover) and (pointer: fine) { .theme-ethpq .masthead nav a:hover { color: #a3b5e5; } }
+.theme-ethpq .ethpq-foot { margin-inline: auto; }
+.theme-ethpq .app-ledgers h2 { margin: 0 0 .75rem; font: 500 .75rem/1.5 var(--label); letter-spacing: .09em; text-transform: uppercase; color: var(--quiet); }
+.theme-ethpq .app-ledgers .footer-tracks { border-top: 1px solid var(--edge-low); }
+.theme-ethpq .app-ledgers .footer-tracks li { padding: .7rem 0; border-bottom-color: var(--edge-low); font-size: .9375rem; }
+.theme-ethpq .app-ledgers .footer-tracks li > a { font-weight: 500; color: var(--p-cream); text-decoration: none; }
+.theme-ethpq .app-ledgers .footer-tracks li span, .theme-ethpq .app-ledgers .app-legal { font-size: .8125rem; color: var(--quiet); }
+.theme-ethpq .app-ledgers .footer-tracks li span a, .theme-ethpq .app-ledgers .app-legal a { color: inherit; }
+.theme-ethpq .app-ledgers .app-legal { margin: 1rem 0 0; }
+/* The app's views sit in the home page's column: the same gutter and inset, so a title on the
+   leaderboard starts where the hero's does and where the footer's panel does. No small label over a
+   title ("no eyebrows", his taste note); the title says it. */
+.theme-ethpq main:not(.initiative-page) > .section.view, .theme-ethpq .app-ledgers { box-sizing: border-box; width: min(100% - 2 * var(--gutter), 100rem); max-width: none; margin-inline: auto; padding-inline: var(--inset); }
+.theme-ethpq main:not(.initiative-page) .section-heading .eyebrow, .theme-ethpq main:not(.initiative-page) > .section.view > .eyebrow { display: none; }
+.theme-ethpq .app-ledgers { margin-block: clamp(2rem,4vw,3.5rem) clamp(2.5rem,5vw,4rem); }

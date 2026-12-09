@@ -1,232 +1,213 @@
-// The results map as a globe. The flat map stays in the page as it was drawn; this moves the same
-// dots, labels and links onto a sphere, turns it under the pointer, and can put everything back.
-// Each group of results sits on the sphere where it sat on the flat map: the map's centre is the
-// near pole, and the farthest group is 84° from it. A link is an arc lifted off the surface.
+// The results map as a globe, for ethpq.org. It redraws the map that is already on the page as a
+// wire sphere: each target's group of dots sits on it with its label outside, and a link between
+// two results is an arc lifted off the surface. At rest every group is on the near side, and the
+// sphere sways a little so it reads as a solid; a drag turns it. A button puts the flat map back,
+// and a phone starts there.
+// The dots and labels are the map's own elements, so the replay, the tips and the lit groups work
+// as they do on the flat map; the arcs copy the state of the flat map's lines.
 
-const NS = 'http://www.w3.org/2000/svg';
-const round = value => Math.round(value * 10) / 10;
+const svgNS = 'http://www.w3.org/2000/svg';
+const one = value => Math.round(value * 10) / 10;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = v => { const length = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / length, v[1] / length, v[2] / length]; };
-const reach = 84 * Math.PI / 180, steepest = 62 * Math.PI / 180, sway = .14;
-const tilt = angle => Math.max(-steepest, Math.min(steepest, angle));
+const reach = 84 * Math.PI / 180;    // how far round the sphere the edge of the flat map goes
+const tilt = 62 * Math.PI / 180;     // how far the globe tips up or down
+const sway = .14;                    // how far it swings each way at rest, in radians
 
-// One drawing of the map (the wide one or the tall one) and how to draw it as a globe.
-function globeView({svg, dots, lines, labels}, results) {
-  const flatBox = svg.getAttribute('viewBox');
-  const [, , width, height] = flatBox.split(' ').map(Number);
+// One of the two drawings (wide, or tall for a phone) and where each of its parts sits on the sphere.
+function globeView(view, results) {
+  const {svg, dots, lines, labels} = view;
+  const flatBox = svg.getAttribute('viewBox'), [, , width, height] = flatBox.split(' ').map(Number);
   const tall = height > width;
   const box = tall ? [width, width + 70] : [width, height + 40];
-  const radius = tall ? width / 2 - 52 : height / 2 - 28;
-  const centre = [box[0] / 2, box[1] / 2];
-  const spread = tall ? .62 : 1.15;
-  const targetOf = index => results.nodes[index]?.[2] ?? -1;
-  const flat = dots.map(dot => dot ? [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy')), Number(dot.getAttribute('r'))] : null);
-  const flatLabels = labels.map(label => label.getAttribute('transform'));
-  const labelSizes = labels.map(label => {
-    const rect = label.querySelector('rect');
-    return [Number(rect?.getAttribute('width')) || 80, Number(rect?.getAttribute('height')) || 30];
-  });
+  const radius = tall ? width / 2 - 52 : height / 2 - 28, middle = [box[0] / 2, box[1] / 2];
+  const larger = tall ? .62 : 1.15;   // the groups and their dots, against their size on the flat map
 
-  // Where each group is on the flat map, and from that where it is on the sphere.
+  const flatDots = dots.map(dot => dot ? [Number(dot.getAttribute('cx')), Number(dot.getAttribute('cy')), Number(dot.getAttribute('r'))] : null);
+  const flatLabels = labels.map(label => label.getAttribute('transform'));
+  const labelSize = labels.map(label => { const rect = label.querySelector('rect'); return [Number(rect?.getAttribute('width')) || 80, Number(rect?.getAttribute('height')) || 30]; });
+
+  // Each target's group keeps its shape: its centre goes on the sphere and its dots are laid on
+  // the plane touching the sphere there.
   const groups = new Map();
-  flat.forEach((at, index) => {
-    if (!at) return;
-    const group = groups.get(targetOf(index)) ?? {x:0, y:0, count:0, spread:0};
-    group.x += at[0]; group.y += at[1]; group.count += 1;
-    groups.set(targetOf(index), group);
+  flatDots.forEach((dot, index) => {
+    if (!dot) return;
+    const target = results.nodes[index]?.[2] ?? -1, group = groups.get(target) ?? {x:0, y:0, count:0, spread:0};
+    group.x += dot[0]; group.y += dot[1]; group.count += 1;
+    groups.set(target, group);
   });
-  let farthest = 1;
+  let far = 1;
   for (const group of groups.values()) {
     group.x /= group.count; group.y /= group.count;
-    farthest = Math.max(farthest, Math.hypot(group.x - width / 2, group.y - height / 2));
+    far = Math.max(far, Math.hypot(group.x - width / 2, group.y - height / 2));
   }
-  flat.forEach((at, index) => {
-    if (!at) return;
-    const group = groups.get(targetOf(index));
-    group.spread = Math.max(group.spread, Math.hypot(at[0] - group.x, at[1] - group.y) + at[2]);
+  flatDots.forEach((dot, index) => {
+    if (!dot) return;
+    const group = groups.get(results.nodes[index]?.[2] ?? -1);
+    group.spread = Math.max(group.spread, Math.hypot(dot[0] - group.x, dot[1] - group.y) + dot[2]);
   });
   for (const group of groups.values()) {
-    const dx = group.x - width / 2, dy = group.y - height / 2;
-    const fromPole = Math.hypot(dx, dy) / farthest * reach, around = Math.atan2(dy, dx);
-    group.centre = [Math.sin(fromPole) * Math.cos(around), -Math.sin(fromPole) * Math.sin(around), Math.cos(fromPole)];
+    const dx = group.x - width / 2, dy = group.y - height / 2, turn = Math.hypot(dx, dy) / far * reach, around = Math.atan2(dy, dx);
+    group.centre = [Math.sin(turn) * Math.cos(around), -Math.sin(turn) * Math.sin(around), Math.cos(turn)];
     group.east = unit(cross([0, 1, 0], group.centre));
     group.north = cross(group.centre, group.east);
   }
-  const points = flat.map((at, index) => {
-    if (!at) return null;
-    const group = groups.get(targetOf(index));
-    const east = spread * (at[0] - group.x) / radius, north = -spread * (at[1] - group.y) / radius;
-    return unit([0, 1, 2].map(axis => group.centre[axis] + east * group.east[axis] + north * group.north[axis]));
+  const dotPoints = flatDots.map((dot, index) => {
+    if (!dot) return null;
+    const group = groups.get(results.nodes[index]?.[2] ?? -1);
+    const a = larger * (dot[0] - group.x) / radius, b = -larger * (dot[1] - group.y) / radius;
+    return unit([0, 1, 2].map(axis => group.centre[axis] + a * group.east[axis] + b * group.north[axis]));
   });
 
-  // The sphere itself: its edge, and meridians and parallels every 30°.
-  const globe = document.createElementNS(NS, 'g'), edge = document.createElementNS(NS, 'circle'), grid = document.createElementNS(NS, 'path');
-  globe.setAttribute('class', 'map-globe');
-  globe.setAttribute('aria-hidden', 'true');
+  // The sphere: its edge, and lines of longitude and latitude that turn with it.
+  const ground = document.createElementNS(svgNS, 'g'), edge = document.createElementNS(svgNS, 'circle'), grid = document.createElementNS(svgNS, 'path');
+  ground.setAttribute('class', 'map-globe');
+  ground.setAttribute('aria-hidden', 'true');
   edge.setAttribute('class', 'globe-edge');
-  edge.setAttribute('cx', centre[0]); edge.setAttribute('cy', centre[1]); edge.setAttribute('r', radius);
+  edge.setAttribute('cx', middle[0]); edge.setAttribute('cy', middle[1]); edge.setAttribute('r', radius);
   grid.setAttribute('class', 'globe-grid');
-  globe.append(edge, grid);
+  ground.append(edge, grid);
   const gridLines = [];
-  for (let meridian = 0; meridian < 180; meridian += 30) gridLines.push(Array.from({length:73}, (_, step) => {
-    const a = step * 5 * Math.PI / 180, b = meridian * Math.PI / 180;
-    return [Math.sin(a) * Math.sin(b), Math.cos(a), Math.sin(a) * Math.cos(b)];
-  }));
-  for (let parallel = -60; parallel <= 60; parallel += 30) gridLines.push(Array.from({length:73}, (_, step) => {
-    const a = parallel * Math.PI / 180, b = step * 5 * Math.PI / 180;
-    return [Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)];
-  }));
+  const onSphere = (latitude, longitude) => { const lat = latitude * Math.PI / 180, lon = longitude * Math.PI / 180; return [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)]; };
+  // Six full circles through the poles, and five circles of latitude.
+  for (let longitude = 0; longitude < 180; longitude += 30) gridLines.push(Array.from({length:73}, (_, step) => { const round = step * 5 * Math.PI / 180, lon = longitude * Math.PI / 180; return [Math.sin(round) * Math.sin(lon), Math.cos(round), Math.sin(round) * Math.cos(lon)]; }));
+  for (let latitude = -60; latitude <= 60; latitude += 30) gridLines.push(Array.from({length:73}, (_, step) => onSphere(latitude, step * 5)));
 
-  // An arc for each link. It wears whatever the flat line wears (off, lit, flow), so replay and
-  // lit groups need no second set of rules.
-  const arcGroup = document.createElementNS(NS, 'g');
-  arcGroup.setAttribute('class', 'map-arcs');
-  const arcs = lines.map(() => arcGroup.appendChild(document.createElementNS(NS, 'path')));
-  const behind = [];
-  const dress = index => arcs[index].setAttribute('class', (lines[index].getAttribute('class') ?? '') + (behind[index] ? ' far' : ''));
-  const watcher = 'MutationObserver' in window ? new MutationObserver(records => {
-    for (const record of records) { const index = lines.indexOf(record.target); if (index >= 0) dress(index); }
-  }) : null;
+  // The links, as arcs. Each copies the state (off, lit, flow) of the flat map's line it stands for.
+  const arcs = document.createElementNS(svgNS, 'g');
+  arcs.setAttribute('class', 'map-arcs');
+  const arcPaths = lines.map(() => arcs.appendChild(document.createElementNS(svgNS, 'path'))), arcFar = [];
+  const copy = index => arcPaths[index].setAttribute('class', (lines[index].getAttribute('class') ?? '') + (arcFar[index] ? ' far' : ''));
+  const watcher = 'MutationObserver' in window ? new MutationObserver(changes => { for (const change of changes) { const index = lines.indexOf(change.target); if (index >= 0) copy(index); } }) : null;
 
-  function draw(yaw, pitch) {
+  const draw = (yaw, pitch) => {
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const turn = p => { const x = p[0] * cy + p[2] * sy, z = -p[0] * sy + p[2] * cy; return [x, p[1] * cp - z * sp, p[1] * sp + z * cp]; };
-    const at = p => round(centre[0] + radius * p[0]) + ' ' + round(centre[1] - radius * p[1]);
-    const turned = points.map((point, index) => {
+    const turn = point => { const x = point[0] * cy + point[2] * sy, z = -point[0] * sy + point[2] * cy; return [x, point[1] * cp - z * sp, point[1] * sp + z * cp]; };
+    const flat = point => one(middle[0] + radius * point[0]) + ' ' + one(middle[1] - radius * point[1]);
+    const turned = dotPoints.map((point, index) => {
       if (!point) return null;
-      const p = turn(point), dot = dots[index];
-      dot.setAttribute('cx', round(centre[0] + radius * p[0]));
-      dot.setAttribute('cy', round(centre[1] - radius * p[1]));
-      dot.setAttribute('r', round(flat[index][2] * spread * (.78 + .22 * p[2])));
-      dot.classList.toggle('far', p[2] < 0);
-      return p;
+      const at = turn(point), dot = dots[index];
+      dot.setAttribute('cx', one(middle[0] + radius * at[0]));
+      dot.setAttribute('cy', one(middle[1] - radius * at[1]));
+      dot.setAttribute('r', one(flatDots[index][2] * larger * (.78 + .22 * at[2])));
+      dot.classList.toggle('far', at[2] < 0);
+      return at;
     });
-    arcs.forEach((arc, index) => {
+    arcPaths.forEach((path, index) => {
       const [from, to] = results.edges[index] ?? [], a = turned[from], b = turned[to];
       if (!a || !b) return;
-      const angle = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
-      const lifted = unit([a[0] + b[0], a[1] + b[1], a[2] + b[2]]).map(value => value * (1 + .24 * angle));
-      const control = [0, 1, 2].map(axis => 2 * lifted[axis] - (a[axis] + b[axis]) / 2);
-      arc.setAttribute('d', `M${at(a)}Q${at(control)} ${at(b)}`);
-      const far = a[2] < 0 && b[2] < 0;
-      if (far !== behind[index]) { behind[index] = far; dress(index); }
+      // The arc passes through the midpoint of the two results, lifted off the sphere by how far apart they are.
+      const apart = Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])));
+      const top = unit([a[0] + b[0], a[1] + b[1], a[2] + b[2]]).map(value => value * (1 + .24 * apart));
+      const pull = [0, 1, 2].map(axis => 2 * top[axis] - (a[axis] + b[axis]) / 2);
+      path.setAttribute('d', `M${flat(a)}Q${flat(pull)} ${flat(b)}`);
+      const behind = a[2] < 0 && b[2] < 0;
+      if (behind !== arcFar[index]) { arcFar[index] = behind; copy(index); }
     });
-    // A label stands outside its group, on the side away from the middle, and the labels then push each other apart.
-    const placed = labels.map((label, index) => {
+    const boxes = labels.map((label, index) => {
       const group = groups.get(Number(label.dataset.target));
       if (!group) return null;
-      const [x, y, z] = turn(group.centre), [w, h] = labelSizes[index];
-      const outX = x, outY = -y + Math.max(0, .45 - Math.hypot(x, y)) * 2, length = Math.hypot(outX, outY) || 1;
-      const ux = outX / length, uy = outY / length;
-      const gap = group.spread * spread * Math.max(Math.abs(z), .2) + 10 + Math.abs(ux) * w / 2 + Math.abs(uy) * h / 2;
+      const [x, y, z] = turn(group.centre), [w, h] = labelSize[index];
+      // The label stands outside its group, on the side away from the middle of the sphere; the
+      // group in the middle has its label below.
+      const out = Math.hypot(x, y), dx = x, dy = -y + Math.max(0, .45 - out) * 2, length = Math.hypot(dx, dy) || 1, ux = dx / length, uy = dy / length;
+      const clear = group.spread * larger * Math.max(Math.abs(z), .2) + 10 + Math.abs(ux) * w / 2 + Math.abs(uy) * h / 2;
+      const cx = Math.max(w / 2 + 2, Math.min(box[0] - w / 2 - 2, middle[0] + radius * x + ux * clear)), top = middle[1] - radius * y + uy * clear - h / 2;
       label.classList.toggle('far', z < -.12);
-      if (z < -.12) return null;
-      return {index, w, h, cx:Math.max(w / 2 + 2, Math.min(box[0] - w / 2 - 2, centre[0] + radius * x + ux * gap)), top:centre[1] - radius * y + uy * gap - h / 2};
+      return z < -.12 ? null : {index, cx, top, w, h};
     }).filter(Boolean);
-    for (let pass = 0; pass < 6; pass += 1) for (const a of placed) for (const b of placed) {
+    // Two labels that would overlap move apart, up and down.
+    for (let pass = 0; pass < 6; pass += 1) for (const a of boxes) for (const b of boxes) {
       if (a.index >= b.index || Math.abs(a.cx - b.cx) >= (a.w + b.w) / 2 + 6) continue;
-      const overlap = (a.h + b.h) / 2 + 5 - Math.abs(a.top - b.top);
-      if (overlap <= 0) continue;
+      const over = (a.h + b.h) / 2 + 5 - Math.abs(a.top - b.top);
+      if (over <= 0) continue;
       const upper = a.top <= b.top ? a : b, lower = upper === a ? b : a;
-      upper.top -= overlap / 2; lower.top += overlap / 2;
+      upper.top -= over / 2; lower.top += over / 2;
     }
-    for (const {index, cx, top} of placed) labels[index].setAttribute('transform', `translate(${round(cx)},${round(top)})`);
+    for (const {index, cx, top} of boxes) labels[index].setAttribute('transform', `translate(${one(cx)},${one(top)})`);
     let path = '';
-    for (const line of gridLines) line.forEach((point, step) => { path += (step ? 'L' : 'M') + at(turn(point)); });
+    for (const line of gridLines) line.forEach((point, step) => { path += (step ? 'L' : 'M') + flat(turn(point)); });
     grid.setAttribute('d', path);
-  }
-
-  return {svg, tall, radius, draw,
-    on() {
-      svg.setAttribute('viewBox', `0 0 ${box[0]} ${box[1]}`);
-      svg.prepend(globe);
-      svg.querySelector('.map-links')?.after(arcGroup);
-      lines.forEach((_, index) => dress(index));
-      watcher?.observe(svg.querySelector('.map-links') ?? svg, {attributes:true, attributeFilter:['class'], subtree:true});
-    },
-    off() {
-      watcher?.disconnect();
-      svg.setAttribute('viewBox', flatBox);
-      globe.remove();
-      arcGroup.remove();
-      dots.forEach((dot, index) => {
-        if (!dot) return;
-        dot.setAttribute('cx', flat[index][0]); dot.setAttribute('cy', flat[index][1]); dot.setAttribute('r', flat[index][2]);
-        dot.classList.remove('far');
-      });
-      labels.forEach((label, index) => { label.setAttribute('transform', flatLabels[index]); label.classList.remove('far'); });
-    },
-    shown: () => svg.getClientRects().length > 0,
-    scale: () => (svg.getBoundingClientRect().width || box[0]) / box[0]};
+  };
+  const on = () => {
+    svg.setAttribute('viewBox', `0 0 ${box[0]} ${box[1]}`);
+    svg.prepend(ground);
+    svg.querySelector('.map-links')?.after(arcs);
+    lines.forEach((_, index) => copy(index));
+    watcher?.observe(svg.querySelector('.map-links') ?? svg, {attributes:true, attributeFilter:['class'], subtree:true});
+  };
+  const off = () => {
+    watcher?.disconnect();
+    svg.setAttribute('viewBox', flatBox);
+    ground.remove(); arcs.remove();
+    dots.forEach((dot, index) => { if (!dot) return; dot.setAttribute('cx', flatDots[index][0]); dot.setAttribute('cy', flatDots[index][1]); dot.setAttribute('r', flatDots[index][2]); dot.classList.remove('far'); });
+    labels.forEach((label, index) => { label.setAttribute('transform', flatLabels[index]); label.classList.remove('far'); });
+  };
+  return {svg, tall, draw, on, off, radius, shown:() => svg.getClientRects().length > 0, scale:() => (svg.getBoundingClientRect().width || box[0]) / box[0]};
 }
 
-// Turns the figure's drawings into globes, adds the button that switches back to the flat map, and
-// keeps the globe moving: it drifts while in view, follows a drag, and coasts after one. With
-// `still` (reduced motion) it moves only under the pointer. A phone, which shows the tall
-// drawing, opens on the flat map.
 export function resultsGlobe({figure, views, results, still = false}) {
   const bar = figure.querySelector('.map-bar');
   if (!results?.nodes?.length || !views?.length) return;
   const globes = views.map(view => globeView(view, results));
-  let yaw = 0, pitch = .3, drift = 0, on = true, frame = 0, last = 0, inView = false, hovered = false, drag = null, dragged = false, spinYaw = 0, spinPitch = 0, restUntil = 0;
-  const draw = () => { for (const globe of globes) if (globe.shown()) globe.draw(yaw + sway * Math.sin(drift / 3800), pitch); };
-  const coasting = () => Math.abs(spinYaw) > 2e-5 || Math.abs(spinPitch) > 2e-5;
-  const drifting = () => !still && inView && !hovered && !drag && performance.now() > restUntil;
-  const moving = () => on && (drag || coasting() || drifting());
-  const tick = now => {
+  let yaw = 0, pitch = .3, swing = 0, globe = true, frame = 0, last = 0;
+  let inView = false, over = false, drag = null, dragged = false, spin = 0, lift = 0, restAt = 0;
+
+  const draw = () => { for (const view of globes) if (view.shown()) view.draw(yaw + sway * Math.sin(swing / 3800), pitch); };
+  const coasting = () => Math.abs(spin) > .00002 || Math.abs(lift) > .00002;
+  const swaying = () => !still && inView && !over && !drag && performance.now() > restAt;
+  const turning = () => globe && (drag || coasting() || swaying());
+  const step = now => {
     frame = 0;
-    const elapsed = Math.min(50, now - last || 16);
+    const passed = Math.min(50, now - last || 16);
     last = now;
     if (!drag && coasting()) {
-      yaw += spinYaw * elapsed;
-      pitch = tilt(pitch + spinPitch * elapsed);
-      spinYaw *= Math.pow(.994, elapsed); spinPitch *= Math.pow(.994, elapsed);
-    } else if (drifting()) drift += elapsed;
+      yaw += spin * passed; pitch = Math.max(-tilt, Math.min(tilt, pitch + lift * passed));
+      spin *= Math.pow(.994, passed); lift *= Math.pow(.994, passed);
+    } else if (swaying()) swing += passed;
     draw();
-    if (moving()) frame = requestAnimationFrame(tick);
+    if (turning()) frame = requestAnimationFrame(step);
   };
-  const wake = () => { if (!frame && moving()) { last = performance.now(); frame = requestAnimationFrame(tick); } };
+  const wake = () => { if (!frame && turning()) { last = performance.now(); frame = requestAnimationFrame(step); } };
 
-  for (const globe of globes) {
-    const {svg} = globe;
+  for (const view of globes) {
+    const {svg} = view;
     svg.addEventListener('pointerdown', event => {
-      if (!on || (event.pointerType === 'mouse' && event.button !== 0)) return;
-      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, at:performance.now(), touch:event.pointerType !== 'mouse', perPixel:1 / (globe.radius * globe.scale())};
-      dragged = false; spinYaw = 0; spinPitch = 0;
+      if (!globe || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, at:performance.now(), touch:event.pointerType !== 'mouse', perPixel:1 / (view.radius * view.scale())};
+      dragged = false; spin = 0; lift = 0;
     });
-    svg.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') hovered = true; });
-    svg.addEventListener('pointerleave', event => {
-      if (event.pointerType !== 'mouse') return;
-      hovered = false; restUntil = performance.now() + 900;
-      setTimeout(wake, 950);
-    });
-    // The click that ends a drag is not a click on a result.
+    svg.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') over = true; });
+    svg.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') { over = false; restAt = performance.now() + 900; setTimeout(wake, 950); } });
+    // A drag that ends over a dot is not a click on it.
     svg.addEventListener('click', event => { if (dragged) { dragged = false; event.stopPropagation(); event.preventDefault(); } }, true);
   }
-  // A finger turns the globe sideways only, so the page still scrolls under it.
   window.addEventListener('pointermove', event => {
     if (!drag || event.pointerId !== drag.id) return;
-    const dx = event.clientX - drag.x, dy = event.clientY - drag.y, now = performance.now(), elapsed = Math.max(1, now - drag.at);
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y, now = performance.now(), passed = Math.max(1, now - drag.at);
+    // On a touch screen an up-and-down drag scrolls the page, so only the sideways part turns the globe.
     if (!dragged && Math.hypot(dx, drag.touch ? 0 : dy) < 4) return;
-    if (!dragged) { dragged = true; for (const globe of globes) globe.svg.classList.add('turning'); }
-    yaw += dx * drag.perPixel; spinYaw = dx * drag.perPixel / elapsed;
-    if (!drag.touch) { pitch = tilt(pitch + dy * drag.perPixel); spinPitch = dy * drag.perPixel / elapsed; }
+    if (!dragged) { dragged = true; for (const view of globes) view.svg.classList.add('turning'); }
+    yaw += dx * drag.perPixel;
+    spin = dx * drag.perPixel / passed;
+    if (!drag.touch) { pitch = Math.max(-tilt, Math.min(tilt, pitch + dy * drag.perPixel)); lift = dy * drag.perPixel / passed; }
     drag.x = event.clientX; drag.y = event.clientY; drag.at = now;
     wake();
   });
   const release = event => {
     if (!drag || event.pointerId !== drag.id) return;
-    if (still || performance.now() - drag.at > 80) { spinYaw = 0; spinPitch = 0; }
-    restUntil = performance.now() + 2500;
+    if (still || performance.now() - drag.at > 80) { spin = 0; lift = 0; }
+    restAt = performance.now() + 2500;
     drag = null;
-    for (const globe of globes) globe.svg.classList.remove('turning');
+    for (const view of globes) view.svg.classList.remove('turning');
+    // The click that follows a drag clears `dragged`; with no click, clear it here.
     setTimeout(() => { dragged = false; }, 0);
     wake();
     setTimeout(wake, 2550);
   };
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
-  window.addEventListener('resize', () => { if (on) draw(); });
+  window.addEventListener('resize', () => { if (globe) draw(); });
   if ('IntersectionObserver' in window) new IntersectionObserver(entries => { inView = entries.some(entry => entry.isIntersecting); wake(); }, {threshold:.05}).observe(figure);
   else inView = true;
 
@@ -235,16 +216,17 @@ export function resultsGlobe({figure, views, results, still = false}) {
   hint.textContent = 'Drag to rotate';
   toggle.type = 'button';
   toggle.className = 'map-view';
-  const show = globeOn => {
-    on = globeOn;
-    figure.classList.toggle('globe', on);
-    toggle.textContent = on ? 'Flat view' : 'Globe view';
-    hint.hidden = !on;
-    for (const globe of globes) on ? globe.on() : globe.off();
-    if (on) { for (const globe of globes) globe.draw(yaw, pitch); wake(); }
+  const set = next => {
+    globe = next;
+    figure.classList.toggle('globe', globe);
+    toggle.textContent = globe ? 'Flat view' : 'Globe view';
+    hint.hidden = !globe;
+    for (const view of globes) { if (globe) view.on(); else view.off(); }
+    if (globe) { for (const view of globes) view.draw(yaw, pitch); wake(); }
   };
-  toggle.addEventListener('click', () => show(!on));
+  toggle.addEventListener('click', () => set(!globe));
   bar?.append(toggle);
   (figure.querySelector('.map-legend') ?? figure.lastElementChild)?.before(hint);
-  show(!globes.some(globe => globe.tall && globe.shown()));
+  // A phone starts on the flat map, which is drawn for a narrow screen; the globe is one tap away.
+  set(!globes.some(view => view.tall && view.shown()));
 }
