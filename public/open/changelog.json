@@ -3,6 +3,17 @@
   "entries": [
     {
       "date": "2026-12-09",
+      "title": "Watched entry added for ethereum/lean-sphincs #9 (MU-SUF-CMA Draft PR #54) & #10 (QRPM SUF-CMA) crediting George Kadianakis",
+      "summary": "Added ethereum/lean-sphincs issues #9 (multi-user MU-SUF-CMA in the classical Keccak-f[1600] RPM, linked to our definitions-only Model/MuSufCma.lean Draft PR #54) and #10 (post-quantum Q1 QRPM SUF-CMA following Verified-zkEVM/VCVio#1509) to https://ethpq.org/research/#watching, crediting George Kadianakis (@asn-d6 on GitHub, @asn_d6 on X) and the ethereum/lean-sphincs contributors. Both items remain labeled “Not yet an enrolled target” pending upstream alignment on Draft PR #54, VCVio#1509 landing, and verifier library pinning.",
+      "tracks": [
+        "post-quantum-signatures",
+        "pq-theory",
+        "pq-ratchets"
+      ],
+      "url": "https://ethpq.org/research/#watching-lean-sphincs-mu-and-qrpm"
+    },
+    {
+      "date": "2026-12-09",
       "title": "Post-Quantum Cryptographic Theory (pq-theory) opens for Summits T1, T2, and T5 with T1.1 (a1-qrom-collision-bound-capped) enrolled",
       "summary": "MuncleUscles/pq-theory is open for submissions on GenLayer Studionet (chain ID 61999, protocol commit e1847ff8ad5df9197a143efd536747e5d29e50b3): ResearchV6 0x745225aF04b8e1C48c108e08D1d903e08c6fc664, WalletIntake 0x8278381Cded85bF800c04EF30cf412B94760f79f, and 8-library Policy v7 92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675. Summit T1 rung T1.1 (a1-qrom-collision-bound-capped, qrom_collision_bound_capped, statement_hash 20d40d0284c0590e2369d4669613d940116087cb607ada2e77ea87c3d4deadd4, +1,500 pts bonus, 4,000 reserve_bps, requiring V7_MAX_NODES = 6,000,000) is active now, leaving 10,500 points inside T1’s <= 12,000 parity cap; T2 (Keccak-f[1600] differential trails) and T5 (Reed-Solomon proximity gaps, pending ArkLib pin) are scoped on the track brief.",
       "tracks": [
