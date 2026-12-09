@@ -243,9 +243,7 @@ class Lifter:
         # wrap is applied once, by T(), only where an exact value is needed.
         if k == z3.Z3_OP_BADD and not disjoint([self.kb(c)[0] for c in ch], mod - 1):
             parts = [self.R(c) for c in ch]
-            acc = parts[0][0]
-            for t, _, _ in parts[1:]:
-                acc = acc + t
+            acc = parts[0][0] if len(parts) == 1 else z3.Sum([t for t, _, _ in parts])
             return acc, sum(p[1] for p in parts), sum(p[2] for p in parts)
         if k == z3.Z3_OP_BMUL:
             def factor(c):
@@ -379,13 +377,12 @@ class Lifter:
         if k in (z3.Z3_OP_BOR, z3.Z3_OP_BXOR, z3.Z3_OP_BADD) and disjoint([self.kb(c)[0] for c in ch], mod - 1):
             # Packed lanes: no bit may be one in two operands, so or == xor == add, without carry
             # or wrap (the sum equals the bitwise or, which is below 2^w).
-            acc, lo, hi = None, 0, 0
+            ts, lo, hi = [], 0, 0
             for c in ch:
-                t = self.T(c)
+                ts.append(self.T(c))
                 clo, chi = self.B(c)
-                acc = t if acc is None else acc + t
                 lo, hi = lo + clo, hi + chi
-            return acc, lo, min(hi, mod - 1)
+            return (ts[0] if len(ts) == 1 else z3.Sum(ts)), lo, min(hi, mod - 1)
         return self._fallback(e)
 
     def byte_parts(self, e):
