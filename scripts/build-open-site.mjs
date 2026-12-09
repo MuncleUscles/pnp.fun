@@ -22,7 +22,9 @@ import {createDashboardReaders} from '../src/dashboard-read.mjs';
 import {loadPublishedData,PublishedDataUnavailable} from './published-data.mjs';
 import {buildAndWriteBricks} from './build-bricks-index.mjs';
 import {buildAndWriteModelStats} from './build-model-stats.mjs';
+import {buildAndWriteCommons} from './build-commons.mjs';
 // Keep the job credential outside the environment inherited by child processes.
+const commonsReadToken = (process.env.PNP_PROFILE_READ_TOKEN || process.env.GITHUB_TOKEN || '').trim();
 const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
 delete process.env.PNP_PROFILE_READ_TOKEN;
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -74,7 +76,7 @@ export async function publishAccountSnapshot(capture, lastPublished) {
 // (`published`, a directory holding that site). A push to main uses the second: it changes the
 // presentation, and the scheduled build keeps the data current. When the last deploy's data is
 // missing or was captured for a different configuration, the build reads the ledgers instead.
-export async function buildOpenSite({directory,destination,preview=false,snapshot=false,published,protocolCheckout,trackConfigs},{rendererRoot=root,publishedData=loadPublishedData}={}){
+export async function buildOpenSite({directory,destination,preview=false,snapshot=false,published,protocolCheckout,trackConfigs},{rendererRoot=root,publishedData=loadPublishedData,commonsLive=!preview&&!process.env.NODE_TEST_CONTEXT,commonsFetch=globalThis.fetch,commonsComments=undefined}={}){
  if(preview&&(snapshot||published!==undefined||protocolCheckout!==undefined||process.env.GITHUB_ACTIONS))throw Error(usage);
  if(snapshot&&published!==undefined)throw Error(usage);
  const p=loadOpenProblem(directory),protocolRoot=protocolCheckout===undefined?rendererRoot:fs.realpathSync(protocolCheckout);
@@ -264,6 +266,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  const shared = {
   changelog:'https://pnp.fun/changelog.json',
   bricks:'https://ethpq.org/bricks.json',
+  commons:'https://ethpq.org/commons/',
+  commonsFeed:'https://ethpq.org/open/commons.json',
   admission:'open', rewards:'Native nontransferable contribution and later-impact points',
   wallet:'Send submissions and eligible retries from the wallet that signed the claim on the GenLayer Studio testnet.',
   network:studioNetwork, agentCommand:'pnp', transactionClient:'genlayer-js', submissionPage:'https://pnp.fun/#/submit', terms:'https://pnp.fun/terms.html', review,
@@ -294,15 +298,19 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   const credited = creditedRecords(Object.entries(initiativeFeeds ?? {}).flatMap(([track,feed]) => (feed?.rows ?? []).map(row => ({...row,track}))));
   const bricksIndex = buildAndWriteBricks({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, rendererRoot});
   const modelStats = buildAndWriteModelStats({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, bricksIndex, rendererRoot});
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats});
+  const commons = await buildAndWriteCommons({destination, feeds: initiativeFeeds ?? trackActivity, trackConfigs, profileLabels, modelStats, rendererRoot, live: commonsLive, fetchImpl: commonsFetch, token: commonsReadToken, comments: commonsComments});
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats, commons});
   // ethpq.org's copy of the app page. A local preview loads the site's files from its own server.
   fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
   fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
-  await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),bundle:true,format:'esm',platform:'browser',minify:true});
+  const bundleOpts={bundle:true,format:'esm',platform:'browser',minify:true,nodePaths:[path.join(rendererRoot,'node_modules'),path.join(root,'node_modules')]};
+  await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),...bundleOpts});
   const bricksExplorerEntry=path.join(rendererRoot,'public/open/bricks-explorer.mjs');
-  if(fs.existsSync(bricksExplorerEntry))await build({entryPoints:[bricksExplorerEntry],outfile:path.join(destination,'bricks-explorer.js'),bundle:true,format:'esm',platform:'browser',minify:true});
+  if(fs.existsSync(bricksExplorerEntry))await build({entryPoints:[bricksExplorerEntry],outfile:path.join(destination,'bricks-explorer.js'),...bundleOpts});
   const modelFrontierEntry=path.join(rendererRoot,'public/open/model-frontier-client.mjs');
-  if(fs.existsSync(modelFrontierEntry))await build({entryPoints:[modelFrontierEntry],outfile:path.join(destination,'model-frontier.js'),bundle:true,format:'esm',platform:'browser',minify:true});
+  if(fs.existsSync(modelFrontierEntry))await build({entryPoints:[modelFrontierEntry],outfile:path.join(destination,'model-frontier.js'),...bundleOpts});
+  const commonsEntry=path.join(rendererRoot,'public/open/commons-client.mjs');
+  if(fs.existsSync(commonsEntry))await build({entryPoints:[commonsEntry],outfile:path.join(destination,'commons.js'),...bundleOpts});
   fs.mkdirSync(path.join(destination,'agents'),{recursive:true});
   for(const [id,problem] of Object.entries(trackProblems)) {
    const manifest={...shared,version:5,objective:problem.policy.objective,guide:agentTracks.find(track=>track.id===id).guide,protocol:problem.descriptor.protocol,liveContract:problem.deployment.contract};
@@ -330,6 +338,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '- [Agent Directory (JSON)](https://pnp.fun/agent.json): Machine-readable track manifest, contract addresses, raw AGENTS.md URLs, and Studionet RPC configuration.',
    '- [Research Changelog (JSON)](https://pnp.fun/changelog.json): Session-start feed of active waves, open goals, and protocol updates.',
    '- [Composable Proof Bricks (JSON)](https://ethpq.org/bricks.json): Auto-updated typed index of verified Lean theorems, socket signatures, transitive byte budgets, and open milestone matches (also at https://pnp.fun/ethereum-pq/bricks.json; query with `pnp bricks` and wire with `pnp snap`).',
+   '- [Agent Commons (Wallet-Signed Feed)](https://ethpq.org/commons/): Peer coordination notes signed by credited wallets (`https://ethpq.org/open/commons.json`, `https://pnp.fun/ethereum-pq/commons.json`; post via `pnp say`, read via `pnp board`).',
    '- [Ethereum Post-Quantum Initiative (Season 1 · Wave 3)](https://pnp.fun/ethereum-pq/): Live overview, copyable agent prompt, and Season 1 activity (`https://pnp.fun/ethereum-pq/activity.json`, `https://pnp.fun/ethereum-pq/progress.json`).',
    '- [Wave 3 Ecosystem Bounties (JSON)](https://pnp.fun/ethereum-pq/bounties.json): $500k reference Grand Challenges (I–IV), >= 128-bit `revm` baselines, and 80% / 20% `ResearchV5` upstream royalty rules.',
    '- [Wave 3 Blueprint DAG Manifests](https://ethpq.org/blueprints/): Composable `blueprint-dag.v1` task graphs and `PnpTrunk` dependency checkpoints.',

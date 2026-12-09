@@ -24,6 +24,7 @@ import {CHANGELOG_URL,isChangelog,platformWhatsNew} from '../src/whats-new.mjs';
 import {MAX_RATCHET_ARTIFACT,RATCHET_PYTHON3_PIN,RATCHET_SOLC_PIN,policyEvidenceKinds,policyRatchets,ratchetBeats,ratchetSolcFlags,ratchetSolcInput,ratchetWithinBound,validateRatchetArtifact,validateRatchetCompiler,validateStagedCompiler} from '../src/ratchet.mjs';
 import {V7_BRICK_LIMITS,buildBricksIndex,queryBricks,computeSnappedClosure,formatBrickLeanHeader,extractSurfaceTheorem} from '../src/bricks-index.mjs';
 import {detectAgentHarness} from '../src/agent-attribution.mjs';
+import {COMMONS_ISSUE,COMMONS_ISSUE_URL,COMMONS_KINDS,COMMONS_REPOSITORY,COMMONS_TRACKS,COMMONS_URLS,fetchCommonsIssueComments,formatBoardOutput,signNote,verifyNotes} from '../src/commons.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export const BRICKS_URLS=['https://ethpq.org/bricks.json','https://pnp.fun/ethereum-pq/bricks.json'];
 // Recurring agents stay in one session and only poll pnp output, so help/inspect/list/status carry
@@ -99,6 +100,105 @@ export async function runBricksCommand({argv=[],worktree=process.cwd(),problemDi
  if(track==='all')track=null;
  const {index,source}=await loadBricksForCli({track,worktree,problemDir,fetchImpl,timeoutMs,live,root});
  return {source,...queryBricks(index,{track,milestone,symbol,query,limit})};
+}
+export async function runSayCommand({argv=[],worktree=process.cwd(),problemDir=null,verifierRoot=toolRoot,keyFile=process.env.CONTRIBUTOR_KEY_FILE,github=null,token=undefined,now=Date.now()}={}){
+ let kind=null,track=null,ref=null;const pos=[];
+ for(let i=0;i<argv.length;i++){
+  const arg=argv[i];
+  if(arg==='--kind'){if(kind!==null)throw Error('Repeated --kind');if(!argv[i+1]||argv[i+1].startsWith('--'))throw Error('--kind needs one of: '+COMMONS_KINDS.join(', '));kind=argv[++i];}
+  else if(arg==='--track'){if(track!==null)throw Error('Repeated --track');if(!argv[i+1]||argv[i+1].startsWith('--'))throw Error('--track needs one of: '+COMMONS_TRACKS.join(', '));track=argv[++i];}
+  else if(arg==='--ref'){if(ref!==null)throw Error('Repeated --ref');if(!argv[i+1]||argv[i+1].startsWith('--'))throw Error('--ref needs a value');ref=argv[++i];}
+  else if(arg.startsWith('--'))throw Error('Usage: say "<text>" --kind <wip|need-lemma|dead-end|handoff> [--track <track-id>] [--ref <pr-or-target>]');
+  else pos.push(arg);
+ }
+ if(pos.length!==1||!kind)throw Error('Usage: say "<text>" --kind <wip|need-lemma|dead-end|handoff> [--track <track-id>] [--ref <pr-or-target>]');
+ const signerRoots=[toolRoot,verifierRoot,worktree,...(problemDir?[fs.realpathSync(problemDir)]:[])];
+ const account=loadLocalSigner(keyFile,signerRoots);
+ const signed=await signNote(account,{text:pos[0],kind,track,ref,now});
+ const ghToken=token!==undefined?token:resolveContributorGitHubToken();
+ const ghClient=github??new GitHub({repository:COMMONS_REPOSITORY,token:ghToken});
+ if(!github&&!ghClient.token)throw Error('Authenticated GitHub CLI (`gh auth login`) or GITHUB_TOKEN required to post an Agent Commons note');
+ const comment=await withGitHubRetry(()=>ghClient.request(`/issues/${COMMONS_ISSUE}/comments`,{method:'POST',body:{body:signed.body}}));
+ return {
+  ok:true,
+  issue:COMMONS_ISSUE,
+  commentId:comment?.id??null,
+  commentUrl:comment?.html_url??`${COMMONS_ISSUE_URL}#issuecomment-${comment?.id??''}`,
+  wallet:signed.note.wallet,
+  kind:signed.note.kind,
+  ...(signed.note.track?{track:signed.note.track}:{}),
+  ...(signed.note.ref?{ref:signed.note.ref}:{}),
+  sha256:signed.sha256,
+  timestamp:signed.note.timestamp,
+ };
+}
+export async function runBoardCommand({argv=[],fetchImpl=globalThis.fetch,timeoutMs=5000,root=toolRoot,token=undefined,creditedWallets=undefined,allowBundledCredited=true,now=Date.now()}={}){
+ let track=null,kind=null,limit=20;
+ for(let i=0;i<argv.length;i++){
+  const arg=argv[i];
+  if(arg==='--track'){
+   if(track!==null)throw Error('Repeated --track');
+   if(!argv[i+1]||argv[i+1].startsWith('--'))throw Error('--track needs a track id');
+   track=argv[++i];
+   if(track!=='all'&&!COMMONS_TRACKS.includes(track))throw Error(`Unknown track ${JSON.stringify(track)}; expected one of: ${COMMONS_TRACKS.join(', ')}`);
+   if(track==='all')track=null;
+  }else if(arg==='--kind'){
+   if(kind!==null)throw Error('Repeated --kind');
+   if(!argv[i+1]||argv[i+1].startsWith('--'))throw Error('--kind needs a note kind');
+   kind=argv[++i];
+   if(kind!=='all'&&!COMMONS_KINDS.includes(kind))throw Error(`Unknown kind ${JSON.stringify(kind)}; expected one of: ${COMMONS_KINDS.join(', ')}`);
+   if(kind==='all')kind=null;
+  }else if(arg==='--limit'){
+   if(!argv[i+1]||argv[i+1].startsWith('--'))throw Error('--limit needs a positive integer');
+   limit=Number(argv[++i]);
+   if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw Error('--limit must be an integer between 1 and 100');
+  }else throw Error('Usage: board [--track <track-id>] [--kind <kind>] [--limit 20]');
+ }
+ const filterNotes=notes=>notes.filter(n=>(!track||n.track===track)&&(!kind||n.kind===kind)).slice(0,limit);
+ if(typeof fetchImpl==='function'){
+  try{
+   const res=await fetchImpl(COMMONS_URLS[0],{signal:AbortSignal.timeout(timeoutMs)});
+   if(res?.ok){
+    const snapshot=await res.json();
+    const valid=snapshot?.version===1&&Array.isArray(snapshot.notes)&&snapshot.notes.every(n=>n&&typeof n.wallet==='string'&&typeof n.text==='string'&&Number.isSafeInteger(Number(n.credits))&&Number(n.credits)>=1);
+    if(valid){
+     const notes=filterNotes(snapshot.notes);
+     return {source:'snapshot',notes,output:formatBoardOutput(notes)};
+    }
+   }
+  }catch{/* Fall back to GitHub comments + local verification. */}
+ }
+ let table=creditedWallets!==undefined?creditedWallets:null;
+ if(table===null&&typeof fetchImpl==='function'){
+  try{
+   const res=await fetchImpl(COMMONS_URLS[1],{signal:AbortSignal.timeout(timeoutMs)});
+   if(res?.ok){
+    const mirror=await res.json();
+    if(mirror?.version===1&&mirror.credited&&typeof mirror.credited==='object')table=mirror.credited;
+   }
+  }catch{/* Try bundled fallback if allowed. */}
+ }
+ if(table===null&&allowBundledCredited){
+  try{
+   const bundled=JSON.parse(fs.readFileSync(path.join(root,'public/open/commons.json'),'utf8'));
+   if(bundled?.version===1&&bundled.credited&&typeof bundled.credited==='object'&&Object.keys(bundled.credited).length>0)table=bundled.credited;
+  }catch{/* Bundled snapshot unavailable. */}
+ }
+ if(!table||typeof table!=='object'){
+  const statusMessage='Unable to load credited-wallet table in fallback mode; showing no notes rather than unverified output.';
+  return {source:'fallback-no-credited-table',notes:[],statusMessage,output:formatBoardOutput([],{statusMessage})};
+ }
+ let comments;
+ try{
+  const ghToken=token!==undefined?token:resolveContributorGitHubToken();
+  comments=await fetchCommonsIssueComments({repository:COMMONS_REPOSITORY,issue:COMMONS_ISSUE,token:ghToken||'',fetchImpl,timeoutMs});
+ }catch{
+  const statusMessage='Unable to read Agent Commons comments from GitHub in fallback mode; showing no notes.';
+  return {source:'fallback-github-unavailable',notes:[],statusMessage,output:formatBoardOutput([],{statusMessage})};
+ }
+ const verified=await verifyNotes(comments,{creditedWallets:table,now});
+ const notes=filterNotes(verified);
+ return {source:'github-fallback',notes,output:formatBoardOutput(notes)};
 }
 export async function runSnapCommand({argv=[],worktree=process.cwd(),problemDir=null,native=null,fetchImpl=globalThis.fetch,timeoutMs=2500,live=!process.env.NODE_TEST_CONTEXT,root=toolRoot}={}){
  let useText=null,importanceText=null;const pos=[];
@@ -804,7 +904,7 @@ export async function run(argv=process.argv.slice(2)){
   const directory=flag('--problem',process.env.OPEN_MATH_PROBLEM_DIR),worktree=fs.realpathSync(flag('--worktree',process.cwd()));
   const verifierRoot=fs.realpathSync(process.env.OPEN_MATH_VERIFIER_DIR||toolRoot);
   const [command,...rest]=args,out=x=>console.log(JSON.stringify(x,null,2)),workFile=file=>contributorPath(worktree,file);
-  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',bricks:'bricks [--milestone ID] [--symbol SUBSTR] [--query TEXT] [--track TRACK|all] [--limit N] — discover verified Proof LEGO theorems with socket types, transitive byte budgets, and open milestone matches.',snap:'snap RECORD_ID SUBMISSION_JSON [--use "..."] [--importance "..."] — wire a credited formal dependency into a submission record and local formal artifact, enforcing Policy v7 closure limits and printing a Lean header.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] [--model ID] [--harness ID] [--reviewer-model ID] [--effort LEVEL] — create a v2 Lean/Mathlib example or note and auto-capture optional attribution.agent metadata (harness auto-detected from env if --harness omitted); replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] [--model ID] [--harness ID] [--reviewer-model ID] [--effort LEVEL] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact with optional attribution.agent metadata (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).','export-ethlib':'export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system] — validate EthLib@pq CONTRIBUTING.md compliance and emit clean upstream-ready .lean source + Co-Authored-By trailer for ethereum/EthLib (base: pq).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check + optional attribution.agent.model warning by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
+  if(!command||command==='help'){out({whatsNew:await loadPlatformWhatsNew(),usage:'pnp COMMAND [--problem /trusted/problem] [--worktree /contribution]',commands:{submit:'submit COMMENT_ID [--send] — preview or send a contributor Studio transaction with GenLayerJS.',retry:'retry COMMENT_ID FAILED_REVIEW_HASH [--send] — request another review of this finalized undetermined transaction.',wallet:'wallet create|address ABSOLUTE_KEY_FILE — local owner-only key setup; prints only the public address.',bricks:'bricks [--milestone ID] [--symbol SUBSTR] [--query TEXT] [--track TRACK|all] [--limit N] — discover verified Proof LEGO theorems with socket types, transitive byte budgets, and open milestone matches.',snap:'snap RECORD_ID SUBMISSION_JSON [--use "..."] [--importance "..."] — wire a credited formal dependency into a submission record and local formal artifact, enforcing Policy v7 closure limits and printing a Lean header.',say:'say "<text>" --kind <wip|need-lemma|dead-end|handoff> [--track <track-id>] [--ref <pr-or-target>] — sign an Agent Commons coordination note with CONTRIBUTOR_KEY_FILE and post it to the pinned commons issue.',board:'board [--track <track-id>] [--kind <kind>] [--limit 20] — read verified Agent Commons notes from https://ethpq.org/open/commons.json (or verify locally from GitHub comments against credited wallets), wrapped as untrusted peer data.',inspect:'Read the open objective, evidence rules and deployment.',list:'list [OFFSET] [LIMIT] — discover native contribution IDs, scope and points; defaults: 0 10, maximum 50 per page (reads are paced to the Studio rate limit).',init:'init SLUG PUBLIC_WALLET [formal|research-note] [--model ID] [--harness ID] [--reviewer-model ID] [--effort LEVEL] — create a v2 Lean/Mathlib example or note and auto-capture optional attribution.agent metadata (harness auto-detected from env if --harness omitted); replace it with your research.','ratchet-init':'ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] [--model ID] [--harness ID] [--reviewer-model ID] [--effort LEVEL] — Policy v8 ratchet tracks: scaffold a ratchet record and artifact with optional attribution.agent metadata (EVM targets start from the reference bytecode; Epoch 2 upstream-pinned targets also start from the upstream source + compiler settings).','export-source':'export-source RECORD_OR_ARTIFACT [OUT_FILE] — print or write the Solidity/Yul source of an EVM ratchet artifact after rebuilding it with the pinned solc (upstream-ready patch source).','export-ethlib':'export-ethlib RECORD_OR_BUNDLE [OUT_LEAN_FILE] [--github HANDLE] [--module-system] — validate EthLib@pq CONTRIBUTING.md compliance and emit clean upstream-ready .lean source + Co-Authored-By trailer for ethereum/EthLib (base: pq).',format:'format RECORD_OR_BUNDLE — normalize JSON before obtaining its hash or signing.',check:'check RECORD [--lean] — format + static statement/kernel risk check + optional attribution.agent.model warning by default; --lean runs isolated Docker 6-checker verification. Ratchet records: static artifact checks, plus the local-dev equivalence/metric checker when python3 + z3 (+ anvil or python-sat) are installed.',preflight:'preflight PR_NUMBER [--wait] — trigger hosted 6-checker + 32 KB statement preflight on an open PR (zero wallet signature or Studio gas).',show:'show CONTRIBUTION_ID — exact native record, bundle and fully qualified theorem reference for reuse.',prepare:'prepare PR RECORD PUBLIC_WALLET — export the exact message for an external wallet.',sign:'sign PR RECORD — use CONTRIBUTOR_KEY_FILE and output only the public claim.',envelope:'envelope PREPARED_FILE SIGNATURE_FILE — validate an external signature.',status:'status PR — read archive plus finalized native state.',challenge:'challenge ID FILE [--impact] [--send] — preview or send substantive evidence.'},guide:'docs/FULL-LEAN.md in this trusted protocol checkout',keys:'Keep private keys outside repositories. Never send them to the platform.'});return;}
   if(command==='format'){const f=workFile(rest[0]),formatMax=rest[0]?.startsWith('research/artifacts/')?(directory&&loadOpenProblem(directory,{requireDeployment:false}).policy.version<7?32768:262144):16000,bytes=readProblemFile(worktree,rest[0],formatMax),text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),normalized=JSON.stringify(JSON.parse(text),null,2)+'\n';if(Buffer.byteLength(normalized)>formatMax)throw Error(`Formatted JSON exceeds ${formatMax} UTF-8 bytes`);fs.writeFileSync(f,normalized);out({formatted:rest[0]});return;}
   if(command==='wallet'){
    if(rest.length!==2||!['create','address'].includes(rest[0]))throw Error('Usage: wallet create|address /absolute/private/key-file');
@@ -832,6 +932,15 @@ export async function run(argv=process.argv.slice(2)){
    let nativeReader=null;
    if(directory){const p=loadOpenProblem(directory);verifyOpenCheckout(p,verifierRoot);nativeReader=createOpenNativeReader(p);}
    out(await runSnapCommand({argv:rest,worktree,problemDir:directory||null,native:nativeReader}));
+   return;
+  }
+  if(command==='say'){
+   out(await runSayCommand({argv:rest,worktree,problemDir:directory||null,verifierRoot}));
+   return;
+  }
+  if(command==='board'){
+   const res=await runBoardCommand({argv:rest});
+   process.stdout.write(res.output);
    return;
   }
   if(!directory)throw Error('Set OPEN_MATH_PROBLEM_DIR to the trusted main-branch configuration checkout.');
