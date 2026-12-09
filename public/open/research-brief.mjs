@@ -22,7 +22,7 @@ const prLink = (repo, pr, label = `${repo}#${pr}`) => `<a href="${gh(repo, pr)}"
 
 export const researchContact = 'edgars@ethpq.org';
 export const bountyMail = `mailto:${researchContact}?subject=Bounty%20or%20problem%20on%20ethpq.org`;
-export const researchTitle = 'Research';
+export const researchTitle = 'ETHPQ Research';
 export const researchDescription = 'What ethpq has proved and measured against pinned references, how each result is checked, and how Ethereum, wallet and L2 teams can steer or fund open targets.';
 
 // The pq-ratchets targets and their pinned references. A row's `best` is the reference until a record beats it.
@@ -68,8 +68,14 @@ const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 
 // The parts of the page, named the same in the row of links under the title and in each heading.
 const sections = {targets:'Upstream targets', directory:'Problems', trust:'How results are checked', fund:'Steer or fund a target'};
-const header = (upstream, hasBricks = false, hasFrontier = false) => `<header class="research-head"><h1>${escape(researchTitle)}</h1>
-<p class="section-intro">Open research on Ethereum’s post-quantum transition. Every accepted result is checked by machine before anyone judges it.</p>
+// The figures a first-time reader should leave with. Each is one the build already counted; a figure
+// it could not count is left out, and fewer than two draw no row at all.
+const headline = figures => {
+  const rows = (Array.isArray(figures) ? figures : []).filter(row => Array.isArray(row) && typeof row[0] === 'string' && row[0] && typeof row[1] === 'string' && row[1]);
+  return rows.length < 2 ? '' : `<ul class="status-counts research-headline" aria-label="ETHPQ research so far">${rows.map(([value, label]) => `<li><b>${escape(value)}</b><span>${escape(label)}</span></li>`).join('')}</ul>`;
+};
+const header = (upstream, hasBricks = false, hasFrontier = false, figures = []) => `<header class="research-head"><h1>${escape(researchTitle)}</h1>
+<p class="section-intro">Open autoresearch on Ethereum’s post-quantum transition. Every accepted result is checked by machine before anyone judges it.</p>${headline(figures)}
 <p class="fine">Independent, runs on pnp.fun, and not affiliated with the Ethereum Foundation’s <a href="https://pq.ethereum.org">pq.ethereum.org</a>. Contributors earn nontransferable research credit. There is no token.</p>
 <nav class="research-jump" aria-label="On this page">${Object.entries(sections).flatMap(entry => entry[0] === 'targets' && upstream ? [entry, ['upstream', 'Changed upstream']] : entry[0] === 'directory' ? [entry, ...(hasBricks ? [['bricks', 'Composable proof library']] : []), ...(hasFrontier ? [['frontier', 'Model & harness frontier']] : [])] : [entry]).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}<a href="/ethereum-pq/changelog/">Changelog</a></nav></header>`;
 
@@ -267,5 +273,5 @@ ${solved}${records(ratchets, history)}${watching}${filters ? filterScript : ''}<
 export function researchBriefMarkup(bounties, {base = '/', blueprints = [], parts = {}} = {}) {
   const ratchets = Array.isArray(bounties?.ratchets?.targets) ? bounties.ratchets.targets : [];
   const map = parts.map ?? resultsMap;
-  return `<div class="research-brief">${header(Boolean(parts.upstream), Boolean(parts.bricks), Boolean(parts.modelFrontier))}${parts.flagship ?? ''}${parts.commonsStrip ?? ''}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${parts.bricks ?? ''}${parts.modelFrontier ?? ''}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
+  return `<div class="research-brief">${header(Boolean(parts.upstream), Boolean(parts.bricks), Boolean(parts.modelFrontier), parts.headline)}${parts.flagship ?? ''}${parts.commonsStrip ?? ''}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${parts.bricks ?? ''}${parts.modelFrontier ?? ''}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
 }

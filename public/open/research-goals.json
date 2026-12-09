@@ -466,7 +466,10 @@
           "tier": "Frontier",
           "state": "proved",
           "plain": "A full parent payload with arbitrary EIP-8483 requests preserves honest attestation reads in committee form.",
-          "pr": 380
+          "pr": 380,
+          "short": "An honest block still passes when its parent payload carries execution requests.",
+          "upstream": "https://github.com/ethereum/EthLib/pull/5844",
+          "changed": "https://github.com/ethereum/EthLib/commit/ec3451dd964c479ffe6b2662966626e680f291fd"
         },
         {
           "id": "EthLib2060_QuorumDriftWithinPq",
@@ -832,6 +835,36 @@
       "openGoal": "Goal10_KeccakUpper"
     }
   },
+  "ported": [
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 415,
+      "short": "A proof frame whose target is not a verifier fails the transaction.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5817",
+      "changed": "https://github.com/ethereum/EthLib/commit/6ac002945bb0d2a79f0b48979beb0f8cc1dee6d8"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 411,
+      "short": "A contract verifier checks a proof frame as a static call that logs nothing.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5823",
+      "changed": "https://github.com/ethereum/EthLib/commit/4c8332c26c2e78346de0f7d82ebd68c9edc59fc4"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 350,
+      "short": "leanVM’s Keccak-f[1600] and Keccak-256 equal EthLib’s, lane by lane and byte by byte.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5841",
+      "changed": "https://github.com/ethereum/EthLib/commit/b1f64d6022dc02fbb4305871f42b5caeb6cb50d0"
+    },
+    {
+      "track": "keccak-proving",
+      "pr": 411,
+      "short": "Keccak-256 over a uniform permutation is indifferentiable from a random oracle, with the tight bound of Bertoni et al.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5840",
+      "changed": "https://github.com/ethereum/EthLib/commit/1e8afdb6ef57611ebc3a04662b4c99ae715bb752"
+    }
+  ],
   "watching": [
     {
       "id": "leanvm-pq-soundness",
