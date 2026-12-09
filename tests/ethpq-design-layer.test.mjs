@@ -93,7 +93,7 @@ test('the layer loads its typefaces and pictures from the site itself', () => {
     assert.ok(fs.existsSync(new URL(`../public/open/${url}`, import.meta.url)), url);
   }
   assert.ok(fs.existsSync(new URL('../public/open/assets/fonts/Geist-LICENSE.txt', import.meta.url)));
-  for (const [, url] of (menu + layer).matchAll(/url\(\s*["']?([^"')]+)/g)) assert.match(url, /^(data:image\/svg\+xml|assets\/)/, url.slice(0, 60));
+  for (const [, url] of (menu + layer).matchAll(/url\(\s*["']?([^"')]+)/g)) assert.match(url, /^(data:image\/svg\+xml|assets\/|#pq-(dense|hatch)$)/, url.slice(0, 60));
   assert.doesNotMatch(menu + layer, /@import|fonts\.googleapis|fonts\.gstatic/);
 });
 
@@ -114,4 +114,38 @@ test('the home page keeps its six tracks, its footer line and the hero wording',
   assert.equal(strip.split('<a ').length - 1, 6);
   assert.ok(home.includes('<p class="foot-line">For a post-quantum Ethereum.</p>'));
   assert.match(home.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), /I want your agent\./);
+});
+
+test('each track card ends on its number of results, counted from the map’s own file', async () => {
+  const {default: map} = await import('../public/open/results-map.json', {with: {type: 'json'}});
+  const {home} = rendered();
+  const strip = home.match(/<nav class="track-strip"[^>]*>([\s\S]*?)<\/nav>/)[1];
+  const cards = [...strip.matchAll(/<a id="track-([a-z0-9-]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.equal(cards.length, 6);
+  let total = 0;
+  for (const [, id, inner] of cards) {
+    const n = map.nodes.filter(node => node.track === id).length; total += n;
+    const count = inner.match(/<span class="track-count[^"]*">[\s\S]*<\/span>$/)?.[0];
+    assert.ok(count, id + ': the count closes the card');
+    if (n) assert.equal(count, `<span class="track-count"><b>${n.toLocaleString('en')}</b> ${n === 1 ? 'result' : 'results'}</span>`, id);
+    else assert.equal(count, `<span class="track-count is-new">${inner.includes('class="track-new"') ? 'New track' : 'No results yet'}</span>`, id);
+  }
+  assert.equal(total, map.nodes.length, 'every result on the map belongs to one of the six tracks');
+});
+
+test('the cards use the site’s drawings with solid faces, and stay level across a row', () => {
+  const at = layer.indexOf('/* The six tracks (Edgars'), block = layer.slice(at);
+  assert.ok(at > 0);
+  const key = 'html.theme-ethpq:where([data-tone])[data-track-icons="solid"]';
+  for (const [list] of rules(block)) for (const selector of selectors(list)) assert.ok(selector.startsWith(key), selector);
+  assert.match(design, /trackIcons: 'solid'/);
+  assert.ok(block.includes(`${key} .track-strip > a::before { display: none !important; }`), 'the stock icon is off');
+  assert.ok(block.includes('path[fill="url(#pq-dense)"] { fill: #7488e2; }') && block.includes('path[fill="url(#pq-hatch)"] { fill: rgba(116, 136, 226, .26); }'), 'no hatching at this size');
+  // The count is pinned to the foot of the card wherever cards stand side by side: the three-across grid starts at
+  // 701 px, so the one-to-a-row layout (drawing beside the words) must stop at 700 px.
+  assert.match(css, /@media \(max-width: 700px\) \{\n  \.track-strip \{ grid-template-columns: 1fr; \}/, 'the base grid is one column up to 700 px');
+  const narrow = [...block.matchAll(/@media \(max-width: (\d+)px\)/g)].map(match => Number(match[1]));
+  assert.deepEqual(narrow, [700]);
+  assert.ok(block.includes('grid-template-rows: auto 1fr auto !important'), 'drawing, words that take the spare room, count');
+  assert.ok(css.includes('\n.track-count { display: none; }\n'), 'no count where the layer is not on');
 });

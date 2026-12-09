@@ -565,6 +565,8 @@ a.goal-cell:hover, a.goal-cell:focus-visible { outline: 2px solid var(--cream); 
 h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .track-strip > a:hover strong, .track-strip > a:focus-visible strong { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
 .track-hatches { position: absolute; }
+/* A track's number of results. Only ethpq.org's home page shows it (the home page layer, at the end). */
+.track-count { display: none; }
 .initiative-tracks article { scroll-margin-top: 1.25rem; }
 @media (max-width: 1100px) {
   .track-strip { grid-template-columns: repeat(3, minmax(0,1fr)); }
@@ -3609,3 +3611,31 @@ html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .pn-sheet.
 html.theme-ethpq:where([data-tone])[data-grid="on"] :is(.initiative-page + footer, .ethpq-foot) { box-sizing: border-box; width: var(--grid-w, 100%) !important; max-width: none !important; margin: 0 auto !important; padding: clamp(3.5rem, 5vw, 6rem) var(--grid-in, 36px) clamp(2rem, 3vw, 3rem) !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; clip-path: none !important; animation: none !important; transform: none !important; position: relative; z-index: 2; isolation: isolate; }
 html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-page > .motto-band { padding-bottom: clamp(3.5rem, 6vw, 6rem) !important; }
 html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-page > .motto-band::before { bottom: 0 !important; }
+
+/* The six tracks (Edgars, 9 Dec 2026): the cards keep the design's grid, with three changes. The site's own drawings
+   stand in for the stock line icons, in the blue of the buttons and with solid faces (fine hatching shimmers at this
+   size, and the hatch patterns take their colour from another element, which mixed blue lines with cream fill). Each
+   card ends on its number of results, level across the row. "New" is a quiet line in that place, not a cream block.
+   One pick, data-track-icons="solid"; "line" brings the design's icons back. */
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a::before { display: none !important; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > svg { display: block !important; grid-row: 1 !important; grid-column: 1 !important; width: 56px !important; height: 56px !important; margin: -4px 0 0 -6px; color: #7488e2 !important; stroke-width: 1.3; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > svg path[fill="url(#pq-dense)"] { fill: #7488e2; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > svg path[fill="url(#pq-hatch)"] { fill: rgba(116, 136, 226, .26); }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a:nth-of-type(n) { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: auto 1fr auto !important; align-content: stretch !important; align-items: start !important; gap: 14px !important; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > span:not(.track-count) { grid-row: 2 !important; grid-column: 1 !important; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > .track-count { display: flex !important; grid-row: 3 !important; grid-column: 1 !important; align-items: baseline; gap: 8px; margin: 10px 0 0; font: 500 13px/1.35 "Geist", ui-sans-serif, system-ui, sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--quiet) !important; white-space: nowrap; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > .track-count b { font: 400 32px/1 "Geist Serif", Georgia, serif !important; letter-spacing: -.01em !important; font-variant-numeric: tabular-nums; color: var(--p-cream, #dcd5c6) !important; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > .track-count.is-new { color: #7488e2 !important; line-height: 32px !important; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a:has(> .track-count.is-new) > .track-new { display: none !important; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > .track-new { padding: 0 !important; background: none !important; color: #7488e2 !important; font: 500 13px/20px "Geist", ui-sans-serif, system-ui, sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; }
+html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a:hover strong, html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a:focus-visible strong { text-decoration: none !important; }
+/* Where the cards are narrow (three across up to 820 px, six across from 1,280 px) some names take two lines, so every
+   name keeps room for two and the lines under them start level. */
+@media (min-width: 701px) and (max-width: 820px), (min-width: 1280px) { html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip strong { min-height: 2lh; } }
+/* One card to a row (up to 700 px; from 701 px the cards are three across): the drawing stands beside the words. */
+@media (max-width: 700px) {
+  html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a:nth-of-type(n) { grid-template-columns: 56px minmax(0, 1fr) !important; grid-template-rows: auto auto !important; column-gap: 14px !important; row-gap: 10px !important; }
+  html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > svg { grid-row: 1 / span 2 !important; margin: -2px 0 0 -4px; }
+  html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > span:not(.track-count) { grid-row: 1 !important; grid-column: 2 !important; }
+  html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > .track-count { grid-row: 2 !important; grid-column: 2 !important; margin-top: 0; }
+}

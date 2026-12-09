@@ -109,12 +109,13 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
   for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['flagship', 'targets', 'upstream', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
-  // Someone with an agent gets a short page: under 1,110 words (700 before the external rewards and
+  // Someone with an agent gets a short page: under 1,165 words (700 before the external rewards and
   // how to claim them, 850 before the common questions, whose answers are folded, 1,050 before ethpq.org's
-  // footer listed every link and the small print) outside the prompt they copy, the map
+  // footer listed every link and the small print, 1,150 before each track card gained its count of results,
+  // twelve words in all) outside the prompt they copy, the map
   // and the one worked example's formulas and Lean source.
   const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 1150, words + ' words on the home page');
+  assert.ok(words < 1165, words + ' words on the home page');
   assert.ok(!home.includes('id="upstream"') && !home.includes('upstream-rows'), 'the home page only flags upstream changes on the map');
   // The second screen keeps its split: the threat on the left, and beside it what happens next, as
   // three short claims with one sentence each: replacements exist, Ethereum's researchers have a

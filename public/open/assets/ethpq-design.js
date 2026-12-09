@@ -10,7 +10,7 @@
   if (!document.querySelector('.initiative-agent') || window.top !== window) return;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const PICKS = {type: 'paper', bar: 'float', navScroll: 'full', grid: 'on', titleFace: 'serif', heroFace: 'title', heroSplit: 'split', monoFace: 'geist',
-    dataFace: 'serif', buttonText: 'cream', titles: 'tech', textFont: 'geist', tone: 'dark', monkey: 'ink', trackIcons: 'line', corners: 'square', helpsStart: 'all'};
+    dataFace: 'serif', buttonText: 'cream', titles: 'tech', textFont: 'geist', tone: 'dark', monkey: 'ink', trackIcons: 'solid', corners: 'square', helpsStart: 'all'};
   for (const [key, value] of Object.entries(PICKS)) root.dataset[key] = value;
   // Titles. A title is found by how it is set now: Futura, 15.5 px or more, outside the hero, the closing band, the bar,
   // the footer and the buttons. Its size is read from the poster look and kept in --pt-fs, so each face can scale from it.
