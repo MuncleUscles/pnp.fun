@@ -12,7 +12,8 @@ while IFS= read -r changed || [[ -n "$changed" ]]; do
   seen=true
   case "$changed" in
     .github/workflows/*lean*) needed=true ;;
-    public/* | *.mjs | *.css | *.html | *.md | .github/workflows/*.yml) ;;
+    public/* | ratchet/* | tests/fuzz_bv2int.py | tests/test_bv2int*.py | tests/test_ratchet*.py | \
+      *.mjs | *.css | *.html | *.md | .github/workflows/*.yml) ;;
     *) needed=true ;;
   esac
 done

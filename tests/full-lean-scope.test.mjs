@@ -14,6 +14,11 @@ test('site, script and documentation changes do not need the Lean jobs', () => {
     'tests/research-figures.test.mjs', 'github/open-worker.mjs', 'AGENTS.md', '.github/workflows/pages.yml']), 'false');
 });
 
+test('ratchet-only implementation and test changes do not need the Lean jobs', () => {
+  assert.equal(needed(['ratchet/bv2int.py', 'tests/test_bv2int_lazy_packed.py']), 'false');
+  assert.equal(needed(['ratchet/evm_miter.py', 'tests/test_ratchet_miters.py', 'tests/fuzz_bv2int.py']), 'false');
+});
+
 test('anything the verifier is built or tested from needs them, and so does anything unrecognized', () => {
   for (const changed of ['lean/full_lean/bundle.py', 'lean/Trusted.lean', 'lean/policy.json', 'scripts/verify_full_lean.py',
     'tests/test_full_lean.py', 'tests/fixtures/full-lean/a-legacy.json', 'github/FullLean.Dockerfile', 'github/FullLeanV7.Dockerfile',
