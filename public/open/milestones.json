@@ -1,0 +1,334 @@
+{
+  "version": 1,
+  "generated": "2026-12-09",
+  "source": "Enrolled policy milestones from each deployed track .open-math/open-policy.json matching public/open/wallet-tracks.json, plus planned pq-theory.",
+  "tracks": {
+    "post-quantum-signatures": {
+      "status": "live",
+      "deployed": true,
+      "policy": "1a1c83a65cbb556247736d0252796d6b951bdeee28ec501d3ab3804a6a430865",
+      "milestones": [
+        {
+          "id": "ots-lower-generality1-91",
+          "title": "OptimalOTS Generality-1 Whole-Word DAG Lower Bound (>= 91 Compressions, Beating Live Record 90)",
+          "statement_hash": "b84a6f392c5ebb666e3f2aab276c8f0765571084ffa798bf12efc4e4018605f1",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ots-upper-compressions-84",
+          "title": "OptimalOTS Unconditional OracleAlgorithm Compression Record (<= 84 Compressions, Beating Live Record 85)",
+          "statement_hash": "92abcb4966d273fa448352124106abcafe1910e682b5fc713c51388032a4abc9",
+          "bonus_points": 2200,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ots-upper-riscv-686",
+          "title": "OptimalOTS Verified RV64IM RISC-V Cycle Record (<= 686 Cycles, < 1 MiB Image, Beating Live Record 687)",
+          "statement_hash": "976fe6e9757180af0608d50a5d2192e8ca809530a34fd7c24216e95dfe367678",
+          "bonus_points": 2000,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ots-upper-riscv-hint-500",
+          "title": "OptimalOTS Hinted RV64IM RISC-V Cycle Record (<= 500 Cycles, < 1 MiB Image)",
+          "statement_hash": "b90a8579d72a1b3e052c6cbe7c2dc5e6f4c79e336777873aecf878b55efd480e",
+          "bonus_points": 1800,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "lv-xmss-correctness",
+          "title": "LeanVM leanXMSS Correctness (verify(pk, msg, sign(sk, epoch, msg)) = true)",
+          "statement_hash": "e8041af188ef0eb0e43cefb2ef38d4d08cb3308e32e2a1c48d7314403271f3fa",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "lv-sphincs-correctness",
+          "title": "LeanVM leanSPHINCS Correctness (verify(pk, msg, sign(sk, msg)) = true)",
+          "statement_hash": "26cd21eed5afc075f1def01eabf3c8dae04c2b3fe704fa682fadb6ac05f7d96c",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ots-upper-riscv-340",
+          "title": "OptimalOTS RV64IM RISC-V Cycle Certificate (<= 340 Cycles, Beating Live Record 341)",
+          "statement_hash": "d128e0b227214a562becfec3003db4ca86560ec8240517fed85fe20b6f055029",
+          "bonus_points": 2000,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ots-upper-riscv-hint-309",
+          "title": "OptimalOTS RV64IM RISC-V With-Hints Cycle Certificate (<= 309 Cycles, Beating Live Record 310)",
+          "statement_hash": "53702cfec2e109f5f6ed684e9a6ba0da7636e51b5b58ecb9a3579d3ae41a456d",
+          "bonus_points": 1800,
+          "reserve_bps": 4000
+        }
+      ]
+    },
+    "keccak-proving": {
+      "status": "live",
+      "deployed": true,
+      "policy": "cd01845e6b488e69eead4c5a70610d00a97b0235ec6b57873ded7290c9ee285c",
+      "milestones": [
+        {
+          "id": "keccak-poly-rmfe-k64-lower-107",
+          "title": "k = 64 GF(2) Unreduced Polynomial RMFE Width Lower Bound (d >= 107 over Polynomial (ZMod 2))",
+          "statement_hash": "c101e11e1900ff4e909654e922f2cbd034d0dbed336388aefbe49f72891a6504",
+          "bonus_points": 2200,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "keccak-f1600-24r-circuit-lower-1621",
+          "title": "24-Round EthLib Keccak-f[1600] XOR-AND Multiplicative Complexity Lower Bound (>= 1,621 AND Gates)",
+          "statement_hash": "c84700c9a1ce8ae8e338daf53915652ef51dc869059a9a792951bd7bc859708a",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "keccak256-64byte-merkle-circuit-upper-36992",
+          "title": "64-Byte Merkle-Node EthLib keccak256 XOR-AND Circuit Upper Bound (<= 36,992 AND Gates)",
+          "statement_hash": "ff5316958254879ccdf2793e69469a1c1fdc4928a236f874b70f85096098748e",
+          "bonus_points": 1800,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "keccak256-twoblock-digest-circuit-lower-258",
+          "title": "Two-Block pad10*1 EthLib keccak256 (200 B, 48 Rounds) Super-Output-Rank Circuit Lower Bound (>= 258 AND Gates)",
+          "statement_hash": "13a4d4f5980ff4726d923675b887da226aa418cf3a9579bfd8fc6eb4d7e3442d",
+          "bonus_points": 2000,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "b2-keccak256-indifferentiable",
+          "title": "Tight Keccak-256 Sponge Indifferentiability Bound (EthLib Keccak256Indifferentiable, <= 12 * q^2 / 2^512)",
+          "statement_hash": "2d9078265c029bf36195744184c61b5131d7ad45ed162d9e12acbd09d9a84931",
+          "bonus_points": 3000,
+          "reserve_bps": 4000
+        }
+      ]
+    },
+    "verified-ethereum": {
+      "status": "live",
+      "deployed": true,
+      "policy": "937054a9f8f6d216c5849d3384edb4d6dff1372f60576faa6ba59390caaa4ae1",
+      "milestones": [
+        {
+          "id": "ve-eip8141-leansphincs-execute-proof-frame",
+          "title": "EIP-8141/8504 LEANSPHINCS_VERIFIER (0x81a3) Proof-Frame Execution, Zero-Hash Substitution & 515-Permutation Exactness",
+          "statement_hash": "dda535e840ab110577be41ec756794ccd5df756459be1148ddb0e34befd9260d",
+          "bonus_points": 2200,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ve-eip8298-setcodefrom-retires-eoa-and-7702",
+          "title": "EIP-8298 SETCODEFROM + writePendingCode Permanent EIP-3607 EOA & EIP-7702 Re-Delegation Retirement",
+          "statement_hash": "7344481e8c579a0d2fd80fa0643225a6dd033618abd20199ba3d5f9ac8e52eae",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ve-leanvm-guest-claims-bridge-ethlib",
+          "title": "leanVM NodeRelation & claimListPreimage Injectivity and Conformance Bridge to EthLib XMSS & LEANSPHINCS_VERIFIER",
+          "statement_hash": "e5885d0dfa1ba3a9cbc324040a676d9d8f9edccf09c97536c33aa643cf23f5fb",
+          "bonus_points": 2200,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ve-leanvm-verifier-wire-and-merkle",
+          "title": "leanVM VerifierProgram.run Front-Back Proof Wire Partition, Sponge Rate Bound & Pruned Multi-Merkle Opening Soundness",
+          "statement_hash": "9267db1cf0706de3a5c16ec7fd5cd8f4978f59e9f38140284acb1344a66372e9",
+          "bonus_points": 2000,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ve-leanpcs-proof-frame-elision-bridge",
+          "title": "EIP-8141/8288 Proof-Frame Signature-Hash Witness Elision Invariance & Anchored TxHash Binding",
+          "statement_hash": "0c93f55c4aa2ebb5b3e884c4d444c721a470b85b47a08110482e595abd29e71f",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ve-mulfield-gf128-tower-wire-algebra",
+          "title": "MULFIELD / leanPCS GF(2^64) -> GF(2^128) Binary Tower Wire Codec, XOR Addition & Karatsuba Product Laws",
+          "statement_hash": "17a395415a6b7bcc8c6c74b02b88b0757a8c03ca4d61f7941314ddda8d129faf",
+          "bonus_points": 2000,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "ve-leanpcs-ood-multilinear-consistency",
+          "title": "leanPCS GF(2^128) Multilinear Extension Lagrange Kernel, Hypercube Uniqueness & OOD eqEval Symmetry",
+          "statement_hash": "9f104ddaaab9fbe732c3c921fa93a8e4cf67b69a6e7a162ccbad6f18ec9eb7bd",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ve-leanvm-whir-novel-fold-algebra",
+          "title": "WHIR / leanPCS CWYZ26 Multi-Round Affine Row Folding & Binary-Subspace Novel-Basis Split Consistency",
+          "statement_hash": "11334a4ff058af27080e0a92920f9ba7f41b2d1f09c4ce89e4f20683545bdd5c",
+          "bonus_points": 2800,
+          "reserve_bps": 4500
+        }
+      ]
+    },
+    "pq-evm-blueprints": {
+      "status": "live",
+      "deployed": true,
+      "policy": "3424eb3ec271d5cdf880294c1708e65287742cac4a88e9855bdfd13517c857f2",
+      "milestones": [
+        {
+          "id": "ethlib-cl-a1-process-block-pq",
+          "title": "EthLib#5566/#5627 CL-A1: PQ Honest Proposer Block Signing (applySignedBlock_of_processBlock_pq)",
+          "statement_hash": "14e4502649064c23dc3348d9db10d0b3a1d332ed524c6eb2923b5baea209a6b5",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-cl-a2-honest-slot-aggregate-pq",
+          "title": "EthLib#5566/#5627 CL-A2: PQ Honest Slot Attestation Aggregation (honestSlotAggregate_exists_ok_pq)",
+          "statement_hash": "f652cceb597c5938201f715091b6764b6efba86371a49f9da50232aad730e7f7",
+          "bonus_points": 1800,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "ethlib-cl-a4-external-payload-bid-pq",
+          "title": "EthLib#5566/#5627 CL-A4: PQ External Builder Bid Acceptance & AttestationReadsKept",
+          "statement_hash": "2e68c1b8e87b1c23628a8cc099f3d97bdbc6984e20e668d5c2a1e937e9b49a8f",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-cl-2060-quorum-drift-pq",
+          "title": "EthLib#2060/#5566: Post-PQ Fast-Confirmation Quorum Drift Bound (quorumDriftWithin_pq)",
+          "statement_hash": "149be55ffdafa495bd184a34186e7a585aa916b0313c7601d4781d4fc6c60687",
+          "bonus_points": 2200,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-el-a1-protocol-verifier-secp256k1",
+          "title": "EthLib#5604 EL-A1: EIP-8141 secp256k1 Protocol Verifier (0x81a1) Completeness",
+          "statement_hash": "f6bd61b35476fe711503714e4d664edf6e82d26efa263ab55ec45ea7a7744ec1",
+          "bonus_points": 1800,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "ethlib-el-a2-frame-tx-hash-injective",
+          "title": "EthLib#5604 EL-A2: EIP-8141 frameTransactionHash Witness-Binding Injectivity",
+          "statement_hash": "260cf7b8e1ed0ff1a416fa7e25113575cbf5fb5a43cf844d0d4f27874c925a0e",
+          "bonus_points": 1500,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "leansphincs-evm-m1-adrs-mutation",
+          "title": "leanSPHINCS EVM Refinement M1: 32-Byte ADRS U256 Word Packing & In-Place Mutation",
+          "statement_hash": "836a09f2db083ae1611a9947b07ad55531edfc9b54cbef0ca3dbe367f3bc0ea6",
+          "bonus_points": 1500,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "leansphincs-evm-m2-hmsg-extraction",
+          "title": "leanSPHINCS EVM Refinement M2: Keccak-256 Bridge, H_msg Evaluation & Digest Extraction",
+          "statement_hash": "47a78a88ef73051998333860d767e2eab4a5f036109a39f7f88b210081673b63",
+          "bonus_points": 1500,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "leansphincs-evm-m3-fors-recovery",
+          "title": "leanSPHINCS EVM Refinement M3: FORS 24-Tree Height-10 Byte-Slice & 432 B T_k Root Recovery",
+          "statement_hash": "5a4d343585d29a1d583b779db7a5ab96f723e4726e85d21a72f71cb646ff017e",
+          "bonus_points": 1800,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "leansphincs-evm-m4-wotsc-hypertree",
+          "title": "leanSPHINCS EVM Refinement M4: WOTS+C 64-Chain Target-Sum Leaf & Height 8/8/10 Hypertree",
+          "statement_hash": "9f5823a1eb2079b375958de8d905b92a49fa4da5dcc4d570d6fb5b1baf1a8b2f",
+          "bonus_points": 2000,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "leansphincs-evm-m5-processmessage-iff-verify",
+          "title": "leanSPHINCS EVM Refinement M5: Deployable EVM Bytecode processMessage Equivalence to Sphincs.verify",
+          "statement_hash": "5d08f41cbe661d7e340ea28a413701f52123d36d7290888ced07883e827f03ef",
+          "bonus_points": 3000,
+          "reserve_bps": 4500
+        },
+        {
+          "id": "leansphincs-evm-m5-v2-honest-meter-verify",
+          "title": "leanSPHINCS M5-v2: Top-Level EVM Bytecode Execution Equivalence to Sphincs.verify Under Honest Charge Meters",
+          "statement_hash": "f0933a7139d7301ee8105349be84948fee8eeee8e6984bf296685e3607a218ab",
+          "bonus_points": 3000,
+          "reserve_bps": 4500
+        },
+        {
+          "id": "ethlib-eip8151-ecrecover-optin-isolation",
+          "title": "Hegota EIP-8151 ECRECOVER Opt-In Isolation: Unmigrated EOA / EIP-7702 Continuity & PQ Account ECDSA Silencing",
+          "statement_hash": "66666ab552a884abeb78a6571c81721db8b0e2d4554120064219f068b73f024c",
+          "bonus_points": 2200,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-eip8141-contract-proof-frame-isolation",
+          "title": "Hegota EIP-8141 Contract Proof-Frame Pure Execution, Claim Resolution & State/Warm-Set Isolation",
+          "statement_hash": "6db6245d7e3d92c89f84086ec57004ea86d8f555b51a5405d129b2f811a38ba2",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-eip8141-proof-frame-elision-bridge",
+          "title": "EIP-8141/8288 Proof-Frame Signature-Hash Witness Elision Invariance & Anchored TxHash Binding",
+          "statement_hash": "0c93f55c4aa2ebb5b3e884c4d444c721a470b85b47a08110482e595abd29e71f",
+          "bonus_points": 2500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-eip8151-erc2612-ecrecover-brick",
+          "title": "EIP-8151 ERC-2612/Permit2 Counterparty Silencing & Contract-Fallback Requirement",
+          "statement_hash": "3a62fb5f5ae490044ea3886529733835f3780e4c155cada0f6ed0b80d3129901",
+          "bonus_points": 1800,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-eip8151-multisig-threshold-liveness",
+          "title": "EIP-8151 Multisig k-of-n Threshold Liveness & Safe ISignatureValidator Survival",
+          "statement_hash": "a0ed34adaa99b6918b36d7fa4a0256a442b74148b7463b31c40c208731c17de0",
+          "bonus_points": 1500,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-eip8151-paymaster-0x01-vs-0x81a1-divergence",
+          "title": "EIP-8151 Paymaster 0x01 Silencing vs. EIP-8141 0x81a1 SECP256K1_VERIFIER Divergence",
+          "statement_hash": "0f2aab3f06f3689f62e74250e23ee0c45688968053e89e14006c82b77baafe6e",
+          "bonus_points": 2200,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-el-a1-v2-protocol-verifier-secp256k1",
+          "title": "Protocol Verifier Acceptance for Canonical Low-s Secp256k1 Recovery (EL-A1-v2)",
+          "statement_hash": "1c93714c6489d268bccbd775ea9ed5a82d531e86e3b51db058c0a14e8c941986",
+          "bonus_points": 1800,
+          "reserve_bps": 3500
+        },
+        {
+          "id": "ethlib-eip8151-multisig-threshold-liveness-v2",
+          "title": "EIP-8151 Multisig k-of-n Threshold Liveness & Safe ISignatureValidator Survival (v2, processMessage 0x01)",
+          "statement_hash": "d71f2091cc3f6b37447986a78555c805a5c04f3e6f4812b03483962df6f74b43",
+          "bonus_points": 1800,
+          "reserve_bps": 4000
+        }
+      ]
+    },
+    "pq-ratchets": {
+      "status": "live",
+      "deployed": true,
+      "policy": "8f4edd4e8703549f8a25c23c5c75227e9e5bfccd456765f7288f408e7987a078",
+      "milestones": []
+    },
+    "pq-theory": {
+      "status": "planned",
+      "deployed": false,
+      "policy": null,
+      "milestones": []
+    }
+  }
+}

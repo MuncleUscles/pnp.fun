@@ -158,3 +158,12 @@ The compiler and tactics process untrusted source only in isolation. Acceptance 
 Follow the main-branch guide to commit the two files as one commit on the current `research` base, open the PR, and sign its exact head/base/record. Keep private keys outside repositories. The PR author posts the original unedited public signed envelope. Never edit or repost it to obtain a new judgment after consensus fails.
 
 Formal verification establishes the submitted theorem, not the mathematical significance of its definitions and not a full solution to P versus NP. GenLayer independently adjudicates merit, novelty, merge and nontransferable points. Research notes remain available for substantive nonformal work and receive no formal-proof badge. Historical receipts and points retain their original policy and are not silently rejudged by this format upgrade.
+
+## Summit ladders and parity rules
+
+Large results are organized into **summits** with ordered ladders of **rungs** in [`public/open/summits.json`](../public/open/summits.json) (see [Summit ladders and budget parity](SUMMITS.md)):
+
+- **Cap (`<= 12,000`):** Using `ResearchV6` milestones as-is, each summit has one summit milestone with the largest bonus on its ladder (target about `6,000`) and ordinary rung milestones beneath it (target about `6,000` across rungs), with total non-retired bonuses at most `12,000` (`100 <= bonus_points <= 10,000`, `0 <= reserve_bps <= 8,000`, `MILESTONE_LIMIT = 64` per track).
+- **One-ledger rule:** Because `impact_reserve` routes only within a single `ResearchV6` contract, every formal milestone of one summit must live on one track ledger (`pq-evm-blueprints` for `S1`–`S4`; planned `pq-theory` for `T1`, `T2`, and `T5`). Bound-step goals (`T3`, `T4`) stay on `pq-ratchets`, `keccak-proving`, and `post-quantum-signatures`.
+- **Retire rule:** Refuted or superseded rungs are marked `retired: true` via `retire_milestone` and excluded from the `<= 12,000` total, so parity is checked with `<= 12,000` rather than `== 12,000`.
+- **Enrolment gate:** Before enrolling any rung, compile it against the real pinned libraries on `pop`, have a cheap agent try it first, and re-check upstream (including open PRs) the same day. Open-problem summits such as `T5` may stay unclaimed, so awarded points can remain far below the headline figure.

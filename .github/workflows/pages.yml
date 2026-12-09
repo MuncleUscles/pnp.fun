@@ -169,6 +169,7 @@ jobs:
           cp ../site/ethpq/index.html ../site/ethpq/CNAME ../site/ethpq/.nojekyll .
           cp ../site/ethpq/changelog.json ../site/ethpq/agent.json ../site/ethpq/llms.txt ../site/ethpq/bricks.json .
           cp ../site/ethpq/model-stats.json .
+          cp ../site/ethpq/summits.json ../site/ethpq/milestones.json .
           mkdir -p app blueprints changelog research
           cp ../site/ethpq/app/index.html app/index.html
           cp ../site/ethpq/blueprints/index.html blueprints/index.html

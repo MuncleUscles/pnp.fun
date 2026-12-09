@@ -231,6 +231,36 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   fs.mkdirSync(path.join(destination,'ethereum-pq'),{recursive:true});
   fs.copyFileSync(bountiesSource,path.join(destination,'ethereum-pq/bounties.json'));
  }
+ const summitsSource=path.join(rendererRoot,'public/open/summits.json');
+ if(fs.existsSync(summitsSource)){
+  for(const rel of ['summits.json','open/summits.json','ethereum-pq/summits.json',...(platformSite?['ethpq/summits.json']:[])]){
+   const target=path.join(destination,rel);
+   fs.mkdirSync(path.dirname(target),{recursive:true});
+   fs.copyFileSync(summitsSource,target);
+  }
+ }
+ const milestonesSource=path.join(rendererRoot,'public/open/milestones.json');
+ const liveMilestoneTracks=Object.keys(trackProblems).length
+  ? Object.fromEntries(Object.entries(trackProblems).map(([id,prob])=>[id,{status:'live',deployed:true,policy:prob.policyHash,milestones:Array.isArray(prob.policy?.milestones)?prob.policy.milestones:[]}]))
+  : null;
+ const milestonesPayload=liveMilestoneTracks
+  ? JSON.stringify({
+     version:1,
+     generated:new Date().toISOString().slice(0,10),
+     source:'Enrolled policy milestones from each deployed track .open-math/open-policy.json, plus planned pq-theory.',
+     tracks:{
+      ...liveMilestoneTracks,
+      ...(!liveMilestoneTracks['pq-theory']?{'pq-theory':{status:'planned',deployed:false,policy:null,milestones:[]}}:{}),
+     },
+    },null,2)+'\n'
+  : (fs.existsSync(milestonesSource)?fs.readFileSync(milestonesSource,'utf8'):null);
+ if(milestonesPayload){
+  for(const rel of ['milestones.json','open/milestones.json','ethereum-pq/milestones.json',...(platformSite?['ethpq/milestones.json']:[])]){
+   const target=path.join(destination,rel);
+   fs.mkdirSync(path.dirname(target),{recursive:true});
+   fs.writeFileSync(target,milestonesPayload);
+  }
+ }
  const blueprintsSource=path.join(rendererRoot,'public/open/blueprints');
  const blueprintFiles=fs.existsSync(blueprintsSource)
   ? fs.readdirSync(blueprintsSource).filter(name=>name.endsWith('.blueprint.json')).sort()
