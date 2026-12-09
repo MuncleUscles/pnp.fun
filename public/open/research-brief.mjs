@@ -12,6 +12,7 @@ import {recordSeries, recordsChartMarkup} from './records-chart.mjs';
 import {ratchetNames} from './research-figures.mjs';
 import ratchetHistory from './ratchet-history.json' with {type:'json'};
 import audienceData from './audiences.json' with {type:'json'};
+import researchGoals from './research-goals.json' with {type:'json'};
 import resultsMap from './results-map.json' with {type:'json'};
 import selectedResults from './selected-results.json' with {type:'json'};
 
@@ -193,6 +194,43 @@ const filterScript = `<script>(() => {
     for (const chart of charts) seen.observe(chart);
   }
 })();</script>`;
+const watchingLink = (url, label) => {
+  if (typeof url !== 'string') return '';
+  if (/^https:\/\/[^\s"<>]+$/.test(url) || url.startsWith('#') || url.startsWith('/#/')) {
+    return `<a href="${escape(url)}">${escape(label)}</a>`;
+  }
+  return '';
+};
+const watchingMarkup = items => {
+  if (!Array.isArray(items) || !items.length) return '';
+  const cards = items.map(item => {
+    const links = (Array.isArray(item.links) ? item.links : [])
+      .map(link => watchingLink(link?.url, link?.label ?? link?.url))
+      .filter(Boolean).join(' · ');
+    const openItems = (Array.isArray(item.openItems) ? item.openItems : [])
+      .map(entry => `<li><strong>${escape(entry.label)}:</strong> ${escape(entry.detail)}</li>`).join('');
+    const helpItems = (Array.isArray(item.howToHelp) ? item.howToHelp : [])
+      .map(entry => {
+        const extra = entry.href ? ` ${watchingLink(entry.href, entry.linkLabel ?? 'See target')}` : '';
+        return `<li><strong>${escape(entry.label)}:</strong> ${escape(entry.detail)}${extra}</li>`;
+      }).join('');
+    return `<li class="watching-card" id="watching-${escape(item.id)}">`
+      + `<p class="watching-head"><span class="watching-status">${escape(item.status || 'Not yet an enrolled target')}</span>`
+      + (item.relatedSummit ? ` <span class="watching-tag">Related planned summit: ${escape(item.relatedSummit)}</span>` : '')
+      + `</p>`
+      + `<p class="watching-title">${escape(item.title)}</p>`
+      + (item.credit ? `<p class="watching-credit">Credit: ${escape(item.credit)}</p>` : '')
+      + (item.summary ? `<p class="watching-summary">${escape(item.summary)}</p>` : '')
+      + (links ? `<p class="watching-links">${links}</p>` : '')
+      + (openItems ? `<ul class="watching-items">${openItems}</ul>` : '')
+      + (item.statusReason ? `<p class="fine watching-reason"><strong>Why not enrolled yet:</strong> ${escape(item.statusReason)}</p>` : '')
+      + (helpItems ? `<details class="fold watching-help"><summary>How to help right now</summary><ul>${helpItems}</ul></details>` : '')
+      + `</li>`;
+  }).join('');
+  return `<div id="watching" class="research-part"><h3 class="research-subhead">Open problems we are watching<span>${items.length}</span></h3>`
+    + `<p class="part-lead">External research gaps we track closely, not yet enrolled as machine-checked targets because the underlying definitions are not upstream in the pinned verifier image.</p>`
+    + `<ul class="watching-list">${cards}</ul></div>`;
+};
 const directory = (bounties, base, blueprints, map, ratchets, parts) => {
   const open = openProblems(bounties).reduce((sum, challenge) => sum + challenge.problems.length, 0);
   const counts = targetCounts(bounties);
@@ -205,6 +243,7 @@ const directory = (bounties, base, blueprints, map, ratchets, parts) => {
   const solved = parts.solved ? `<div id="solved" class="research-part settled-board" data-list><h3 class="research-subhead">Solved<span>${Number(parts.solvedCount) || ''}</span></h3>
 <p class="part-lead">Goals each track fixed before work began, now proved or refuted.</p>${parts.solved}<p class="filter-empty" hidden>No solved goal matches yet.</p></div>` : '';
   const history = Array.isArray(parts.history?.records) ? parts.history : ratchetHistory;
+  const watching = watchingMarkup(parts.watching ?? researchGoals.watching);
   const tally = [[open, 'open'], [Number(parts.solvedCount) || 0, 'solved'], [recordCountOf(history), 'records']].filter(([n]) => n);
   return `<section id="directory" class="research-section" aria-labelledby="directory-heading"><h2 id="directory-heading">${sections.directory}</h2>
 <ul class="status-counts">${tally.map(([n, label]) => `<li><b>${n}</b>${label}</li>`).join('')}</ul>
@@ -215,7 +254,7 @@ ${filters}
 ${openBriefMarkup(bounties, {base, blueprints, links: problem => reviewLinks(problem.id), audiences: audienceData.groups, proved: proved(parts.selected ?? selectedResults, parts)})}
 <p class="filter-empty" hidden>No open problem matches yet.</p>
 <p><a class="text-link" href="/open/blueprints/">Blueprint steps</a></p></div>
-${solved}${records(ratchets, history)}${filters ? filterScript : ''}</section>`;
+${solved}${records(ratchets, history)}${watching}${filters ? filterScript : ''}</section>`;
 };
 
 // `parts` carries what the build writes from the ledger's goals and the track list: `process` (how
