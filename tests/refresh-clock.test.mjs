@@ -48,10 +48,36 @@ test('the clock holds no permission outside its two jobs and runs no code from t
  assert.match(yaml,/concurrency:\n      group: refresh-clock\n      cancel-in-progress: false/);
 });
 
-test('a run held for its wait starts the next wait before it refreshes the site',()=>{
+test('a run held for its wait starts the next wait before checking whether to refresh the site',()=>{
  const result=runStep(TICK,{env:held(),gh:'exit 0'});
  assert.equal(result.status,0);
- assert.deepEqual(result.calls,['workflow run refresh-clock.yml --repo example/site --ref main','workflow run pages.yml --repo example/site --ref main']);
+ assert.equal(result.calls.length,3);
+ assert.equal(result.calls[0],'workflow run refresh-clock.yml --repo example/site --ref main');
+ assert.match(result.calls[1],/^api repos\/example\/site\/actions\/workflows\/pages\.yml\/runs\?branch=main&per_page=100 --jq /);
+ assert.equal(result.calls[2],'workflow run pages.yml --repo example/site --ref main');
+});
+
+test('site refresh is skipped until at least 150 minutes have elapsed since the last non-push pages run',()=>{
+ const now=Math.floor(Date.now()/1000);
+ for(const ageSeconds of [3300,6600]){
+  const skipped=runStep(TICK,{env:held(),gh:`case "$*" in api\\ *) echo ${now-ageSeconds};; esac`});
+  assert.equal(skipped.status,0);
+  assert.deepEqual(skipped.calls.filter(c=>c.startsWith('workflow run ')),['workflow run refresh-clock.yml --repo example/site --ref main']);
+  assert.match(skipped.stdout,/::notice::Skipping site refresh;/);
+ }
+ const due=runStep(TICK,{env:held(),gh:`case "$*" in api\\ *) echo ${now-9900};; esac`});
+ assert.equal(due.status,0);
+ assert.deepEqual(due.calls.filter(c=>c.startsWith('workflow run ')),[
+  'workflow run refresh-clock.yml --repo example/site --ref main',
+  'workflow run pages.yml --repo example/site --ref main',
+ ]);
+ // If the lookup fails, still trigger pages.yml rather than stopping refreshes.
+ const lookupFailed=runStep(TICK,{env:held(),gh:'case "$*" in api\\ *) exit 1;; esac'});
+ assert.equal(lookupFailed.status,0);
+ assert.deepEqual(lookupFailed.calls.filter(c=>c.startsWith('workflow run ')),[
+  'workflow run refresh-clock.yml --repo example/site --ref main',
+  'workflow run pages.yml --repo example/site --ref main',
+ ]);
 });
 
 test('a run that was not held starts nothing, so a missing wait timer cannot loop',()=>{
@@ -62,13 +88,13 @@ test('a run that was not held starts nothing, so a missing wait timer cannot loo
 });
 
 test('a start that fails is tried three times, and the site is still refreshed',()=>{
- const result=runStep(TICK,{env:held(),gh:'case "$*" in *refresh-clock.yml*) exit 1;; esac'});
+ const result=runStep(TICK,{env:held(),gh:'case "$*" in *workflow\\ run\\ refresh-clock.yml*) exit 1;; esac'});
  assert.equal(result.status,1);
- assert.equal(result.calls.filter(call=>call.includes('refresh-clock.yml')).length,3);
- assert.equal(result.calls.filter(call=>call.includes('pages.yml')).length,1);
+ assert.equal(result.calls.filter(call=>call.startsWith('workflow run refresh-clock.yml')).length,3);
+ assert.equal(result.calls.filter(call=>call.startsWith('workflow run pages.yml')).length,1);
  const recovered=runStep(TICK,{env:held(),gh:'[ "$(wc -l < "$GH_LOG")" -gt 1 ]'});
  assert.equal(recovered.status,0);
- assert.equal(recovered.calls.length,3);
+ assert.equal(recovered.calls.filter(call=>call.startsWith('workflow run ')).length,3);
 });
 
 test('only one run waits at a time',()=>{

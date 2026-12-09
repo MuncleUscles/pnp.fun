@@ -18,7 +18,7 @@ const validRow = row => row && validKey(row.id) && typeof row.author === 'string
 // A ledger that moved to a new policy in place (ResearchV6 enroll_ratchets) lists its earlier
 // policies; records credited under them stay part of the same track.
 const trackPolicies = id => [deployments[id].policy, ...(deployments[id].priorPolicyHashes ?? [])];
-const bound = (track, id) => track?.ledger === deployments[id].ledger && track.policy === deployments[id].policy;
+const bound = (track, id) => track?.ledger === deployments[id].ledger && trackPolicies(id).includes(track.policy);
 
 function countRows(snapshot, archived = false) {
   if (snapshot?.version !== 2 || !Number.isFinite(Date.parse(snapshot.checkedAt))) return null;

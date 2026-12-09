@@ -1,5 +1,6 @@
 import {archiveRows} from '../public/open/contribution-pages.mjs';
 import {readTrackPage} from '../public/open/problem-directory.mjs';
+import {rpcRateLimit} from '../src/rpc-errors.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 
 // The history is every record below the newest page, which was read earlier in the same build. A
@@ -11,7 +12,7 @@ export async function collectContributionArchive(feeds, problems, readers, previ
   const again = async read => {
     for (let attempt = 1; ; attempt++) {
       try { return await read(); }
-      catch (error) { if (attempt >= attempts) throw error; await wait(3000 * attempt); }
+      catch (error) { if (attempt >= attempts || rpcRateLimit(error)) throw error; await wait(3000 * attempt); }
     }
   };
   const tracks = {};

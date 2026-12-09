@@ -22,8 +22,8 @@ const dated = value => typeof value === 'string' && Number.isFinite(Date.parse(v
 // The scheduled read is meant to keep the data current, but the scheduler runs it far less often
 // than asked. Until this change every push read the ledgers, and that is what kept the site
 // fresh. So a push republishes data only while it is recent, and reads the ledgers once it is
-// older than the hourly schedule would have left it.
-export const MAX_AGE = 60 * 60 * 1000;
+// older than the scheduled refresh cadence would have left it.
+export const MAX_AGE = 4 * 60 * 60 * 1000;
 
 const defaultValidators = {
   ledger: validateOpenSnapshot,
@@ -82,7 +82,7 @@ export function loadPublishedData({directory, problem, githubAccounts, federatio
   const ledger = read('ledger-snapshot.json');
   check('ledger-snapshot.json', () => validators.ledger(ledger, problem));
   const captured = Date.parse(ledger.completedAt);
-  if (!Number.isFinite(captured) || now - captured > maxAge) throw unavailable('the last ledger read is more than an hour old');
+  if (!Number.isFinite(captured) || now - captured > maxAge) throw unavailable('the last ledger read is more than four hours old');
   let accounts, federationSnapshot;
   if (githubAccounts) {
     accounts = read('github-accounts-snapshot.json');

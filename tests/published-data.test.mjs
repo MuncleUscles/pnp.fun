@@ -94,13 +94,13 @@ test('data captured for another configuration, or incomplete data, is refused',t
  refused(files=>files,/^federation-snapshot\.json no longer matches/,failing('federation'));
 });
 
-test('a push republishes only recent data, and reads the ledgers once the last read is over an hour old',t=>{
+test('a push republishes only recent data, and reads the ledgers once the last read is over four hours old',t=>{
  const directory=site(t),at=Date.parse(checkedAt);
- assert.equal(MAX_AGE,60*60*1000);
+ assert.equal(MAX_AGE,4*60*60*1000);
  assert.ok(load(directory,{now:at+MAX_AGE}));
  for(const overrides of [{now:at+MAX_AGE+1},{now:at+24*MAX_AGE},{now:at+1000,maxAge:999}])
-  assert.throws(()=>load(directory,overrides),error=>error instanceof PublishedDataUnavailable&&/last ledger read is more than an hour old/.test(error.message));
- assert.throws(()=>load(site(t,edit('ledger-snapshot.json',snapshot=>({...snapshot,completedAt:'not a date'})))),/more than an hour old/);
+  assert.throws(()=>load(directory,overrides),error=>error instanceof PublishedDataUnavailable&&/last ledger read is more than four hours old/.test(error.message));
+ assert.throws(()=>load(site(t,edit('ledger-snapshot.json',snapshot=>({...snapshot,completedAt:'not a date'})))),/more than four hours old/);
 });
 
 test('the real snapshot checks run by default',t=>{
@@ -123,13 +123,25 @@ function lastDeploy(t,{pages={},api}={}){
  return {destination,requested,options:{destination,request,runId:'900',github:api??github({'/actions/workflows/pages.yml/runs':runs([[900],[899]]),'/actions/runs/899/jobs':job('2026-12-04T17:20:24Z')})}};
 }
 
-test('the live files are kept when all of them come from the latest deploy',async t=>{
+test('the live files are kept when all of them come from the latest deploy, including realistic per-file Last-Modified skew',async t=>{
  const f=lastDeploy(t,{pages:{'ethereum-pq/progress.json':response('',{status:404})}});
  assert.deepEqual(await fetchLastDeploy(f.options),{kept:true,files:publishedNames().length-1,deployedAt:'2026-12-04T17:20:27.000Z'});
  assert.deepEqual(f.requested,publishedNames().map(name=>'https://pnp.fun/'+name));
  assert.equal(fs.readFileSync(path.join(f.destination,'tracks',trackIds[0],'federation.json'),'utf8'),'{"name":"tracks/'+trackIds[0]+'/federation.json"}');
  assert.equal(fs.existsSync(path.join(f.destination,'ethereum-pq/progress.json')),false);
  assert.deepEqual(f.options.github.calls,['/actions/workflows/pages.yml/runs?branch=main&status=completed&per_page=10','/actions/runs/899/jobs?per_page=30']);
+ // GitHub Pages writes files over a few seconds within one deploy; realistic skew inside the deploy window is kept.
+ const skewedSha='a'.repeat(40);
+ const skewed=lastDeploy(t,{
+  pages:{
+   'problem.json':response(JSON.stringify({presentation:{commit:skewedSha}}),{modified:'Fri, 04 Dec 2026 17:20:26 GMT'}),
+   'ledger-snapshot.json':response('{}',{modified:'Fri, 04 Dec 2026 17:20:29 GMT'}),
+   'ethereum-pq/progress.json':response('',{status:404}),
+  },
+  api:github({'/actions/workflows/pages.yml/runs':{workflow_runs:[{id:900,head_branch:'main'},{id:899,head_branch:'main',head_sha:skewedSha}]},
+   '/actions/runs/899/jobs':job('2026-12-04T17:20:24Z')}),
+ });
+ assert.deepEqual(await fetchLastDeploy(skewed.options),{kept:true,files:publishedNames().length-1,deployedAt:'2026-12-04T17:20:29.000Z'});
 });
 
 test('the publish time comes from the newest successful publish step of another run on main',async()=>{
@@ -149,6 +161,14 @@ test('nothing is kept when the files cannot be shown to come from the latest dep
  await refused({pages:{'contribution-archive.json':response('{}',{modified:'Fri, 04 Dec 2026 16:57:54 GMT'})}},/two different deploys/);
  // Every file is consistent, but all of them predate the publish step of the last deploy.
  await refused({api:github({'/actions/workflows/pages.yml/runs':runs([[899]]),'/actions/runs/899/jobs':job('2026-12-04T17:20:28Z')})},/deploy before the last one/);
+ // Even within a few minutes of skew, any single file predating the publish step is refused.
+ await refused({pages:{'contribution-archive.json':response('{}',{modified:'Fri, 04 Dec 2026 17:19:00 GMT'})}},/deploy before the last one/);
+ // problem.json from another commit or malformed JSON is refused.
+ await refused({
+  pages:{'problem.json':response(JSON.stringify({presentation:{commit:'b'.repeat(40)}}))},
+  api:github({'/actions/workflows/pages.yml/runs':{workflow_runs:[{id:899,head_branch:'main',head_sha:'a'.repeat(40)}]},'/actions/runs/899/jobs':job('2026-12-04T17:20:24Z')}),
+ },/different commit/);
+ await refused({pages:{'problem.json':response('{"cut')}},/not JSON/);
  await refused({pages:{'ledger-snapshot.json':response('',{status:503})}},/ledger-snapshot\.json returned HTTP 503/);
  await refused({pages:{'problem.json':response('{}',{modified:null})}},/no modification time/);
  await refused({pages:Object.fromEntries(publishedNames().map(name=>[name,response('',{status:404})]))},/publishes no data files/);
@@ -171,19 +191,23 @@ test('a failed lookup never fails the deploy, and an existing directory is never
 const points=Object.fromEntries(['total_awarded','total_initial_points','total_impact_points','total_note_points','total_returned_points','total_award_budgets','total_reserved_points'].map(key=>[key,'0']));
 test('a newest page that is settled and saved is republished after reading only its list',async()=>{
  const id='yang-mills',summary={count:'3',points};
- const rows=[{id:'a',evidence:{},status:'rejected'},{id:'b',evidence:{},status:'credited',reservePoints:'0'},{id:'c',evidence:{},status:'credited',reservePoints:'0'}];
+ const rows=[{id:'a',evidence:{},status:'rejected'},{id:'b',evidence:{},status:'expired'},{id:'c',evidence:{},status:'credited',reservePoints:'0'}];
  const calls=[];
  const list=async(method,args)=>{calls.push(method);assert.equal(method,'list_contributions');assert.deepEqual(args,[0,3]);return {items:['a','b','c'],total:3};};
  assert.deepEqual(await readTrackPage(id,list,summary,undefined,{unchangedPage:rows}),{offset:0,rows});
  assert.deepEqual(calls,['list_contributions']);
- // One record that is new, or still holds a reserve, sends the whole page back to the ledger:
- // a page read in part would lose the resolved links between its records.
- for(const saved of [rows.slice(0,2),[rows[0],rows[1],{...rows[2],reservePoints:'120'}],[rows[0],rows[1],{...rows[2],status:'approved'}],undefined]){
+ // One record that is new, or still holds a reserve, or lacks evidence, sends the page to the ledger.
+ for(const saved of [rows.slice(0,2),[rows[0],rows[1],{...rows[2],reservePoints:'120'}],[rows[0],rows[1],{...rows[2],status:'approved'}],[rows[0],{id:'b',status:'expired'},rows[2]],undefined]){
   const read=[];
   await assert.rejects(readTrackPage(id,async(method,args)=>{read.push([method,args[0]]);if(method==='list_contributions')return {items:['a','b','c'],total:3};throw Error('record read');},
    summary,undefined,{unchangedPage:saved}),/record read/);
   assert.deepEqual(read,[['list_contributions',0],['get','a']]);
  }
+ // When previous is supplied alongside an open record, settled rows (rejected, expired, settled credit) are reused.
+ const partialReads=[];
+ await assert.rejects(readTrackPage(id,async(method,args)=>{partialReads.push([method,args[0]]);if(method==='list_contributions')return {items:['a','b','c'],total:3};throw Error('open read');},
+  summary,undefined,{unchangedPage:[rows[0],rows[1],{...rows[2],status:'submitted'}],previous:new Map([[rows[0].id,rows[0]],[rows[1].id,rows[1]]])}),/open read/);
+ assert.deepEqual(partialReads,[['list_contributions',0],['get','c']]);
  // The ledger still decides which records are on the page.
  await assert.rejects(readTrackPage(id,async()=>({items:['a','b','c'],total:4}),summary,undefined,{unchangedPage:rows}),/Ledger changed/);
  const feedReads=[];

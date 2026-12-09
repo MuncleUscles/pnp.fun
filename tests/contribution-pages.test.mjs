@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {archiveRows,contributionPage,withContributionHistory} from '../public/open/contribution-pages.mjs';
 import {activityMarkup,collectInitiativeActivity,initiativeIds,initiativeTotals} from '../public/open/initiative-activity.mjs';
 import {collectContributionArchive} from '../scripts/contribution-archive.mjs';
+import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import {readTrackPage} from '../public/open/problem-directory.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 
@@ -60,6 +61,28 @@ test('a warm archive checks native page membership and retains dated history on 
   await assert.rejects(readTrackPage(id,async()=>({items:['a'],total:1}),summary,1,{grown:true}),/Ledger changed/);
 });
 
+test('contribution archive does not retry Studio -32029 rate limits and avoids 3x3 retry multiplication',async()=>{
+ const summary={count:'2',offset:1,points:Object.fromEntries(['total_awarded','total_initial_points','total_impact_points','total_note_points','total_returned_points','total_award_budgets','total_reserved_points'].map(key=>[key,'0']))};
+ const row={id:'a',evidence:{},status:'rejected'},previous=saved([row]);
+ const dailyError=Object.assign(Error('Rate limit exceeded: 100000 requests per day'),{code:-32029,data:{window:'day',limit:100000,current:100000}});
+ const waits=[],wait=async ms=>{waits.push(ms);};
+ let calls=0;
+ const daily=await collectContributionArchive({[id]:summary},{},{[id]:async()=>{calls++;throw dailyError;}},previous,{wait});
+ assert.equal(calls,1);
+ assert.deepEqual(waits,[]);
+ assert.deepEqual(daily.tracks[id],previous.tracks[id]);
+ // Wrapped -32029 via cause (including minute cooldown inside withStudioBatchPacing) is never multiplied to 9x.
+ let rawCalls=0,time=0;
+ const client=withStudioBatchPacing({
+  readContract:async()=>{rawCalls++;throw Error('RPC failed',{cause:{code:-32029,data:{window:'minute',retry_after_seconds:2}}});},
+  getTransaction:async()=>{},getChainId:async()=>{},request:async()=>{},writeContract:async()=>{},
+ },{now:()=>time,wait:async ms=>{time+=ms;},intervalMs:100});
+ const paced=await collectContributionArchive({[id]:summary},{},{[id]:(fn,args)=>client.readContract({functionName:fn,args})},previous,{wait});
+ assert.equal(rawCalls,3);
+ assert.deepEqual(waits,[]);
+ assert.deepEqual(paced.tracks[id],previous.tracks[id]);
+});
+
 function metricsFixture() {
   const calls = new Map();
   const readers = Object.fromEntries(initiativeIds.map((id,i)=>[id,async(method,args)=>{
@@ -90,4 +113,36 @@ test('initiative counts deduplicate people across ledgers, traverse all pages an
   await assert.rejects(collectInitiativeActivity({...readers,[initiativeIds[0]]:async()=>({total:null,items:[]})},first),/Incomplete/);
   delete first.tracks[initiativeIds[2]];
   assert.equal(activityMarkup(first),'');
+});
+
+test('initiative activity reuses final records cached under an earlier listed policy and rejects unknown policies',async()=>{
+ const rotated=initiativeIds.find(track=>Array.isArray(deployments[track].priorPolicyHashes)&&deployments[track].priorPolicyHashes.length);
+ assert.ok(rotated,'a track with priorPolicyHashes');
+ const priorPolicy=deployments[rotated].priorPolicyHashes[0];
+ const {calls,readers}=metricsFixture();
+ const first=await collectInitiativeActivity(readers);
+ const cachedPrior=structuredClone(first);
+ cachedPrior.tracks[rotated].policy=priorPolicy;
+ assert.ok(initiativeTotals(cachedPrior),'prior policy listed in priorPolicyHashes stays bound');
+ const getCalls=new Map();
+ const trackedReaders=Object.fromEntries(Object.entries(readers).map(([track,fn])=>[track,async(method,args)=>{
+  if(method==='get')getCalls.set(track+args[0],(getCalls.get(track+args[0])??0)+1);
+  return fn(method,args);
+ }]));
+ // On rotation, feed/previous keeps final rows without re-reading every historical record; current policy is written.
+ const second=await collectInitiativeActivity(trackedReaders,cachedPrior);
+ assert.equal(second.tracks[rotated].policy,deployments[rotated].policy);
+ assert.deepEqual(initiativeTotals(second),initiativeTotals(first));
+ if(rotated===initiativeIds[0]){
+  assert.equal(getCalls.get(rotated+'key-0'),undefined);
+  assert.equal(getCalls.get(rotated+'key-2'),1);
+ }
+ // An unknown policy or mismatched ledger still forces a full rebuild.
+ const badPolicy=structuredClone(first);
+ badPolicy.tracks[rotated].policy='0'.repeat(64);
+ assert.equal(initiativeTotals(badPolicy),null);
+ const badLedger=structuredClone(first);
+ badLedger.tracks[rotated].ledger='0x'+'9'.repeat(40);
+ assert.equal(initiativeTotals(badLedger),null);
+ void calls;
 });
