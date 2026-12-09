@@ -29,7 +29,7 @@ const str=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
 const got=(v,min)=>typeof v!=='string'?'non-string':v.trim().length<min?v.trim().length:v.length;
 const span=(label,v,min,max)=>`${label} ${min}..${max} chars, got ${got(v,min)}`;
 const repo=v=>typeof v==='string'&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v);
-const supportedProblems=new Set(['p-vs-np','yang-mills','navier-stokes','post-quantum-signatures','keccak-proving','verified-ethereum','pq-evm-blueprints','pq-ratchets']);
+const supportedProblems=new Set(['p-vs-np','yang-mills','navier-stokes','post-quantum-signatures','keccak-proving','verified-ethereum','pq-evm-blueprints','pq-ratchets','pq-theory']);
 const wallet=v=>isAddress(v||'')&&!/^0x0{40}$/i.test(v);
 const slug='[a-z0-9][a-z0-9-]{0,63}';
 const recordPath=new RegExp(`^research/submissions/(${slug})\\.json$`);
