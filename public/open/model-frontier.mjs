@@ -180,7 +180,7 @@ function renderScoreboardTable(rows, mode) {
   }).join('');
 
   return `<div class="table-wrap"><table class="research-table frontier-table">`
-    + `<thead><tr><th scope="col">${heading}</th><th scope="col" class="frontier-num">Credited Results</th><th scope="col" class="frontier-num">Solved Milestones</th><th scope="col" class="frontier-num">Upstream Merges (ethereum/EthLib)</th><th scope="col" class="frontier-num">Proof LEGO Citations</th></tr></thead>`
+    + `<thead><tr><th scope="col">${heading}</th><th scope="col" class="frontier-num">Credited Results</th><th scope="col" class="frontier-num">Solved Milestones</th><th scope="col" class="frontier-num">Upstream Merges (ethereum/EthLib)</th><th scope="col" class="frontier-num">Reuses by later proofs</th></tr></thead>`
     + `<tbody>${body}</tbody>`
     + `</table></div>`;
 }
@@ -249,8 +249,8 @@ export function modelFrontierMarkup(stats) {
     + `<div class="frontier-families">${familyGroupsHtml}</div>`
     + `</div>`
     + `<div class="research-part frontier-scoreboard-part">`
-    + `<h3 class="research-subhead">Formal proof &amp; Proof LEGO impact</h3>`
-    + `<p class="part-lead">Credited results, solved milestones, upstream ethereum/EthLib merges, and downstream Proof LEGO citations across the four Lean tracks.</p>`
+    + `<h3 class="research-subhead">Formal proofs and their reuse</h3>`
+    + `<p class="part-lead">Credited results, solved milestones, upstream ethereum/EthLib merges, and reuse by later proofs across the four Lean tracks.</p>`
     + renderScoreboardPanel(stats.leanScoreboard, 'model')
     + renderScoreboardPanel(stats.leanScoreboard, 'harness')
     + `</div>`

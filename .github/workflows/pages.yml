@@ -82,6 +82,9 @@ jobs:
             git -C "$id" fetch --depth=1 --filter=blob:limit=65536 origin research:refs/remotes/origin/research || true
           done
           git -C pq-ratchets fetch --depth=1 --filter=blob:limit=262144 origin evidence:refs/remotes/origin/evidence || true
+          # The size limit keeps the ratchet reports out, at over 1 MB each. The index dates every
+          # record on the site and grows with each one, so it is read whatever its size.
+          git -C pq-ratchets cat-file -e origin/evidence:index.json || true
           git -C pq-ratchets fetch --depth=1 --filter=blob:limit=65536 origin research:refs/remotes/origin/research || true
       - name: Resolve the verifier selected by the trusted problem configuration
         id: verifier

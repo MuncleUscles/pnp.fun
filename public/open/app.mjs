@@ -28,6 +28,7 @@ import resultTargets from './result-targets.json' with {type:'json'};
 const targetOf = (track, pr) => { const name = document.documentElement.classList.contains('theme-ethpq') ? resultTargets.tracks[track]?.[String(pr)] : ''; return typeof name === 'string' && name ? name : ''; };
 import {createDashboardReaders} from '../../src/dashboard-read.mjs';
 import {buildResearchView} from '../../src/open-research-view.mjs';
+import {rowIsJudged} from './judged-by.mjs';
 import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateGitHubAccountsSnapshot,githubAccountsCoverage,githubAccountsSnapshotLabel,chooseGitHubAccountsView,GITHUB_ACCOUNTS_BYTE_LIMIT} from '../../src/github-accounts.mjs';
 import {collectFederationSnapshot,validateFederationSnapshot,federationCoverage,chooseFederationView,FEDERATION_BYTE_LIMIT} from '../../src/federation-snapshot.mjs';
 const $=id=>document.getElementById(id);
@@ -437,9 +438,13 @@ function renderTrackProblems(id){
 }
 function recordRow(c){
  const prUrl = 'https://github.com/MuncleUscles/' + c.track + '/pull/' + c.pr;
+ const judged = rowIsJudged(c, c.track==='p-vs-np' ? records.find(row=>row.evidence.id===c.id) : undefined);
  const archived = isSeason0Calibration(c.track, c.submittedAt);
  const row=el('article',undefined,'contribution-row'),state=el('div',undefined,'record-state'),body=el('div',undefined,'record-body'),points=el('div',undefined,'record-points');
- state.append(badge(c));
+ // The verdict and who agreed it, as one stamp: the status above, GenLayer below, linked to this row's own decision.
+ const stamp=el('div',undefined,'verdict-stamp');stamp.append(badge(c));
+ if(judged){const by=link('',detailUrl(c.id,c.track),'verdict-judge'),mark=el('img');mark.src=siteFile('./assets/genlayer-logo-white.svg');mark.alt='GenLayer';mark.width=80;mark.height=19;by.append(el('span','Judged by'),mark);stamp.append(by);}
+ state.append(stamp);
  if(archived)state.append(el('span','Season 0 archive','badge season0'));
  state.append(link(trackNames[c.track], '#/problems/' + c.track, 'record-type'));
  const title=el('h3');title.append(link(c.title,detailUrl(c.id,c.track)));body.append(title,el('p',c.claim.length>210?c.claim.slice(0,207)+'…':c.claim));

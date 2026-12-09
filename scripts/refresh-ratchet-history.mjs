@@ -8,6 +8,10 @@
 //     --json number,mergedAt,author > PULLS.json
 //   node scripts/refresh-ratchet-history.mjs EVIDENCE_DIR PULLS.json
 //
+// A site build adds newer credited records to this list by itself (`withLiveRecords` in
+// public/open/records-chart.mjs), dated from the evidence index, about a minute after the merge.
+// Running this script replaces those rows with the exact merge time and the report's own figure.
+//
 // Reports are data: they are parsed as JSON and nothing in them is run.
 import {readFileSync, readdirSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
