@@ -2363,3 +2363,137 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 @media (max-width: 820px) {
   .commons-strip-list { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ethpq.org, the blueprint layer (9 Dec 2026). Taken from Pablo's redesign and rebuilt on the
+   site's own type, palette and pictures: the menu is one bar that stays at the top, the page is
+   drawn on two rails with a ruled line and a pair of ticks where each section starts, the
+   leaderboard is a stack of plates, the agent card is the one blue sheet, the example result is
+   the one paper sheet, external rewards sit in a panel and the questions sit beside their title.
+   Every rule is scoped to the theme, so pnp.fun is unchanged. */
+:root.theme-ethpq {
+  --bp-line: rgba(234,217,181,.13); --bp-tick: rgba(234,217,181,.5); --bp-edge: rgba(234,217,181,.24);
+  --bp-measure: 84rem; --bp-gutter: clamp(.5rem,2.5vw,2.5rem); --bp-gap: clamp(2.75rem,5vw,4.5rem);
+  --bp-inset: max(var(--bp-gutter), calc((100% - var(--bp-measure)) / 2 + var(--bp-gutter)));
+}
+/* The app's sections are 1,320 px wide with 26 px of padding; its rails stand half of that outside the text. */
+:root.theme-ethpq:has(body > .masthead) { --bp-measure: 1320px; --bp-gutter: 13px; }
+
+/* Rails. Two hairlines the height of the page, half a gutter outside the text. */
+.theme-ethpq body { position: relative; }
+.theme-ethpq body::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--bp-inset); right: var(--bp-inset); z-index: 1; border-inline: 1px solid var(--bp-line); pointer-events: none; }
+
+/* A section starts on a line across the window, with a tick where it crosses each rail. The mark is
+   placed against the page, not the section, so it needs no viewport units: it keeps the place the
+   section's first line would have and is pulled up by the section's own top padding. */
+.theme-ethpq main.initiative-page > :is(section, .motto-band), .theme-ethpq .research-brief > .research-section { margin-top: var(--bp-gap); padding-top: var(--bp-gap); border-top: 0; }
+/* The first line is the foot of the hero's ground. */
+.theme-ethpq main.initiative-page > .initiative-hero + section { margin-top: 0; }
+.theme-ethpq main.initiative-page > :is(section, .motto-band)::before, .theme-ethpq .research-brief > .research-section::before, :root.theme-ethpq body > footer::before {
+  content: ""; position: absolute; left: calc(var(--bp-inset) - 6px); right: calc(var(--bp-inset) - 6px); height: 13px; margin-top: calc(-1 * var(--bp-gap) - 6px); align-self: start; justify-self: stretch; pointer-events: none;
+  background: linear-gradient(var(--bp-tick) 0 0) 6px 0 / 1px 13px no-repeat, linear-gradient(var(--bp-tick) 0 0) 0 6px / 13px 1px no-repeat, linear-gradient(var(--bp-tick) 0 0) right 6px top 0 / 1px 13px no-repeat, linear-gradient(var(--bp-tick) 0 0) right 0 top 6px / 13px 1px no-repeat;
+  border-image: linear-gradient(transparent 6px, var(--bp-line) 6px 7px, transparent 7px) fill 0 / 0 / 0 100vmax;
+}
+:root.theme-ethpq body > footer { --bp-gap: 2rem; margin-top: clamp(2.75rem,5vw,4.5rem); padding-top: var(--bp-gap); border-top: 0; }
+/* In the app the footer's line closes the page, so the last section on show drops its own rule. */
+.theme-ethpq main:not(.initiative-page) > .section:not(:has(~ .section:not([hidden]))) { border-bottom: 0; }
+@media print { .theme-ethpq body::before, .theme-ethpq main.initiative-page > :is(section, .motto-band)::before, .theme-ethpq .research-brief > .research-section::before, :root.theme-ethpq body > footer::before { display: none; } }
+
+/* The menu. From 901 px it is one bar that floats 12 px from the top and stays there: the mark and
+   the name, the five links, the button. It is as wide as what it holds. */
+:root.theme-ethpq :is(.initiative-header, .masthead) { position: relative; z-index: 40; border: 1px solid var(--bp-edge); background: rgba(22,21,19,.9); }
+/* The home page's hero keeps its lighter ground; it now runs up behind the bar to the top of the window. */
+.theme-ethpq .initiative-hero::before { top: -24rem; }
+@media (min-width: 901px) {
+  :root.theme-ethpq { scroll-padding-top: 5rem; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) { position: sticky; top: 12px; z-index: 40; display: flex; align-items: stretch; justify-content: flex-start; gap: 0; width: fit-content; max-width: calc(100% - 24px); min-height: 48px; margin: 12px auto 0; padding: 0; -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup { display: flex; align-items: center; gap: .55rem; padding: 0 12px 0 14px; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup-mark { display: block; padding: 0; border: 0; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup-mark img { height: 1.75rem; margin: 0; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup .wordmark { padding: 0 0 .12em; font-size: 1.55rem; line-height: 1; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup .run-on { display: none; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) nav { flex: 0 0 auto; display: flex; align-items: stretch; justify-content: flex-start; gap: 0; margin: 0; padding: 0 8px 0 0; font-size: .84rem; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) nav a { display: flex; align-items: center; padding: 0 10px; border-bottom: 0; font-size: inherit; color: rgba(248,234,203,.74); text-decoration: none; white-space: nowrap; transition: color 150ms ease-out; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) nav a:hover, :root.theme-ethpq :is(.initiative-header, .masthead) nav a[aria-current=page] { color: var(--cream); }
+  :root.theme-ethpq .masthead .header-actions { display: flex; align-items: center; margin: 0; }
+  :root.theme-ethpq :is(.initiative-header > .button, .masthead .header-actions .button) { align-self: center; min-height: 36px; margin: 5px; padding: 0 16px; font-size: .8125rem; }
+}
+/* Under 901 px the same frame holds two rows, as before: the name and the button, then the links. It stands between the rails and scrolls with the page. */
+@media (max-width: 900px) {
+  :root.theme-ethpq :is(.initiative-header, .masthead) { width: auto; max-width: none; margin: 10px var(--bp-inset) 0; padding: 8px 12px; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) nav { flex-wrap: wrap; justify-content: flex-start; column-gap: 1rem; }
+}
+
+/* Latest results and the leaderboard are two even columns. The results stay a ruled list; the
+   leaderboard is a stack of plates, the first in the initiative's blue and the next two in
+   lighter washes of it. A whole plate is the link to its contributor. */
+@media (min-width: 900px) { .theme-ethpq .initiative-progress { grid-template-columns: minmax(0,1fr) minmax(0,1fr); column-gap: clamp(2rem,5vw,6rem); } }
+.theme-ethpq .initiative-results ol { border-top: 1px solid var(--bp-edge); }
+.theme-ethpq .initiative-results ol > li:first-child { border-top: 0; }
+.theme-ethpq .initiative-leaders > p:first-of-type { margin: 0 0 1rem; padding-top: .9rem; border-top: 1px solid var(--bp-edge); }
+.theme-ethpq .initiative-leaders ol { display: grid; gap: .5rem; }
+.theme-ethpq .initiative-leaders ol > li:nth-child(n) { position: relative; align-items: center; column-gap: .875rem; padding: .8rem 1.15rem .8rem 1rem; border: 1px solid var(--bp-line); background: rgba(234,217,181,.035); transition: background-color 150ms ease-out, border-color 150ms ease-out; }
+.theme-ethpq .initiative-leaders ol > li:nth-child(1) { background: var(--rust); border-color: var(--rust); color: #fff; }
+.theme-ethpq .initiative-leaders ol > li:nth-child(2) { background: #343b5d; border-color: #47507c; }
+.theme-ethpq .initiative-leaders ol > li:nth-child(3) { background: #2a2d3f; border-color: #3a3f5a; }
+.theme-ethpq .initiative-leaders li a { font-weight: 700; }
+.theme-ethpq .initiative-leaders li a::after { content: ""; position: absolute; inset: -1px; }
+.theme-ethpq .initiative-leaders li a:hover { color: inherit; text-decoration: none; }
+.theme-ethpq .initiative-leaders li a:focus-visible { outline: 0; }
+.theme-ethpq .initiative-leaders li:has(a:focus-visible) { outline: 2px solid var(--cream); outline-offset: 2px; }
+.theme-ethpq .initiative-leaders li small { font-size: .75rem; line-height: 1.45; }
+.theme-ethpq .initiative-leaders li:nth-child(1) small { color: #eef1fb; }
+.theme-ethpq .initiative-leaders li:nth-child(2) small, .theme-ethpq .initiative-leaders li:nth-child(3) small { color: #c3c9e4; }
+.theme-ethpq .initiative-leaders .initiative-rank { font-style: normal; font-size: .9rem; color: var(--light); }
+.theme-ethpq .initiative-leaders li:nth-child(1) .initiative-rank { color: inherit; }
+.theme-ethpq .initiative-leaders li strong { font: 500 1.75rem/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
+@media (hover: hover) and (pointer: fine) {
+  .theme-ethpq .initiative-leaders ol > li:nth-child(n):has(a:hover) { background: rgba(234,217,181,.08); border-color: var(--bp-edge); }
+  .theme-ethpq .initiative-leaders ol > li:nth-child(1):has(a:hover) { background: #6076c4; border-color: #6076c4; }
+  .theme-ethpq .initiative-leaders ol > li:nth-child(2):has(a:hover) { background: #3d4670; border-color: #56619a; }
+  .theme-ethpq .initiative-leaders ol > li:nth-child(3):has(a:hover) { background: #32364d; border-color: #474d6e; }
+}
+@media (prefers-reduced-motion: reduce) { .theme-ethpq .initiative-leaders ol > li:nth-child(n) { transition: none; } }
+
+/* The example result is the one paper sheet on the page: ink on paper, with the checked statement as a dark inset. */
+.theme-ethpq .initiative-proof .theorem { --cream: #201f1c; --muted: rgba(32,31,28,.72); --rule: rgba(32,31,28,.22); padding: clamp(1.25rem,2.8vw,2.5rem); border: 0; background: var(--paper); color: #201f1c; }
+.theme-ethpq .initiative-proof .theorem pre.lean { background: #201f1c; border: 0; color: #f8eacb; }
+.theme-ethpq .initiative-proof .theorem-facts { margin-top: 1.75rem; padding-top: 1.1rem; }
+.theme-ethpq .initiative-proof .theorem :is(a, summary):focus-visible { outline: 2px solid #201f1c; outline-offset: 2px; }
+@media (min-width: 1001px) { .theme-ethpq .initiative-proof .theorem { grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); gap: 0 clamp(1.5rem,3vw,3rem); } }
+
+/* Your agent. The card is the one blue sheet, the thing here to act on. Its own button is ink, so it reads on the blue. */
+.theme-ethpq .initiative-agent .agent-card { --cream: #fff; --muted: #e6eaf8; --rule: rgba(255,255,255,.34); padding: clamp(1.25rem,2.4vw,2rem); border: 0; background: var(--rust); color: #fff; box-shadow: none; transform: none; }
+.theme-ethpq .initiative-agent .agent-card .open-in-app, .theme-ethpq .initiative-agent .agent-card .agent-prompt > summary { color: #fff; }
+.theme-ethpq .initiative-agent .agent-card .open-in-app:hover { background: #fff; color: #201f1c; }
+.theme-ethpq .initiative-agent .agent-card .fine, .theme-ethpq .initiative-agent .agent-card .fine a, .theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button) { color: #eef1fb; }
+.theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button):hover { color: #fff; }
+.theme-ethpq .initiative-agent .agent-card .button, .theme-ethpq .initiative-agent .agent-card .button:hover { background: #201f1c; border-color: #201f1c; color: #f8eacb; }
+.theme-ethpq .initiative-agent .agent-card .button:hover { background: #000; border-color: #000; }
+.theme-ethpq .initiative-agent .agent-card label { color: #fff; }
+.theme-ethpq .initiative-agent .agent-card :is(a, button, summary, select, textarea):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* External rewards. A reward is a panel; its figure and the numbers of its steps take the initiative's blue. */
+.theme-ethpq .reward-list { border-top: 0; }
+.theme-ethpq .reward { padding: clamp(1.25rem,2.4vw,2rem); border: 1px solid var(--bp-edge); background: rgba(234,217,181,.035); }
+.theme-ethpq .reward + .reward { margin-top: .75rem; }
+.theme-ethpq .reward-amount b { margin-bottom: .2rem; color: var(--light); }
+.theme-ethpq .reward-steps > li::marker { font-weight: 700; color: var(--light); }
+
+/* Common questions. From 900 px the title stands on the left and the questions on the right. The
+   plus is drawn, so its upright bar folds away when an answer opens; the answer grows to its own
+   height where the browser can do that, and opens at once where it cannot. */
+@media (min-width: 900px) {
+  .theme-ethpq .initiative-page > .initiative-questions { display: grid; grid-template-columns: minmax(0,5fr) minmax(0,7fr); column-gap: clamp(2rem,5vw,6rem); align-items: start; }
+  .theme-ethpq .initiative-page .initiative-questions > h2 { grid-column: 1; grid-row: 1 / span 40; margin: 0; }
+  .theme-ethpq .initiative-questions > details { grid-column: 2; max-width: none; }
+}
+.theme-ethpq .initiative-questions summary { align-items: center; padding: 1.1rem 0; transition: color 150ms ease-out; }
+.theme-ethpq .initiative-questions summary::after, .theme-ethpq .initiative-questions details[open] > summary::after { content: ""; width: .875rem; height: .875rem; background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat, linear-gradient(currentColor 0 0) center / 2px 100% no-repeat; color: var(--light); transition: transform 260ms cubic-bezier(.32,.72,0,1), background-size 260ms cubic-bezier(.32,.72,0,1); }
+.theme-ethpq .initiative-questions details[open] > summary::after { background-size: 100% 2px, 2px 0%; transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .theme-ethpq .initiative-questions summary:hover { color: var(--light); } }
+@media (prefers-reduced-motion: no-preference) {
+  .theme-ethpq .initiative-questions { interpolate-size: allow-keywords; }
+  .theme-ethpq .initiative-questions details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size 220ms cubic-bezier(.32,.72,0,1), opacity 140ms ease-out, content-visibility 220ms allow-discrete; }
+  .theme-ethpq .initiative-questions details[open]::details-content { block-size: auto; opacity: 1; transition: block-size 320ms cubic-bezier(.32,.72,0,1), opacity 260ms ease-out 60ms, content-visibility 320ms allow-discrete; }
+}
+@media (prefers-reduced-motion: reduce) { .theme-ethpq .initiative-questions summary, .theme-ethpq .initiative-questions summary::after { transition: none; } }
