@@ -2884,3 +2884,8 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 :root.theme-ethpq :is(.priority-badge, .problem-tags li, .watching-status, .lego-pill, .lego-connector span, .pill, .tag, .chip) { border-radius: 0; }
 :root.theme-ethpq .eyebrow { text-transform: none; letter-spacing: 0; font-weight: 500; }
 :root.theme-ethpq .section-heading .annotation { font-style: normal; }
+/* The hero picture: the brush drawing, upright (1200 by 1381). It sets the height of the hero from 901 px; below, it sits under the line at a hand's width. */
+:root.theme-ethpq .initiative-hero > img { aspect-ratio: 1200 / 1381; object-fit: contain; }
+@media (min-width: 901px) { :root.theme-ethpq .initiative-hero > img { align-self: center; height: auto; max-height: 46rem; padding-block: clamp(1.5rem,4vw,3.2rem); } }
+@media (max-width: 900px) { :root.theme-ethpq .initiative-hero > img { width: min(86%, 21rem); max-width: 100%; margin: .5rem auto 1rem; justify-self: center; } }
+

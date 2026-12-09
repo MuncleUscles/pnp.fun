@@ -310,7 +310,7 @@ function applySiteTheme(initiative){
 // The initiative's tracks share its illustration, and their question lists drop the internal wave labels.
 function initiativeTrackPage(){
  const art=$('track-monkey');
- art.removeAttribute('srcset');art.src=siteFile('assets/ethpq-hero.webp');
+ art.removeAttribute('srcset');art.src=siteFile('assets/ethpq-hero-ink.webp');
  art.alt='A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him.';
  for(const summary of document.querySelectorAll('#track-questions summary'))summary.textContent=summary.textContent.replace(/^\[(?:Wave [^·\]]*·\s*)?([^\]]*)\]\s*/,(_,label)=>label==='Archive'?'Solved: ':label+': ');
 }

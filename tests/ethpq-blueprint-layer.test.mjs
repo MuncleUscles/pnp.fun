@@ -48,6 +48,13 @@ test('the layer loads nothing from elsewhere: its pictures are drawn inline and 
   assert.ok(fs.existsSync(new URL('../public/open/assets/ethpq-mark.webp', import.meta.url)));
 });
 
+test('the hero picture is the upright brush drawing, and the page gives its true size', () => {
+  const generator = fs.readFileSync(new URL('../scripts/initiative-pages.mjs', import.meta.url), 'utf8');
+  assert.match(generator, /illustration:'\/assets\/ethpq-hero-ink\.webp', art:\[1200, 1381\]/);
+  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero-ink.webp', import.meta.url)).size > 100_000);
+  assert.match(layer, /:root\.theme-ethpq \.initiative-hero > img \{ aspect-ratio: 1200 \/ 1381; object-fit: contain; \}/);
+});
+
 test('part three sets the design’s type, palette, name mark, track icons and size figure', () => {
   const found = rules(layer);
   const rule = selector => found.filter(([name]) => name === selector).map(([, body]) => body).join(' ');
@@ -139,7 +146,7 @@ test('the phone menu is a button that only exists once the script is there to wo
     assert.match(script, /Escape/);
   }
   // Without the script the button stays hidden and the links stay as they were: the phone rules ask for the button.
-  const phone = layer.slice(layer.lastIndexOf('@media (max-width: 900px)'));
+  const phone = layer.slice(layer.lastIndexOf('@media (max-width: 900px)', layer.indexOf('.menu-toggle:not([hidden]) ~ :is(nav')));
   assert.match(phone, /\.menu-toggle:not\(\[hidden\]\) ~ :is\(nav, \.button, \.header-actions\) \{ display: none; \}/);
   assert.equal(/\.menu-toggle(?!:not\(\[hidden\]\))[^{]*~[^{]*nav[^{]*\{[^}]*display: none/.test(phone), false);
 });

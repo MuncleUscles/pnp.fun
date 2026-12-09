@@ -290,10 +290,10 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   const ethpq = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq">'));
-  assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
+  assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero-ink.webp"'));
   assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-3.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('ethpq-hero'));
-  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
+  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero-ink.webp', import.meta.url)).size > 10_000);
   // The theme changes colours only where the page opts in.
   const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
   assert.ok(css.includes(':root.theme-ethpq, .ethpq-brand {') && css.includes('--rust: #5267b5'));
@@ -404,7 +404,7 @@ test('the hero offers one main action and a quiet one for researchers, and the r
   assert.equal(actions.split('<a ').length - 1, 2);
   assert.ok(actions.startsWith('<a class="button" href="#agent">') && actions.includes('<a class="button secondary" href="research/">'));
   const mark = (page, text) => { const i = page.indexOf(text); assert.ok(i > 0, text); return i; };
-  assert.ok(mark(home, 'class="hero-title"') < mark(home, '<img src="https://pnp.fun/assets/ethpq-hero.webp"') && mark(home, '<img src=') < mark(home, 'class="hero-pitch"'));
+  assert.ok(mark(home, 'class="hero-title"') < mark(home, '<img src="https://pnp.fun/assets/ethpq-hero-ink.webp"') && mark(home, '<img src=') < mark(home, 'class="hero-pitch"'));
   // The home page shows the solved problems as ticks, a row a track, and the records that beat their reference.
   const wall = /<ul class="solved-wall">(.*?)<\/ul>/.exec(home)[1];
   assert.equal(wall.split('<svg class="wall-tick').length - 1, 62);
