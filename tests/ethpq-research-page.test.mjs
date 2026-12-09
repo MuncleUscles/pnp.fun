@@ -156,9 +156,9 @@ test('the page opens with a title, two sentences and the way down; then the targ
   }
   assert.ok(html.includes('<th scope="col">Reduction</th><th scope="col">Minimum step</th><th scope="col">Records</th></tr>') && !html.includes('Flag or review'));
   assert.ok(!html.includes('Live ratchets (') && !html.includes('class="directory-row"'));
-  for (const text of ['52,828 gas</td><td>35,866 gas</td><td>1.5× cut', '62,699 gas</td><td>6,634 gas</td><td>9.5× cut'])
+  for (const text of ['52,828 gas</td><td>34,696 gas</td><td>1.5× cut', '62,699 gas</td><td>5,958 gas</td><td>10.5× cut'])
     assert.ok(html.includes(text), text);
-  for (const text of ['127,842 gas</td><td>5,235 gas</td><td>24.4× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>17,600 gas</td><td>13.2× cut', '365,268 gas</td><td>27,206 gas</td><td>13.4× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
+  for (const text of ['127,842 gas</td><td>5,235 gas</td><td>24.4× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>14,869 gas</td><td>15.6× cut', '365,268 gas</td><td>23,234 gas</td><td>15.7× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
     assert.ok(html.includes(text), text);
   assert.ok(html.includes('24 × 1,600 independent quadratic χ outputs'));
   // What is proved sits under the open problem it bears on: the statement as checked, its PRs and the candid caveats.

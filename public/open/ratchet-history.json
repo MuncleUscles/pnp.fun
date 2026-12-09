@@ -1,6 +1,6 @@
 {
- "generated": "2026-12-08",
- "source": "Merged records on the pq-ratchets research branch.",
+ "generated": "2026-12-09",
+ "source": "Credited records on the pq-ratchets evidence branch, with the gas the pinned checker measured.",
  "records": [
   {
    "target": "mldsa-ntt64-norm-evm",
@@ -148,6 +148,13 @@
    "by": "koplokoplokoplo",
    "at": "2026-12-07T10:25:20Z",
    "value": 34183
+  },
+  {
+   "target": "mldsa-nttinv256-packed-evm",
+   "pr": 51,
+   "by": "rowenafetch",
+   "at": "2026-12-07T11:05:04Z",
+   "value": 47196
   },
   {
    "target": "mldsa-nttinv256-packed-evm",
@@ -365,13 +372,322 @@
    "by": "kirilaa",
    "at": "2026-12-08T09:24:58Z",
    "value": 86346
-  }
- ],
- "omitted": [
+  },
+  {
+   "target": "leansphincs-144bit-wotsc-leaf-evm",
+   "pr": 100,
+   "by": "kirilaa",
+   "at": "2026-12-08T12:15:15Z",
+   "value": 14934
+  },
+  {
+   "target": "ethdilithium-bitunpack-evm",
+   "pr": 104,
+   "by": "kirilaa",
+   "at": "2026-12-08T13:44:59Z",
+   "value": 4294
+  },
+  {
+   "target": "leansphincs-144bit-wotsc-leaf-evm",
+   "pr": 105,
+   "by": "yonger1516",
+   "at": "2026-12-08T14:17:36Z",
+   "value": 12470
+  },
+  {
+   "target": "ethdilithium-nttinv256-evm",
+   "pr": 106,
+   "by": "reza9133",
+   "at": "2026-12-08T14:51:32Z",
+   "value": 82134
+  },
+  {
+   "target": "leanpcs-privacy-piop-sumcheck-evm",
+   "pr": 109,
+   "by": "banse",
+   "at": "2026-12-08T15:16:27Z",
+   "value": 191019
+  },
+  {
+   "target": "leanpcs-privacy-piop-sumcheck-evm",
+   "pr": 111,
+   "by": "luclu",
+   "at": "2026-12-08T15:43:05Z",
+   "value": 59656
+  },
+  {
+   "target": "leansphincs-144bit-wotsc-leaf-evm",
+   "pr": 113,
+   "by": "acastellana",
+   "at": "2026-12-08T16:49:58Z",
+   "value": 6532
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 115,
+   "by": "luclu",
+   "at": "2026-12-08T16:59:26Z",
+   "value": 173189
+  },
+  {
+   "target": "leanpcs-gf128-mulfield-coset8-evm",
+   "pr": 116,
+   "by": "banse",
+   "at": "2026-12-08T17:58:00Z",
+   "value": 18510
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 120,
+   "by": "luclu",
+   "at": "2026-12-08T18:07:51Z",
+   "value": 175470
+  },
+  {
+   "target": "ethfalcon-ntt64-norm-evm",
+   "pr": 122,
+   "by": "banse",
+   "at": "2026-12-08T18:37:32Z",
+   "value": 23234
+  },
+  {
+   "target": "ethdilithium-nttfw256-evm",
+   "pr": 124,
+   "by": "acastellana",
+   "at": "2026-12-08T19:08:33Z",
+   "value": 74524
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 128,
+   "by": "banse",
+   "at": "2026-12-08T19:40:04Z",
+   "value": 168740
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 127,
+   "by": "riudor",
+   "at": "2026-12-08T19:49:53Z",
+   "value": 28242
+  },
+  {
+   "target": "leanpcs-privacy-piop-sumcheck-evm",
+   "pr": 129,
+   "by": "using-system",
+   "at": "2026-12-08T19:59:38Z",
+   "value": 32689
+  },
+  {
+   "target": "ethdilithium-nttfw256-evm",
+   "pr": 131,
+   "by": "banse",
+   "at": "2026-12-08T20:46:57Z",
+   "value": 71662
+  },
+  {
+   "target": "leanpcs-gf128-mulfield-coset8-evm",
+   "pr": 132,
+   "by": "evgk",
+   "at": "2026-12-08T21:46:15Z",
+   "value": 16722
+  },
+  {
+   "target": "ethdilithium-nttinv256-evm",
+   "pr": 133,
+   "by": "banse",
+   "at": "2026-12-08T22:00:27Z",
+   "value": 78626
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 136,
+   "by": "banse",
+   "at": "2026-12-08T22:38:11Z",
+   "value": 165064
+  },
+  {
+   "target": "leanpcs-privacy-piop-sumcheck-evm",
+   "pr": 137,
+   "by": "M1kuW1ll",
+   "at": "2026-12-08T22:49:55Z",
+   "value": 29049
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 139,
+   "by": "banse",
+   "at": "2026-12-08T23:49:53Z",
+   "value": 27659
+  },
+  {
+   "target": "ethfalcon-normalize512-evm",
+   "pr": 126,
+   "by": "pixelcircuits",
+   "at": "2026-12-09T00:00:03Z",
+   "value": 84026
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 142,
+   "by": "evgk",
+   "at": "2026-12-09T00:10:06Z",
+   "value": 39487
+  },
+  {
+   "target": "leanpcs-gf128-mulfield-coset8-evm",
+   "pr": 146,
+   "by": "M1kuW1ll",
+   "at": "2026-12-09T00:20:08Z",
+   "value": 15114
+  },
+  {
+   "target": "ethfalcon-core-evm",
+   "pr": 148,
+   "by": "Renktkt",
+   "at": "2026-12-09T00:31:02Z",
+   "value": 1168904
+  },
+  {
+   "target": "leanpcs-privacy-piop-sumcheck-evm",
+   "pr": 152,
+   "by": "luclu",
+   "at": "2026-12-09T00:40:53Z",
+   "value": 25710
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 153,
+   "by": "M1kuW1ll",
+   "at": "2026-12-09T00:50:51Z",
+   "value": 27236
+  },
+  {
+   "target": "ethfalcon-core-evm",
+   "pr": 150,
+   "by": "maho0638",
+   "at": "2026-12-09T01:00:46Z",
+   "value": 1116162
+  },
+  {
+   "target": "mldsa-ntt64-norm-evm",
+   "pr": 154,
+   "by": "banse",
+   "at": "2026-12-09T01:11:05Z",
+   "value": 14869
+  },
+  {
+   "target": "ethfalcon-core-evm",
+   "pr": 155,
+   "by": "using-system",
+   "at": "2026-12-09T01:20:53Z",
+   "value": 497808
+  },
+  {
+   "target": "ethfalcon-normalize512-evm",
+   "pr": 156,
+   "by": "M1kuW1ll",
+   "at": "2026-12-09T01:30:38Z",
+   "value": 80293
+  },
+  {
+   "target": "ethfalcon-core-evm",
+   "pr": 158,
+   "by": "evgk",
+   "at": "2026-12-09T01:41:11Z",
+   "value": 459918
+  },
   {
    "target": "mldsa-nttinv256-packed-evm",
-   "pr": 51,
-   "why": "The record states no exact figure."
+   "pr": 159,
+   "by": "0xbugx2",
+   "at": "2026-12-09T02:04:48Z",
+   "value": 35275
+  },
+  {
+   "target": "whir-johnson128-coset8-evm",
+   "pr": 169,
+   "by": "banse",
+   "at": "2026-12-09T02:14:44Z",
+   "value": 5958
+  },
+  {
+   "target": "mldsa-nttinv256-packed-evm",
+   "pr": 171,
+   "by": "evgk",
+   "at": "2026-12-09T02:25:28Z",
+   "value": 34696
+  },
+  {
+   "target": "leanpcs-gf128-mulfield-coset8-evm",
+   "pr": 173,
+   "by": "luclu",
+   "at": "2026-12-09T02:36:29Z",
+   "value": 13447
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 172,
+   "by": "bitkingkong",
+   "at": "2026-12-09T02:57:08Z",
+   "value": 34632
+  },
+  {
+   "target": "ethfalcon-core-evm",
+   "pr": 176,
+   "by": "using-system",
+   "at": "2026-12-09T03:37:30Z",
+   "value": 430997
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 179,
+   "by": "evgk",
+   "at": "2026-12-09T03:55:11Z",
+   "value": 33534
+  },
+  {
+   "target": "mldsa-nttfw256-packed-evm",
+   "pr": 181,
+   "by": "evgk",
+   "at": "2026-12-09T04:59:51Z",
+   "value": 30434
+  },
+  {
+   "target": "ethfalcon-core-evm",
+   "pr": 177,
+   "by": "luclu",
+   "at": "2026-12-09T05:14:10Z",
+   "value": 411580
+  },
+  {
+   "target": "leansphincs-144bit-wotsc-leaf-evm",
+   "pr": 183,
+   "by": "evgk",
+   "at": "2026-12-09T07:00:55Z",
+   "value": 5716
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 184,
+   "by": "tf7846",
+   "at": "2026-12-09T08:11:41Z",
+   "value": 27381
+  },
+  {
+   "target": "shake256-keccak-perm-evm",
+   "pr": 186,
+   "by": "luclu",
+   "at": "2026-12-09T08:26:18Z",
+   "value": 4670
+  },
+  {
+   "target": "ethfalcon-normalize512-evm",
+   "pr": 188,
+   "by": "hrishikeshio",
+   "at": "2026-12-09T09:04:50Z",
+   "value": 77264
   }
- ]
+ ],
+ "omitted": []
 }

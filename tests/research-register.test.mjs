@@ -95,6 +95,12 @@ test('selected results show the statement as checked, name no calendar, and link
   const example = exampleResultMarkup(selected, map);
   assert.ok(example.includes('<h3>Example result</h3>') && example.includes('<math display="block">') && example.includes('<pre class="lean"><code><span class="kw">def</span> <span class="dn">Packing</span>'));
   assert.ok(example.includes('href="https://github.com/MuncleUscles/keccak-proving/pull/34"') && /Built on by<\/dt><dd>\d+ later results/.test(example));
+  // GenLayer is credited with judging, never with checking, and the link is this result's own review.
+  assert.ok(example.includes('<dt>Checked by</dt><dd>Six Lean 4.36 checkers</dd>') && /<dt>Judged by<\/dt><dd><a href="https:\/\/explorer-studio\.genlayer\.com\/tx\/0x[0-9a-f]{64}">GenLayer validators<\/a><\/dd>/.test(example));
+  assert.doesNotMatch(example, /Verified by/);
+  const unreviewed = structuredClone(selected);
+  for (const result of unreviewed.results) for (const statement of result.statements) statement.review = '"><script>';
+  assert.doesNotMatch(exampleResultMarkup(unreviewed, map), /Judged by|script/);
   assert.equal(exampleResultMarkup({results:[]}, map), '');
 });
 
@@ -161,7 +167,7 @@ test('the records are drawn as steps down from each reference, from the merged r
   assert.ok(history.omitted.every(record => ids.has(record.target) && !history.records.some(other => other.pr === record.pr)));
   const series = recordSeries(targets, history, {'ethdilithium-bitunpack-evm':'ZKNox ML-DSA 18-bit z unpacker', 'whir-pcs-fold-evm':'WHIR folding round'});
   assert.equal(series[0].name, 'ZKNox ML-DSA 18-bit z unpacker');
-  assert.deepEqual([series[0].reference, series[0].best, series[0].steps.length], [142586, 5751, 2]);
+  assert.deepEqual([series[0].reference, series[0].best, series[0].steps.length], [142586, 4294, 3]);
   assert.equal(series[1].name, 'WHIR folding round');
   assert.deepEqual([series[1].reference, series[1].best, series[1].steps.length], [127842, 5235, 2]);
   assert.ok(series.every((row, index) => row.steps.length && (!index || series[index - 1].reference / series[index - 1].best >= row.reference / row.best)));
@@ -170,7 +176,8 @@ test('the records are drawn as steps down from each reference, from the merged r
   assert.equal(html.split('<li class="record-panel">').length - 1, series.length);
   assert.equal(html.split('<circle ').length - 1, history.records.length);
   assert.ok(html.includes('<p class="record-cut"><b>24.4×</b> less gas</p>') && html.includes('<a href="https://github.com/MuncleUscles/pq-ratchets/pull/7"><circle '));
-  assert.ok(html.includes('<summary>Show as a table</summary>') && html.includes('1 record that states no exact figure is not drawn.'));
+  assert.ok(html.includes('<summary>Show as a table</summary>') && !html.includes('is not drawn'));
+  assert.ok(recordsChartMarkup(series, {...history, omitted:[{target:targets[0].id, pr:1, why:'x'}]}).includes('1 record that states no exact figure is not drawn.'));
   // The home page takes the panels alone; hostile names stay text.
   assert.ok(recordsChartMarkup(series.slice(0, 4), history, {caption:false}).startsWith('<ul class="record-panels">'));
   assert.ok(!recordsChartMarkup(recordSeries([{id:'x', metric:'exec_gas', baseline:'100 gas'}], {records:[{target:'x', pr:1, by:'<b>', at:'2026-12-06T00:00:00Z', value:50}]}, {x:'<script>'}), {records:[{at:'2026-12-06T00:00:00Z'}]}).includes('<script>'));
