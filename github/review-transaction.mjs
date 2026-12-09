@@ -1,6 +1,6 @@
 import {operatorHistory} from './studio-history.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
-import {sleep,studioTransactionStatus} from './runtime.mjs';
+import {pollWithAdaptiveBackoff,REVIEW_POLL_BUDGET_MS,sleep,studioTransactionStatus} from './runtime.mjs';
 import {verifyReceiptCall} from '../src/studio.mjs';
 
 const hashPattern = /^0x[a-f0-9]{64}$/;
@@ -52,15 +52,19 @@ async function processReview(options) {
     const rows = await operatorHistory(client, query);
     return rows.filter(row => !excluded.includes(row?.hash?.toLowerCase()));
   };
+  const wait = options.wait ?? sleep;
+  const now = options.now ?? Date.now;
   reader.getTransaction = async query => {
-    let receipt = await client.getTransaction(query);
     // Keep following the original hash through its appeal window and any new
     // proposal round. A provisional disagreement is not a terminal failure.
-    for (let poll=0; poll<120 && appealableFailures.has(studioTransactionStatus(receipt)); poll++) {
-      await sleep(2500);
-      receipt = await client.getTransaction(query);
-    }
-    return receipt;
+    const outcome = await pollWithAdaptiveBackoff({
+      budgetMs: REVIEW_POLL_BUDGET_MS,
+      wait,
+      now,
+      step: () => client.getTransaction(query),
+      shouldContinue: receipt => appealableFailures.has(studioTransactionStatus(receipt)),
+    });
+    return outcome.value;
   };
   return journaledTransaction({...options,client:reader,transactions:active,save:async()=>{
     if (rotate) {

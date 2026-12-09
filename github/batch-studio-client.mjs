@@ -1,7 +1,7 @@
 // Batch accounting and snapshot jobs have a larger native read fanout.
 // Keep their pacing and safe read cooldowns separate from live worker behavior.
 import {readOperatorHistory,fetchHistoryPage} from './studio-history.mjs';
-import {rpcRateLimit} from '../src/rpc-errors.mjs';
+import {rpcRateLimit,isDailyStudioQuotaError} from '../src/rpc-errors.mjs';
 
 const INTERVAL_MS=3000;
 const KEYED_INTERVAL_MS=100;
@@ -22,6 +22,7 @@ const MAX_RETRY_MS=150000;
 const ADDRESS=/^0x[0-9a-f]{40}$/i;
 
 function cooldown(error){
+ if(isDailyStudioQuotaError(error))return null;
  const limit=rpcRateLimit(error),seconds=limit?.retryAfterSeconds;
  if(limit?.window==='hour'||!Number.isSafeInteger(seconds)||seconds<1||seconds>60)return null;
  return seconds*1000;

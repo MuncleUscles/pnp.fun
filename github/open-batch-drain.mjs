@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {GitHub} from '../src/github.mjs';
+import {digest} from '../src/security.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
@@ -33,6 +34,27 @@ export function isPinnedSelectionTrigger(eventName,event={}){
   return Boolean(event?.inputs?.comment_id||event?.inputs?.recover_run);
  }
  return false;
+}
+
+export function shouldRunBatchDrain({primaryCommentId}={}){
+ return /^[1-9][0-9]*$/.test(String(primaryCommentId??''))&&positiveId(Number(primaryCommentId));
+}
+
+function intakeRunCache(intake){
+ if(!intake||typeof intake.has!=='function')return intake;
+ const hasCache=new Map();
+ return {
+  ...intake,
+  async has(candidate,prior=''){
+   const key=candidate?.claim&&positiveId(candidate.commentId)
+    ?`${String(candidate.claim.wallet||'').toLowerCase()}:${digest(candidate.claim)}:${candidate.claim.pr}:${candidate.commentId}:${prior||''}`
+    :null;
+   if(key!==null&&hasCache.has(key))return hasCache.get(key);
+   const result=await intake.has(candidate,prior);
+   if(key!==null&&typeof result==='boolean')hasCache.set(key,result);
+   return result;
+  },
+ };
 }
 
 export function pinnedTriggerCommentId(eventName,event={}){
@@ -99,6 +121,8 @@ export async function drainOpenClaimBatch({
  const startMs=Number.isFinite(jobStartMs)?jobStartMs:(Number.isFinite(envStart)&&envStart>0?envStart:now());
 
  const outcomes=[];
+ const batchIntake=intakeRunCache(intake);
+ const skippedCommentIds=new Set();
  let stopReason='batch-limit';
 
  for(let iteration=0;iteration<maxAdditional;iteration++){
@@ -116,8 +140,9 @@ export async function drainOpenClaimBatch({
    eventName:'schedule',
    event:{},
    readEvidence,
-   intake,
+   intake:batchIntake,
    excludeCommentIds:processedIds,
+   skipCommentIds:skippedCommentIds,
   });
   if(!selected){
    stopReason='queue-empty';
@@ -144,6 +169,7 @@ export async function drainOpenClaimBatch({
     commentId:selected.commentId,
     retryHash:selected.retryHash,
     candidate:selected,
+    ...(batchIntake?{intake:batchIntake}:{}),
    });
    outcomes.push({commentId:selected.commentId,id:selected.id,status:'completed'});
   }catch(error){
@@ -167,17 +193,18 @@ async function main(){
  const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
  verifyOpenCheckout(problem,PROTOCOL_ROOT);
  const primaryRaw=process.env.PRIMARY_COMMENT_ID??process.env.CLAIM_COMMENT_ID??'';
- const hasPrimary=/^[1-9][0-9]*$/.test(primaryRaw)&&positiveId(Number(primaryRaw));
+ const hasPrimary=shouldRunBatchDrain({primaryCommentId:primaryRaw});
  const eventName=process.env.GITHUB_EVENT_NAME||'';
  let event={};
  if(process.env.GITHUB_EVENT_PATH&&fs.existsSync(process.env.GITHUB_EVENT_PATH)){
   try{event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));}catch{}
  }
- if(!hasPrimary&&!isPinnedSelectionTrigger(eventName,event)){
-  console.log('Primary unpinned FIFO scan selected no eligible claims; skipping batch drain.');
+ if(!hasPrimary){
+  console.log(isPinnedSelectionTrigger(eventName,event)
+   ?'No primary claim selected for this trigger; skipping batch drain.'
+   :'Primary unpinned FIFO scan selected no eligible claims; skipping batch drain.');
   return;
  }
- const triggerCommentId=!hasPrimary?pinnedTriggerCommentId(eventName,event):null;
  const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
  const clients=createOpenOperatorClients(d,process.env);
  const intake=walletIntake(problem,clients.reader);
@@ -188,18 +215,18 @@ async function main(){
   problem,
   readEvidence,
   intake,
-  primaryCommentId:hasPrimary?Number(primaryRaw):undefined,
-  initialExcludeCommentIds:triggerCommentId?[triggerCommentId]:[],
+  primaryCommentId:Number(primaryRaw),
   env:process.env,
   selectClaim:args=>recoverResearchOperation(()=>selectOpenClaim(args)),
   planBuild:args=>recoverResearchOperation(()=>selectedBuildPlan(args)),
-  executeClaim:({commentId,retryHash})=>recoverResearchOperation(()=>executeOpenClaim({
+  executeClaim:({commentId,retryHash,intake:runIntake})=>recoverResearchOperation(()=>executeOpenClaim({
    commentId,
    retryHash,
    env:process.env,
    problem,
    github,
    clients,
+   intake:runIntake,
    protocolRoot:PROTOCOL_ROOT,
   })),
  });

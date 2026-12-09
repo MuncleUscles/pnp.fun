@@ -18,9 +18,66 @@ export function studioEndpoint(env=process.env){
  if(!/^glk_[A-Za-z0-9._~-]{8,200}$/.test(key))throw Error('STUDIO_API_KEY is set but is not a Studio API key');
  return studionet.rpcUrls.default.http[0]+'/'+key;
 }
+const STUDIONET_CHAIN_ID=61999;
+const FALLBACK_FETCH={};
+const chainIdByFetch=new WeakMap();
+const chainIdInFlightByFetch=new WeakMap();
+export const STUDIO_CLIENT_ENDPOINT=Symbol('studioClientEndpoint');
+export const FINALIZED_POLL_BUDGET_MS=240*2500;
+export const REVIEW_POLL_BUDGET_MS=120*2500;
+
+function fetchStore(store,fetchFn){
+ let map=store.get(fetchFn);
+ if(!map){map=new Map();store.set(fetchFn,map);}
+ return map;
+}
+
+export function adaptivePollDelay(poll){
+ if(poll<3)return 2500;
+ if(poll<6)return 5000;
+ return 10000;
+}
+
+export async function pollWithAdaptiveBackoff({budgetMs,wait=sleep,now=Date.now,step,shouldContinue}){
+ const startedAt=now();
+ let waitedMs=0;
+ for(let poll=0;;poll++){
+  const result=await step(poll);
+  if(!shouldContinue(result))return {done:true,value:result};
+  const elapsedMs=Math.max(0,now()-startedAt,waitedMs);
+  const remainingMs=budgetMs-elapsedMs;
+  if(remainingMs<=0)return {done:false,value:result};
+  const stepMs=Math.min(adaptivePollDelay(poll),remainingMs);
+  waitedMs+=stepMs;
+  await wait(stepMs);
+ }
+}
+
 export const clientFor=key=>{
  const endpoint=studioEndpoint();
- return createStudioClient({...(key?{account:createAccount(key)}:{}),...(endpoint?{endpoint}:{})});
+ const endpointKey=endpoint??studionet.rpcUrls.default.http[0];
+ const client=createStudioClient({...(key?{account:createAccount(key)}:{}),...(endpoint?{endpoint}:{})});
+ const rawGetChainId=client.getChainId.bind(client);
+ client[STUDIO_CLIENT_ENDPOINT]=endpointKey;
+ client.getChainId=async(...args)=>{
+  const fetchKey=typeof globalThis.fetch==='function'?globalThis.fetch:FALLBACK_FETCH;
+  const cache=fetchStore(chainIdByFetch,fetchKey);
+  if(cache.has(endpointKey))return cache.get(endpointKey);
+  const inFlight=fetchStore(chainIdInFlightByFetch,fetchKey);
+  let pending=inFlight.get(endpointKey);
+  if(!pending){
+   pending=(async()=>{
+    const id=await rawGetChainId(...args);
+    if(id===STUDIONET_CHAIN_ID)cache.set(endpointKey,id);
+    return id;
+   })().finally(()=>{
+    if(inFlight.get(endpointKey)===pending)inFlight.delete(endpointKey);
+   });
+   inFlight.set(endpointKey,pending);
+  }
+  return pending;
+ };
+ return client;
 };
 export async function retry(fn,{wait=sleep}={}){
  for(let attempt=1;attempt<=5;attempt++){
@@ -110,21 +167,29 @@ export function finalizedExecutionFailure(receipt,expected){
  return new FinalizedExecutionError(evidence,reason);
 }
 
-export async function finalized(client,hash,expected){
- for(let n=0;n<240;n++){
-  const r=await retry(()=>client.getTransaction({hash}));
-  const status=studioTransactionStatus(r);
-  if(status==='FINALIZED'){
-   if(leaderReceipt(r)?.execution_result!=='SUCCESS'||r.leader_only!==false){
-    const failure=finalizedExecutionFailure(r,expected&&{...expected,hash});
-    throw failure??Error('Finalized execution failed: '+hash);
+export async function finalized(client,hash,expected,{wait=sleep,now=Date.now}={}){
+ const outcome=await pollWithAdaptiveBackoff({
+  budgetMs:FINALIZED_POLL_BUDGET_MS,
+  wait,
+  now,
+  step:async()=>{
+   const r=await retry(()=>client.getTransaction({hash}),{wait});
+   const status=studioTransactionStatus(r);
+   if(status==='FINALIZED'){
+    if(leaderReceipt(r)?.execution_result!=='SUCCESS'||r.leader_only!==false){
+     const failure=finalizedExecutionFailure(r,expected&&{...expected,hash});
+     throw failure??Error('Finalized execution failed: '+hash);
+    }
+    verifyFinalizedOutcome(r);
+    if(expected)verifyReceipt(r,{hash,...expected});
+    return {settled:true,receipt:clean(r)};
    }
-   verifyFinalizedOutcome(r);
-   if(expected)verifyReceipt(r,{hash,...expected});return clean(r);
-  }
-  if(['UNDETERMINED','CANCELED','LEADER_TIMEOUT','VALIDATORS_TIMEOUT'].includes(status))throw Error('Transaction '+status+': '+hash);
-  await sleep(2500);
- }
+   if(['UNDETERMINED','CANCELED','LEADER_TIMEOUT','VALIDATORS_TIMEOUT'].includes(status))throw Error('Transaction '+status+': '+hash);
+   return {settled:false};
+  },
+  shouldContinue:state=>!state.settled,
+ });
+ if(outcome.done)return outcome.value.receipt;
  throw Error('Finality timeout: '+hash);
 }
 export const read=async(client,address,method,args)=>normalize(await retry(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-final'})));

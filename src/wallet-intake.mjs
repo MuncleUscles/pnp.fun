@@ -5,7 +5,7 @@ import {parseProblemJSON,readProblemFile,sha256,stableJSON} from './open-researc
 import {validateNativeDeploymentReceipt} from './deployment-receipt.mjs';
 import {digest} from './security.mjs';
 import {confirmedUndetermined} from '../github/review-transaction.mjs';
-import {clientFor,read} from '../github/runtime.mjs';
+import {clientFor,read,STUDIO_CLIENT_ENDPOINT} from '../github/runtime.mjs';
 
 export function intakeConfig(problem){
  const d=problem.deployment;
@@ -16,29 +16,76 @@ export function walletRequest(candidate,previous=''){
  return {method:previous?'request_retry':'submit',args:[digest(candidate.claim),candidate.claim.pr,candidate.commentId,...(previous?[previous]:[])]};
 }
 
+const verifiedByClient=new WeakMap();
+const verifyingByClient=new WeakMap();
+const verifiedByEndpoint=new WeakMap();
+const verifyingByEndpoint=new WeakMap();
+const FALLBACK_FETCH={};
+
+function ensureNestedMap(store,owner){
+ let map=store.get(owner);
+ if(!map){map=new Map();store.set(owner,map);}
+ return map;
+}
+
+function verifyStores(client,intakeKey){
+ const endpoint=client?.[STUDIO_CLIENT_ENDPOINT];
+ if(typeof endpoint==='string'&&endpoint){
+  const fetchKey=typeof globalThis.fetch==='function'?globalThis.fetch:FALLBACK_FETCH;
+  return {
+   verified:ensureNestedMap(verifiedByEndpoint,fetchKey),
+   verifying:ensureNestedMap(verifyingByEndpoint,fetchKey),
+   key:`${endpoint}|${intakeKey}`,
+  };
+ }
+ if(!client||typeof client!=='object'){
+  return {verified:new Map(),verifying:new Map(),key:intakeKey};
+ }
+ return {
+  verified:ensureNestedMap(verifiedByClient,client),
+  verifying:ensureNestedMap(verifyingByClient,client),
+  key:intakeKey,
+ };
+}
+
 export function walletIntake(problem,client=clientFor()){
  const d=parseProblemJSON(readProblemFile(problem.root,'.open-math/wallet-intake.json'));
  const config=intakeConfig(problem);
  const codeHash=sha256(fs.readFileSync(new URL('../contracts/wallet_intake.py',import.meta.url)));
+ const configKey=stableJSON(config);
  if(d.chainId!==61999||!isAddress(d.contract)||!isAddress(d.deployer)||!/^0x[a-f0-9]{64}$/.test(d.deploymentTx)||
-    d.codeHash!==codeHash||stableJSON(d.config)!==stableJSON(config))throw Error('Wallet intake deployment does not match the reviewed track');
- let ready;
+    d.codeHash!==codeHash||stableJSON(d.config)!==configKey)throw Error('Wallet intake deployment does not match the reviewed track');
+ const intakeKey=`${d.contract.toLowerCase()}|${d.deploymentTx.toLowerCase()}|${d.codeHash}|${configKey}`;
  async function verify(){
   if(Number(await client.getChainId())!==61999)throw Error('GenLayer Studio testnet (Studionet) chain ID 61999 required');
   const receipt=await client.getTransaction({hash:d.deploymentTx});
   validateNativeDeploymentReceipt(receipt,{hash:d.deploymentTx,sender:d.deployer,codeHash,config});
   const address=receipt.data?.contract_address||receipt.to_address;
-  if(address.toLowerCase()!==d.contract.toLowerCase()||stableJSON(await read(client,d.contract,'get_config',[]))!==stableJSON(config))
+  if(!address||address.toLowerCase()!==d.contract.toLowerCase()||stableJSON(await read(client,d.contract,'get_config',[]))!==configKey)
    throw Error('Native wallet intake address or configuration mismatch');
  }
- return {contract:d.contract,async has(candidate,prior=''){
-  await (ready??=verify());
+ async function ensureVerified(){
+  const {verified,verifying,key}=verifyStores(client,intakeKey);
+  if(verified.get(key)===true)return;
+  let pending=verifying.get(key);
+  if(!pending){
+   pending=verify().then(()=>{
+    verified.set(key,true);
+   }).finally(()=>{
+    if(verifying.get(key)===pending)verifying.delete(key);
+   });
+   verifying.set(key,pending);
+  }
+  return pending;
+ }
+ return {contract:d.contract,verify:ensureVerified,async has(candidate,prior=''){
+  await ensureVerified();
   const args=[candidate.claim.wallet,digest(candidate.claim),candidate.claim.pr,candidate.commentId,prior];
   const exists=await read(client,d.contract,'has_request',args);
   if(typeof exists!=='boolean')throw Error('Invalid finalized intake response');
   return exists;
  },async canRetry(candidate,hash,round){
-  await (ready??=verify());
+  await ensureVerified();
   return retryableReview(client,problem,config.ledger,candidate,hash,round);
  }};
 }

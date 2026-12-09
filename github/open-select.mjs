@@ -6,6 +6,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {recoverResearchOperation,temporaryStudioHistoryFailure} from './research-recovery.mjs';
 import {recoverMessageAddress} from 'viem';
 import {GitHub} from '../src/github.mjs';
+import {clientFor} from './runtime.mjs';
+import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
@@ -262,7 +264,7 @@ function awaitingFirstVerification(report){
   wallet.wallet===report.claim?.claim?.wallet;
 }
 
-export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay,excludeCommentIds}){
+export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay,excludeCommentIds,skipCommentIds}){
  const excluded=excludeCommentIds?new Set(Array.from(excludeCommentIds,Number).filter(positiveId)):null;
  const {deployment:d}=problem;
  if(![5,6].includes(d.protocolVersion)||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
@@ -458,19 +460,20 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   if(!comments)throw Error('Malformed comment queue');
   let pr=null;
   for(const comment of comments.sort(oldest)){
-   if(excluded?.has(comment?.id))continue;
+   if(excluded?.has(comment?.id)||skipCommentIds?.has(comment?.id))continue;
    // Exact pre-filters of candidate(): unparseable claims and terminal/credited index
    // entries can never be selected. No head-SHA pre-filter: a saved report stays
    // eligible on a moved head (eligibleOpenClaim recovery path).
-   if(typeof comment?.body!=='string'||!comment.body.startsWith('Open-Mathematics-Claim: '))continue;
+   if(typeof comment?.body!=='string'||!comment.body.startsWith('Open-Mathematics-Claim: ')){if(positiveId(comment?.id))skipCommentIds?.add(comment.id);continue;}
    let parsed;
-   try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{continue;}
-   if(entries.some(e=>e.id===parsed.id&&(terminalEntry(e)||(e.status==='credited'&&e.needsResume!==true))))continue;
+   try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{if(positiveId(comment?.id))skipCommentIds?.add(comment.id);continue;}
+   if(entries.some(e=>e.id===parsed.id&&(terminalEntry(e)||(e.status==='credited'&&e.needsResume!==true)))){skipCommentIds?.add(comment.id);continue;}
    pr??=await github.pr(item.number);
    // PRs signed on an ancestor of the live branch are scanned too (FIFO); candidate() checks ancestry and paths.
-   if(pr.state!=='open'||pr.draft===true||pr.mergeable===false||pr.base?.ref!==d.branch)break;
+   if(pr.state!=='open'||pr.draft===true||pr.mergeable===false||pr.base?.ref!==d.branch){skipCommentIds?.add(comment.id);break;}
    const selected=await candidate(comment,pr);
    if(selected)return selected;
+   skipCommentIds?.add(comment.id);
   }
  }
  return firstResumable(resumable.filter(entry=>entry.status==='credited'));
@@ -652,6 +655,35 @@ export async function selectedBuildPlan({github,problem,selected,readEvidence,
  return buildPlan({github,problem,candidate:selected});
 }
 
+export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event,readEvidence,intake,wait=delay}){
+ const unfunded=new Set();
+ const trackedIntake=intake?{
+  ...intake,
+  async has(candidate,prior=''){
+   const ok=await intake.has(candidate,prior);
+   if(positiveId(candidate?.commentId)){
+    const key=`${candidate.commentId}:${prior||''}`;
+    if(ok)unfunded.delete(key);else unfunded.add(key);
+   }
+   return ok;
+  },
+ }:intake;
+ const selected=await selectOpenClaim({github,problem,eventName,event,readEvidence,intake:trackedIntake,wait});
+ if(!selected){
+  const diagnosticIntake=intake?{
+   ...intake,
+   has:(candidate,prior='')=>{
+    const key=positiveId(candidate?.commentId)?`${candidate.commentId}:${prior||''}`:null;
+    if(key&&unfunded.has(key))return Promise.resolve(false);
+    return intake.has(candidate,prior);
+   },
+  }:intake;
+  try{await diagnoseSkippedClaimComment({github,problem,eventName,event,readEvidence,intake:diagnosticIntake});}
+  catch(hintError){console.warn('Could not post skipped-claim diagnostic hint:',String(hintError.message));}
+ }
+ return selected;
+}
+
 async function main(){
  if(!process.env.OPEN_WORKER_JOB_START_MS){
   const started=String(Date.now());
@@ -663,13 +695,9 @@ async function main(){
  const github=new GitHub({repository:problem.deployment.repository,token:process.env.GITHUB_TOKEN});
  const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
  async function readEvidence(file){return (await readEvidenceFile(github,file))?.data??null;}
- const intake=walletIntake(problem);
+ const intake=walletIntake(problem,withStudioBatchPacing(clientFor()));
  const trigger=await recoverySelectionEvent(github,process.env.GITHUB_EVENT_NAME,event);
- const selected=await selectOpenClaim({github,problem,...trigger,readEvidence,intake});
- if(!selected){
-  try{await diagnoseSkippedClaimComment({github,problem,...trigger,readEvidence,intake});}
-  catch(hintError){console.warn('Could not post skipped-claim diagnostic hint:',String(hintError.message));}
- }
+ const selected=await selectAndDiagnoseOpenClaim({github,problem,...trigger,readEvidence,intake});
  if(!process.env.GITHUB_OUTPUT)throw Error('GitHub output file required');
  const plan=await selectedBuildPlan({github,problem,selected,readEvidence});
  fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\nneeds_ratchet=${plan.needs_ratchet===true?'true':'false'}\n`);
