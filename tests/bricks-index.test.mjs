@@ -309,7 +309,7 @@ test('bricksTeaserMarkup, bricksLibraryMarkup, ethpq pages, siteLinks, pages.yml
     publishInitiativePages(dir, 'abc123');
     const home = fs.readFileSync(path.join(dir, 'ethpq/index.html'), 'utf8');
     assert.ok(home.includes('id="bricks-teaser"'));
-    assert.ok(home.includes('Proof LEGOs'));
+    assert.ok(home.includes('<h2 id="bricks-teaser-heading">Composable proofs</h2>') && !/LEGO/.test(home));
     assert.ok(home.includes('class="lego-towers-svg"'));
     assert.ok(home.includes('class="lego-stud"'));
     assert.ok(home.includes('href="research/#bricks"'));
@@ -322,6 +322,9 @@ test('bricksTeaserMarkup, bricksLibraryMarkup, ethpq pages, siteLinks, pages.yml
     const research = fs.readFileSync(path.join(dir, 'ethpq/research/index.html'), 'utf8');
     assert.ok(research.includes('id="bricks"'));
     assert.ok(research.includes('<a href="#bricks">Composable proof library</a>'));
+    // The library sits below the problems it serves, in the page and in the row of links under the title.
+    assert.ok(research.includes('<a href="#directory">Problems</a><a href="#bricks">Composable proof library</a>'));
+    assert.ok(research.indexOf('id="directory"') > 0 && research.indexOf('id="directory"') < research.indexOf('id="bricks-heading"') && research.indexOf('id="bricks-heading"') < research.indexOf('id="trust"'));
     assert.ok(research.includes('Composable proof library'));
     assert.ok(research.includes('data-bricks-explorer'));
     assert.ok(research.includes('class="lego-studs"'));

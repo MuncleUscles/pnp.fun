@@ -8,6 +8,24 @@ const whole = text => Number(String(text ?? '').replace(/[^0-9]/g, ''));
 const units = {exec_gas:'gas', and_gates:'AND gates'};
 const stamp = at => new Date(at).toLocaleDateString('en-GB', {day:'numeric', month:'short', timeZone:'UTC'});
 const pull = pr => 'https://github.com/MuncleUscles/pq-ratchets/pull/' + Number(pr);
+
+// ratchet-history.json is refreshed by hand, so a build adds what it knows that the file lacks:
+// the credited records in its model stats, whose gas comes from the ledger and whose date from the
+// track's evidence index. A row in the file wins over the build's row for the same pull request.
+export function withLiveRecords(history, modelStats) {
+  const kept = Array.isArray(history?.records) ? history.records : [], seen = new Set(kept.map(record => record.pr)), added = [];
+  const families = modelStats?.ratchetFrontier?.families;
+  for (const family of Array.isArray(families) ? families : []) for (const target of Array.isArray(family?.targets) ? family.targets : [])
+    for (const record of Array.isArray(target?.records) ? target.records : []) {
+      if (typeof target.id !== 'string' || !Number.isSafeInteger(record?.pr) || record.pr <= 0 || seen.has(record.pr)) continue;
+      if (!Number.isSafeInteger(record.value) || record.value <= 0 || typeof record.at !== 'string' || !Number.isFinite(Date.parse(record.at))) continue;
+      if (typeof record.contributor !== 'string' || !record.contributor) continue;
+      seen.add(record.pr);
+      added.push({target: target.id, pr: record.pr, by: record.contributor, at: record.at, value: record.value});
+    }
+  if (!added.length) return history;
+  return {...history, records: [...kept, ...added].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.pr - b.pr)};
+}
 export const cutOf = (reference, best) => (reference / best).toFixed(1) + '×';
 
 // One row a target that has at least one record: its reference and its records, oldest first.

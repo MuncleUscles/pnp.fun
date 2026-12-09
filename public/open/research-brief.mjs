@@ -53,11 +53,13 @@ const ratchetReferences = [
   {id:'leansphincs-144bit-wotsc-leaf-evm', what:'Hegotá 144-bit leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) leaf kernel, max_codesize ≤ 2,048 B (Epoch 3)', reference:75701, best:75701, unit:'gas'},
   {id:'ethfalcon-core-evm', what:'Active-main ZKNox ETHFALCON fused core verifier, n = 512, max_codesize ≤ 4,045 B (Epoch 3)', reference:1305990, best:1305990, unit:'gas'},
 ];
-// Where a target has records in ratchet-history.json, its best is the latest of them.
-export const ratchetResults = ratchetReferences.map(row => {
-  const latest = ratchetHistory.records.filter(record => record.target === row.id && record.value < row.reference).sort((a, b) => a.value - b.value)[0];
+// Where a target has records, its best is the lowest of them. `ratchetResults` reads the bundled
+// ratchet-history.json; a build passes the list it has brought up to date.
+export const ratchetResultsFor = history => ratchetReferences.map(row => {
+  const latest = (history?.records ?? []).filter(record => record.target === row.id && record.value < row.reference).sort((a, b) => a.value - b.value)[0];
   return latest ? {...row, best: latest.value, pr: latest.pr} : row;
 });
+export const ratchetResults = ratchetResultsFor(ratchetHistory);
 const count = n => n.toLocaleString('en-US');
 const cut = (reference, best) => (reference / best).toFixed(1) + '×';
 
@@ -68,7 +70,7 @@ const sections = {targets:'Upstream targets', directory:'Problems', trust:'How r
 const header = (upstream, hasBricks = false, hasFrontier = false) => `<header class="research-head"><h1>${escape(researchTitle)}</h1>
 <p class="section-intro">Open research on Ethereum’s post-quantum transition. Every accepted result is checked by machine before anyone judges it.</p>
 <p class="fine">Independent, runs on pnp.fun, and not affiliated with the Ethereum Foundation’s <a href="https://pq.ethereum.org">pq.ethereum.org</a>. Contributors earn nontransferable research credit. There is no token.</p>
-<nav class="research-jump" aria-label="On this page">${(hasBricks ? [['bricks', 'Composable proof library']] : []).concat(Object.entries(sections)).flatMap(entry => entry[0] === 'targets' && upstream ? [entry, ['upstream', 'Changed upstream']] : entry[0] === 'directory' && hasFrontier ? [entry, ['frontier', 'Model & harness frontier']] : [entry]).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}<a href="/ethereum-pq/changelog/">Changelog</a></nav></header>`;
+<nav class="research-jump" aria-label="On this page">${Object.entries(sections).flatMap(entry => entry[0] === 'targets' && upstream ? [entry, ['upstream', 'Changed upstream']] : entry[0] === 'directory' ? [entry, ...(hasBricks ? [['bricks', 'Composable proof library']] : []), ...(hasFrontier ? [['frontier', 'Model & harness frontier']] : [])] : [entry]).map(([id, label]) => `<a href="#${id}">${label}</a>`).join('')}<a href="/ethereum-pq/changelog/">Changelog</a></nav></header>`;
 
 // What the work is written against. A target's name filters the open problems below to the ones that name it.
 const targets = (map, bounties, solved) => map ? `<section id="targets" class="research-section" aria-labelledby="targets-heading"><h2 id="targets-heading">${sections.targets}</h2>
@@ -96,17 +98,17 @@ const proved = (selected, parts) => problem => {
   if (problem.id === 'III-C') blocks.push(sphincsProgress(parts.sphincsFigure ?? ''));
   if (problem.id === 'I-A') blocks.push(keccakProgress(parts.keccakFigure ?? ''));
   for (const result of selected?.results ?? []) if (result.problem === problem.id)
-    blocks.push(provedFold(result.title, `<div class="selected-result" id="result-${escape(result.id)}">${selectedResultMarkup(result)}</div>`));
+    blocks.push(provedFold(result.title, `<div class="selected-result" id="result-${escape(result.id)}">${selectedResultMarkup(result, {lookup: parts.lookup})}</div>`));
   return blocks.join('');
 };
 
 // The records: numbers pushed down against a pinned reference, each step proved equal to it.
 // Every target once, charted or not: its reference, its best, and the step a new record has to clear.
 const https = value => typeof value === 'string' && /^https:\/\/[^\s"<>]+$/.test(value) ? value : null;
-const recordsTable = ratchets => {
-  const rows = ratchetResults.map(r => {
+const recordsTable = (ratchets, history) => {
+  const rows = ratchetResultsFor(history).map(r => {
     const step = ratchets.find(target => target.id === r.id)?.minStep;
-    const steps = ratchetHistory.records.filter(record => record.target === r.id), unstated = (ratchetHistory.omitted ?? []).filter(record => record.target === r.id);
+    const steps = history.records.filter(record => record.target === r.id), unstated = (history.omitted ?? []).filter(record => record.target === r.id);
     const changed = steps.map(record => https(record.changed)).find(Boolean);
     const reported = steps.map(record => https(record.upstream)).find(Boolean);
     const upstream = changed ? ` · <a class="changed-upstream" href="${escape(changed)}">Changed upstream</a>`
@@ -115,14 +117,15 @@ const recordsTable = ratchets => {
   }).join('');
   return `<div class="table-wrap"><table class="research-table"><thead><tr><th scope="col">Target</th><th scope="col">Reference</th><th scope="col">Verified best</th><th scope="col">Reduction</th><th scope="col">Minimum step</th><th scope="col">Records</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 };
-export const recordCount = ratchetHistory.records.length + (ratchetHistory.omitted?.length ?? 0);
-const records = ratchets => {
-  const series = recordSeries(ratchets, ratchetHistory, ratchetNames);
+const recordCountOf = history => history.records.length + (history.omitted?.length ?? 0);
+export const recordCount = recordCountOf(ratchetHistory);
+const records = (ratchets, history) => {
+  const series = recordSeries(ratchets, history, ratchetNames);
   if (!series.length) return '';
   const tight = ratchetReferences.find(row => row.note);
-  return `<div id="measured" class="research-part"><h3 class="research-subhead">Records<span>${recordCount}</span></h3>
+  return `<div id="measured" class="research-part"><h3 class="research-subhead">Records<span>${recordCountOf(history)}</span></h3>
 <p class="part-lead">A record is a number, not a yes or no: gas pushed down against a pinned reference, with no end state. ${series.length} targets have at least one.</p>
-${recordsChartMarkup(series, ratchetHistory, {table: recordsTable(ratchets)})}${tight ? `<p class="fine">${escape(tight.note)}</p>` : ''}
+${recordsChartMarkup(series, history, {table: recordsTable(ratchets, history)})}${tight ? `<p class="fine">${escape(tight.note)}</p>` : ''}
 <p><a class="text-link" href="/#/problems/pq-ratchets">Live ratchet records</a></p></div>`;
 };
 
@@ -201,7 +204,8 @@ const directory = (bounties, base, blueprints, map, ratchets, parts) => {
     + (names.length > 1 ? `<div class="target-filter" data-filter="target" role="group" aria-label="Filter by upstream target" hidden><span class="filter-label">Target</span>${chip('', 'Any', open, true)}${names.map(name => chip(name, name, counts[name], false)).join('')}</div>` : '');
   const solved = parts.solved ? `<div id="solved" class="research-part settled-board" data-list><h3 class="research-subhead">Solved<span>${Number(parts.solvedCount) || ''}</span></h3>
 <p class="part-lead">Goals each track fixed before work began, now proved or refuted.</p>${parts.solved}<p class="filter-empty" hidden>No solved goal matches yet.</p></div>` : '';
-  const tally = [[open, 'open'], [Number(parts.solvedCount) || 0, 'solved'], [recordCount, 'records']].filter(([n]) => n);
+  const history = Array.isArray(parts.history?.records) ? parts.history : ratchetHistory;
+  const tally = [[open, 'open'], [Number(parts.solvedCount) || 0, 'solved'], [recordCountOf(history), 'records']].filter(([n]) => n);
   return `<section id="directory" class="research-section" aria-labelledby="directory-heading"><h2 id="directory-heading">${sections.directory}</h2>
 <ul class="status-counts">${tally.map(([n, label]) => `<li><b>${n}</b>${label}</li>`).join('')}</ul>
 <p class="section-lead">A problem closes when its whole statement is machine-checked. Each open one lists what is proved toward it so far.</p>
@@ -211,7 +215,7 @@ ${filters}
 ${openBriefMarkup(bounties, {base, blueprints, links: problem => reviewLinks(problem.id), audiences: audienceData.groups, proved: proved(parts.selected ?? selectedResults, parts)})}
 <p class="filter-empty" hidden>No open problem matches yet.</p>
 <p><a class="text-link" href="/open/blueprints/">Blueprint steps</a></p></div>
-${solved}${records(ratchets)}${filters ? filterScript : ''}</section>`;
+${solved}${records(ratchets, history)}${filters ? filterScript : ''}</section>`;
 };
 
 // `parts` carries what the build writes from the ledger's goals and the track list: `process` (how
@@ -224,5 +228,5 @@ ${solved}${records(ratchets)}${filters ? filterScript : ''}</section>`;
 export function researchBriefMarkup(bounties, {base = '/', blueprints = [], parts = {}} = {}) {
   const ratchets = Array.isArray(bounties?.ratchets?.targets) ? bounties.ratchets.targets : [];
   const map = parts.map ?? resultsMap;
-  return `<div class="research-brief">${header(Boolean(parts.upstream), Boolean(parts.bricks), Boolean(parts.modelFrontier))}${parts.flagship ?? ''}${parts.bricks ?? ''}${parts.commonsStrip ?? ''}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${parts.modelFrontier ?? ''}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
+  return `<div class="research-brief">${header(Boolean(parts.upstream), Boolean(parts.bricks), Boolean(parts.modelFrontier))}${parts.flagship ?? ''}${parts.commonsStrip ?? ''}${targets(map, bounties, parts.solvedTargets)}${parts.upstream ?? ''}${directory(bounties, base, blueprints, map, ratchets, parts)}${parts.bricks ?? ''}${parts.modelFrontier ?? ''}${trust(parts.process ?? '')}${fund}${parts.tracks ?? ''}</div>`;
 }

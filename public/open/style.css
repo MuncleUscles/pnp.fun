@@ -312,6 +312,16 @@
 .initiative-results .result-summary { margin: .25rem 0 .45rem; color: var(--muted); font-size: .94rem; line-height: 1.5; }
 
 .badge.season0{background:rgba(241,215,169,.07);border-color:#786e58;color:var(--muted);font-size:.7rem;margin-top:.45rem}
+/* A row's verdict and who agreed it, as one stamp: the status above, GenLayer's mark below, linked to the decision. */
+.verdict-stamp{display:inline-grid;justify-items:stretch;max-width:100%}
+.verdict-stamp .badge{margin:0}
+.verdict-stamp:has(.verdict-judge) .badge{border-radius:2px 2px 0 0}
+.verdict-judge{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 9px 10px;border:1px solid var(--rule);border-top:0;border-radius:0 0 2px 2px;background:rgba(241,215,169,.05);font-size:.6875rem;line-height:1.2;letter-spacing:.03em;color:var(--muted);text-decoration:none;transition:background .15s,border-color .15s,color .15s}
+.verdict-judge img{display:block;height:19px;width:auto;opacity:.92;transition:opacity .15s}
+.verdict-judge:hover,.verdict-judge:focus-visible{background:rgba(241,215,169,.1);border-color:rgba(241,215,169,.5);color:var(--cream)}
+.verdict-judge:hover img,.verdict-judge:focus-visible img{opacity:1}
+@media(max-width:760px){.record-state{flex-wrap:wrap;row-gap:8px}}
+@media(prefers-reduced-motion:reduce){.verdict-judge,.verdict-judge img{transition:none}}
 .detail-header .badge.season0{margin-top:0}
 .season0-archive-item{border-bottom:0!important;padding-bottom:.25rem!important}
 .initiative-page+footer{max-width:84rem;margin:clamp(3.5rem,7vw,5.5rem) auto 0;padding:1.75rem clamp(1.25rem,5vw,5rem) 3rem;border-top:1px solid #625a4a;display:flex;flex-wrap:wrap;align-items:baseline;gap:1rem clamp(1.5rem,4vw,2.75rem);color:var(--muted);font-size:.9rem}
@@ -1802,6 +1812,13 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 
 /* Interactive Research Explorer (`ethpq.org/research/#bricks`). */
 .research-bricks { scroll-margin-top: 1.5rem; }
+/* The library's four totals: one even row between two rules, each figure above its label. */
+.status-counts.bricks-stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 1.4rem 2rem; margin: 0 0 1rem; padding: 1.2rem 0 1.3rem; border-block: 1px solid var(--rule); }
+.bricks-stats li { display: block; }
+.bricks-stats b { display: block; margin: 0 0 .45rem; font-size: clamp(1.9rem,3.2vw,2.6rem); }
+.bricks-stats span { display: block; }
+.bricks-limits { margin: 0 0 1rem; }
+@media (max-width: 760px) { .status-counts.bricks-stats { grid-template-columns: repeat(2, minmax(0,1fr)); } }
 .bricks-links { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; margin: 0 0 1.4rem; }
 .bricks-explorer { margin-top: .5rem; }
 .bricks-controls {
@@ -1981,6 +1998,7 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .brick-stmt > summary { font: .8125rem/1.4 var(--sans); color: var(--muted); cursor: pointer; }
 .brick-stmt .lean { margin-top: .5rem; max-height: 280px; overflow: auto; }
 .brick-reuse { margin: 0; font: .9rem/1.45 var(--sans); color: var(--cream); }
+.brick-judged { margin: .15rem 0 0; font: .9rem/1.45 var(--sans); color: var(--muted); }
 .brick-credit { color: var(--gold); font-weight: 600; }
 .brick-rel-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .brick-rel-btn {

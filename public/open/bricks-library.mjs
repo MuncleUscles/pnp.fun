@@ -1,6 +1,7 @@
 // Human-facing Visual Proof LEGO Explorer rendered on `ethpq.org/` (teaser) and `ethpq.org/research/#bricks`.
 // Also exports shared safe rendering helpers reused by `bricks-explorer.mjs` during client-side hydration.
 import {leanBlock} from './lean-highlight.mjs';
+import {judgedByMarkup} from './judged-by.mjs';
 
 export const escape = text => String(text ?? '')
   .replaceAll('&', '&amp;')
@@ -207,10 +208,10 @@ export function bricksTeaserMarkup(index) {
   const stats = index.stats ?? {};
   const totalBricks = count(stats.totalBricks ?? index.bricks.length);
   const statLine = [
-    [totalBricks, 'verified Lean bricks'],
-    [count(stats.composedBricks ?? 0), `composed (${stats.maxChainHops ?? 0}-hop max)`],
-    [count(stats.totalDownstreamReuses ?? 0), 'downstream reuses'],
-    [count(stats.totalDependencyCreditPoints ?? '0'), 'dependency credit points'],
+    [totalBricks, 'verified Lean proofs'],
+    [count(stats.composedBricks ?? 0), 'build on an earlier proof'],
+    [count(stats.totalDownstreamReuses ?? 0), 'reuses by later proofs'],
+    [count(stats.totalDependencyCreditPoints ?? '0'), 'credit points from reuse'],
   ];
 
   // Visual 4-column Proof LEGO SVG (each brick has top studs, track accent bar, snap connector, and links to #brick=<id>).
@@ -246,7 +247,7 @@ export function bricksTeaserMarkup(index) {
       const connector = idx < tower.chain.length - 1
         ? `<line x1="${bx + brickW / 2}" y1="${by + brickH}" x2="${bx + brickW / 2}" y2="${by + brickH + brickGap}" stroke="${bColor}" stroke-width="1.5" stroke-opacity="0.7"/>`
           + `<rect x="${bx + brickW / 2 - 33}" y="${by + brickH + 4}" width="66" height="14" rx="7" fill="#161513" stroke="#35322d"/>`
-          + `<text x="${bx + brickW / 2}" y="${by + brickH + 14}" text-anchor="middle" class="lego-svg-snap">snaps onto</text>`
+          + `<text x="${bx + brickW / 2}" y="${by + brickH + 14}" text-anchor="middle" class="lego-svg-snap">builds on</text>`
         : '';
 
       return `<a href="/ethereum-pq/research/#brick=${encodeURIComponent(b.id)}">`
@@ -271,10 +272,10 @@ export function bricksTeaserMarkup(index) {
   }).join('');
 
   return `<section id="bricks-teaser" class="initiative-bricks" aria-labelledby="bricks-teaser-heading">`
-    + `<h2 id="bricks-teaser-heading">Proof LEGOs</h2>`
-    + `<p class="section-lead">${escape(totalBricks)} verified Lean proofs snap together by hash, routing dependency credit upstream.</p>`
-    + `<div class="lego-towers-wrap"><svg class="lego-towers-svg" viewBox="0 0 1120 390" role="img" aria-label="Interlocking Proof LEGO stacks across Blueprints, Signatures, Keccak, and Protocol Soundness">${statsBar}${columnsSvg}</svg></div>`
-    + `<p class="actions bricks-teaser-actions"><a class="button secondary" href="/ethereum-pq/research/#bricks">Explore proof bricks</a><a class="text-link" href="/ethereum-pq/bricks.json">JSON</a></p>`
+    + `<h2 id="bricks-teaser-heading">Composable proofs</h2>`
+    + `<p class="section-lead">${escape(totalBricks)} verified Lean proofs. A later proof imports an earlier one, and credit goes back to its author.</p>`
+    + `<div class="lego-towers-wrap"><svg class="lego-towers-svg" viewBox="0 0 1120 390" role="img" aria-label="Stacks of proofs that build on each other, across Blueprints, Signatures, Keccak and Protocol Soundness">${statsBar}${columnsSvg}</svg></div>`
+    + `<p class="actions bricks-teaser-actions"><a class="button secondary" href="/ethereum-pq/research/#bricks">Explore the proof library</a><a class="text-link" href="/ethereum-pq/bricks.json">JSON</a></p>`
     + `</section>`;
 }
 
@@ -294,10 +295,10 @@ export function renderClosureStackHtml(activeBrick, byId, limits = {}) {
     const author = sanitizeBriefText(brick.author || 'contributor');
     const title = truncateText(sanitizeBriefText(brick.title || brick.theorem || brick.id), 92);
     const thm = sanitizeBriefText(brick.theorem || brick.id);
-    const roleTag = hop === 0 ? 'Selected brick' : hop === 1 ? 'Direct snap' : `Depth ${hop}`;
+    const roleTag = hop === 0 ? 'Selected proof' : hop === 1 ? 'Direct import' : `Depth ${hop}`;
     const isSelected = brick.id === activeBrick.id;
     const connector = idx < nodes.length - 1
-      ? `<div class="lego-connector" aria-hidden="true"><span>snaps onto</span></div>`
+      ? `<div class="lego-connector" aria-hidden="true"><span>builds on</span></div>`
       : '';
     return `<button type="button" class="lego-brick is-stack${isSelected ? ' is-active' : ''}" data-track-accent="${escape(m.slug)}" data-brick-id="${escape(brick.id)}" aria-pressed="${isSelected ? 'true' : 'false'}">`
       + `<span class="lego-studs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`
@@ -313,7 +314,7 @@ export function renderClosureStackHtml(activeBrick, byId, limits = {}) {
     : '';
 
   return `<div class="bricks-stack-head">`
-    + `<div><p class="brick-col-label">Interlocking proof stack</p><p class="bricks-budget-text">${escape(formatKB(closureBytes))} / ${escape(count(maxClosureKB))} KB closure · ${Math.max(1, Number(activeBrick.closureCount || 1))}/${maxImported} bundles</p></div>`
+    + `<div><p class="brick-col-label">What it builds on</p><p class="bricks-budget-text">${escape(formatKB(closureBytes))} / ${escape(count(maxClosureKB))} KB closure · ${Math.max(1, Number(activeBrick.closureCount || 1))}/${maxImported} bundles</p></div>`
     + `<div class="bricks-budget-bar" role="img" aria-label="Closure byte budget ${pct}% used"><span style="width:${pct}%"></span></div>`
     + `</div>`
     + `<div class="lego-stack is-interactive">${stackCards}</div>`
@@ -337,9 +338,10 @@ export function renderMiniBrickCardHtml(brick, activeId) {
 }
 
 export function renderInspectorHtml(brick, byId, limits = {}) {
-  if (!brick) return '<p class="brick-empty">Select any proof brick to inspect its signature and snap command.</p>';
+  if (!brick) return '<p class="brick-empty">Select a proof to see its signature and the command to build on it.</p>';
   const m = trackMeta(brick.track);
   const prHref = safePrHref(brick);
+  const judged = judgedByMarkup(brick.track, brick.id, limits.appBase);
   const prLabel = brick.pr ? `${brick.track}#${brick.pr}` : brick.id;
   const author = sanitizeBriefText(brick.author || 'contributor');
   const title = sanitizeBriefText(brick.title || brick.theorem || brick.id);
@@ -367,7 +369,7 @@ export function renderInspectorHtml(brick, byId, limits = {}) {
 
   const deps = (brick.dependencies ?? []).map(id => byId.get(id)).filter(Boolean);
   const depsHtml = deps.length
-    ? `<div class="brick-detail-group"><p class="brick-col-label">Snaps onto (${deps.length})</p><div class="brick-rel-links">${deps.map(d => `<button type="button" class="brick-rel-btn" data-brick-id="${escape(d.id)}">#${escape(d.pr || '?')} · ${escape(truncateText(sanitizeBriefText(d.theorem || d.id), 30))}</button>`).join('')}</div></div>`
+    ? `<div class="brick-detail-group"><p class="brick-col-label">Builds on (${deps.length})</p><div class="brick-rel-links">${deps.map(d => `<button type="button" class="brick-rel-btn" data-brick-id="${escape(d.id)}">#${escape(d.pr || '?')} · ${escape(truncateText(sanitizeBriefText(d.theorem || d.id), 30))}</button>`).join('')}</div></div>`
     : '';
 
   const usedByBricks = (brick.usedBy ?? []).map(id => byId.get(id)).filter(Boolean).slice(0, 8);
@@ -385,7 +387,7 @@ export function renderInspectorHtml(brick, byId, limits = {}) {
     + `<div class="brick-head"><span class="brick-track">${escape(m.label)}</span>`
     + `<span class="brick-meta"><a href="${escape(prHref)}">${escape(prLabel)}</a> · @${escape(author)} · ${escape(formatKB(brick.closureBytes))} · ${Math.max(1, Number(brick.closureCount || 1))}/${maxImported} bundles · depth ${Number(brick.chainDepth || 0)}</span></div>`
     + `<h3><a href="${escape(prHref)}">${escape(title)}</a></h3>`
-    + `<p class="brick-reuse"><strong>${escape(reuseLabel)}</strong>${creditHtml ? ` · ${creditHtml}` : ''}</p>`
+    + `<p class="brick-reuse"><strong>${escape(reuseLabel)}</strong>${creditHtml ? ` · ${creditHtml}` : ''}</p>${judged ? `<p class="brick-judged">${judged}</p>` : ''}`
     + `<div class="brick-detail-group"><p class="brick-col-label">Verified Lean call</p><p class="brick-call"><code>${escape(callSafe)}</code></p></div>`
     + `<div class="brick-detail-group"><p class="brick-col-label">Wire into a new submission</p><div class="brick-snap-row"><code class="brick-snap-cmd">${escape(snapCmd)}</code><button type="button" class="brick-copy-btn" data-copy-snap="${escape(snapCmd)}">Copy snap</button></div></div>`
     + `<div class="brick-detail-cols">`
@@ -416,10 +418,10 @@ export function bricksLibraryMarkup(index) {
     ?? showcase[0];
 
   const statItems = [
-    [count(stats.totalBricks ?? index.bricks.length), 'verified Lean bricks'],
-    [count(stats.composedBricks ?? 0), `composed (${stats.maxChainHops ?? 0}-hop deepest chain)`],
-    [count(stats.totalDownstreamReuses ?? 0), 'downstream reuses'],
-    [count(stats.totalDependencyCreditPoints ?? '0'), 'dependency credit points'],
+    [count(stats.totalBricks ?? index.bricks.length), 'verified Lean proofs'],
+    [count(stats.composedBricks ?? 0), 'build on an earlier proof'],
+    [count(stats.totalDownstreamReuses ?? 0), 'reuses by later proofs'],
+    [count(stats.totalDependencyCreditPoints ?? '0'), 'credit points from reuse'],
   ];
 
   const trackButtons = [
@@ -437,26 +439,27 @@ export function bricksLibraryMarkup(index) {
 
   return `<section id="bricks" class="research-section research-bricks" aria-labelledby="bricks-heading">`
     + `<h2 id="bricks-heading">Composable proof library</h2>`
-    + `<ul class="status-counts bricks-stats">${statItems.map(([n, label]) => `<li><b>${escape(n)}</b>${escape(label)}</li>`).join('')}</ul>`
-    + `<p class="section-lead">Verified Lean proofs act as typed bricks: later submissions import an earlier bundle by SHA-256 up to ${maxImported} bundles and ${count(maxClosureKB)} KB transitive closure, routing dependency credit automatically.</p>`
+    + `<p class="section-lead">A verified Lean proof can be imported by later proofs. Each time it is, its author earns credit.</p>`
+    + `<ul class="status-counts bricks-stats">${statItems.map(([n, label]) => `<li><b>${escape(n)}</b><span>${escape(label)}</span></li>`).join('')}</ul>`
+    + `<p class="fine bricks-limits">A proof can import up to ${maxImported} earlier proofs, ${count(maxClosureKB)} KB in all.${Number(stats.maxChainHops) > 0 ? ` The deepest chain so far is ${Number(stats.maxChainHops)} ${Number(stats.maxChainHops) === 1 ? 'import' : 'imports'}.` : ''}</p>`
     + `<p class="bricks-links"><a class="text-link" href="/ethereum-pq/bricks.json">Machine index (JSON)</a><a class="text-link" href="/#/contributions?track=ethereum-pq">All submissions</a></p>`
     + `<div class="bricks-explorer" data-bricks-explorer data-max-imported="${maxImported}" data-max-closure-bytes="${maxClosureBytes}">`
     + `<div class="bricks-controls" hidden>`
-    + `<div class="bricks-track-pills" role="group" aria-label="Filter proof bricks by track">${trackButtons}</div>`
+    + `<div class="bricks-track-pills" role="group" aria-label="Filter proofs by track">${trackButtons}</div>`
     + `<div class="bricks-search-row">`
     + `<label class="bricks-field"><span class="sr-only">Filter by open target</span><select data-brick-milestone aria-label="Filter by open target"><option value="">All open targets</option>${milestoneOptions}</select></label>`
-    + `<label class="bricks-field bricks-search-field"><span class="sr-only">Search proof bricks</span><input type="search" data-brick-search aria-label="Search proof bricks" placeholder="Search theorem, #PR, @author, or EthLib symbol…"></label>`
-    + `<span class="bricks-match-count" data-brick-count aria-live="polite">Showing ${count(index.bricks.length)} bricks</span>`
+    + `<label class="bricks-field bricks-search-field"><span class="sr-only">Search proofs</span><input type="search" data-brick-search aria-label="Search proofs" placeholder="Search theorem, #PR, @author, or EthLib symbol…"></label>`
+    + `<span class="bricks-match-count" data-brick-count aria-live="polite">Showing ${count(index.bricks.length)} proofs</span>`
     + `</div></div>`
     + `<div class="bricks-stage">`
     + `<div class="bricks-left">`
     + `<div class="bricks-stack-panel" data-brick-stack>${renderClosureStackHtml(defaultActive, byId, {maxImported, maxClosureBytes})}</div>`
     + `<div class="bricks-catalog">`
-    + `<div class="bricks-catalog-head"><p class="brick-col-label">Proof brick catalog</p><span class="bricks-catalog-sub" data-brick-catalog-sub>Click any brick to inspect its closure stack</span></div>`
+    + `<div class="bricks-catalog-head"><p class="brick-col-label">Proof catalog</p><span class="bricks-catalog-sub" data-brick-catalog-sub>Click any proof to see what it builds on</span></div>`
     + `<ol class="brick-grid" data-brick-grid>${showcase.map(b => renderMiniBrickCardHtml(b, defaultActive?.id)).join('')}</ol>`
-    + `<div class="bricks-more-wrap" data-brick-more-wrap hidden><button type="button" class="button outline small" data-brick-more>Show more bricks</button></div>`
+    + `<div class="bricks-more-wrap" data-brick-more-wrap hidden><button type="button" class="button outline small" data-brick-more>Show more proofs</button></div>`
     + `</div></div>`
-    + `<aside class="bricks-inspector" data-brick-inspector aria-label="Selected brick inspector">${renderInspectorHtml(defaultActive, byId, {maxImported, maxClosureBytes})}</aside>`
+    + `<aside class="bricks-inspector" data-brick-inspector aria-label="Selected proof inspector">${renderInspectorHtml(defaultActive, byId, {maxImported, maxClosureBytes})}</aside>`
     + `</div></div>`
     + `</section>`;
 }

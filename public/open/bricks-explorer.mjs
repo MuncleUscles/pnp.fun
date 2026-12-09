@@ -96,9 +96,12 @@ function initBricksExplorer() {
 
   let data = null;
   let byId = new Map();
+  // The build pointed this page's app links at the site's own copy of the app; a redrawn panel follows them.
+  const appBase = section.querySelector('a[href*="#/contributions"]')?.getAttribute('href')?.split('#/')[0] || '/';
   let limits = {
     maxImported: Number(root.dataset.maxImported || 32),
     maxClosureBytes: Number(root.dataset.maxClosureBytes || 1048576),
+    appBase,
   };
 
   const state = {
@@ -154,16 +157,16 @@ function initBricksExplorer() {
     if (milestoneSelect) milestoneSelect.value = state.milestone;
     if (countEl) {
       countEl.textContent = matches.length === data.bricks.length
-        ? `${count(matches.length)} verified Lean bricks`
-        : `${count(matches.length)} of ${count(data.bricks.length)} bricks`;
+        ? `${count(matches.length)} verified Lean proofs`
+        : `${count(matches.length)} of ${count(data.bricks.length)} proofs`;
     }
     if (subEl) {
       subEl.textContent = matches.length
-        ? `Showing ${count(visible.length)} of ${count(matches.length)} matching bricks`
-        : 'No verified Lean bricks match those filters';
+        ? `Showing ${count(visible.length)} of ${count(matches.length)} matching proofs`
+        : 'No verified Lean proofs match those filters';
     }
     if (!visible.length) {
-      gridEl.innerHTML = '<li class="brick-grid-empty">No matching bricks. Try clearing the search or switching tracks.</li>';
+      gridEl.innerHTML = '<li class="brick-grid-empty">No matching proofs. Try clearing the search or switching tracks.</li>';
     } else {
       gridEl.innerHTML = visible.map(b => renderMiniBrickCardHtml(b, state.activeId)).join('');
     }
@@ -286,6 +289,7 @@ function initBricksExplorer() {
         limits = {
           maxImported: Number(payload.limits.maxImported || limits.maxImported),
           maxClosureBytes: Number(payload.limits.maxClosureBytes || limits.maxClosureBytes),
+          appBase,
         };
       }
       if (controls) controls.hidden = false;

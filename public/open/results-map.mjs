@@ -1,6 +1,7 @@
 // The results map and what is drawn from the same data: every merged result as a dot, placed by
 // the specification or codebase it targets, with a line where one result builds on another.
 // results-map.json holds the nodes, links and both layouts (wide, and tall for a phone).
+import {judgedByMarkup} from './judged-by.mjs';
 import {leanBlock} from './lean-highlight.mjs';
 
 const escape = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -73,8 +74,9 @@ const lines = source => source.split('\n').length;
 // A declaration name is shown without its namespace: the namespace is in the proof file a click away.
 const shortName = name => name.split('.').slice(-2).join('.');
 
-function statementMarkup(statement, foldOver = 12) {
-  const caption = `<p class="result-source"><code>${escape(shortName(statement.name))}</code> · ${pull(statement.repository, statement.pr)} · @${escape(statement.by)}</p>`;
+function statementMarkup(statement, lookup, foldOver = 12) {
+  const judged = judgedByMarkup(statement.repository, lookup?.(statement.repository, statement.pr));
+  const caption = `<p class="result-source"><code>${escape(shortName(statement.name))}</code> · ${pull(statement.repository, statement.pr)} · @${escape(statement.by)}${judged ? ' · ' + judged : ''}</p>`;
   const block = leanBlock(statement.lean);
   return caption + (lines(statement.lean) > foldOver ? `<details class="fold"><summary>Lean statement, ${lines(statement.lean)} lines</summary>${block}</details>` : block);
 }
@@ -86,11 +88,12 @@ const targetRef = target => {
 };
 
 // One selected result: what was proved in a line, then the statement as checked.
-export function selectedResultMarkup(result) {
+// `lookup` finds a pull request's ledger record, so each statement can say who judged it.
+export function selectedResultMarkup(result, {lookup} = {}) {
   const meta = escape(result.tier) + (result.target ? ` · targets ${targetRef(result.target)}` : '');
   const also = result.also?.length ? `<p class="result-also">Also ${result.also.map(([repository, pr]) => pull(repository, pr)).join(' · ')}</p>` : '';
   const caveat = result.caveat ? `<details class="fold result-caveat"><summary>Scope and caveats</summary><p>${escape(result.caveat)}</p></details>` : '';
-  return `<div><p class="result-meta">${meta}</p><h4>${escape(result.title)}</h4><p class="result-line">${escape(result.line)}</p>${also}${caveat}</div><div class="result-code">${result.statements.map(statement => statementMarkup(statement)).join('')}</div>`;
+  return `<div><p class="result-meta">${meta}</p><h4>${escape(result.title)}</h4><p class="result-line">${escape(result.line)}</p>${also}${caveat}</div><div class="result-code">${result.statements.map(statement => statementMarkup(statement, lookup)).join('')}</div>`;
 }
 
 // Selected results as a list.

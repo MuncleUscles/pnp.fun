@@ -596,7 +596,7 @@ test('buildModelStats joins structured/prose/trailer attribution with bricks, go
   assert.ok(html.includes('No records yet'));
   assert.ok(html.includes('All 4 Lean tracks'));
   assert.ok(html.includes('Upstream Merges (ethereum/EthLib)'));
-  assert.ok(html.includes('Proof LEGO Citations'));
+  assert.ok(html.includes('Reuses by later proofs') && !/LEGO/.test(html));
   assert.equal(html.replaceAll('&amp;', '&').includes(FRONTIER_FOOTNOTE), true);
   assert.ok(!html.includes('<script>'));
   assert.ok(!html.includes('<img '));

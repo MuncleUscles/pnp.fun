@@ -9,7 +9,7 @@ import updates from '../public/open/changelog.json' with {type:'json'};
 import goals from '../public/open/research-goals.json' with {type:'json'};
 import bounties from '../public/open/bounties.json' with {type:'json'};
 import {goalBoardMarkup, boundsFigureMarkup, solvedMark, solvedWallMarkup, recordCutsMarkup, openProblems, byPriority, ratchetNames} from '../public/open/research-figures.mjs';
-import {researchBriefMarkup, researchTitle, researchDescription, ratchetResults} from '../public/open/research-brief.mjs';
+import {researchBriefMarkup, researchTitle, researchDescription, ratchetResultsFor} from '../public/open/research-brief.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
 import {feedWhatsNew} from '../src/whats-new.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
@@ -18,8 +18,8 @@ import selectedResults from '../public/open/selected-results.json' with {type:'j
 import resultTargets from '../public/open/result-targets.json' with {type:'json'};
 import {resultsMapMarkup, resultsMapTips, exampleResultMarkup, mapDate} from '../public/open/results-map.mjs';
 import audiences from '../public/open/audiences.json' with {type:'json'};
-import ratchetHistory from '../public/open/ratchet-history.json' with {type:'json'};
-import {recordSeries, recordsChartMarkup} from '../public/open/records-chart.mjs';
+import bundledRatchetHistory from '../public/open/ratchet-history.json' with {type:'json'};
+import {recordSeries, recordsChartMarkup, withLiveRecords} from '../public/open/records-chart.mjs';
 import {flagshipMarkup} from '../public/open/flagship.mjs';
 import {bricksLibraryMarkup, bricksTeaserMarkup} from '../public/open/bricks-library.mjs';
 import {loadBundledBricks} from './build-bricks-index.mjs';
@@ -205,6 +205,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // every solved problem as a tick. The sentences behind the ticks are on the research page.
  const openList = openProblems(bounties).flatMap(challenge => challenge.problems.map(problem => ({problem, tracks: challenge.tracks})))
   .sort((a, b) => byPriority(a.problem, b.problem));
+ // The gas records: the bundled list plus any credited record this build knows that the list lacks.
+ const ratchetHistory = withLiveRecords(bundledRatchetHistory, modelStats), ratchetResults = ratchetResultsFor(ratchetHistory);
  const cuts = recordCutsMarkup(ratchetResults, {names: ratchetNames});
  // ethpq.org draws the same records as step charts: the four largest cuts, each record a step down.
  const cutCharts = recordsChartMarkup(recordSeries(bounties?.ratchets?.targets, ratchetHistory, ratchetNames).slice(0, 4), ratchetHistory, {caption:false});
@@ -295,7 +297,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending
   ? `<strong>${escape(t.name)}</strong><span>${escape(t.line)}</span><span>Launch pending</span>`
   : `<a href="/#/problems/${t.id}">${escape(t.name)}</a><span>${escape(t.line)}</span><span class="track-line-links"><a href="${repo(t.id)}">Repository</a><a href="${repo(t.id)}/blob/main/AGENTS.md">Contributor guide</a></span>`}</li>`).join('')}</ul></section>`;
- const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, flagship: flagshipMarkup(), bricks: bricksLibraryMarkup(bricks), commonsStrip: commonsStripMarkup(commons), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, lookup, history: ratchetHistory, flagship: flagshipMarkup({history: ratchetHistory, results: ratchetResults}), bricks: bricksLibraryMarkup(bricks), commonsStrip: commonsStripMarkup(commons), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
