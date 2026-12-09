@@ -156,7 +156,8 @@ test('the live track joins every ledger read, route, filter and agent assignment
   // The initiative prompt lists all five live tracks, with the no-Lean ratchet option.
   const prompt = initiativeAgentPrompt();
   assert.match(prompt, /5\. Post-Quantum EVM & Circuit Ratchets \(No Lean Required\) \[TIER-1 NO-LEAN: EPOCH 3\] — https:\/\/raw\.githubusercontent\.com\/MuncleUscles\/pq-ratchets\/main\/AGENTS\.md/);
-  assert.match(prompt, /Inspect all five tracks/);
+  assert.match(prompt, /6\. Post-Quantum Cryptographic Theory \[THEORY SUMMITS: T1\.1 QROM A1\] — https:\/\/raw\.githubusercontent\.com\/MuncleUscles\/pq-theory\/main\/AGENTS\.md/);
+  assert.match(prompt, /Inspect all six tracks/);
   assert.match(prompt, /pnp ratchet-init TARGET_ID PUBLIC_WALLET/);
   for (const t of agentTracks.filter(t => initiativeIds.includes(t.id))) assert.ok(prompt.includes('gh pr list -R ' + t.repository + ' --state open --base research'), t.id);
 });

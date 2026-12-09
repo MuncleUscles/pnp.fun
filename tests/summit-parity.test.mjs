@@ -125,7 +125,7 @@ test('validateSummitRegistry rejects hard parity violations while keeping <= 12,
 
   // (a) Sum over non-retired milestones > 12,000 fails.
   const overCap = structuredClone(summits);
-  overCap.summits.find(s => s.id === 'T1').rungs[0].bonus_points = 1000;
+  overCap.summits.find(s => s.id === 'T1').rungs[1].bonus_points = 1000;
   assert.throws(() => validateSummitRegistry(overCap, {policyMilestonesByTrack}), /exceeds 12000/);
 
   // (b) Out-of-bounds bonus_points or reserve_bps fails.
@@ -183,11 +183,16 @@ test('validateSummitRegistry rejects hard parity violations while keeping <= 12,
   }
 });
 
-test('planned pq-theory track without deployment does not break site build or pages, and workflow copies summits.json', async t => {
-  assert.equal(Object.hasOwn(walletTracks, 'pq-theory'), false);
-  assert.equal(summits.tracks['pq-theory'].status, 'planned');
-  assert.equal(summits.tracks['pq-theory'].deployed, false);
-  assert.equal(milestonesSnapshot.tracks['pq-theory'].deployed, false);
+test('live pq-theory track with a1-qrom-collision-bound-capped integrates cleanly into site build, pages, and workflow', async t => {
+  assert.equal(Object.hasOwn(walletTracks, 'pq-theory'), true);
+  assert.equal(summits.tracks['pq-theory'].status, 'live');
+  assert.equal(summits.tracks['pq-theory'].deployed, true);
+  assert.equal(milestonesSnapshot.tracks['pq-theory'].deployed, true);
+  const t1 = summits.summits.find(s => s.id === 'T1');
+  assert.equal(t1.status, 'active');
+  assert.equal(t1.rungs[0].milestoneId, 'a1-qrom-collision-bound-capped');
+  assert.equal(t1.rungs[0].state, 'enrolled');
+  assert.equal(t1.rungs[0].bonus_points, 1500);
 
   // Text hygiene across summits.json, milestones.json, docs/SUMMITS.md, and docs/FULL-LEAN.md.
   for (const rel of ['public/open/summits.json', 'public/open/milestones.json', 'docs/SUMMITS.md', 'docs/FULL-LEAN.md']) {
@@ -312,5 +317,5 @@ test('planned pq-theory track without deployment does not break site build or pa
     assert.ok(fs.existsSync(path.join(output, rel)), `Missing emitted ${rel}`);
   }
   const emittedSummits = JSON.parse(fs.readFileSync(path.join(output, 'ethpq/summits.json'), 'utf8'));
-  assert.equal(emittedSummits.tracks['pq-theory'].deployed, false);
+  assert.equal(emittedSummits.tracks['pq-theory'].deployed, true);
 });

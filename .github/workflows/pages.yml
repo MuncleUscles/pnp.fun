@@ -74,10 +74,17 @@ jobs:
           ref: main
           path: track-configs/pq-ratchets
           persist-credentials: false
+      - name: Read the Post-Quantum Cryptographic Theory configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pq-theory
+          ref: main
+          path: track-configs/pq-theory
+          persist-credentials: false
       - name: Fetch track research and evidence branches for Proof LEGO and model stats
         working-directory: track-configs
         run: |
-          for id in post-quantum-signatures keccak-proving verified-ethereum pq-evm-blueprints; do
+          for id in post-quantum-signatures keccak-proving verified-ethereum pq-evm-blueprints pq-theory; do
             git -C "$id" fetch --depth=1 origin evidence:refs/remotes/origin/evidence || true
             git -C "$id" fetch --depth=1 --filter=blob:limit=65536 origin research:refs/remotes/origin/research || true
           done

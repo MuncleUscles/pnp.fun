@@ -721,6 +721,20 @@
           "plain": "Epoch 3 (active-main ZKNoxHQ/ETHFALCON@5d60fa17 falcon_core, require_source, enforce_spdx: MIT, max_codesize <= 4,045 B): fused n = 512, q = 12,289 Falcon core verifier (expand + NTT + vecmul + INTT + norm) below the 1,305,990-gas upstream worst case in steps of at least 13,000 gas."
         }
       ]
+    },
+    {
+      "id": "pq-theory",
+      "name": "Post-Quantum Cryptographic Theory",
+      "readme": "https://github.com/MuncleUscles/pq-theory#readme",
+      "openDirections": 1,
+      "goals": [
+        {
+          "id": "GoalT1_1_QromCollisionBoundCapped",
+          "tier": "Target",
+          "state": "open",
+          "plain": "Summit T1 rung T1.1 (a1-qrom-collision-bound-capped, +1,500 pts): prove qrom_collision_bound_capped in VCVio compressed-oracle QROM showing ∃ C <= 64 such that every q-query adversary finds a hash collision with probability at most C * (q + 2)^3 / |Y|."
+        }
+      ]
     }
   ],
   "bounds": {

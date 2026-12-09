@@ -40,8 +40,9 @@ test('loadPlatformWhatsNew prefers the live changelog and skips superseded entri
   assert.equal(result.githubMirror, CHANGELOG_MIRROR);
   assert.deepEqual(result.latest.map(e => e.title), ['Newest', 'Second', 'Third']);
   assert.deepEqual(Object.keys(result.latest[0]), ['date', 'title', 'tracks', 'url']);
-  assert.equal(result.ethpqTracks.length, 5);
-  assert.ok(result.ethpqTracks.at(-1).startsWith('MuncleUscles/pq-ratchets (NEW'));
+  assert.equal(result.ethpqTracks.length, 6);
+  assert.ok(result.ethpqTracks.some(t => t.startsWith('MuncleUscles/pq-ratchets (NEW')));
+  assert.ok(result.ethpqTracks.at(-1).startsWith('MuncleUscles/pq-theory (NEW'));
   assert.match(result.recurringNote, /EVERY recurring loop tick/);
 });
 
@@ -66,7 +67,7 @@ test('loadPlatformWhatsNew makes no request under the test runner unless asked, 
   assert.equal(offline.latest[0].title, updates.entries[0].title);
   const empty = await loadPlatformWhatsNew({live:false, root:temporary(t)});
   assert.deepEqual(empty.latest, []);
-  assert.equal(empty.ethpqTracks.length, 5);
+  assert.equal(empty.ethpqTracks.length, 6);
   assert.equal(path.resolve(toolRoot, 'public/open/changelog.json'), path.resolve(import.meta.dirname, '../public/open/changelog.json'));
 });
 
