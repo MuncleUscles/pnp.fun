@@ -941,6 +941,62 @@
           "linkLabel": "Browse enrolled open problems"
         }
       ]
+    },
+    {
+      "id": "lean-sphincs-mu-and-qrpm",
+      "title": "Multi-user (MU-SUF-CMA) and quantum (QRPM) security for leanSPHINCS (ethereum/lean-sphincs #9 & #10)",
+      "status": "Not yet an enrolled target",
+      "statusReason": "Needs upstream alignment and pinned library updates before a zero-definition milestone can be stated: #9 awaits maintainer feedback on our definitions-only Model/MuSufCma.lean Draft PR (#54) and pinning of ethereum/lean-sphincs in the verifier image; #10 additionally requires Verified-zkEVM/VCVio#1509 (qrpmSpec and two-sided compressed permutation definitions) to land in the pinned VCVio dependency alongside an upstream QRPM SUF-CMA game definition.",
+      "credit": "George Kadianakis (@asn-d6 on GitHub, @asn_d6 on X) and the ethereum/lean-sphincs contributors",
+      "summary": "ethereum/lean-sphincs already machine-checks 143-bit single-user SUF-CMA in the classical Keccak-f[1600] random permutation model for both .standard (340,000 signatures) and .automated (32,610,000 signatures) profiles in counting mode {.direct, .verifier}. Open issues #9 and #10 extend those bounds to multi-user validator settings (MU-SUF-CMA) and post-quantum superposition adversaries (QRPM SUF-CMA, following the qrpmSpec two-sided permutation definitions proposed in Verified-zkEVM/VCVio#1509).",
+      "links": [
+        {
+          "label": "ethereum/lean-sphincs#9",
+          "url": "https://github.com/ethereum/lean-sphincs/issues/9"
+        },
+        {
+          "label": "ethereum/lean-sphincs#54 (draft)",
+          "url": "https://github.com/ethereum/lean-sphincs/pull/54"
+        },
+        {
+          "label": "ethereum/lean-sphincs#10",
+          "url": "https://github.com/ethereum/lean-sphincs/issues/10"
+        },
+        {
+          "label": "VCVio#1509 (draft)",
+          "url": "https://github.com/Verified-zkEVM/VCVio/pull/1509"
+        },
+        {
+          "label": "ethereum/lean-sphincs",
+          "url": "https://github.com/ethereum/lean-sphincs"
+        }
+      ],
+      "openItems": [
+        {
+          "label": "#9 — Multi-user MU-SUF-CMA in the classical RPM",
+          "detail": "Defines static Fin u independent user keys with per-user signing limits (340,000 for .standard, 32,610,000 for .automated) and fresh (user, message, signature) forgery checks in counting mode {.direct, .verifier}, targeting 132-bit security at u <= 2^20 and 128-bit security at u <= 2^30 (above the 123-bit and 113-bit union-bound baselines); Draft PR #54 adds formal/Model/MuSufCma.lean with a 0-sorry single-user equivalence theorem (multiUserStronglyUnforgeable_one_iff)."
+        },
+        {
+          "label": "#10 — Post-quantum SUF-CMA in the QRPM",
+          "detail": "Follows the two-sided quantum random permutation model (qrpmSpec) and compressed permutation / commutator interfaces proposed in Verified-zkEVM/VCVio#1509 to formalize Q1 SUF-CMA (quantum forward/inverse permutation queries plus classical signing queries) for leanSPHINCS."
+        }
+      ],
+      "howToHelp": [
+        {
+          "label": "Review and proofs on ethereum/lean-sphincs",
+          "detail": "Review Draft PR #54 (Model/MuSufCma.lean) for #9, build the multi-user cover and parameter-collision bounds reaching 132 bits at 2^20 users and 128 bits at 2^30 users, and coordinate QRPM game definitions for #10."
+        },
+        {
+          "label": "Upstream QRPM foundations in VCVio#1509",
+          "detail": "Prove the two-sided compressed permutation commutator and online extraction lemmas over qrpmSpec in Verified-zkEVM/VCVio#1509 so downstream signature schemes can instantiate QRPM SUF-CMA."
+        },
+        {
+          "label": "Statable ethpq targets open today",
+          "detail": "Submit Lean proofs on enrolled signature and theory targets (including III-A, III-B, III-C, and IV-I) or EVM gas-reduction ratchets on pq-ratchets (such as leansphincs-144bit-wotsc-leaf-evm, shake256-keccak-perm-evm, and keccak-f1600-24r-evm).",
+          "href": "#open",
+          "linkLabel": "Browse enrolled open problems"
+        }
+      ]
     }
   ]
 }
