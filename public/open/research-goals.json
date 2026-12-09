@@ -121,7 +121,7 @@
       "id": "keccak-proving",
       "name": "Keccak Proving Optimization",
       "readme": "https://github.com/MuncleUscles/keccak-proving#readme",
-      "openDirections": 6,
+      "openDirections": 5,
       "goals": [
         {
           "id": "Goal1_Slicing",
@@ -277,8 +277,9 @@
         {
           "id": "GoalB2_Keccak256Indifferentiable",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def tight Keccak-256 sponge indifferentiability over EthLib@212d502f (EthLib.Cryptography.Proofs.Hash.Keccak.Indifferentiability): prove keccak256_indifferentiable_tight : Keccak256Indifferentiable (<= 12 * q^2 / 2^512; +3,000 pts milestone)."
+          "state": "proved",
+          "plain": "Proved in PR #411 (pr-411-5033a9749615-e3aced3fa208) — Pinned 0-self-def tight Keccak-256 sponge indifferentiability over EthLib@212d502f (EthLib.Cryptography.Proofs.Hash.Keccak.Indifferentiability): prove keccak256_indifferentiable_tight : Keccak256Indifferentiable (<= 12 * q^2 / 2^512; +3,000 pts milestone).",
+          "pr": 411
         }
       ]
     },

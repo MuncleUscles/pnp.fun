@@ -104,7 +104,9 @@
           "title": "Tight Keccak-256 Sponge Indifferentiability Bound (EthLib Keccak256Indifferentiable, <= 12 * q^2 / 2^512)",
           "statement_hash": "2d9078265c029bf36195744184c61b5131d7ad45ed162d9e12acbd09d9a84931",
           "bonus_points": 3000,
-          "reserve_bps": 4000
+          "reserve_bps": 4000,
+          "claimed": true,
+          "claimed_by": "pr-411-5033a9749615-e3aced3fa208"
         }
       ]
     },
@@ -174,7 +176,7 @@
     "pq-evm-blueprints": {
       "status": "live",
       "deployed": true,
-      "policy": "3424eb3ec271d5cdf880294c1708e65287742cac4a88e9855bdfd13517c857f2",
+      "policy": "85fc7bd3727c1e148e5d58bcf5d079527a584ce8cc49814f9f5b868c80b15930",
       "milestones": [
         {
           "id": "ethlib-cl-a1-process-block-pq",
@@ -251,7 +253,9 @@
           "title": "leanSPHINCS EVM Refinement M5: Deployable EVM Bytecode processMessage Equivalence to Sphincs.verify",
           "statement_hash": "5d08f41cbe661d7e340ea28a413701f52123d36d7290888ced07883e827f03ef",
           "bonus_points": 3000,
-          "reserve_bps": 4500
+          "reserve_bps": 4500,
+          "retired": true,
+          "retired_reason": "Refuted in pq-evm-blueprints#364 (record pr-364-d7a42dca3eb5-58782aa9cbff): universal LawfulGasMeter admits Stingy meter refusing all charges; replaced by leansphincs-evm-m5-v2-honest-meter-verify"
         },
         {
           "id": "leansphincs-evm-m5-v2-honest-meter-verify",
@@ -265,7 +269,9 @@
           "title": "Hegota EIP-8151 ECRECOVER Opt-In Isolation: Unmigrated EOA / EIP-7702 Continuity & PQ Account ECDSA Silencing",
           "statement_hash": "66666ab552a884abeb78a6571c81721db8b0e2d4554120064219f068b73f024c",
           "bonus_points": 2200,
-          "reserve_bps": 4000
+          "reserve_bps": 4000,
+          "retired": true,
+          "retired_reason": "Blocked at EthLib@7e6e4b91 (six-kernel wall on Ecdsa.recover_sign_rfc6979, see pq-evm-blueprints#472); replaced by ethlib-eip8151-ecrecover-optin-isolation-v2"
         },
         {
           "id": "ethlib-eip8141-contract-proof-frame-isolation",
@@ -314,6 +320,13 @@
           "title": "EIP-8151 Multisig k-of-n Threshold Liveness & Safe ISignatureValidator Survival (v2, processMessage 0x01)",
           "statement_hash": "d71f2091cc3f6b37447986a78555c805a5c04f3e6f4812b03483962df6f74b43",
           "bonus_points": 1800,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "ethlib-eip8151-ecrecover-optin-isolation-v2",
+          "title": "Hegota EIP-8151 ECRECOVER Opt-In Isolation (v2): Recovery Calldata Completeness, Unmigrated EOA / EIP-7702 Continuity & PQ Silencing",
+          "statement_hash": "408220d3393964c835fe885053d0c949e1844ce270310a0dbb3e25733744fbeb",
+          "bonus_points": 2200,
           "reserve_bps": 4000
         }
       ]
