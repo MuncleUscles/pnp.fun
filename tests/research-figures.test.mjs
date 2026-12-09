@@ -293,7 +293,7 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
   assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-6.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('ethpq-hero'));
-  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 1_000);
+  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
   // The theme changes colours only where the page opts in.
   const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
   assert.ok(css.includes(':root.theme-ethpq, .ethpq-brand {') && css.includes('--rust: #5267b5'));

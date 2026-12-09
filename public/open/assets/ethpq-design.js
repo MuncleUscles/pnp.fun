@@ -1,6 +1,6 @@
 // ethpq.org, the redesign layer (Pablo de Pablo, 9 Dec 2026). The home page's look as picked on the preview:
 //   one type system, two families (Geist Serif for the hero, titles and numbers; Geist for the rest; sentence case),
-//   darker colours, square corners, the split hero with the pixel monkey centred in his half, the five tracks in a row,
+//   darker colours, square corners, the split hero with the ink monkey (the pnp.fun character) centred in his half, the five tracks in a row,
 //   a reticle (two rails and a hairline with a cross at the top of every section), and the footer as a section of it.
 // The menu is in ethpq-nav.js. This file began as the test panel of the preview: the picks below are fixed, the panel
 // is gone, and the rules still read the picks from data attributes on <html>. Rules for options that were not picked
@@ -11,7 +11,7 @@
   const FONTS = new URL('fonts/', document.currentScript?.src || location.href).href;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const PICKS = {type: 'paper', bar: 'float', navScroll: 'full', grid: 'on', titleFace: 'serif', heroFace: 'title', heroSplit: 'split', monoFace: 'geist',
-    dataFace: 'serif', buttonText: 'cream', titles: 'tech', textFont: 'geist', tone: 'dark', monkey: 'bits', trackIcons: 'line', corners: 'square', helpsStart: 'all'};
+    dataFace: 'serif', buttonText: 'cream', titles: 'tech', textFont: 'geist', tone: 'dark', monkey: 'ink', trackIcons: 'line', corners: 'square', helpsStart: 'all'};
   for (const [key, value] of Object.entries(PICKS)) root.dataset[key] = value;
   // Titles. A title is found by how it is set now: Futura, 15.5 px or more, outside the hero, the closing band, the bar,
   // the footer and the buttons. Its size is read from the poster look and kept in --pt-fs, so each face can scale from it.
@@ -110,6 +110,9 @@
   const css = `
 html.theme-ethpq[data-button-text="ink"] .button:not(.secondary):not(.outline), html.theme-ethpq[data-button-text="ink"] .button:not(.secondary):not(.outline):hover { color: var(--p-ink); }
 html.theme-ethpq .foot-mark svg path { vector-effect: non-scaling-stroke; }
+/* The footer's big name is the wordmark: "eth" in cream, "pq" in the blue. */
+html.theme-ethpq .foot-mark { color: var(--p-cream) !important; }
+html.theme-ethpq .foot-mark .foot-ring { fill: #7488e2 !important; }
 html.theme-ethpq[data-foot-look="outline"] .foot-mark svg path, html.theme-ethpq[data-foot-look="mixed"] .foot-mark svg path.sub { ${OUT} }
 html.theme-ethpq[data-titles="sans"] { --pt-face: "Instrument Sans", "Helvetica Neue", sans-serif; }
 html.theme-ethpq[data-titles="mono"] { --pt-face: "Geist Mono", ui-monospace, Menlo, monospace; }

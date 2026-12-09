@@ -4,7 +4,7 @@ The look of ethpq.org from the December 2026 redesign, written so the site, soci
 
 ## In one line
 
-Dark ink ground, cream type, one blue accent. A serif for the few things you read big, a sans for everything else, all in sentence case. A pixel-drawn monkey in the "I want you" pose. A thin reticle of hairlines holds the page together. Square corners everywhere.
+Dark ink ground, cream type, one blue accent. A lowercase italic wordmark. A serif for the few things you read big, a sans for everything else, all in sentence case. The ink-drawn lab-coat monkey, pnp.fun's own character, pointing at you. A thin reticle of hairlines holds the page together. Square corners everywhere.
 
 ## Colour
 
@@ -17,14 +17,15 @@ Dark ink ground, cream type, one blue accent. A serif for the few things you rea
 | Quiet | `#958e7f` | Secondary text, labels, captions |
 | Line | `#35322b` | Every hairline: the reticle, dividers, button outlines |
 | Edge | `#554e40` | A hairline that has to show more (hover) |
-| Blue | `#5f73d1` | The accent: the main button, the logo symbol, the line under the hero, links that matter, the monkey's blue |
+| Blue | `#5f73d1` | The accent: the main button, the line under the hero, links that matter |
+| Logo blue | `#7488e2` | The "pq" of the wordmark on Ink (`#4f63c6` on Cream) |
 | Gold | `#d9a84a` | Gas records only (numbers and charts of gas saved) |
 
 One accent per screen, and it is the blue. Gold only for gas data. No gradients, no glow, no other colours.
 
 ## Type: two families, one scale, sentence case
 
-**Geist Serif** for the hero line, section titles and big numbers. **Geist** for everything else: text, menu, buttons, labels. **Geist Mono** only inside code. Nothing in capitals except the small "New" tag. No italics. All three are by Vercel under the SIL Open Font License; the files and licence are in `public/open/assets/fonts/`.
+**Geist Serif** for the hero line, section titles and big numbers. **Geist** for everything else: text, menu, buttons, labels. **Geist Mono** only inside code. Nothing in capitals except the small "New" tag. No italics outside the wordmark. All three are by Vercel under the SIL Open Font License; the files and licence are in `public/open/assets/fonts/`.
 
 | Role | Face | Size (web, 1,440 px) | Weight | Line height | Tracking |
 |---|---|---|---|---|---|
@@ -44,20 +45,22 @@ For video at 1920×1080, scale the web sizes by about 1.5 and keep the ratios.
 
 `tokens.css` in this folder has the colours and the type roles as CSS custom properties.
 
-## Logo
+## Name and logo
 
-- `logo/ethpq-wordmark-two-tone.svg`: the symbol in Blue and "ETHPQ" in Cream. Use it on Ink.
-- `logo/ethpq-wordmark-blue.svg`: all Blue, as in the site's footer.
-- `logo/ethpq-wordmark-cream.svg`: all Cream.
-- `logo/ethpq-symbol.svg`: the symbol alone (the ring with the diamond), for avatars and small sizes.
-- On the site, clicking the name in the menu offers "copy the logo", "copy the symbol" and the brand page.
+- The name is written **ethpq**, lowercase. Said aloud it is "eth-P-Q": "eth" as one syllable, then the two letters. Never "E-T-H-P-Q".
+- The logo is the wordmark alone: lowercase "ethpq" in a bold italic serif, "eth" in Cream and "pq" in the logo blue `#7488e2` (on Cream: "eth" in Ink, "pq" in `#4f63c6`). No symbol beside it.
+- The italic is the wordmark's own; nothing else on the page is set in italics.
+- `logo/ethpq-wordmark-on-ink.svg`: Cream and blue, for Ink grounds.
+- `logo/ethpq-wordmark-on-cream.svg`: Ink and the darker blue, for Cream grounds.
+- `logo/ethpq-wordmark-cream.svg`: all Cream, for one-colour use.
+- `logo/ethpq-monogram-pq.svg`: "pq" alone, p in Cream and q in blue, for favicons and avatars (the favicon is `public/open/assets/ethpq-pq.png`).
+- Leave clear space around the wordmark of at least the height of its "e" on every side. Do not stretch it, outline it, or recolour "eth" and "pq" the same blue.
 
 ## The monkey
 
-- `public/open/assets/ethpq-hero.webp` (1,210×1,520) and `ethpq-monkey-2x.png` here (2,420×3,040). A pixel-drawn monkey in a top hat pointing at you, Cream and Blue on a square grid, the bottom of the coat dissolving into a dither.
-- Scale it with nearest neighbour, or by whole multiples, so the pixels stay square.
-- Keep it roughly centred in its space, never stuck to the top or bottom edge.
-- Never crop it at the waist; the dithered bottom is the end of the figure.
+- `public/open/assets/ethpq-hero.webp` (1,200×1,381, transparent): the ink-drawn monkey researcher in goggles and a lab coat, pointing at you. He is the same character as on pnp.fun, so he is the only mascot, everywhere.
+- Bold brush line, dry-brush fur, flat colour underneath: golden-ochre fur, cream coat with pale blue shadows, red goggles, pens in the breast pocket, curled tail.
+- Keep him roughly centred in his space, never stuck to the top or bottom edge, and never cropped at the waist.
 
 ## Layout: the reticle
 
@@ -66,6 +69,7 @@ For video at 1920×1080, scale the web sizes by about 1.5 and keep the ratios.
 - Numbers, track cards and the menu sit in cells of this grid and share its lines; no boxes with fills of their own.
 - Square corners everywhere.
 - On wide screens the hero is split in two halves: words on the left, the monkey centred on the right.
+- The footer closes on the wordmark drawn across the full width.
 
 ## Menu
 
@@ -87,7 +91,7 @@ For video at 1920×1080, scale the web sizes by about 1.5 and keep the ratios.
 
 ## Share cards
 
-`public/open/assets/ethpq-poster-6.jpg` (1200×1200) and `ethpq-poster-6-wide.jpg` (1200×630): the wordmark and "I want your agent." on Ink with the reticle. A changed card gets a new file name, because chat apps cache cards by address.
+`public/open/assets/ethpq-poster-6.jpg` (1200×1200) and `ethpq-poster-6-wide.jpg` (1200×630): the wordmark and "I want your agent." on Ink with the reticle, no monkey. A changed card gets a new file name, because chat apps cache cards by address.
 
 ## Rules for anything public
 
