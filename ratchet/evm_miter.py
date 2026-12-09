@@ -539,6 +539,25 @@ def _on_path(paths, group, inputs, budget, how):
     return 'unsat', None
 
 
+def _sparse_mul_fastpath(r, c):
+    """Exact fast path for ok/ok pairs whose 64-bit output disequalities vanish after sparse-product rewrite.
+
+    `B.mul_rewrite` replaces `x * CONST` (0 < popcount(CONST) <= MUL_POPCOUNT) with the exact sum of
+    constant left shifts. If both outcomes succeed with the same return length and every rewritten
+    64-bit output disequality simplifies to literal `false`, then the two return buffers are identical
+    for every input (and hence UNSAT under any path condition).
+    """
+    if not (r.ok and c.ok and len(r.ret) == len(c.ret)):
+        return False
+    groups = _bit_groups(r, c, SLICE_BITS)
+    if not groups:
+        return False
+    rewritten, count = B.mul_rewrite([d for g in groups for d in g])
+    if not count:
+        return False
+    return all(z3.is_false(z3.simplify(d)) for d in rewritten)
+
+
 def _bitlevel_pair(ref_code, cand_code, r, c, paths, tried, anvil, limits):
     """(a) per-64-bit return-slice miters of one ok/ok pair on the checker's own (flattened) terms."""
     if not (r.ok and c.ok and len(r.ret) == len(c.ret)):
@@ -642,6 +661,9 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
     #    `bytes_i == c => k_i == keccak256(c)` for the hash inputs it chose, then re-solve.
     failures = []
     for _, r, c, paths, formulas in pending:
+        if not shared.sym_hashes and not S.wide_arith(formulas) and _sparse_mul_fastpath(r, c):
+            pairs['bitlevel'] = pairs.get('bitlevel', 0) + 1
+            continue
         refinements = 0
         while True:
             result, model, lifter = S.decide(formulas, EQ_BV_RLIMIT, EQ_INT_RLIMIT)
