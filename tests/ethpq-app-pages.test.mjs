@@ -119,7 +119,11 @@ test('ethpq.org serves its own copy of the app page, with pnp.fun only as the na
   assert.deepEqual(relative, []);
   for (const list of [...shell.matchAll(/\bsrcset="([^"]*)"/g)]) for (const item of list[1].split(',')) assert.match(item.trim(), /^https:\/\/pnp\.fun\//);
   // The lockup names the host and goes there; in-app links stay hash routes on ethpq.org.
-  assert.equal((shell.match(/<a class="run-on" href="https:\/\/pnp\.fun\/">runs on pnp\.fun<\/a>/g) ?? []).length, 2);
+  assert.equal((shell.match(/<a class="run-on" href="https:\/\/pnp\.fun\/">runs on pnp\.fun<\/a>/g) ?? []).length, 1);
+  // The footer is ethpq.org's own four columns; the ledger links of the app's footer stay, in a list above it.
+  assert.ok(shell.includes('<footer class="ethpq-foot"><div class="foot-about">') && !shell.includes('class="site-footer"'));
+  assert.ok(shell.includes('<section class="app-ledgers') && shell.includes('<ul class="footer-tracks">') && shell.includes('class="app-legal"'));
+  assert.ok(shell.includes('<a href="#/leaderboard?track=ethereum-pq">Leaderboard</a>') && shell.includes('<a href="https://ethpq.org/research/">For researchers</a>'));
   assert.ok(shell.includes('data-ethpq-href="#/contributions?track=ethereum-pq"'));
   // A local preview loads the site's files from its own server.
   assert.ok(ethpqAppShell(html, '').includes('<script type="module" src="/app.js"></script>'));

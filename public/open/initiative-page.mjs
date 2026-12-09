@@ -13,6 +13,7 @@ import {progressMarkup} from './initiative-progress.mjs';
 import {siteUrl, siteLinks} from './initiative-origin.mjs';
 import {agentPrompt, agentTracks, platformGuide} from './agent-guide.mjs';
 import {setAgentAppLinks} from './agent-apps.mjs';
+import {resultsGlobe} from './results-globe.mjs';
 
 const pqSelect = document.getElementById('pq-agent-track');
 const pqText = document.getElementById('pq-agent-instructions');
@@ -60,6 +61,19 @@ async function refreshProgress() {
 window.setInterval(refreshProgress,300000);
 document.addEventListener('visibilitychange',refreshProgress);
 
+// ethpq.org's five tracks come up one after another the first time their row is seen. The row is
+// marked before it is on screen and again when it arrives; the stylesheet does the rest, and
+// leaves the row alone when less motion is asked for.
+const trackRow = document.querySelector('.theme-ethpq .track-strip');
+if (trackRow && 'IntersectionObserver' in window) {
+  trackRow.classList.add('deal');
+  new IntersectionObserver((entries, observer) => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    trackRow.classList.add('dealt');
+  }, {rootMargin:'0px 0px -12% 0px', threshold:.15}).observe(trackRow);
+}
+
 // The results map. It builds itself in merge order the first time it is scrolled to, and a slider
 // replays it. Hovering a dot names the result and lights everything it builds on and everything
 // built on it; a target's label lights its group; a project type above the map lights its targets.
@@ -73,6 +87,18 @@ if (mapFigure) {
     const labels = [...svg.querySelectorAll('.map-label')];
     return {svg, dots, lines:[...svg.querySelectorAll('.map-links line')], labels, counts:labels.map(label => label.querySelector('.map-count'))};
   });
+  // The build sizes each label's box for pnp.fun's typeface. ethpq.org sets the names wider (capitals,
+  // tracking) and gives its boxes round corners, so there each box is redrawn around its text with
+  // room to breathe: 18 units either side and 5 more above and below. A drawing that is not on
+  // screen measures nothing and keeps its boxes.
+  if (document.documentElement.classList.contains('theme-ethpq')) for (const {labels} of views) for (const label of labels) {
+    const rect = label.querySelector('rect'); if (!rect) continue;
+    const text = Math.max(...[...label.querySelectorAll('text')].map(text => text.getComputedTextLength()));
+    if (!text) continue;
+    const need = Math.max(Math.ceil(text + 36), Number(rect.getAttribute('width')));
+    rect.setAttribute('width', need); rect.setAttribute('x', -need / 2);
+    rect.setAttribute('y', Number(rect.getAttribute('y')) - 5); rect.setAttribute('height', Number(rect.getAttribute('height')) + 10);
+  }
   const bar = mapFigure.querySelector('.map-bar'), slider = bar?.querySelector('.map-time'), clock = bar?.querySelector('.map-clock');
   const showing = bar?.querySelector('.map-showing'), picks = [...document.querySelectorAll('.helps-pick')];
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -241,6 +267,8 @@ if (mapFigure) {
     await read();
     if (!results || !bar) return;
     bar.hidden = false;
+    // ethpq.org shows the map as a globe that can be turned; the flat map is one button away.
+    if (document.documentElement.classList.contains('theme-ethpq')) resultsGlobe({figure:mapFigure, views, results, still});
     slider?.addEventListener('input', () => { cancelAnimationFrame(frame); played = true; draw(Number(slider.value)); });
     bar.querySelector('.map-play')?.addEventListener('click', () => { played = true; play(); });
     if (still) { draw(order.length); return; }

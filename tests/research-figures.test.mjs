@@ -109,11 +109,12 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   const order = (page, ids) => ids.map(id => { const i = page.indexOf('id="' + id + '"'); assert.ok(i > 0, id); return i; });
   for (const marks of [order(home, ['tracks', 'results', 'record', 'progress', 'next', 'agent']), order(html, ['flagship', 'targets', 'upstream', 'directory', 'open', 'sphincs', 'keccak-gap', 'solved', 'measured', 'trust', 'checks', 'fund', 'questions']), order(html, ['fund', 'track-pq-ratchets'])])
     assert.deepEqual(marks, [...marks].sort((a, b) => a - b));
-  // Someone with an agent gets a short page: under 1,050 words (700 before the external rewards and
-  // how to claim them, 850 before the common questions, whose answers are folded) outside the prompt they copy, the map
+  // Someone with an agent gets a short page: under 1,110 words (700 before the external rewards and
+  // how to claim them, 850 before the common questions, whose answers are folded, 1,050 before ethpq.org's
+  // footer listed every link and the small print) outside the prompt they copy, the map
   // and the one worked example's formulas and Lean source.
   const words = home.slice(home.indexOf('<main')).replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 1100, words + ' words on the home page');
+  assert.ok(words < 1150, words + ' words on the home page');
   assert.ok(!home.includes('id="upstream"') && !home.includes('upstream-rows'), 'the home page only flags upstream changes on the map');
   // The second screen keeps its split: the threat on the left, and beside it what happens next, as
   // three short claims with one sentence each: replacements exist, Ethereum's researchers have a
@@ -182,7 +183,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(stub.includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
   assert.ok(stub.includes("location.replace('https://ethpq.org/'+location.hash)"));
   // A link shared before the move still gets its preview card.
-  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-3.jpg"><meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-6.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(stub.includes('<meta property="og:url" content="https://ethpq.org/">') && stub.includes('<meta property="og:title" content="Apes together migrate'));
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
@@ -290,9 +291,9 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq">'));
   assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
-  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-3.jpg"><meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-6.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('ethpq-hero'));
-  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
+  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 1_000);
   // The theme changes colours only where the page opts in.
   const css = fs.readFileSync(new URL('../public/open/style.css', import.meta.url), 'utf8');
   assert.ok(css.includes(':root.theme-ethpq, .ethpq-brand {') && css.includes('--rust: #5267b5'));
@@ -307,8 +308,8 @@ test('the motto closes the page as one plain line, and the home card keeps its p
   // The hero's own line is the recruiting one; the motto is a single quiet line at the bottom of the page.
   assert.ok(html.includes('<h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div>'));
   assert.ok(html.indexOf('class="motto-band"') > html.indexOf('id="progress"'));
-  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-poster-3.jpg', import.meta.url)).size > 10_000);
-  const motto = /<div class="motto-band"><p class="motto-line">(.*?)<\/p><\/div>/.exec(html)[1];
+  assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-poster-6.jpg', import.meta.url)).size > 10_000);
+  const motto = /<div class="motto-band"><p class="motto-line">(.*?)<\/p>/.exec(html)[1];
   assert.equal(motto, 'Apes together migrate Ethereum to <span>post-quantum</span> cryptography.');
   assert.ok(!html.includes('pq-headline'));
   // pnp.fun's home card still sets the headline phrase by phrase.

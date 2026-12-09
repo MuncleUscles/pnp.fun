@@ -311,7 +311,7 @@ function applySiteTheme(initiative){
 function initiativeTrackPage(){
  const art=$('track-monkey');
  art.removeAttribute('srcset');art.src=siteFile('assets/ethpq-hero.webp');
- art.alt='A monkey researcher in goggles and a lab coat points straight at you, a glowing Ethereum diamond beside him.';
+ art.alt='A monkey in a top hat, drawn in pixels, points straight at you, as in the old recruiting poster.';
  for(const summary of document.querySelectorAll('#track-questions summary'))summary.textContent=summary.textContent.replace(/^\[(?:Wave [^·\]]*·\s*)?([^\]]*)\]\s*/,(_,label)=>label==='Archive'?'Solved: ':label+': ');
 }
 function route(){

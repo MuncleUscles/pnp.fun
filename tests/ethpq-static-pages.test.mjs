@@ -58,7 +58,7 @@ test('blueprint index is an ethpq.org page: its home and the app beside it, the 
   assert.match(html, /<title>Blueprints · ethpq — runs on pnp\.fun<\/title>/);
   assert.ok(html.includes('<meta property="og:site_name" content="ethpq — runs on pnp.fun">'));
   assert.ok(html.includes('<link rel="canonical" href="https://ethpq.org/blueprints/">'));
-  assert.ok(html.includes('/assets/ethpq-poster-3.jpg'));
+  assert.ok(html.includes('/assets/ethpq-poster-6.jpg'));
   assert.ok(html.includes('href="https://pnp.fun/style.css?v=abc123"'));
   assert.ok(!html.includes('<script>alert'));
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt; &amp; co'));

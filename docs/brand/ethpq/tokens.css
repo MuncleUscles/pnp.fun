@@ -1,0 +1,41 @@
+/* ETHPQ design tokens, 9 Dec 2026. Read from the live preview; see README.md in this folder. */
+@font-face { font-family: "Geist"; src: url("../../../public/open/assets/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Serif"; src: url("../../../public/open/assets/fonts/GeistSerifVF.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("../../../public/open/assets/fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  /* Colour */
+  --ethpq-ink: #0f0e0d;
+  --ethpq-deep: #090908;
+  --ethpq-sheet: #181714;
+  --ethpq-cream: #dcd5c6;
+  --ethpq-quiet: #958e7f;
+  --ethpq-line: #35322b;
+  --ethpq-edge: #554e40;
+  --ethpq-blue: #5f73d1;
+  --ethpq-gold: #d9a84a; /* gas records only */
+
+  /* Families */
+  --ethpq-serif: "Geist Serif", Georgia, serif;
+  --ethpq-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --ethpq-mono: "Geist Mono", ui-monospace, Menlo, monospace; /* code only */
+
+  /* Shape */
+  --ethpq-radius: 0;
+  --ethpq-hairline: 1px solid var(--ethpq-line);
+  --ethpq-ease: cubic-bezier(.32, .72, 0, 1);
+}
+
+/* Type roles (web sizes at 1,440 px; multiply by about 1.5 for 1920x1080 video). Sentence case throughout. */
+.ethpq-hero    { font: 400 120px/1 var(--ethpq-serif); letter-spacing: -.021em; color: var(--ethpq-cream); }
+.ethpq-sub     { font: 500 22px/1.35 var(--ethpq-sans); color: var(--ethpq-blue); }
+.ethpq-h2      { font: 400 48px/1.1 var(--ethpq-serif); letter-spacing: -.015em; color: var(--ethpq-cream); text-wrap: balance; }
+.ethpq-h3      { font: 400 24px/1.2 var(--ethpq-serif); letter-spacing: -.009em; color: var(--ethpq-cream); }
+.ethpq-title   { font: 600 18px/1.3 var(--ethpq-sans); letter-spacing: -.01em; color: var(--ethpq-cream); }
+.ethpq-lede    { font: 400 20px/1.45 var(--ethpq-sans); color: var(--ethpq-cream); }
+.ethpq-body    { font: 400 16px/1.5 var(--ethpq-sans); color: var(--ethpq-quiet); }
+.ethpq-ui      { font: 500 14px/1 var(--ethpq-sans); color: var(--ethpq-cream); }
+.ethpq-label   { font: 500 13px/1.35 var(--ethpq-sans); color: var(--ethpq-quiet); }
+.ethpq-number  { font: 400 48px/1 var(--ethpq-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--ethpq-cream); }
+.ethpq-button  { display: inline-flex; align-items: center; height: 44px; padding: 0 20px; border-radius: 0; font: 500 14px/1 var(--ethpq-sans); color: var(--ethpq-cream); background: var(--ethpq-blue); }
+.ethpq-button-secondary { background: none; border: var(--ethpq-hairline); }
