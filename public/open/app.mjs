@@ -402,7 +402,7 @@ function route(){
  if(views.includes('graph')&&data)renderGraph();
  // Under the ethpq look a tab is named as the header names its page.
  const ethpqNames={'/leaderboard':'Leaderboard','/contributions':'Submissions','/how-it-works':'How it works'};
- const names={'/submit':'Submit from your wallet','/':'The open research protocol','/problems':'Research','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Forecast results','/how-it-works':'How the protocol works','/agent':'Send your agent'};
+ const names={'/submit':'Submit from your wallet','/':'The open autoresearch protocol','/problems':'Research','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Forecast results','/how-it-works':'How the protocol works','/agent':'Send your agent'};
  document.title=(initiative?'ethpq — ':'pnp.fun — ')+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||(scopedFeed && $('feed-heading').textContent)||(initiative&&ethpqNames[name]||names[name])||names['/']));
 }
 const menuToggle=document.querySelector('.menu-toggle');

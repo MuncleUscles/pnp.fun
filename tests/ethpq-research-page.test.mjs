@@ -108,7 +108,7 @@ test('ethpq.org/research/ is an ethpq page: its header, links on ethpq.org, no c
   const {research} = rendered();
   assert.ok(research.includes('<html lang="en" class="theme-ethpq">'));
   assert.ok(research.includes('<link rel="canonical" href="https://ethpq.org/research/">'));
-  assert.match(research, /<title>Research · ethpq — runs on pnp\.fun<\/title>/);
+  assert.match(research, /<title>ETHPQ Research · ethpq — runs on pnp\.fun<\/title>/);
   for (const href of ['../#tracks', '../app/#/contributions?track=ethereum-pq', '../app/#/leaderboard?track=ethereum-pq', '../app/#/how-it-works?track=ethereum-pq', '../#agent', '../research/'])
     assert.ok(research.includes('href="' + href + '"'), href);
   assert.ok(!/href="(https:\/\/pnp\.fun)?\/#\//.test(research), 'no link into the app on pnp.fun');
@@ -126,7 +126,7 @@ test('the page opens with a title, two sentences and the way down; then the targ
   const html = researchBriefMarkup(bounties);
   // The head asks for nothing: the title, the disclaimer and the sections by name, in page order.
   const head = /<header class="research-head">([\s\S]*?)<\/header>/.exec(html)[1];
-  assert.ok(head.startsWith('<h1>Research</h1>') && !head.includes('class="eyebrow"') && !head.includes('class="button'));
+  assert.ok(head.startsWith('<h1>ETHPQ Research</h1>') && !head.includes('class="eyebrow"') && !head.includes('class="button'));
   const jump = [...head.matchAll(/<a href="#([a-z]+)">([^<]+)<\/a>/g)].map(m => [m[1], m[2]]);
   assert.deepEqual(jump, [['targets', 'Upstream targets'], ['directory', 'Problems'], ['trust', 'How results are checked'], ['fund', 'Steer or fund a target']]);
   for (const [id, label] of jump) assert.match(html, new RegExp(`<section id="${id}"[^>]*><(?:div class="bounty-lead"><)?h2 id="${id}-heading">${label}</h2>`), id);
@@ -321,4 +321,26 @@ test('the Pages workflow deploys ethpq.org/research/, and llms.txt points agents
   assert.ok(yaml.indexOf('research/index.html') < yaml.indexOf('git add --all'));
   const build = fs.readFileSync('scripts/build-open-site.mjs', 'utf8');
   assert.ok(build.includes('[Technical Brief for Researchers & Maintainers](https://ethpq.org/research/)'));
+});
+
+test('the research page opens on headline figures, and results merged upstream without a named goal are listed', async () => {
+  const {researchBriefMarkup} = await import('../public/open/research-brief.mjs');
+  const bounties = JSON.parse(fs.readFileSync(new URL('../public/open/bounties.json', import.meta.url), 'utf8'));
+  const html = researchBriefMarkup(bounties, {parts: {headline: [['61', 'problems solved'], ['695', 'machine-checked proofs'], ['33.2×', 'largest gas cut'], ['173', 'contributors']]}});
+  const head = html.split('<header class="research-head">')[1].split('</header>')[0];
+  assert.ok(head.startsWith('<h1>ETHPQ Research</h1>') && head.includes('Open autoresearch on Ethereum’s post-quantum transition.'));
+  assert.ok(head.includes('<ul class="status-counts research-headline" aria-label="ETHPQ research so far"><li><b>61</b><span>problems solved</span></li><li><b>695</b><span>machine-checked proofs</span></li><li><b>33.2×</b><span>largest gas cut</span></li><li><b>173</b><span>contributors</span></li></ul>'));
+  // The row sits between the opening sentence and the small print, and is left out when the build counted too little.
+  assert.ok(head.indexOf('research-headline') > head.indexOf('section-intro') && head.indexOf('research-headline') < head.indexOf('class="fine"'));
+  for (const headline of [undefined, [], [['61', 'problems solved']], [['', 'x'], [61, 'y'], null]])
+    assert.ok(!researchBriefMarkup(bounties, {parts: {headline}}).includes('research-headline'));
+  assert.ok(researchBriefMarkup(bounties, {parts: {headline: [['<b>', 'a"b'], ['2', 'c']]}}).includes('<li><b>&lt;b&gt;</b><span>a&quot;b</span></li>'));
+  // Every ported result names a track pull request, a merged upstream pull request and its commit in the same repository.
+  const goals = JSON.parse(fs.readFileSync(new URL('../public/open/research-goals.json', import.meta.url), 'utf8'));
+  assert.equal(goals.ported.length, 4);
+  for (const item of goals.ported) {
+    assert.ok(/^(pq-evm-blueprints|keccak-proving)$/.test(item.track) && Number.isSafeInteger(item.pr) && item.short.endsWith('.'));
+    assert.match(item.upstream, /^https:\/\/github\.com\/ethereum\/EthLib\/pull\/\d+$/);
+    assert.match(item.changed, /^https:\/\/github\.com\/ethereum\/EthLib\/commit\/[0-9a-f]{40}$/);
+  }
 });

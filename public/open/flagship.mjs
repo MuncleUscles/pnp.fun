@@ -11,7 +11,7 @@ import {recordCutsMarkup} from './research-figures.mjs';
 const escape = text => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const count = n => Number(n).toLocaleString('en-US');
 const https = value => typeof value === 'string' && /^https:\/\/[^\s"<>]+$/.test(value) ? value : '';
-const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
+const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const day = at => new Date(at).toLocaleDateString('en-GB', {day:'numeric', month:'short', timeZone:'UTC'});
 
 // The EIP-8141 rules proved over EthLib, each pinned to the part of a frame transaction it is
@@ -23,6 +23,10 @@ const frameRules = [
   {goal:'EthLib5604_FrameValidityRules', where:'assert', label:'Assert frames come last, and nonce keys only increase.'},
   {goal:'EthLib5604_FrameGasAccounting', where:'proof', label:'Proof bytes past the 64-byte claim are priced by length alone.'},
   {goal:'EthLib5604_FrameAttemptApproval', where:'frame', label:'APPROVE runs for the sender only, before payment, for one payer.'},
+  {goal:'EthLib5604_ProofFrameDefaultVerify', where:'claim', label:'HASCLAIM answers true only for a claim that a proof frame verified.'},
+  // Merged from ledger results that settle no named goal: research-goals.json lists them under `ported`.
+  {ported:'https://github.com/ethereum/EthLib/pull/5817', where:'prefix', label:'A proof frame whose target is not a verifier fails the transaction.'},
+  {ported:'https://github.com/ethereum/EthLib/pull/5823', where:'prefix', label:'A contract verifier checks a proof frame as a static call that logs nothing.'},
 ];
 const reportedGoal = 'GoalW4_Eip8151CanonicalPaymaster';
 const keccak = 'keccak-f1600-24r-evm';
@@ -36,13 +40,14 @@ const mergedPull = goal => {
 
 function proofStudy(data) {
   const byId = new Map(allGoals(data).map(goal => [goal.id, goal]));
-  const rules = frameRules.map(rule => ({...rule, pull: mergedPull(byId.get(rule.goal))})).filter(rule => rule.pull);
+  const ported = Array.isArray(data?.ported) ? data.ported : [];
+  const rules = frameRules.map(rule => ({...rule, pull: mergedPull(rule.goal ? byId.get(rule.goal) : ported.find(item => item?.upstream === rule.ported))})).filter(rule => rule.pull);
   if (!rules.length) return '';
-  const pin = where => { const at = rules.findIndex(rule => rule.where === where); return at < 0 ? '' : `<b class="pin">${at + 1}</b>`; };
+  const pin = where => rules.map((rule, at) => rule.where === where ? `<b class="pin">${at + 1}</b>` : '').join('');
   const cell = (kind, where = '') => `<span class="frame-cell${kind === 'frame' ? '' : ' is-' + kind}">${kind}${where ? pin(where) : ''}</span>`;
   const figure = `<div class="frame-figure" role="img" aria-label="A frame transaction drawn as a row of frames: two proof frames first, three more frames, one assert frame last, and one hash under all of them. Numbers mark the rules listed below.">`
     + `<span class="frame-brace over"><i>proof frames</i>${pin('prefix')}</span>`
-    + cell('proof', 'proof') + cell('proof') + cell('frame') + cell('frame', 'frame') + cell('frame') + cell('assert', 'assert')
+    + cell('proof', 'proof') + cell('proof', 'claim') + cell('frame') + cell('frame', 'frame') + cell('frame') + cell('assert', 'assert')
     + `<span class="frame-brace under"><i>one transaction hash</i>${pin('hash')}</span></div>`;
   const list = `<ol class="frame-rules">${rules.map((rule, at) => `<li><b class="pin">${at + 1}</b><span>${escape(rule.label)}</span><a href="${escape(rule.pull.href)}">PR ${escape(rule.pull.number)}</a></li>`).join('')}</ol>`;
   const reported = https(byId.get(reportedGoal)?.upstream);

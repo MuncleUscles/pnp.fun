@@ -10,11 +10,11 @@ test('the two flagship results are drawn from the published goals and records', 
   const html = flagshipMarkup();
   assert.ok(html.startsWith('<section id="flagship" class="research-section research-flagship" aria-labelledby="flagship-heading"><h2 id="flagship-heading">Flagship results</h2>'));
   assert.equal(html.split('<article class="flagship">').length - 1, 2);
-  // The proof: five EIP-8141 rules, each pinned on the frame row and linked to its merged pull request.
-  assert.ok(html.includes('<h3>Five rules of EIP-8141 frame transactions, proved and merged into ethereum/EthLib</h3>'));
-  for (const n of [5734, 5750, 5773, 5774, 5775]) assert.ok(html.includes(`<a href="https://github.com/ethereum/EthLib/pull/${n}">PR ${n}</a>`), String(n));
+  // The proof: eight EIP-8141 rules, each pinned on the frame row and linked to its merged pull request.
+  assert.ok(html.includes('<h3>Eight rules of EIP-8141 frame transactions, proved and merged into ethereum/EthLib</h3>'));
+  for (const n of [5734, 5750, 5773, 5774, 5775, 5803, 5817, 5823]) assert.ok(html.includes(`<a href="https://github.com/ethereum/EthLib/pull/${n}">PR ${n}</a>`), String(n));
   assert.equal(html.split('<span class="frame-cell').length - 1, 6);
-  for (let n = 1; n <= 5; n++) assert.equal(html.split(`<b class="pin">${n}</b>`).length - 1, 2, 'pin ' + n + ' is on the figure and in the list');
+  for (let n = 1; n <= 8; n++) assert.equal(html.split(`<b class="pin">${n}</b>`).length - 1, 2, 'pin ' + n + ' is on the figure and in the list');
   assert.ok(html.includes('<a href="https://github.com/ethereum/EIPs/pull/12803#discussion_r4818902442">Reported on the EIP</a>'));
   // The record: the Keccak helper against its reference, every record a dot linked to its pull request.
   assert.ok(html.includes('<b>40,948</b> gas, the pinned reference') && /<b>[\d,]+<\/b> gas<\/p>/.test(html));

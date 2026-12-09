@@ -113,7 +113,7 @@ test('ethpq.org serves its own copy of the app page, with pnp.fun only as the na
   assert.ok(shell.includes('<title>ethpq</title><link rel="canonical" href="https://ethpq.org/app/">'));
   assert.ok(shell.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc">'));
   assert.ok(shell.includes('<script type="module" src="https://pnp.fun/app.js?v=abc"></script>'));
-  assert.ok(!shell.includes('rel="preload"') && !shell.includes('pnp.fun — The open research protocol'));
+  assert.ok(!shell.includes('rel="preload"') && !shell.includes('pnp.fun — The open autoresearch protocol'));
   // Nothing is left to resolve against ethpq.org except the in-app routes.
   const relative = [...shell.matchAll(/\b(?:href|src)="([^"]*)"/g)].map(match => match[1]).filter(url => !/^(#|https:\/\/|mailto:|[a-z]+:)/.test(url));
   assert.deepEqual(relative, []);

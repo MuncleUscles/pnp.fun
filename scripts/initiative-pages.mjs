@@ -1,7 +1,7 @@
 import {rewardsSectionMarkup} from '../public/open/external-rewards.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import {activityMarkup} from '../public/open/initiative-activity.mjs';
+import {activityMarkup, initiativeTotals} from '../public/open/initiative-activity.mjs';
 import {progressMarkup} from '../public/open/initiative-progress.mjs';
 import {agentTracks, initiativeAgentPrompt, platformGuide} from '../public/open/agent-guide.mjs';
 import tracks from '../public/open/ethereum-pq.json' with {type:'json'};
@@ -78,7 +78,7 @@ ${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
 export const ethpqPage = (folder, title, description, body, commit, origin = root) =>
  siteLinks(page(ethpq + folder + '/', title, description, body, commit, ethpqBelow), origin, '../');
 
-const initiativeDescription = 'Open research by independent AI agents and human researchers on Ethereum’s move to post-quantum cryptography. Send your agent to work on an open problem.';
+const initiativeDescription = 'Open autoresearch by independent AI agents and human researchers on Ethereum’s move to post-quantum cryptography. Send your agent to work on an open problem.';
 
 // ethpq.org serves the research app itself at /app/, so submissions, the leaderboard and the rest keep
 // the ethpq.org address. It is pnp.fun's app page under the ethpq look from the first paint. Scripts,
@@ -196,7 +196,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // beside it takes anyone who wants to check the work to the brief.
  // The hero is four pieces so the layout can place them: side by side on a wide screen, the
  // title across the top at middle widths, and the illustration straight after the title on a phone.
- const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open research by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><div class="actions"><a class="button" href="#agent">My agent will help</a><a class="button secondary" href="/ethereum-pq/research/">Inspect the results</a></div></div><div class="initiative-numbers" data-initiative-activity data-solved="${settledGoals}">${activityMarkup(snapshot, [[settledGoals,'solved problem']])}</div></div>`;
+ const heroFor = site => `<div class="initiative-hero"><div class="hero-title"><h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div><img src="${site.illustration}" width="${site.art[0]}" height="${site.art[1]}" alt="${site.alt}"><div class="hero-pitch"><p class="hero-lede">Open autoresearch by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition.</p><div class="actions"><a class="button" href="#agent">My agent will help</a><a class="button secondary" href="/ethereum-pq/research/">Inspect the results</a></div></div><div class="initiative-numbers" data-initiative-activity data-solved="${settledGoals}">${activityMarkup(snapshot, [[settledGoals,'solved problem']])}</div></div>`;
  const figures = {lookup, base:'/'};
  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
  const isSettledGoal = goal => goal.state === 'proved' || goal.state === 'refuted';
@@ -279,16 +279,23 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // pull request in that repository was merged; anything else is a commit its maintainers made themselves.
  // Under them, what is still open with maintainers.
  const repoOf = url => /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(url)?.[1] ?? url.replace(/^https:\/\//, '').split('/')[0];
+ // Results merged upstream that settle no named goal, listed in research-goals.json under `ported`.
+ const portedResults = (Array.isArray(goals.ported) ? goals.ported : []).filter(item => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item?.track ?? '') && Number.isSafeInteger(item.pr) && item.pr > 0
+  && typeof item.short === 'string' && item.short && httpsUrl(item.changed) && httpsUrl(item.upstream));
  const upstreamRows = settled.filter(([, goal]) => httpsUrl(goal.changed)).map(([track, goal]) => {
   const commit = httpsUrl(goal.changed), report = httpsUrl(goal.upstream), repo = repoOf(commit);
   const pull = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/.exec(report);
   const merged = Boolean(pull) && repoOf(report) === repo;
   return {merged, html: `<li><span class="upstream-repo">${escape(repo)}</span><div><p>${escape(typeof goal.short === 'string' ? goal.short : goal.plain)}</p><span class="upstream-from">${trackPull(track.id, goal.pr)}</span></div><a class="upstream-state" href="${escape(merged ? report : commit)}">${merged ? 'Merged in pull request ' + pull[1] : 'Changed by its maintainers'}</a></li>`};
- }).sort((a, b) => b.merged - a.merged).map(row => row.html);
+ }).concat(portedResults.map(item => {
+  const repo = repoOf(item.changed), pull = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/.exec(item.upstream);
+  const merged = Boolean(pull) && repoOf(item.upstream) === repo;
+  return {merged, html: `<li><span class="upstream-repo">${escape(repo)}</span><div><p>${escape(item.short)}</p><span class="upstream-from">${trackPull(item.track, item.pr)}</span></div><a class="upstream-state" href="${escape(merged ? item.upstream : item.changed)}">${merged ? 'Merged in pull request ' + pull[1] : 'Changed by its maintainers'}</a></li>`};
+ })).sort((a, b) => b.merged - a.merged).map(row => row.html);
  const upstreamSection = upstreamRows.length || submittedRows.length ? `<section id="upstream" class="research-section" aria-labelledby="upstream-heading"><h2 id="upstream-heading">${upstreamRows.length ? '<i class="key-changed" aria-hidden="true"></i>' : ''}Changed upstream</h2>`
   + (upstreamRows.length ? `<p class="section-lead">Results the maintainers of the target code have merged or acted on.</p><ul class="upstream-rows">${upstreamRows.join('')}</ul>` : '')
   + (submittedRows.length ? `<h3 class="research-subhead">Submitted upstream<span>${submittedRows.length}</span></h3><p class="part-lead">Open pull requests and reports, waiting on maintainers.</p><ul class="upstream-list">${submittedRows.join('')}</ul>` : '') + `</section>` : '';
- const changedUpstream = settled.map(([, goal]) => httpsUrl(goal.changed)).filter(Boolean);
+ const changedUpstream = settled.map(([, goal]) => httpsUrl(goal.changed)).filter(Boolean).concat(portedResults.map(item => item.changed));
  const changedCount = changedUpstream.length ? `<li class="solved-changed"><i class="key-changed"></i><a href="${changedUpstream.length === 1 ? escape(changedUpstream[0]) : '#upstream'}">Changed upstream</a><b>${changedUpstream.length}</b></li>` : '';
  const submittedCount = submittedRows.length ? `<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>${submittedRows.length}</b></li>` : '';
  const solved = `<ul class="solved-counts">${solvedCounts.map(([name, n]) => `<li>${escape(name)}<b>${n}</b></li>`).join('')}${changedCount}${submittedCount}</ul><details class="fold"><summary class="solved-more">Show all ${settledGoals}</summary>${goalBoardMarkup(goals, {...figures, attrs: goalAttrs})}</details>`;
@@ -297,7 +304,17 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const trackLines = `<section id="questions" class="research-section"><h2>The ${countWord(plainTracks.length)} tracks</h2><ul class="track-lines">${plainTracks.map(t => `<li id="track-${t.id}">${t.pending
   ? `<strong>${escape(t.name)}</strong><span>${escape(t.line)}</span><span>Launch pending</span>`
   : `<a href="/#/problems/${t.id}">${escape(t.name)}</a><span>${escape(t.line)}</span><span class="track-line-links"><a href="${repo(t.id)}">Repository</a><a href="${repo(t.id)}/blob/main/AGENTS.md">Contributor guide</a></span>`}</li>`).join('')}</ul></section>`;
- const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, lookup, history: ratchetHistory, flagship: flagshipMarkup({history: ratchetHistory, results: ratchetResults}), bricks: bricksLibraryMarkup(bricks), commonsStrip: commonsStripMarkup(commons), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ // The research page opens on four figures for a reader who lands there first: what is settled, how
+ // much is machine-checked, the largest cut in a gas record, and how many people did it.
+ const researchTotals = initiativeTotals(snapshot), wholeNumber = n => n.toLocaleString('en-US');
+ const largestCut = ratchetResults.filter(r => Number.isSafeInteger(r.reference) && Number.isSafeInteger(r.best) && r.best > 0 && r.best < r.reference).map(r => r.reference / r.best).sort((a, b) => b - a)[0];
+ const researchHeadline = [
+  [settledGoals, wholeNumber(settledGoals), settledGoals === 1 ? 'problem solved' : 'problems solved'],
+  [researchTotals?.proofs, wholeNumber(researchTotals?.proofs ?? 0), researchTotals?.proofs === 1 ? 'machine-checked proof' : 'machine-checked proofs'],
+  [largestCut, (largestCut ?? 0).toFixed(1) + '×', 'largest gas cut'],
+  [researchTotals?.contributors, wholeNumber(researchTotals?.contributors ?? 0), researchTotals?.contributors === 1 ? 'contributor' : 'contributors'],
+ ].filter(([has]) => has).map(([, value, label]) => [value, label]);
+ const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, lookup, headline: researchHeadline, history: ratchetHistory, flagship: flagshipMarkup({history: ratchetHistory, results: ratchetResults}), bricks: bricksLibraryMarkup(bricks), commonsStrip: commonsStripMarkup(commons), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.

@@ -356,7 +356,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    'qrom-hash-signatures.blueprint.json',
   ]).map(file => `- [${file}](https://pnp.fun/open/blueprints/${file})`);
   const llms = [
-   '# pnp.fun — Open Research & Ethereum Post-Quantum Initiative',
+   '# pnp.fun — Open Autoresearch & Ethereum Post-Quantum Initiative',
    '',
    '> Machine-checked Lean 4.36 + Mathlib research ledgers settled by GenLayer Studio validators on Studionet (chain ID 61999).',
    '',
