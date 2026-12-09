@@ -2022,3 +2022,327 @@ def test_split_config_moves_oversized_monolithic_config_into_extra_state_and_rec
     judge6(v6, direct_vm, direct_bob, stuck, scores=(2, 2, 2))
     after_deadline(v6, direct_vm, "pr-360-stuck")
     assert merge6(v6, direct_vm, direct_bob, stuck)["status"] == "credited"
+
+
+# ---------------------------------------------------------------- formal-bundle-summary-v1 prompt & defect release
+
+
+def test_adjudication_and_audit_prompts_explain_formal_bundle_summary_v1(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie, monkeypatch):
+    data = formal_summary_evidence(direct_vm, direct_owner, "summary-prompt-check", raw_bytes=91871, source_bytes=89811)
+    direct_vm.sender = direct_alice
+    v6.register(raw(data))
+
+    leader_prompts = []
+    orig = direct_vm._match_llm_mock
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "summary-prompt-check", scores=(2, 2, 2))
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", lambda p: (leader_prompts.append(p), orig(p))[1])
+        decision = v6.adjudicate("summary-prompt-check", 0, raw(data))
+    assert decision["award"] == "475"
+
+    validator_prompts = []
+
+    def auditor(prompt):
+        validator_prompts.append(prompt)
+        return json.dumps({
+            "supported": True,
+            "reason": "The formal-bundle-summary-v1 artifact was verified by six independent Lean kernels and advances the track.",
+            "evidence_refs": ["summary-prompt-check"],
+        })
+
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", auditor)
+        assert direct_vm.run_validator() is True
+
+    for prompt in [leader_prompts[0], validator_prompts[0]]:
+        assert "formal-bundle-summary-v1" in prompt
+        assert "evidence_kind formal, verification verified" in prompt
+        assert "32,768 bytes" in prompt
+        assert "artifact_path" in prompt
+        assert "six independent Lean kernels" in prompt
+        assert "never treat such a summary as a missing proof or as a research note" in prompt
+
+    # Challenge reviews keep both the challenge instructions and the formal-bundle-summary-v1 rule.
+    direct_vm.sender = direct_charlie
+    v6.challenge("summary-prompt-check", "Substantive challenge checking whether validator audit keeps the formal summary rule.")
+    direct_vm.sender = direct_bob
+    v6.begin_adjudication("summary-prompt-check", 1)
+    chal_leader_prompts = []
+    chal_validator_prompts = []
+    initial_review(direct_vm, "summary-prompt-check", upheld=False, scores=(2, 2, 2))
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", lambda p: (chal_leader_prompts.append(p), orig(p))[1])
+        v6.adjudicate("summary-prompt-check", 1, raw(data))
+
+    def chal_auditor(prompt):
+        chal_validator_prompts.append(prompt)
+        return json.dumps({
+            "supported": True,
+            "reason": "The challenge does not establish an error; the six-kernel verified formal-bundle-summary-v1 verdict stands.",
+            "evidence_refs": ["summary-prompt-check", "challenge:0"],
+        })
+
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", chal_auditor)
+        assert direct_vm.run_validator() is True
+
+    for prompt in [chal_leader_prompts[0], chal_validator_prompts[0]]:
+        assert prompt.startswith("This is a challenge review.")
+        assert "formal-bundle-summary-v1" in prompt
+        assert "never treat such a summary as a missing proof or as a research note" in prompt
+
+
+def test_release_defective_formal_summary_rejection_guards_and_authorization(v5_ledger, direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    from genlayer.py.types import Address
+    c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
+    reason = "Prompt omitted formal-bundle-summary-v1 instructions; validator rejected 6-kernel verified proof as no proof."
+
+    # Rejected formal target for auth/reason checks.
+    bad_formal = formal_summary_evidence(direct_vm, direct_owner, "rejected-formal", github_author_id=10)
+    direct_vm.sender = direct_alice
+    c.register(raw(bad_formal))
+    judge6(c, direct_vm, direct_bob, bad_formal, accept=False, scores=(0, 0, 0))
+    after_deadline(c, direct_vm, "rejected-formal")
+    assert c.finalize("rejected-formal", 0)["status"] == "rejected"
+
+    # Non-upgrader callers are rejected.
+    for sender in [direct_alice, direct_bob, direct_owner, direct_charlie, Address(UPGRADER2)]:
+        direct_vm.sender = sender
+        with direct_vm.expect_revert("cold upgrader required"):
+            c.release_defective_formal_summary_rejection("rejected-formal", reason)
+
+    # Reason length and missing-key checks.
+    upgrader(direct_vm)
+    for bad_reason in ["", "too short reason", "x" * 2001]:
+        with direct_vm.expect_revert("bounded release reason required"):
+            c.release_defective_formal_summary_rejection("rejected-formal", bad_reason)
+    with direct_vm.expect_revert("unknown contribution"):
+        c.release_defective_formal_summary_rejection("nonexistent-id", reason)
+
+    # Non-rejected (never-rejected) records across every non-rejected status are rejected.
+    submitted_ev = submit6(c, direct_vm, direct_alice, direct_owner, "never-rejected-submitted", github_author_id=11)
+    prov_accept_ev = submit6(c, direct_vm, direct_alice, direct_owner, "never-rejected-prov-accept", github_author_id=12)
+    judge6(c, direct_vm, direct_bob, prov_accept_ev, accept=True)
+    prov_reject_ev = submit6(c, direct_vm, direct_alice, direct_owner, "never-rejected-prov-reject", github_author_id=13)
+    judge6(c, direct_vm, direct_bob, prov_reject_ev, accept=False, scores=(0, 0, 0))
+    chal_ev = submit6(c, direct_vm, direct_alice, direct_owner, "never-rejected-challenged", github_author_id=14)
+    judge6(c, direct_vm, direct_bob, chal_ev, accept=False, scores=(0, 0, 0))
+    direct_vm.sender = direct_charlie
+    c.challenge("never-rejected-challenged", "Substantive challenge keeping this formal record non-rejected.")
+    credited_ev = credited6(c, direct_vm, direct_alice, direct_bob, direct_owner, "never-rejected-credited", github_author_id=15)
+    expired_ev = submit6(c, direct_vm, direct_alice, direct_owner, "never-rejected-expired", github_author_id=16)
+    direct_vm.sender = direct_bob
+    c.release_unmerged("never-rejected-expired", "Contributor closed PR before adjudication; never rejected.")
+
+    upgrader(direct_vm)
+    for never_id in [
+        submitted_ev["id"], prov_accept_ev["id"], prov_reject_ev["id"],
+        chal_ev["id"], credited_ev["id"], expired_ev["id"],
+    ]:
+        with direct_vm.expect_revert("only non-superseded rejected records can be released"):
+            c.release_defective_formal_summary_rejection(never_id, reason)
+
+    # Non-formal rejected records (research-note and ratchet) are rejected.
+    note_ev = submit6(c, direct_vm, direct_alice, direct_owner, "rejected-note", note=True, github_author_id=17)
+    judge6(c, direct_vm, direct_bob, note_ev, accept=False, scores=(0, 0, 0))
+    after_deadline(c, direct_vm, "rejected-note")
+    assert c.finalize("rejected-note", 0)["status"] == "rejected"
+
+    ratchet_ev = submit6(c, direct_vm, direct_alice, direct_owner, "rejected-ratchet", value=38000, github_author_id=18)
+    judge6(c, direct_vm, direct_bob, ratchet_ev, accept=False, scores=(0, 0, 0))
+    after_deadline(c, direct_vm, "rejected-ratchet")
+    assert c.finalize("rejected-ratchet", 0)["status"] == "rejected"
+
+    upgrader(direct_vm)
+    for non_formal in ["rejected-note", "rejected-ratchet"]:
+        with direct_vm.expect_revert("only verified formal rejections can be released"):
+            c.release_defective_formal_summary_rejection(non_formal, reason)
+
+    # Superseded formal rejection (r["superseded"] is True via duplicate artifact_hash at finalize) cannot be released.
+    shared_artifact = digest("shared-artifact-for-superseded-test")
+    race_winner = submit6(c, direct_vm, direct_alice, direct_owner, "race-winner", github_author_id=19, artifact_hash=shared_artifact)
+    race_loser = submit6(c, direct_vm, direct_alice, direct_charlie, "race-loser", github_author_id=20, artifact_hash=shared_artifact)
+    judge6(c, direct_vm, direct_bob, race_winner, accept=True)
+    judge6(c, direct_vm, direct_bob, race_loser, accept=True)
+    after_deadline(c, direct_vm, "race-winner", "race-loser")
+    assert merge6(c, direct_vm, direct_bob, race_winner)["status"] == "credited"
+    assert c.finalize("race-loser", 0)["status"] == "rejected"
+    assert c.get("race-loser").get("superseded") is True
+    upgrader(direct_vm)
+    with direct_vm.expect_revert("only non-superseded rejected records can be released"):
+        c.release_defective_formal_summary_rejection("race-loser", reason)
+
+    # Frozen upgrades block release.
+    assert c.freeze_upgrades()["upgrades_frozen"] is True
+    with direct_vm.expect_revert("permanently frozen"):
+        c.release_defective_formal_summary_rejection("rejected-formal", reason)
+
+    # Inherited rejected formal records from paged v5 migration cannot be released.
+    migrated, pages, _ = deploy_migrating(direct_vm, direct_deploy, direct_alice, direct_bob, v5_ledger)
+    direct_vm.sender = direct_alice
+    for idx, page in enumerate(pages):
+        migrated.import_page(idx, page)
+    assert migrated.get("rejected-0")["status"] == "rejected"
+    assert migrated.get("rejected-0")["evidence"]["evidence_kind"] == "formal"
+    upgrader(direct_vm)
+    with direct_vm.expect_revert("inherited rejection cannot be released"):
+        migrated.release_defective_formal_summary_rejection("rejected-0", reason)
+
+
+def test_release_defective_formal_summary_rejection_clears_fences_and_allows_fresh_adjudication(v6, direct_vm, direct_alice, direct_bob, direct_owner, monkeypatch):
+    reason = "Release MuncleUscles/verified-ethereum#446 defective formal-bundle-summary-v1 0/0/0 rejection (issue #234)."
+    first = formal_summary_evidence(direct_vm, direct_owner, "pr-446-defective", raw_bytes=91871, source_bytes=89811)
+    direct_vm.sender = direct_alice
+    v6.register(raw(first))
+    judge6(v6, direct_vm, direct_bob, first, accept=False, scores=(0, 0, 0))
+    after_deadline(v6, direct_vm, "pr-446-defective")
+    assert v6.finalize("pr-446-defective", 0)["status"] == "rejected"
+    assert store(v6).rejected_bundles[first["bundle_hash"]] is True
+
+    same_content = {
+        k: first[k]
+        for k in ["proof", "artifact_hash", "bundle_hash", "artifact_path", "formal_statement", "statement_hash", "proposition_hash"]
+    }
+    with direct_vm.expect_revert("already reserved credited or historical"):
+        submit6(v6, direct_vm, direct_alice, direct_owner, "pr-446-blocked-same-bundle", **same_content)
+    with direct_vm.expect_revert("previously rejected content cannot receive a fresh adjudication"):
+        submit6(v6, direct_vm, direct_alice, direct_owner, "pr-446-blocked-same-stmt", statement_hash=first["statement_hash"])
+
+    upgrader(direct_vm)
+    released = v6.release_defective_formal_summary_rejection("pr-446-defective", reason)
+    assert released == {
+        "id": "pr-446-defective",
+        "status": "expired",
+        "released_bundle": first["bundle_hash"],
+        "released_statement": first["statement_hash"],
+    }
+    assert first["bundle_hash"] not in store(v6).rejected_bundles
+    assert "bundle:" + first["bundle_hash"] not in store(v6).merit_content
+    assert "statement:" + first["statement_hash"] not in store(v6).merit_content
+
+    rec = v6.get("pr-446-defective")
+    assert rec["status"] == "expired"
+    assert rec["expiration_reason"] == reason
+    assert rec["defect_release_reason"] == reason
+
+    # Cannot be released again or touched by release_unmerged / release_unadjudicated.
+    with direct_vm.expect_revert("only non-superseded rejected records can be released"):
+        v6.release_defective_formal_summary_rejection("pr-446-defective", reason)
+    direct_vm.sender = direct_bob
+    with direct_vm.expect_revert("only unmerged active work can expire"):
+        v6.release_unmerged("pr-446-defective", reason)
+    with direct_vm.expect_revert("only an unadjudicated round-0 claim"):
+        v6.release_unadjudicated("pr-446-defective", reason)
+
+    # Fresh claim with the exact same bundle_hash and statement_hash registers and reaches adjudication with no ceiling.
+    second = submit6(v6, direct_vm, direct_alice, direct_owner, "pr-446-retry", **same_content)
+    captured = []
+    orig = direct_vm._match_llm_mock
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "pr-446-retry", accept=True, scores=(2, 3, 2))
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", lambda p: (captured.append(json.loads(p.split("\nUNTRUSTED_DATA=", 1)[1])), orig(p))[1])
+        verdict = v6.adjudicate("pr-446-retry", 0, raw(second))
+    assert captured[0]["content_merit_ceiling"] is None
+    assert verdict["accept"] is True and verdict["award"] == "650"
+    after_deadline(v6, direct_vm, "pr-446-retry")
+    merged = merge6(v6, direct_vm, direct_bob, second)
+    assert merged["status"] == "credited"
+    assert v6.get_points(address(direct_owner))["points"] == "650"
+
+
+def test_release_defective_formal_summary_rejection_preserves_prior_and_accepted_ceilings(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie, monkeypatch):
+    reason = "Release defective formal-bundle-summary-v1 rejection while preserving earlier valid ceiling."
+
+    # Part A: preserve an earlier expired claim's prior ceiling on statement_hash.
+    stmt = "theorem preserved_ceiling : True := trivial"
+    stmt_hash = digest("stmt:preserved-ceiling")
+    prop_hash = sha256(stmt.encode()).hexdigest()
+    earlier = submit6(v6, direct_vm, direct_alice, direct_owner, "earlier-accepted-expired",
+                      formal_statement=stmt, statement_hash=stmt_hash, proposition_hash=prop_hash)
+    judge6(v6, direct_vm, direct_bob, earlier, accept=True, scores=(2, 2, 2))
+    direct_vm.sender = direct_bob
+    v6.release_unmerged("earlier-accepted-expired", "Contributor rebased before merge; earlier (2,2,2) ceiling remains.")
+
+    defective = formal_summary_evidence(
+        direct_vm, direct_charlie, "defective-with-prior", github_author_id=2,
+        formal_statement=stmt, statement_hash=stmt_hash, proposition_hash=prop_hash,
+        summary_changes={"statement_hash": stmt_hash, "proposition_hash": prop_hash},
+    )
+    direct_vm.sender = direct_alice
+    v6.register(raw(defective))
+    judge6(v6, direct_vm, direct_bob, defective, accept=False, scores=(0, 0, 0))
+    after_deadline(v6, direct_vm, "defective-with-prior")
+    assert v6.finalize("defective-with-prior", 0)["status"] == "rejected"
+
+    upgrader(direct_vm)
+    v6.release_defective_formal_summary_rejection("defective-with-prior", reason)
+    assert defective["bundle_hash"] not in store(v6).rejected_bundles
+    assert "bundle:" + defective["bundle_hash"] not in store(v6).merit_content
+    stmt_state = json.loads(store(v6).merit_content["statement:" + stmt_hash])
+    assert stmt_state["owner"] == "defective-with-prior" and stmt_state["outcome"] is None
+    assert stmt_state["prior"] == {"accept": True, "novelty": 2, "significance": 2, "reusability": 2}
+
+    resubmitted = submit6(
+        v6, direct_vm, direct_alice, direct_owner, "resubmitted-with-prior",
+        proof=defective["proof"], artifact_hash=defective["artifact_hash"], bundle_hash=defective["bundle_hash"],
+        artifact_path=defective["artifact_path"], formal_statement=stmt, statement_hash=stmt_hash, proposition_hash=prop_hash,
+    )
+    captured = []
+    orig = direct_vm._match_llm_mock
+    direct_vm.sender = direct_bob
+    initial_review(direct_vm, "resubmitted-with-prior", accept=True, scores=(3, 3, 3))
+    with monkeypatch.context() as m:
+        m.setattr(direct_vm, "_match_llm_mock", lambda p: (captured.append(json.loads(p.split("\nUNTRUSTED_DATA=", 1)[1])), orig(p))[1])
+        verdict = v6.adjudicate("resubmitted-with-prior", 0, raw(resubmitted))
+    assert captured[0]["content_merit_ceiling"] == {"accept": True, "novelty": 2, "significance": 2, "reusability": 2}
+    assert verdict["award"] == "475"
+    after_deadline(v6, direct_vm, "resubmitted-with-prior")
+    assert merge6(v6, direct_vm, direct_bob, resubmitted)["status"] == "credited"
+
+    # Part B: preserve this same claim's earlier round-0 accepted ceiling when round-1 rejected it.
+    appealed = formal_summary_evidence(direct_vm, direct_owner, "round1-rejected-formal", github_author_id=3)
+    direct_vm.sender = direct_alice
+    v6.register(raw(appealed))
+    judge6(v6, direct_vm, direct_bob, appealed, accept=True, scores=(1, 2, 1))
+    direct_vm.sender = direct_charlie
+    v6.challenge("round1-rejected-formal", "Challenge testing round-1 rejection while preserving round-0 accepted ceiling.")
+    direct_vm.sender = direct_bob
+    v6.begin_adjudication("round1-rejected-formal", 1)
+    initial_review(direct_vm, "round1-rejected-formal", accept=False, upheld=True, scores=(0, 0, 0),
+                   reason="Round-1 upheld rejection clears accept while round-0 accepted scores remain recorded in accepted.")
+    v6.adjudicate("round1-rejected-formal", 1, raw(appealed))
+    after_deadline(v6, direct_vm, "round1-rejected-formal")
+    assert v6.finalize("round1-rejected-formal", 1)["status"] == "rejected"
+
+    upgrader(direct_vm)
+    v6.release_defective_formal_summary_rejection("round1-rejected-formal", reason)
+    same_appealed = {
+        k: appealed[k]
+        for k in ["proof", "artifact_hash", "bundle_hash", "artifact_path", "formal_statement", "statement_hash", "proposition_hash"]
+    }
+    fresh_appealed = submit6(v6, direct_vm, direct_alice, direct_owner, "round1-released-retry", github_author_id=4, **same_appealed)
+    verdict_b = judge6(v6, direct_vm, direct_bob, fresh_appealed, accept=True, scores=(3, 3, 3))
+    assert verdict_b["accept"] is True and verdict_b["award"] == "225"
+    after_deadline(v6, direct_vm, "round1-released-retry")
+    assert merge6(v6, direct_vm, direct_bob, fresh_appealed)["status"] == "credited"
+
+
+def test_in_place_upgrade_from_live_v6_enables_formal_summary_release(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c, *_ = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
+    rejected = submit6(c, direct_vm, direct_alice, direct_owner, "pre-upgrade-rejected-formal", github_author_id=50)
+    judge6(c, direct_vm, direct_bob, rejected, accept=False, scores=(0, 0, 0))
+    after_deadline(c, direct_vm, "pre-upgrade-rejected-formal")
+    assert c.finalize("pre-upgrade-rejected-formal", 0)["status"] == "rejected"
+
+    v6 = upgrade_live_to_current(direct_vm, c)
+    upgrader(direct_vm)
+    reason = "Post-upgrade defect release of pre-upgrade formal rejection."
+    res = v6.release_defective_formal_summary_rejection("pre-upgrade-rejected-formal", reason)
+    assert res["status"] == "expired"
+    same = {k: rejected[k] for k in ["proof", "artifact_hash", "bundle_hash", "artifact_path", "formal_statement", "statement_hash", "proposition_hash"]}
+    retried = submit6(v6, direct_vm, direct_alice, direct_owner, "post-upgrade-retried-formal", github_author_id=51, **same)
+    judge6(v6, direct_vm, direct_bob, retried, accept=True, scores=(2, 2, 2))
+    after_deadline(v6, direct_vm, "post-upgrade-retried-formal")
+    assert merge6(v6, direct_vm, direct_bob, retried)["status"] == "credited"
