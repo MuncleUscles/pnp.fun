@@ -39,7 +39,7 @@ test('every open problem and live ratchet says why it matters and who it helps',
   assert.equal(top.acceptanceCriteria.length, 3);
   assert.equal(second.acceptanceCriteria.length, 3);
   assert.equal(keccakTop.acceptanceCriteria.length, 3);
-  assert.ok(top.acceptanceCriteria[0].includes('proveWithProtocolVerifier_secp256k1_of_sign') && top.acceptanceCriteria[2].includes('ethlibLint: true'));
+  assert.ok(top.acceptanceCriteria[0].includes('ethlib-eip8151-ecrecover-optin-isolation-v2') && top.acceptanceCriteria[2].includes('ethlibLint: true'));
   assert.ok(second.acceptanceCriteria[0].includes('leanSphincs_evm_processMessage_iff_verify') && second.acceptanceCriteria[2].includes('ethlibLint: true'));
   assert.ok(keccakTop.acceptanceCriteria[0].includes('24 rounds') && keccakTop.acceptanceCriteria[1].includes('leanEthereum/leanVM@d3228718'));
   const clTail = pools.find(p => p.id === 'IV-G');

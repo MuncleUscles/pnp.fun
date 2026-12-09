@@ -131,8 +131,9 @@ test('post-quantum-signatures retires the study-model hardware-wallet envelope a
     assert.equal(bp.goals.find(g => g.id === dropped), undefined, dropped);
   const kp = goals.tracks.find(t => t.id === 'keccak-proving');
   assert.equal(kp.openDirections, kp.goals.filter(g => g.state === 'open').length);
-  for (const id of ['GoalRmfe64_Upper114', 'GoalRmfe64_Lower105', 'GoalOts_LowerGenerality1_91', 'GoalOts_UpperCompressions_84', 'GoalB2_Keccak256Indifferentiable'])
+  for (const id of ['GoalRmfe64_Upper114', 'GoalRmfe64_Lower105', 'GoalOts_LowerGenerality1_91', 'GoalOts_UpperCompressions_84'])
     assert.equal(kp.goals.find(g => g.id === id)?.state, 'open', id);
+  assert.equal(kp.goals.find(g => g.id === 'GoalB2_Keccak256Indifferentiable')?.state, 'proved');
   for (const id of ['GoalOts_UpperRiscv_686', 'GoalOts_UpperRiscvHint_500'])
     assert.equal(kp.goals.find(g => g.id === id)?.state, 'retired', id);
   assert.equal(sigs.openDirections, sigs.goals.filter(g => g.state === 'open').length);

@@ -233,7 +233,7 @@
           "reserve_bps": 4500,
           "state": "enrolled",
           "retired": true,
-          "retiredReason": "Refuted in pq-evm-blueprints#364 (pathological gas meter); superseded by leansphincs-evm-m5-v2-honest-meter-verify; excluded from summit bonus sum pending cold-upgrader retire_milestone."
+          "retiredReason": "Refuted in pq-evm-blueprints#364 (record pr-364-d7a42dca3eb5-58782aa9cbff); retired on-chain via retire_milestone and superseded by leansphincs-evm-m5-v2-honest-meter-verify."
         },
         {
           "id": "S2.3",
@@ -734,7 +734,14 @@
         "track": "pq-evm-blueprints",
         "milestoneId": "ethlib-eip8151-ecrecover-optin-isolation",
         "state": "enrolled",
-        "reason": "EIP-8151 ECRECOVER opt-in isolation, outside S1-S4."
+        "reason": "Blocked at EthLib@7e6e4b91 (#472), retired on-chain via retire_milestone, and replaced by ethlib-eip8151-ecrecover-optin-isolation-v2; outside S1-S4.",
+        "retired": true
+      },
+      {
+        "track": "pq-evm-blueprints",
+        "milestoneId": "ethlib-eip8151-ecrecover-optin-isolation-v2",
+        "state": "enrolled",
+        "reason": "EIP-8151 ECRECOVER opt-in isolation v2 (replacing retired v1 per #472, restated over Ecdsa.recover), outside S1-S4."
       },
       {
         "track": "pq-evm-blueprints",
