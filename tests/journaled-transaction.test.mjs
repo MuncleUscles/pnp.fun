@@ -390,3 +390,65 @@ test('a dropped unbroadcast intent clears only after settled nonces, grace windo
   );
   assert.deepEqual(staleRecoverOnly.transactions, {});
 });
+
+test('journaledReview uses adaptive backoff for appeal polling while preserving the exact 5-minute deadline', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { REVIEW_POLL_BUDGET_MS } = await import('../github/runtime.mjs');
+  const h = harness({ [stage]: { hash } });
+  const waits = [];
+  let nowMs = 0;
+  let polls = 0;
+  h.input.client.getTransaction = async () => {
+    polls++;
+    return finalized({ statusName: 'UNDETERMINED' });
+  };
+  await assert.rejects(journaledReview({
+    ...h.input,
+    wait: async ms => {
+      waits.push(ms);
+      const timer = new Promise(resolve => setTimeout(resolve, ms));
+      nowMs += ms;
+      t.mock.timers.tick(ms);
+      await timer;
+    },
+    now: () => nowMs,
+  }), new RegExp(`Transaction UNDETERMINED: ${hash}`));
+  assert.equal(REVIEW_POLL_BUDGET_MS, 120 * 2500);
+  assert.equal(waits.reduce((a, b) => a + b, 0), REVIEW_POLL_BUDGET_MS);
+  assert.deepEqual(waits.slice(0, 8), [2500, 2500, 2500, 5000, 5000, 5000, 10000, 10000]);
+  assert.equal(waits.at(-1), 7500);
+  assert.equal(polls, 35);
+});
+
+test('recoverResearchOperation fails fast on daily quota errors without sleeping or losing temporary classification', async () => {
+  const { recoverResearchOperation, temporaryResearchFailure } = await import('../github/research-recovery.mjs');
+  const dailyByWindow = Object.assign(Error('Studio RPC rate limit reached (-32029). Retry after 5 seconds.'), {
+    code: -32029, data: { window: 'day', retry_after_seconds: 5 },
+  });
+  const dailyByMessage = Object.assign(Error('Rate limit exceeded: 100000 requests per day'), {
+    code: -32029, data: { retry_after_seconds: 6 },
+  });
+  for (const err of [dailyByWindow, dailyByMessage]) {
+    assert.equal(temporaryResearchFailure(err), true);
+    let attempts = 0;
+    await assert.rejects(
+      recoverResearchOperation(async () => { attempts++; throw err; }, {
+        wait: async () => assert.fail('must not sleep on daily quota exhaustion'),
+        warn: () => {},
+      }),
+      thrown => thrown === err
+    );
+    assert.equal(attempts, 1);
+  }
+
+  // Short per-minute rate limit still uses outer recovery retries.
+  const minuteLimit = Object.assign(Error('Rate limited'), { code: -32029, data: { window: 'minute', retry_after_seconds: 5 } });
+  const waits = [];
+  let attempts = 0;
+  const recovered = await recoverResearchOperation(async () => {
+    if (++attempts < 3) throw minuteLimit;
+    return 'ok';
+  }, { wait: async ms => waits.push(ms), warn: () => {} });
+  assert.equal(recovered, 'ok');
+  assert.deepEqual(waits, [15000, 45000]);
+});

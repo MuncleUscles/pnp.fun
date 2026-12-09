@@ -672,9 +672,12 @@ test('worker restarts only for temporary failures and preserves pre-verification
  const waits=[];
  await assert.rejects(recoverResearchOperation(async()=>{throw transport;},{wait:async ms=>waits.push(ms),warn:()=>{}}),/fetch failed/);
  assert.deepEqual(waits,[15000,45000]);
+ const daily=Object.assign(Error('Rate limit exceeded: 100000 requests per day'),{code:-32029,data:{retry_after_seconds:6}});
+ assert.equal(openClaimFailureOutcome(report,daily).status,'verifying');
+ await assert.rejects(recoverResearchOperation(async()=>{throw daily;},{wait:()=>assert.fail('unexpected wait')}),err=>err===daily);
  for(const err of [Error('UNDETERMINED'),Error('Finalized execution failed'),Error('GitHub 403'),
   Error('Claim digest, signature or comment identity mismatch'),Error('Isolated verifier rejected: fetch failed'),
-  Object.assign(Error('Rate limited'),{code:-32029,data:{retry_after_seconds:3600}})]){
+  Object.assign(Error('Rate limited'),{code:-32029,data:{retry_after_seconds:3600}}),daily]){
   let attempts=0;
   await assert.rejects(recoverResearchOperation(async()=>{attempts++;throw err;},{wait:()=>assert.fail('unexpected wait')}));
   assert.equal(attempts,1);

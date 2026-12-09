@@ -1,7 +1,7 @@
 // Recovery re-enters the worker at the original signed comment. Transaction
 // writes remain behind the exact-call journal, including uncertain broadcasts.
 import {setTimeout as delay} from 'node:timers/promises';
-import {rpcRateLimit} from '../src/rpc-errors.mjs';
+import {rpcRateLimit,isDailyStudioQuotaError} from '../src/rpc-errors.mjs';
 
 export function temporaryStudioHistoryFailure(message) {
  return /^Studio history HTTP (408|429|500|502|503|504)$/.test(message);
@@ -25,7 +25,7 @@ export async function recoverResearchOperation(operation, {wait = delay, warn = 
  for (let attempt = 0; ; attempt++) {
   try { return await operation(); }
   catch (error) {
-   if (attempt === delays.length || !temporaryResearchFailure(error)) throw error;
+   if (attempt === delays.length || !temporaryResearchFailure(error) || isDailyStudioQuotaError(error)) throw error;
    const seconds = rpcRateLimit(error)?.retryAfterSeconds ?? (Number.isFinite(error?.retryAfterSeconds) ? error.retryAfterSeconds : undefined);
    const backoff = Math.max(delays[attempt], (seconds ?? 0) * 1000);
    if (backoff > 90000) throw error; // The periodic sweep will pick this up later.

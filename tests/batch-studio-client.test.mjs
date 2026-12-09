@@ -53,9 +53,12 @@ test('read cooldown recovery is bounded by both attempts and elapsed time',async
  assert.equal(attempts,1);assert.equal(slow.now(),100000);
 });
 
-test('missing, long or hourly cooldowns and generic or terminal errors are never retried',async()=>{
+test('missing, long, hourly or daily cooldowns and generic or terminal errors are never retried',async()=>{
  const absent=Object.assign(Error('quota without cooldown'),{code:-32029});
- for(const error of [absent,limit(0),limit(61),limit(3600),limit(5,{window:'hour'}),
+ const dailyWindow=limit(5,{window:'day'});
+ const dailyMessage=Object.assign(Error('Rate limit exceeded: 100000 requests per day'),{code:-32029,data:{retry_after_seconds:6}});
+ const dailyWrapped=Error('GenLayer RPC error (gen_call): Rate limit exceeded: 100000 requests per day',{cause:limit(6)});
+ for(const error of [absent,limit(0),limit(61),limit(3600),limit(5,{window:'hour'}),dailyWindow,dailyMessage,dailyWrapped,
   Object.assign(Error('rate limit exceeded'),{code:429}),Error('unknown contribution'),Error('finalized execution failed')]){
   let attempts=0;const f=fixture({readContract:()=>{attempts++;throw error;}});
   await assert.rejects(f.paced.readContract({}),e=>e===error);

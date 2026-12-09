@@ -16,6 +16,8 @@ import {openBuildPlan} from './open-build-plan.mjs';
 import {MAX_COMMENT_PAGES,MAX_OPEN_PR_PAGES,listOpenPullRequests,loadWorkflowOpenProblem,openIndexScope,positiveId,pullRequestComments,readOpenClaimComment,requestPages,requireClaimAuthor} from './open-select.mjs';
 import {fetchVerifiedPreverifyArtifact,listPreverifyArtifacts,signPreverifyRejection,PREVERIFY_FILE} from './preverify-cache.mjs';
 import {redactStudioSecrets,verifierRun} from './open-worker.mjs';
+import {clientFor} from './runtime.mjs';
+import {withStudioBatchPacing} from './batch-studio-client.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 const DEFAULT_PLAN='/tmp/open-preverify-plan.json';
@@ -52,8 +54,6 @@ async function needsPreverify({github,problem,candidate,authorId,entries,readEvi
 export async function resolvePreverifyCandidate({github,problem,env=process.env,event={},eventName=env.GITHUB_EVENT_NAME,
  readEvidence,intake,wait=delay}){
  const d=problem.deployment;
- const index=await readEvidence('index.json');
- const entries=(Array.isArray(index?.entries)?index.entries:[]).filter(e=>e&&openIndexScope(e,d));
  let commentId,poll=false;
  if(env.COMMENT_ID){
   if(!/^[1-9][0-9]*$/.test(env.COMMENT_ID))return null;
@@ -65,7 +65,11 @@ export async function resolvePreverifyCandidate({github,problem,env=process.env,
   else if(body.startsWith('Open-Mathematics-Claim: '))commentId=event.comment?.id;
   else return null;
   poll=true;
+ }else if(env.PREVERIFY_OFFSET===undefined||env.PREVERIFY_OFFSET===''||!/^(0|[1-9][0-9]?)$/.test(env.PREVERIFY_OFFSET)){
+  return null;
  }
+ const index=await readEvidence('index.json');
+ const entries=(Array.isArray(index?.entries)?index.entries:[]).filter(e=>e&&openIndexScope(e,d));
  if(commentId!==undefined){
   if(!positiveId(commentId))return null;
   let comment;
@@ -176,7 +180,7 @@ async function main(){
  if(mode==='--verify')return verify({github,problem});
  const event=process.env.GITHUB_EVENT_PATH?JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):{};
  const readEvidence=async file=>(await readEvidenceFile(github,file))?.data??null;
- return prepare({github,problem,event,readEvidence,intake:walletIntake(problem)});
+ return prepare({github,problem,event,readEvidence,intake:walletIntake(problem,withStudioBatchPacing(clientFor()))});
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

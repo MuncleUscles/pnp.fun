@@ -909,7 +909,7 @@ async function main(){
   const plan=await openBuildPlan({github,problem,candidate});
   if(plan.needs_lean===false)report.evidenceKind=plan.needs_ratchet===true?'ratchet':'research-note';
  }
- const walletSubmitted=await prepareWalletWork({intake:walletIntake(problem,reader),candidate,report,requestedRetry,
+ const walletSubmitted=await prepareWalletWork({intake:options.intake||walletIntake(problem,reader),candidate,report,requestedRetry,
   newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,reader)});
  async function tx(stage,client,method,args,recoverOnly=false){
   async function publishReview(){

@@ -17,6 +17,7 @@ import {
  isFatalBatchError,
  isPinnedSelectionTrigger,
  pinnedTriggerCommentId,
+ shouldRunBatchDrain,
 } from '../github/open-batch-drain.mjs';
 import {executeOpenClaim} from '../github/open-worker.mjs';
 
@@ -606,5 +607,108 @@ test('executeOpenClaim forwards options cleanly and open-batch-drain CLI exits i
   },
  });
  assert.match(stdout,/Primary unpinned FIFO scan selected no eligible claims; skipping batch drain/);
+
+ // Empty PRIMARY_COMMENT_ID must skip full FIFO scans on issue_comment, recover_run, and comment_id triggers too.
+ assert.equal(shouldRunBatchDrain({primaryCommentId:''}),false);
+ assert.equal(shouldRunBatchDrain({primaryCommentId:'0'}),false);
+ assert.equal(shouldRunBatchDrain({primaryCommentId:'101'}),true);
+ for(const [eventName,payload] of [
+  ['issue_comment',{action:'created',issue:{pull_request:{},number:1},comment:{id:77,body:'Open-Mathematics-Claim: ...'}}],
+  ['workflow_dispatch',{inputs:{recover_run:'999'}}],
+  ['workflow_dispatch',{inputs:{comment_id:'77'}}],
+ ]){
+  fs.writeFileSync(eventPath,JSON.stringify(payload));
+  const out=execFileSync(process.execPath,[path.join(ROOT,'github/open-batch-drain.mjs')],{
+   cwd:ROOT,
+   encoding:'utf8',
+   env:{
+    PATH:process.execPath?process.env.PATH:process.env.PATH,
+    OPEN_MATH_PROBLEM_DIR:probDir,
+    OPEN_MATH_VERIFIER_DIR:protoDir,
+    GITHUB_REF:'refs/heads/main',
+    GITHUB_REPOSITORY:problem.deployment.repository,
+    GITHUB_EVENT_NAME:eventName,
+    GITHUB_EVENT_PATH:eventPath,
+    PRIMARY_COMMENT_ID:'',
+   },
+  });
+  assert.match(out,/No primary claim selected for this trigger; skipping batch drain/);
+ }
+});
+
+test('drainOpenClaimBatch caches intake.has and skipped open-PR comments within one run without persisting across runs',async()=>{
+ const problem=makeProblem(7);
+ const items=[
+  await makeQueuedClaim(problem,{index:1,preverified:true}), // primary (credited)
+  await makeQueuedClaim(problem,{index:2,preverified:true}), // unfunded in run 1 -> funded in run 2
+  await makeQueuedClaim(problem,{index:3,note:true}),        // unfunded in run 1
+  await makeQueuedClaim(problem,{index:4,preverified:true}), // funded -> drained
+  await makeQueuedClaim(problem,{index:5,note:true}),        // funded -> drained
+  await makeQueuedClaim(problem,{index:6,preverified:true}), // funded -> drained
+ ];
+ const harness=buildQueueHarness(problem,items);
+ harness.markCredited(items[0]);
+
+ const funded=new Set([items[3].commentId,items[4].commentId,items[5].commentId]);
+ const hasCalls=new Map(),prCalls=new Map();
+ const origPr=harness.github.pr;
+ harness.github.pr=async n=>{prCalls.set(n,(prCalls.get(n)||0)+1);return origPr(n);};
+ const intake={
+  has:async candidate=>{
+   hasCalls.set(candidate.commentId,(hasCalls.get(candidate.commentId)||0)+1);
+   return funded.has(candidate.commentId);
+  },
+  canRetry:async()=>false,
+ };
+ const executed=[];
+ const run1=await drainOpenClaimBatch({
+  github:harness.github,
+  problem,
+  readEvidence:harness.readEvidence,
+  intake,
+  primaryCommentId:items[0].commentId,
+  jobStartMs:0,
+  now:()=>60_000,
+  planBuild:args=>selectedBuildPlan({...args,fetchPreverify:harness.fetchPreverify}),
+  executeClaim:async({commentId,candidate,intake:batchIntake})=>{
+   // Reusing batchIntake inside executeClaim avoids a duplicate intake.has query for the selected claim.
+   assert.equal(await batchIntake.has(candidate),true);
+   executed.push(commentId);
+   harness.markCredited(harness.byComment.get(commentId));
+  },
+  log:{log(){},warn(){}},
+ });
+ assert.equal(run1.stopReason,'batch-limit');
+ assert.deepEqual(executed,[items[3].commentId,items[4].commentId,items[5].commentId]);
+ // Unfunded claims (#2 and #3) and selected claims (#4, #5, #6) were each queried at most once in run 1.
+ assert.equal(hasCalls.get(items[1].commentId),1);
+ assert.equal(hasCalls.get(items[2].commentId),1);
+ assert.equal(hasCalls.get(items[3].commentId),1);
+ assert.equal(hasCalls.get(items[4].commentId),1);
+ assert.equal(hasCalls.get(items[5].commentId),1);
+ assert.equal(prCalls.get(items[1].prNumber),1);
+ assert.equal(prCalls.get(items[2].prNumber),1);
+
+ // A fresh run has no stale negative cache: once #2 is funded, run 2 detects and drains it immediately.
+ funded.add(items[1].commentId);
+ const run2Executed=[];
+ const run2=await drainOpenClaimBatch({
+  github:harness.github,
+  problem,
+  readEvidence:harness.readEvidence,
+  intake,
+  primaryCommentId:items[5].commentId,
+  jobStartMs:0,
+  now:()=>60_000,
+  planBuild:args=>selectedBuildPlan({...args,fetchPreverify:harness.fetchPreverify}),
+  executeClaim:async({commentId})=>{
+   run2Executed.push(commentId);
+   harness.markCredited(harness.byComment.get(commentId));
+  },
+  log:{log(){},warn(){}},
+ });
+ assert.equal(run2.stopReason,'queue-empty');
+ assert.deepEqual(run2Executed,[items[1].commentId]);
+ assert.equal(hasCalls.get(items[1].commentId),2);
 });
 
