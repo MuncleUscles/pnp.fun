@@ -2730,3 +2730,5 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
   :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ nav { grid-column: 1 / -1; align-self: start; align-content: start; }
   :root.theme-ethpq .menu-toggle:not([hidden])[aria-expanded="true"] ~ :is(.button, .header-actions) { grid-column: 1 / -1; align-self: end; margin: 12px 0 6px; min-height: 3rem; }
 }
+/* The app's footer: the changelog link and its dot stay in the line they belong to. */
+:root.theme-ethpq .site-footer p > .site-ethpq { display: inline; }
