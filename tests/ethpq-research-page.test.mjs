@@ -106,7 +106,7 @@ test('ethpq.org home names one problem in plain words; researchers leave for the
 
 test('ethpq.org/research/ is an ethpq page: its header, links on ethpq.org, no calendar or sales words', () => {
   const {research} = rendered();
-  assert.ok(research.includes('<html lang="en" class="theme-ethpq">'));
+  assert.ok(research.includes('<html lang="en" class="theme-ethpq" data-nav-one data-nav-free'));
   assert.ok(research.includes('<link rel="canonical" href="https://ethpq.org/research/">'));
   assert.match(research, /<title>ETHPQ Research · ethpq — runs on pnp\.fun<\/title>/);
   for (const href of ['../#tracks', '../app/#/contributions?track=ethereum-pq', '../app/#/leaderboard?track=ethereum-pq', '../app/#/how-it-works?track=ethereum-pq', '../#agent', '../research/'])

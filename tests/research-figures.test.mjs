@@ -289,7 +289,7 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   publishInitiativePages(out, 'abc123', undefined, false, undefined, undefined, {redirected:false});
   const ethpq = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
   const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
-  assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq">'));
+  assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq" data-nav-one data-nav-free'));
   assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
   assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-6.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('ethpq-hero'));

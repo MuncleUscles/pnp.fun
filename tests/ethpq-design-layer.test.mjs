@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
+
+const file = name => fs.readFileSync(new URL(`../public/open/${name}`, import.meta.url), 'utf8');
+const css = file('style.css'), design = file('assets/ethpq-design.js'), nav = file('assets/ethpq-nav.js'), page = file('initiative-page.mjs');
+const menuAt = css.indexOf('/* ethpq.org, the menu '), layerAt = css.indexOf('/* ethpq.org, the home page layer ');
+const menu = css.slice(menuAt, layerAt), layer = css.slice(layerAt);
+
+const rendered = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ethpq-layer-'));
+  publishInitiativePages(dir, 'abc123');
+  const read = (...parts) => fs.readFileSync(path.join(dir, ...parts, 'index.html'), 'utf8');
+  return {home: read('ethpq'), research: read('ethpq', 'research'), changelog: read('changelog')};
+};
+const htmlTag = html => html.match(/<html[^>]*>/)[0];
+const attributes = tag => Object.fromEntries([...tag.matchAll(/ data-([a-z-]+)(?:="([^"]*)")?/g)].map(match => [match[1], match[2] ?? '']));
+const kebab = key => key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase());
+
+// Rules of a stylesheet as [selector list, at-rule it sits in]; comments and @font-face blocks are dropped.
+const rules = text => {
+  const out = [], clean = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  let depth = 0, start = 0, quote = '';
+  const stack = [];
+  for (let i = 0; i < clean.length; i++) {
+    const c = clean[i];
+    if (quote) { if (c === quote) quote = ''; continue; }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === '{') { const head = clean.slice(start, i).trim(); stack.push(head); if (!head.startsWith('@')) out.push([head, stack.filter(h => h.startsWith('@')).join(' ')]); depth++; start = i + 1; }
+    else if (c === '}') { stack.pop(); depth--; start = i + 1; }
+    else if (c === ';') start = i + 1;
+  }
+  assert.equal(depth, 0, 'braces balance');
+  return out;
+};
+const selectors = list => { const out = []; let depth = 0, from = 0; for (let i = 0; i <= list.length; i++) { const c = list[i]; if (c === '(') depth++; else if (c === ')') depth--; else if ((c === ',' && !depth) || i === list.length) { out.push(list.slice(from, i).trim()); from = i + 1; } } return out; };
+
+test('the home page carries the design picks from the start, the same ones the script sets', () => {
+  const {home, research, changelog} = rendered();
+  const picks = Function(`return ${design.match(/const PICKS = (\{[^}]*\})/)[1]}`)();
+  const onPage = attributes(htmlTag(home));
+  for (const [key, value] of Object.entries(picks)) assert.equal(onPage[kebab(key)], value, key);
+  assert.equal(Object.keys(picks).length, 17);
+  assert.equal(attributes(htmlTag(research)).tone, undefined, 'inner pages carry no picks');
+  assert.equal(htmlTag(changelog), '<html lang="en">', 'pnp.fun pages carry nothing');
+});
+
+test('every ethpq page starts with the menu bar marked, and pnp.fun pages do not', () => {
+  const {home, research, changelog} = rendered();
+  for (const html of [home, research]) {
+    assert.ok(htmlTag(html).startsWith('<html lang="en" class="theme-ethpq" data-nav-one data-nav-free'));
+    assert.ok(html.includes('<header class="initiative-header pn-bar">'));
+    const menuScript = html.indexOf('/assets/ethpq-nav.js?v=abc123" defer></script>'), layerScript = html.indexOf('/assets/ethpq-design.js?v=abc123" defer></script>');
+    assert.ok(menuScript > 0 && layerScript > menuScript, 'the menu script, then the layer script');
+  }
+  assert.ok(changelog.includes('<header class="initiative-header">'));
+  assert.ok(!changelog.includes('ethpq-nav.js'));
+});
+
+test('the two scripts write no rules into the page: the stylesheet holds them', () => {
+  for (const script of [design, nav]) { assert.doesNotMatch(script, /createElement\('style'\)/); assert.doesNotMatch(script, /const css = `/); }
+  assert.ok(menuAt > 0 && layerAt > menuAt, 'the menu comes first, then the home page layer, as the scripts ran');
+  for (const name of ['.pn-toggle', '.pn-sheet', '.pn-drop', '.pn-logo', '.pn-acts', '.pn-twin']) assert.ok(menu.includes(name), name);
+  for (const name of ['.pt-title', '.pt-grid', '.want-headline', '.track-strip', '.pn-bar', '--hero-fs', '--grid-w', '--grid-in']) assert.ok(layer.includes(name), name);
+  assert.doesNotMatch(menu + layer, /\$\{/);
+});
+
+test('every rule of the home page layer is held to a page with the picks', () => {
+  const found = rules(layer.replace(/@font-face\s*\{[^}]*\}/g, ''));
+  assert.ok(found.length > 150, String(found.length));
+  for (const [list] of found) for (const selector of selectors(list)) {
+    // The reticle's own rules need no hold: its element exists only where the script draws it, on the home page.
+    if (/^(from|to|\d+%)$/.test(selector) || selector.startsWith('.pt-grid')) continue;
+    assert.ok(selector.startsWith('html.theme-ethpq:where([data-tone])'), selector);
+  }
+  assert.equal(layer.split('html.theme-ethpq').length, layer.split('html.theme-ethpq:where([data-tone])').length);
+  assert.equal(css.slice(0, layerAt).includes('.pt-grid'), false, 'nothing outside the layer styles the reticle');
+});
+
+test('every rule of the menu is held to the ethpq theme or to the bar its script marks', () => {
+  for (const [list] of rules(menu)) for (const selector of selectors(list)) assert.match(selector, /^html(\.theme-ethpq|\[data-nav-|:not\(\[data-nav-ready\]\))/, selector);
+});
+
+test('the layer loads its typefaces and pictures from the site itself', () => {
+  const faces = [...layer.matchAll(/@font-face\s*\{[^}]*\}/g)].map(match => match[0]);
+  assert.equal(faces.length, 3);
+  for (const face of faces) {
+    const url = face.match(/url\("([^"]+)"\)/)[1];
+    assert.match(url, /^assets\/fonts\/[\w-]+\.woff2$/);
+    assert.ok(fs.existsSync(new URL(`../public/open/${url}`, import.meta.url)), url);
+  }
+  assert.ok(fs.existsSync(new URL('../public/open/assets/fonts/Geist-LICENSE.txt', import.meta.url)));
+  for (const [, url] of (menu + layer).matchAll(/url\(\s*["']?([^"')]+)/g)) assert.match(url, /^(data:image\/svg\+xml|assets\/)/, url.slice(0, 60));
+  assert.doesNotMatch(menu + layer, /@import|fonts\.googleapis|fonts\.gstatic/);
+});
+
+test('the map measures its label boxes with the layer off, and puts it back', () => {
+  const off = page.indexOf("root.removeAttribute('data-tone')"), measure = page.indexOf('getComputedTextLength()'), on = page.indexOf("root.setAttribute('data-tone', tone)");
+  assert.ok(off > 0 && off < measure && measure < on);
+});
+
+test('titles are tagged as soon as the script runs, not only once every picture has loaded', () => {
+  const first = design.indexOf('\n  retitle();'), onLoad = design.indexOf("addEventListener('load', () => { retitle();");
+  assert.ok(first > 0 && first < onLoad);
+  assert.match(design, /if \(!document\.querySelector\('\.initiative-agent'\)/, 'the script still runs on the home page only');
+});
+
+test('the home page keeps its six tracks, its footer line and the hero wording', () => {
+  const {home} = rendered();
+  const strip = home.match(/<nav class="track-strip"[^>]*>([\s\S]*?)<\/nav>/)[1];
+  assert.equal(strip.split('<a ').length - 1, 6);
+  assert.ok(home.includes('<p class="foot-line">For a post-quantum Ethereum.</p>'));
+  assert.match(home.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), /I want your agent\./);
+});

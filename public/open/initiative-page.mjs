@@ -91,13 +91,21 @@ if (mapFigure) {
   // tracking) and gives its boxes round corners, so there each box is redrawn around its text with
   // room to breathe: 18 units either side and 5 more above and below. A drawing that is not on
   // screen measures nothing and keeps its boxes.
-  if (document.documentElement.classList.contains('theme-ethpq')) for (const {labels} of views) for (const label of labels) {
-    const rect = label.querySelector('rect'); if (!rect) continue;
-    const text = Math.max(...[...label.querySelectorAll('text')].map(text => text.getComputedTextLength()));
-    if (!text) continue;
-    const need = Math.max(Math.ceil(text + 36), Number(rect.getAttribute('width')));
-    rect.setAttribute('width', need); rect.setAttribute('x', -need / 2);
-    rect.setAttribute('y', Number(rect.getAttribute('y')) - 5); rect.setAttribute('height', Number(rect.getAttribute('height')) + 10);
+  // The home page's layer (style.css, "the home page layer") sets the names in a narrower face, but the design's
+  // boxes were drawn around the names as the theme sets them without it, and that is the width they keep: the
+  // layer is switched off for the measuring and on again straight after, before anything is painted.
+  if (document.documentElement.classList.contains('theme-ethpq')) {
+    const root = document.documentElement, tone = root.getAttribute('data-tone');
+    if (tone) root.removeAttribute('data-tone');
+    for (const {labels} of views) for (const label of labels) {
+      const rect = label.querySelector('rect'); if (!rect) continue;
+      const text = Math.max(...[...label.querySelectorAll('text')].map(text => text.getComputedTextLength()));
+      if (!text) continue;
+      const need = Math.max(Math.ceil(text + 36), Number(rect.getAttribute('width')));
+      rect.setAttribute('width', need); rect.setAttribute('x', -need / 2);
+      rect.setAttribute('y', Number(rect.getAttribute('y')) - 5); rect.setAttribute('height', Number(rect.getAttribute('height')) + 10);
+    }
+    if (tone) root.setAttribute('data-tone', tone);
   }
   const bar = mapFigure.querySelector('.map-bar'), slider = bar?.querySelector('.map-time'), clock = bar?.querySelector('.map-clock');
   const showing = bar?.querySelector('.map-showing'), picks = [...document.querySelectorAll('.helps-pick')];
