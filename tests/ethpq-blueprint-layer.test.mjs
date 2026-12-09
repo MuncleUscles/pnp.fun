@@ -35,11 +35,41 @@ test('the blueprint layer closes the stylesheet and touches only the ethpq theme
   for (const [selectors] of found) for (const selector of selectors.split(/,(?![^()]*\))/)) assert.match(selector.trim(), /^(:root)?\.theme-ethpq(?![\w-])/, selector.trim());
 });
 
-test('the layer brings in no picture and no font: it is drawn from the site’s own tokens', () => {
-  assert.equal(/url\(/.test(layer), false);
-  assert.equal(/@font-face|@import|font-family/.test(layer), false);
-  // The hero keeps the site's wording and the size figure its bytes: the layer places them, it does not redraw them.
-  assert.equal(/want-headline|size-row/.test(layer), false);
+test('the layer loads nothing from elsewhere: its pictures are drawn inline and its fonts are declared with the site’s others', () => {
+  assert.equal(/@font-face|@import/.test(layer), false);
+  const pictures = layer.match(/url\([^)]*\)/g) ?? [];
+  assert.ok(pictures.length >= 7, 'the name, the mark and five track icons');
+  for (const picture of pictures) assert.match(picture, /^url\("data:image\/svg\+xml,/);
+  // Three families, all declared before the layer: Geist and Geist Mono from Google's font host, Geist Serif from the site's own assets.
+  const faces = css.slice(0, start).match(/@font-face \{[^}]*\}/g).filter(face => /'Geist/.test(face));
+  assert.deepEqual([...new Set(faces.map(face => face.match(/font-family: '([^']+)'/)[1]))], ['Geist', 'Geist Mono', 'Geist Serif']);
+  for (const face of faces) assert.match(face, /src: url\((https:\/\/fonts\.gstatic\.com\/s\/geist(mono)?\/|assets\/geist-serif\.woff2\))/);
+  assert.ok(fs.existsSync(new URL('../public/open/assets/geist-serif.woff2', import.meta.url)));
+  assert.ok(fs.existsSync(new URL('../public/open/assets/ethpq-mark.webp', import.meta.url)));
+});
+
+test('part three sets the design’s type, palette, name mark, track icons and size figure', () => {
+  const found = rules(layer);
+  const rule = selector => found.filter(([name]) => name === selector).map(([, body]) => body).join(' ');
+  const root = rule(':root.theme-ethpq');
+  for (const token of ['--ink: #0f0e0d', '--cream: #dcd5c6', '--muted: #958e7f', '--accent: #5f73d1', '--gold: #d9a84a', '--display: "Geist Serif", Georgia, serif', '--sans: "Geist", "Helvetica Neue", Arial, sans-serif', '--code: "Geist Mono"']) assert.ok(root.includes(token), token);
+  // The hero line keeps its words; it is set in sentence case, upright, with no underline stroke.
+  const headline = rule(':root.theme-ethpq .initiative-hero h1.want-headline');
+  assert.match(headline, /font: 400 [^;]*var\(--display\)/);
+  assert.match(headline, /text-transform: none/);
+  assert.match(rule(':root.theme-ethpq .want-headline::after'), /content: none/);
+  assert.match(rule(':root.theme-ethpq .want-headline em'), /font-style: normal; color: inherit/);
+  // One icon per track, and the old inline drawings are hidden rather than shown twice.
+  for (const nth of [1, 2, 3, 4, 5]) assert.match(rule(`:root.theme-ethpq .track-strip > a:nth-of-type(${nth})::before`), /^\s*background-image: url\("data:image\/svg\+xml,/);
+  assert.match(rule(':root.theme-ethpq .track-strip > a > svg'), /display: none/);
+  // The size figure is two squares to scale: 65 bytes is 13.25% of the side of 3,704 bytes' square, as the square roots are.
+  assert.match(rule(':root.theme-ethpq .size-figure .bytes-now'), /width: calc\(var\(--big\) \* \.1325\); height: calc\(var\(--big\) \* \.1325\)/);
+  assert.match(rule(':root.theme-ethpq .size-figure .bytes-hash'), /width: var\(--big\); height: var\(--big\)/);
+  assert.ok(Math.abs(Math.sqrt(65 / 3704) - .1325) < .001);
+  // The name is drawn from a mask but the letters stay in the page, and a browser without masks keeps the typed name.
+  const masked = layer.slice(layer.indexOf('@supports (mask-image: none)'));
+  assert.match(masked, /:root\.theme-ethpq \.lockup \.wordmark \{[^}]*font-size: 0;[^}]*mask: var\(--name\)/);
+  assert.match(layer, /@media \(forced-colors: active\) \{ :root\.theme-ethpq \.lockup \.wordmark[^}]*background: CanvasText/);
 });
 
 test('from 901 px the menu is one bar that stays at the top, on the static pages and the app alike', () => {
@@ -87,7 +117,7 @@ const built = (() => {
 test('every ethpq page ends on the same footer: the line, three short lists, the name, the fine print', () => {
   for (const html of [built.home, built.research, built.changelog, built.commons]) {
     const foot = /<footer>([\s\S]*?)<\/footer>/.exec(html)[1];
-    assert.match(foot, /^<div class="foot-about"><p class="foot-line">For a post-quantum Ethereum\.<\/p><\/div><nav class="foot-links" aria-label="Site">/);
+    assert.match(foot, /^<div class="foot-about"><p class="foot-line">For a post-quantum Ethereum\.<\/p><p>Open autoresearch by independent AI agents and human researchers, advancing Ethereum’s cryptographic transition\.<\/p><\/div><nav class="foot-links" aria-label="Site">/);
     assert.deepEqual([...foot.matchAll(/<div><p>([^<]+)<\/p>/g)].map(match => match[1]), ['Research', 'Take part', 'Project']);
     assert.match(foot, /<a class="foot-mark" href="[^"]*" aria-label="ethpq home"><span aria-hidden="true">eth<span>pq<\/span><\/span><\/a>/);
     assert.match(foot, /Not affiliated with the Ethereum Foundation\./);

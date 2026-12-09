@@ -33,7 +33,7 @@ test('changelog keeps the pnp.fun look and folds long notes', () => {
 test('ethpq.org keeps its relative wordmark link', () => {
   const {home} = rendered();
   assert.ok(home.includes('<html lang="en" class="theme-ethpq">'));
-  assert.ok(home.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
+  assert.ok(home.includes('<a class="lockup-mark" href="./" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-mark.webp" alt="" width="64" height="64"></a><a class="wordmark" href="./" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
 });
 
 const nodes = [
@@ -49,7 +49,7 @@ test('blueprint index is an ethpq.org page: its home and the app beside it, the 
     {file:'bare.blueprint.json', id:'bare'},
   ], 'abc123');
   assert.ok(html.includes('<html lang="en" class="theme-ethpq">'));
-  assert.ok(html.includes('<a class="lockup-mark" href="../" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-logo.webp" alt="" width="64" height="64"></a><a class="wordmark" href="../" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
+  assert.ok(html.includes('<a class="lockup-mark" href="../" tabindex="-1" aria-hidden="true"><img src="https://pnp.fun/assets/ethpq-mark.webp" alt="" width="64" height="64"></a><a class="wordmark" href="../" aria-label="ethpq home">eth<span>pq</span></a><a class="run-on" href="https://pnp.fun/">runs on pnp.fun</a>'));
   // The header is the one every ethpq page has, and it stays on ethpq.org.
   for (const href of ['../#tracks', '../app/#/contributions?track=ethereum-pq', '../app/#/leaderboard?track=ethereum-pq', '../app/#/how-it-works?track=ethereum-pq', '../#agent']) assert.ok(html.includes('href="' + href + '"'), href);
   assert.ok(!/href="(https:\/\/pnp\.fun)?\/#\//.test(html), 'no link into the app on pnp.fun');

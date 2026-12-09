@@ -1126,6 +1126,11 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
    STIX Two for text and JetBrains Mono for code. The header and hero keep the poster's type and
    texture. Everything is scoped to the theme, so pnp.fun is unchanged, and the faces load only
    where a page uses them. */
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwSGFWNOITddY4.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geist/v5/gyByhwUxId8gMEwcGFWNOITd.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrkdmhHkjkotbA.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrcdmhHkjko.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Geist Serif'; font-style: normal; font-weight: 100 900; font-display: swap; src: url(assets/geist-serif.woff2) format('woff2'); }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx7cwgknk-6nFg.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwgknk-4.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'JetBrains Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx7cwgknk-6nFg.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -2732,3 +2737,150 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 }
 /* The app's footer: the changelog link and its dot stay in the line they belong to. */
 :root.theme-ethpq .site-footer p > .site-ethpq { display: inline; }
+
+/* ethpq.org, the blueprint layer, part three (9 Dec 2026): Pablo's type, palette, name mark, track icons
+   and size figure. Reading text is Geist, titles and figures are Geist Serif, code is Geist Mono; the
+   ground is one flat near-black and nothing is rounded. */
+:root.theme-ethpq {
+  --ink: #0f0e0d; --cream: #dcd5c6; --muted: #958e7f; --rule: #35322b; --panel: #151412; --accent: #5f73d1; --gold: #d9a84a; --light: #93a6de; --paper: #d9c9a6;
+  --sans: "Geist", "Helvetica Neue", Arial, sans-serif; --serif: var(--sans); --display: "Geist Serif", Georgia, serif; --code: "Geist Mono", ui-monospace, Menlo, monospace;
+  --bp-line: #35322b; --bp-edge: #35322b; --bp-rule: #35322b; --bp-panel: #151412; --bp-quiet: #a39c8c;
+  --name: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='328.1 -10 1111.9 290'%3E%3Cpath d='M469.2 43.4H366.7V104.9H466.2V141.2H366.7V226.6H469.2V262.9H328.1V7.2H469.2V43.4ZM590.4 43.4V262.9H551.8V43.4H493V7.2H649.1V43.4H590.4ZM722.1 107.2H832.5V7.2H871.1V262.9H832.5V143.5H722.1V262.9H683.5V7.2H722.1V107.2ZM995 124.5H1017C1041.5 124.5 1053.7 113.9 1053.7 92.6C1053.7 71.4 1041.5 60.7 1017 60.7H995V124.5ZM995 262.9H928.5V7.1H1034.3C1063.1 7.1 1085 14.6 1100.2 29.5C1115.5 44.4 1123.2 65.5 1123.2 92.6C1123.2 119.8 1115.5 140.8 1100.2 155.7C1085 170.6 1063.1 178.1 1034.3 178.1H995V262.9ZM1146.9 135C1146.9 116 1150.4 98.4 1157.4 82.1C1164.4 65.6 1174.1 51.2 1186.6 39C1199 26.8 1213.8 17.3 1231 10.5C1248.4 3.5 1267.5 0 1288.4 0C1308.9 0 1327.9 3.5 1345.3 10.5C1362.8 17.3 1377.7 26.8 1390.1 39C1402.8 51.2 1412.6 65.6 1419.7 82.1C1426.7 98.4 1430.2 116 1430.2 135C1430.2 152.7 1427.2 169.1 1421.3 184.2C1415.7 199.4 1407.4 212.8 1396.6 224.6L1440 270L1378.9 279.5L1355.5 255.5C1345.6 260 1335 263.5 1323.6 266C1312.5 268.7 1300.8 270 1288.4 270C1267.5 270 1248.4 266.7 1231 259.9C1213.8 252.9 1199 243.2 1186.6 231C1174.1 218.8 1164.4 204.6 1157.4 188.3C1150.4 171.8 1146.9 154 1146.9 135ZM1216.4 135C1216.4 145.2 1218.4 154.6 1222.2 163.2C1226 171.8 1231.2 179.2 1237.8 185.6C1244.4 191.9 1251.9 196.9 1260.5 200.5C1269.4 203.9 1278.6 205.6 1288.4 205.6C1294.2 205.6 1300.1 204.9 1306 203.6L1268 163.5L1330.8 155.7L1348.4 174.4C1356.5 163.1 1360.6 149.9 1360.6 135C1360.6 124.8 1358.7 115.5 1354.8 106.9C1351 98.3 1345.7 90.8 1338.9 84.5C1332.3 78.1 1324.7 73.3 1315.8 69.9C1307.2 66.3 1298.1 64.5 1288.4 64.5C1278.6 64.5 1269.4 66.3 1260.5 69.9C1251.9 73.3 1244.4 78.1 1237.8 84.5C1231.2 90.8 1226 98.3 1222.2 106.9C1218.4 115.5 1216.4 124.8 1216.4 135Z'/%3E%3C/svg%3E");
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 283 290'%3E%3Cpath fill-rule='evenodd' d='M141.5 3.5a141.5 141.5 0 1 0 0 283a141.5 141.5 0 1 0 0-283ZM141.5 37 229.5 145 141.5 253 53.5 145Z'/%3E%3C/svg%3E");
+  font-family: var(--sans);
+}
+:root.theme-ethpq :is(.initiative-header, .masthead, .initiative-hero) { --serif: var(--sans); --cream: #dcd5c6; --muted: #958e7f; --rule: #35322b; }
+:root.theme-ethpq :is(.initiative-header, .masthead, .initiative-hero)::before { background: var(--ink); }
+:root.theme-ethpq :is(.button, button, input, select, textarea, .agent-card, .record-panel, .badge, pre, .theorem-card, .track-new) { border-radius: 0; }
+/* Titles and figures. */
+:root.theme-ethpq :is(main, .section) :is(h1, h2), :root.theme-ethpq .motto-band .motto-line { font-family: var(--display); font-weight: 400; font-style: normal; letter-spacing: -.015em; }
+:root.theme-ethpq main.initiative-page h2 { font-size: clamp(2rem,3.75vw,3rem); line-height: 1.1; }
+:root.theme-ethpq main :is(h3, h4) { font-family: var(--sans); font-weight: 600; letter-spacing: -.01em; }
+:root.theme-ethpq .initiative-why > .strip-title { font: 400 1.5rem/1.2 var(--display); letter-spacing: -.009em; }
+:root.theme-ethpq .initiative-hero .initiative-numbers dd, :root.theme-ethpq .record-cut b, :root.theme-ethpq .reward-amount b, :root.theme-ethpq .solved-wall strong, :root.theme-ethpq .foot-about .foot-line { font-family: var(--display); font-weight: 400; font-style: normal; }
+:root.theme-ethpq .initiative-hero .initiative-numbers dd { letter-spacing: -.02em; }
+/* The hero line: sentence case, two lines, as wide as its column. */
+:root.theme-ethpq .initiative-hero h1.want-headline { font: 400 min(21.5cqi, 7.5rem)/1 var(--display); letter-spacing: -.021em; text-transform: none; white-space: nowrap; }
+:root.theme-ethpq .want-headline em { font-style: normal; color: inherit; }
+:root.theme-ethpq .want-headline::after { content: none; }
+:root.theme-ethpq .want-sub { margin-top: 1.5rem; font: 500 1.2rem/1.35 var(--sans); color: var(--accent); }
+:root.theme-ethpq .initiative-hero .hero-lede { font-size: 1.0625rem; line-height: 1.45; color: var(--cream); }
+/* Buttons: flat, square, the label in Geist. */
+:root.theme-ethpq .button { min-height: 2.75rem; padding: 0 1.25rem; border-radius: 0; font: 500 .875rem/1 var(--sans); background: var(--accent); border-color: var(--accent); color: var(--cream); box-shadow: none; }
+:root.theme-ethpq .button:hover { background: #7084dc; border-color: #7084dc; color: #fff; }
+:root.theme-ethpq .button:is(.secondary, .outline) { background: transparent; border-color: #554e40; color: var(--cream); }
+:root.theme-ethpq .button:is(.secondary, .outline):hover { background: rgba(220,213,198,.07); border-color: var(--cream); color: var(--cream); }
+/* The name is drawn, not typed: the mark, then ETHPQ. The letters stay in the page for readers. */
+:root.theme-ethpq .lockup .lockup-mark { padding-right: 0; border-right: 0; }
+:root.theme-ethpq .lockup .lockup-mark img { width: 1.575rem; height: 1.575rem; margin: 0; }
+@supports (mask-image: none) or (-webkit-mask-image: none) {
+  :root.theme-ethpq .lockup .wordmark { width: 6.18rem; height: 1.61rem; padding: 0; font-size: 0; background: var(--cream); -webkit-mask: var(--name) center / 100% 100% no-repeat; mask: var(--name) center / 100% 100% no-repeat; }
+  :root.theme-ethpq .foot-mark > span { aspect-ratio: 1440 / 290; padding: 0; font-size: 0; background: var(--accent); -webkit-mask: var(--mark) left center / auto 100% no-repeat, var(--name) right center / auto 100% no-repeat; mask: var(--mark) left center / auto 100% no-repeat, var(--name) right center / auto 100% no-repeat; }
+}
+@media (forced-colors: active) { :root.theme-ethpq .lockup .wordmark, :root.theme-ethpq .foot-mark > span { background: CanvasText; } }
+:root.theme-ethpq .lockup { column-gap: .25rem; }
+/* The five tracks: a line icon each, the name in Geist. */
+:root.theme-ethpq .track-strip > a > svg { display: none; }
+:root.theme-ethpq .track-strip > a::before { content: ""; display: block; width: 1.75rem; height: 1.75rem; background: left center / auto 100% no-repeat; }
+:root.theme-ethpq .track-strip > a:nth-of-type(1)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconKey2%22%3E%3Cpath id=%22Vector%22 d=%22M42 17C42 23.0752 37.0752 28 31 28C30.0782 28 29.1828 27.8866 28.327 27.673L25 31H20V36L16 40H8V32L20.327 19.673C20.1134 18.8173 20 17.9219 20 17C20 10.9249 24.9248 6 31 6C37.0752 6 42 10.9249 42 17Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_2%22 d=%22M30.8 17H31H31.2M32 17C32 17.5523 31.5522 18 31 18C30.4478 18 30 17.5523 30 17C30 16.4477 30.4478 16 31 16C31.5522 16 32 16.4477 32 17Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
+:root.theme-ethpq .track-strip > a:nth-of-type(2)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconFirewall%22%3E%3Cpath id=%22Vector%22 d=%22M24 8H8V18M24 8V18M24 8H40V18M8 18H16M8 18V30M24 18H16M24 18H32M40 18H32M40 18V30M16 18V30M32 18V30M8 30H16M8 30V40H24M40 30H32M40 30V40H24M16 30H24M24 30V40M24 30H32%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
+:root.theme-ethpq .track-strip > a:nth-of-type(3)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconUmbrellaSecurity%22%3E%3Cpath id=%22Vector%22 d=%22M23.9992 32V38.1534C23.9992 40.2778 22.2772 42 20.1528 42C18.3191 42 16.7404 40.7058 16.3808 38.9078L15.9993 37M23.9992 6V10M23.9992 10C32.5656 10 39.7344 15.984 41.5532 24H6.44531C8.26421 15.984 15.4329 10 23.9992 10Z%22 stroke-width=%224%22 stroke-linecap=%22square%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
+:root.theme-ethpq .track-strip > a:nth-of-type(4)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconCanvasGrid%22%3E%3Cpath id=%22Vector%22 d=%22M40 8H8V40H40V8Z%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_2%22 d=%22M24 8V13M24 40V35M8 24H13M40 24H35%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_3%22 d=%22M18 24H30M24 18V30%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
+:root.theme-ethpq .track-strip > a:nth-of-type(5)::before { background-image: url("data:image/svg+xml,%3Csvg preserveAspectRatio=%22none%22 overflow=%22visible%22 style=%22display: block%3B%22 width=%2248%22 height=%2248%22 viewBox=%220 0 48 48%22 fill=%22none%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg id=%22IconDdependencies%22%3E%3Cpath id=%22Vector%22 d=%22M24 8H40V16H24V8Z%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_2%22 d=%22M8 32H24V40H8V32Z%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3Cpath id=%22Vector_3%22 d=%22M16 32V24H32V16%22 stroke-width=%224%22 stroke=%22%235F73D1%22/%3E%3C/g%3E%3C/svg%3E"); }
+:root.theme-ethpq .track-strip strong { font: 600 1.125rem/1.3 var(--sans); letter-spacing: -.01em; }
+:root.theme-ethpq .track-strip span span { color: var(--bp-quiet); }
+:root.theme-ethpq .track-strip .track-new { background: var(--cream); color: var(--ink); border: 0; font: 500 .8125rem/1 var(--sans); letter-spacing: 0; text-transform: none; padding: .35rem .45rem; }
+/* The size figure: two squares to scale, 65 bytes beside 3,704. */
+:root.theme-ethpq .initiative-why > .size-figure { --big: clamp(9rem,16.4vw,13.1rem); display: grid; grid-template-columns: auto auto; justify-content: start; align-items: end; gap: .75rem clamp(1.25rem,2.1vw,2.5rem); width: auto; max-width: none; }
+:root.theme-ethpq .size-figure svg { grid-row: 1; margin: 0; }
+:root.theme-ethpq .size-figure svg > * { display: none; }
+:root.theme-ethpq .size-figure .bytes-now { grid-column: 1; width: calc(var(--big) * .1325); height: calc(var(--big) * .1325); background: var(--cream); }
+:root.theme-ethpq .size-figure .bytes-hash { grid-column: 2; width: var(--big); height: var(--big); background: var(--accent); }
+:root.theme-ethpq .size-figure .size-row { grid-row: 2; display: flex; flex-direction: column-reverse; align-items: flex-start; align-self: start; gap: .75rem; margin: 0; color: var(--cream); }
+:root.theme-ethpq .size-figure .size-row:nth-of-type(1) { grid-column: 1; }
+:root.theme-ethpq .size-figure .size-row:nth-of-type(2) { grid-column: 2; }
+:root.theme-ethpq .size-figure .size-row b { font: 400 2rem/1.1 var(--display); letter-spacing: -.01em; white-space: nowrap; color: var(--cream); }
+:root.theme-ethpq .size-figure .size-row span { font: 500 .8125rem/1.35 var(--sans); white-space: nowrap; color: var(--muted); }
+:root.theme-ethpq .size-figure figcaption { display: none; }
+@media (min-width: 901px) { :root.theme-ethpq .initiative-why > .size-figure { justify-content: end; justify-self: end; } }
+/* The page is narrower than it was: the rails close in as the window widens, and the text sits a
+   steady step inside them. */
+:root.theme-ethpq:not(:has(body > .masthead)) { --bp-gutter: clamp(.5rem, calc(18.2vw - 141px), 7.5625rem); --bp-measure: 90rem; --bp-pad: calc(var(--bp-gutter) + clamp(1rem,2.5vw,2.25rem)); }
+:root.theme-ethpq .initiative-page, :root.theme-ethpq body > footer:not(.site-footer) { max-width: var(--bp-measure); padding-inline: var(--bp-pad); }
+:root.theme-ethpq :is(.initiative-header, .masthead, .site-footer) .lockup .wordmark { font-size: 0; letter-spacing: 0; }
+:root.theme-ethpq .initiative-hero .initiative-numbers dt::first-letter { text-transform: uppercase; }
+@media (min-width: 901px) {
+  :root.theme-ethpq :is(.initiative-header, .masthead) { border: 1px solid var(--bp-line); background: rgba(15,14,13,.9); }
+  :root.theme-ethpq :is(.initiative-header, .masthead) .lockup { padding: 0 1.25rem 0 1rem; }
+  :root.theme-ethpq :is(.initiative-header, .masthead) nav a { padding: 0 .875rem; font: 500 .875rem/1 var(--sans); color: rgba(220,213,198,.72); }
+  :root.theme-ethpq :is(.initiative-header, .masthead) nav a:is(:hover, [aria-current=page]) { color: var(--cream); }
+  :root.theme-ethpq :is(.initiative-header, .masthead) .button { min-height: 2.25rem; padding: 0 1rem; }
+}
+/* Sizes and weights, as measured on the design: small labels are medium weight, running text 15 to 17 px. */
+:root.theme-ethpq .button.small { font-size: .875rem; }
+:root.theme-ethpq .initiative-hero .initiative-numbers dt { font-weight: 500; }
+:root.theme-ethpq .initiative-hero .initiative-numbers dd { font-size: clamp(2.2rem,3.6vw,2.9rem); }
+:root.theme-ethpq .why-points li > h3, :root.theme-ethpq .initiative-results li > h3, :root.theme-ethpq .reward-how > h3, :root.theme-ethpq .agent-steps li > strong { font-size: 1.125rem; }
+:root.theme-ethpq .why-points li > p, :root.theme-ethpq .track-strip span span { font-size: .9375rem; }
+:root.theme-ethpq .helps-pick { font-size: .875rem; }
+:root.theme-ethpq :is(.helps-hint, .map-legend span, .record-cut, .record-range, .initiative-rank, .next-label, .next-links a, .open-in-label, .open-in-app, .reward-by, .foot-run), :root.theme-ethpq :is(.proof-cuts, .proof-solved) > .text-link { font-weight: 500; }
+:root.theme-ethpq .map-legend span b { font-weight: 500; }
+:root.theme-ethpq .proof-cuts > .fine, :root.theme-ethpq .initiative-leaders > p { font-size: .875rem; }
+:root.theme-ethpq .record-panel .record-name { font-size: .875rem; font-weight: 400; }
+:root.theme-ethpq .record-cut b, :root.theme-ethpq .reward-amount b { font-size: 2rem; }
+:root.theme-ethpq .record-range, :root.theme-ethpq .initiative-rank, :root.theme-ethpq .open-in-label, :root.theme-ethpq .open-in-app, :root.theme-ethpq :is(.proof-cuts, .proof-solved) > .text-link { font-size: .8125rem; }
+:root.theme-ethpq .theorem-statement p { font-size: 1.125rem; }
+:root.theme-ethpq .theorem-statement p em { font-style: normal; }
+:root.theme-ethpq .initiative-next > .next-line, :root.theme-ethpq .reward-lead, :root.theme-ethpq .reward-amount { font-size: 1.0625rem; }
+:root.theme-ethpq .initiative-leaders li a, :root.theme-ethpq .initiative-leaders .progress-links a { font-weight: 600; }
+:root.theme-ethpq .initiative-results .progress-links { font-size: 1rem; }
+:root.theme-ethpq .initiative-results .progress-links a { font-weight: 400; }
+:root.theme-ethpq .initiative-leaders .result-byline { font-size: .7875rem; }
+:root.theme-ethpq body > footer:not(.site-footer) { font-size: .9rem; }
+/* Colour, as measured on the design: one blue, ink on it; panels a shade above the ground; stronger edges on boxes. */
+:root.theme-ethpq { --rust: #5f73d1; --rust-deep: #7084dc; --bp-box: #554e40; --bp-sheet: #181714; --bp-on-blue: #1c2036; }
+:root.theme-ethpq :is(.initiative-header, .masthead) .button { font-size: .875rem; }
+:root.theme-ethpq .why-points > li, :root.theme-ethpq .solved-wall, :root.theme-ethpq .initiative-results > ol, :root.theme-ethpq .initiative-leaders > p { border-color: var(--bp-box); }
+:root.theme-ethpq .map-legend i:not(.key-link) { border-radius: 0; }
+:root.theme-ethpq .record-panels > .record-panel, :root.theme-ethpq .reward-list > .reward { background: var(--bp-sheet); border-color: var(--bp-box); }
+:root.theme-ethpq .record-panel .record-name { color: rgba(236,230,216,.72); }
+:root.theme-ethpq .record-cut b { color: var(--gold); }
+:root.theme-ethpq .reward-what .reward-by { color: var(--cream); }
+:root.theme-ethpq .reward-amount b, :root.theme-ethpq .foot-about .foot-line, :root.theme-ethpq .foot-mark { color: var(--accent); }
+:root.theme-ethpq .initiative-proof .example-result > .theorem { --cream: #0f0e0d; --muted: rgba(22,21,19,.64); --rule: rgba(22,21,19,.18); background: #dcd5c6; color: #0f0e0d; }
+:root.theme-ethpq .initiative-proof .theorem pre.lean { background: #0f0e0d; color: #dcd5c6; }
+:root.theme-ethpq .example-result > .theorem :is(.theorem-statement, .theorem-lean, .theorem-facts, p, b, em, dd, dd a) { color: #0f0e0d; }
+:root.theme-ethpq .example-result > .theorem :is(.theorem-statement p code, .theorem-lean .fine) { color: rgba(22,21,19,.64); }
+:root.theme-ethpq .example-result > .theorem .theorem-facts { border-color: rgba(22,21,19,.18); }
+:root.theme-ethpq .initiative-leaders ol > li:nth-child(1) { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+:root.theme-ethpq .initiative-leaders ol > li:nth-child(1) :is(.initiative-rank, div, a, strong) { color: var(--ink); }
+:root.theme-ethpq .initiative-leaders li:nth-child(1) small { color: var(--bp-on-blue); }
+:root.theme-ethpq .initiative-leaders li strong { font: 400 2rem/1 var(--display); }
+:root.theme-ethpq .initiative-leaders > .progress-links { color: var(--muted); }
+:root.theme-ethpq .next-links > a.text-link:first-child { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+:root.theme-ethpq .agent-steps > li, :root.theme-ethpq .agent-needs, :root.theme-ethpq .agent-needs a { color: var(--bp-quiet); }
+:root.theme-ethpq .initiative-agent .agent-card { background: var(--accent); color: var(--ink); }
+:root.theme-ethpq .initiative-agent .agent-card :is(.open-in, .open-in-apps, .open-in-apps > li, .actions, .agent-prompt, .agent-prompt > summary) { color: var(--ink); }
+:root.theme-ethpq .initiative-agent .agent-card .open-in-app { color: var(--ink); border-color: var(--ink); }
+:root.theme-ethpq .initiative-agent .agent-card :is(.open-in-label, .fine, .fine a), :root.theme-ethpq .initiative-agent .agent-card a:not(.open-in-app):not(.button) { color: var(--bp-on-blue); }
+:root.theme-ethpq .initiative-agent .agent-card .actions > .button { background: var(--ink); border-color: var(--ink); color: var(--cream); }
+:root.theme-ethpq .initiative-agent .agent-card .agent-prompt > select { background-color: var(--ink); color: var(--cream); }
+:root.theme-ethpq .initiative-proof :is(.proof-cuts, .proof-solved, .example-result) > h3 { font-size: 1.125rem; }
+:root.theme-ethpq .record-panel .record-name { min-height: 2.7em; }
+:root.theme-ethpq .solved-wall strong { font: 400 clamp(1.7rem,2.6vw,2.1rem)/1 var(--display); }
+:root.theme-ethpq .solved-wall a { font-weight: 400; font-size: .8125rem; }
+:root.theme-ethpq .theorem-facts dt { font: 500 .8125rem/1.35 var(--sans); letter-spacing: 0; text-transform: none; }
+:root.theme-ethpq .agent-steps li::before { font: 400 1.625rem/1 var(--display); }
+:root.theme-ethpq .reward-how ol > li::marker { font: 500 1rem/1 var(--code); color: var(--accent); }
+:root.theme-ethpq .initiative-questions summary { font: 500 .8125rem/1.35 var(--sans); letter-spacing: 0; }
+:root.theme-ethpq .initiative-page [class*="brick"] { border-radius: 0; }
+:root.theme-ethpq .motto-band .motto-line { max-width: 11em; }
+:root.theme-ethpq .foot-about .foot-line { max-width: 13em; }
+:root.theme-ethpq .foot-links a { font-weight: 500; }
+:root.theme-ethpq body > footer:not(.site-footer) { padding-top: clamp(2.5rem,5vw,4rem); }
+:root.theme-ethpq :is(.initiative-header, .masthead) .lockup .run-on { display: none; }
+/* The research page and the app pages take the same faces: figures in the display face, labels in sentence case, nothing pill-shaped. */
+:root.theme-ethpq :is(.status-counts b, .cut-times strong, .chart-best b, .bricks-teaser-stats b, .goal-tally strong, .track-totals dd, .ledger-strip strong, .record-points strong, .detail-score, .forecast-community strong, .probability-label output, .forecast-history-row strong, .bounty-referees dd, .large-symbol, .process-icon) { font-family: var(--display); font-weight: 400; font-style: normal; letter-spacing: -.02em; }
+:root.theme-ethpq :is(.priority-badge, .problem-tags li, .watching-status, .lego-pill, .lego-connector span, .pill, .tag, .chip) { border-radius: 0; }
+:root.theme-ethpq .eyebrow { text-transform: none; letter-spacing: 0; font-weight: 500; }
+:root.theme-ethpq .section-heading .annotation { font-style: normal; }
