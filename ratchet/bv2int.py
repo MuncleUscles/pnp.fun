@@ -613,5 +613,7 @@ def lift(formulas):
     lifter = Lifter()
     for f in formulas:
         lifter.add_facts(f)
-    out = normalize_mod([lifter.T(f) for f in formulas])
-    return out + lifter.side_conditions(), lifter
+    translated = [lifter.T(f) for f in formulas]
+    # Definitions are exact conjuncts too.  Normalize them in the same shared
+    # pass so packed outputs expose ring-equal residues to the solver.
+    return normalize_mod(translated + lifter.side_conditions()), lifter
