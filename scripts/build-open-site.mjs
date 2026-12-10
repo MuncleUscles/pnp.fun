@@ -4,7 +4,7 @@ import {collectContributionArchive} from './contribution-archive.mjs';
 import {writePublishedStandings} from './published-standings.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
-import {initiativeHeadline,publishInitiativePages,ethpqPage,ethpqAppShell,redirect} from './initiative-pages.mjs';
+import {initiativeHeadline,publishInitiativePages,ethpqPage,ethpqAppShell,redirect, trackIconSvg} from './initiative-pages.mjs';
 import {creditedRecords} from '../public/open/research-figures.mjs';
 import {execFileSync} from 'node:child_process';
 import {loadOpenProblem,verifyOpenCheckout,readProblemFile,parseProblemJSON} from '../src/open-research.mjs';
@@ -218,6 +218,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  const template=fs.readFileSync(path.join(rendererRoot,'public/open/index.html'),'utf8');
  const html=template.replace('<!-- track resources -->', resources)
                     .replace('<!-- initiative headline -->', initiativeHeadline)
+                    .replace(/<!-- track icon ([a-z0-9-]+) -->/g, (_, id) => trackIconSvg(id))
                     .replace('<!-- initiative activity -->', activityMarkup(initiativeActivity))
                     .replace('<!-- agent track options -->', agentTracks.map(track => `<option value="${track.id}">${track.name}</option>`).join(''))
                     .replace('<!-- agent prompt -->', agentPrompt()).replace('<!-- agent apps -->', agentAppsMarkup(agentPrompt(),'open-in')).replace('src="app.js"', `src="app.js?v=${commit}"`)
