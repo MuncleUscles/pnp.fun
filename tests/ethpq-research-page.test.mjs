@@ -323,16 +323,26 @@ test('the Pages workflow deploys ethpq.org/research/, and llms.txt points agents
   assert.ok(build.includes('[Technical Brief for Researchers & Maintainers](https://ethpq.org/research/)'));
 });
 
+test('the figures row leads with the library’s Lean proofs, then the listed problems settled', () => {
+  const library = {stats: {totalBricks: 835}, bricks: []};
+  const row = html => html.match(/<ul class="status-counts research-headline"[^>]*>(.*?)<\/ul>/)[1];
+  // The same count the library section gives further down the page, ahead of the smaller count of problems.
+  assert.match(row(rendered({bricks: library}).research), /^<li><b>835<\/b><span>Lean proofs<\/span><\/li><li><b>\d+<\/b><span>listed problems settled<\/span><\/li><li><b>[\d.]+×<\/b><span>largest gas cut<\/span><\/li>/);
+  // With no library the row does not claim Lean for what it cannot count.
+  assert.equal(row(rendered({bricks: null}).research).includes('Lean proofs'), false);
+  assert.equal(rendered({bricks: library}).research.includes('problems solved'), false);
+});
+
 test('the research page opens on headline figures, and results merged upstream without a named goal are listed', async () => {
   const {researchBriefMarkup} = await import('../public/open/research-brief.mjs');
   const bounties = JSON.parse(fs.readFileSync(new URL('../public/open/bounties.json', import.meta.url), 'utf8'));
-  const html = researchBriefMarkup(bounties, {parts: {headline: [['61', 'problems solved'], ['695', 'machine-checked proofs'], ['33.2×', 'largest gas cut'], ['173', 'contributors']]}});
+  const html = researchBriefMarkup(bounties, {parts: {headline: [['695', 'Lean proofs'], ['61', 'listed problems settled'], ['33.2×', 'largest gas cut'], ['173', 'contributors']]}});
   const head = html.split('<header class="research-head">')[1].split('</header>')[0];
   assert.ok(head.startsWith('<h1>ETHPQ Research</h1>') && head.includes('Open autoresearch on Ethereum’s post-quantum transition.'));
-  assert.ok(head.includes('<ul class="status-counts research-headline" aria-label="ETHPQ research so far"><li><b>61</b><span>problems solved</span></li><li><b>695</b><span>machine-checked proofs</span></li><li><b>33.2×</b><span>largest gas cut</span></li><li><b>173</b><span>contributors</span></li></ul>'));
+  assert.ok(head.includes('<ul class="status-counts research-headline" aria-label="ETHPQ research so far"><li><b>695</b><span>Lean proofs</span></li><li><b>61</b><span>listed problems settled</span></li><li><b>33.2×</b><span>largest gas cut</span></li><li><b>173</b><span>contributors</span></li></ul>'));
   // The row sits between the opening sentence and the small print, and is left out when the build counted too little.
   assert.ok(head.indexOf('research-headline') > head.indexOf('section-intro') && head.indexOf('research-headline') < head.indexOf('class="fine"'));
-  for (const headline of [undefined, [], [['61', 'problems solved']], [['', 'x'], [61, 'y'], null]])
+  for (const headline of [undefined, [], [['61', 'listed problems settled']], [['', 'x'], [61, 'y'], null]])
     assert.ok(!researchBriefMarkup(bounties, {parts: {headline}}).includes('research-headline'));
   assert.ok(researchBriefMarkup(bounties, {parts: {headline: [['<b>', 'a"b'], ['2', 'c']]}}).includes('<li><b>&lt;b&gt;</b><span>a&quot;b</span></li>'));
   // Every ported result names a track pull request, a merged upstream pull request and its commit in the same repository.

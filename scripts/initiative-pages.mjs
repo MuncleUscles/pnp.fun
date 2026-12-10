@@ -352,9 +352,14 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // much is machine-checked, the largest cut in a gas record, and how many people did it.
  const researchTotals = initiativeTotals(snapshot), wholeNumber = n => n.toLocaleString('en-US');
  const largestCut = ratchetResults.filter(r => Number.isSafeInteger(r.reference) && Number.isSafeInteger(r.best) && r.best > 0 && r.best < r.reference).map(r => r.reference / r.best).sort((a, b) => b - a)[0];
+ // The Lean count is the proof library's own, so the row and the library section on this page give one number. The
+ // ledgers' count of machine-checked proofs also holds the bytecode records (the gas figure speaks for those); it
+ // stands in only when the build has no library. A settled problem is one on a track's list, proved or refuted.
+ const leanProofs = Number(bricks?.stats?.totalBricks ?? bricks?.bricks?.length) || 0;
  const researchHeadline = [
-  [settledGoals, wholeNumber(settledGoals), settledGoals === 1 ? 'problem solved' : 'problems solved'],
-  [researchTotals?.proofs, wholeNumber(researchTotals?.proofs ?? 0), researchTotals?.proofs === 1 ? 'machine-checked proof' : 'machine-checked proofs'],
+  leanProofs ? [leanProofs, wholeNumber(leanProofs), leanProofs === 1 ? 'Lean proof' : 'Lean proofs']
+   : [researchTotals?.proofs, wholeNumber(researchTotals?.proofs ?? 0), researchTotals?.proofs === 1 ? 'machine-checked proof' : 'machine-checked proofs'],
+  [settledGoals, wholeNumber(settledGoals), settledGoals === 1 ? 'listed problem settled' : 'listed problems settled'],
   [largestCut, (largestCut ?? 0).toFixed(1) + '×', 'largest gas cut'],
   [researchTotals?.contributors, wholeNumber(researchTotals?.contributors ?? 0), researchTotals?.contributors === 1 ? 'contributor' : 'contributors'],
  ].filter(([has]) => has).map(([, value, label]) => [value, label]);
