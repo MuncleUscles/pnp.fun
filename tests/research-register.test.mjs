@@ -144,7 +144,7 @@ test('who it helps is a short list of project types, each tied to targets and op
   const html = helpsMarkup(rows, {research:'research/'});
   assert.ok(html.startsWith('<section id="helps" class="initiative-helps" aria-labelledby="helps-heading"><h2 id="helps-heading">Who it helps</h2>'));
   assert.equal(html.split('<button type="button" class="helps-pick"').length - 1, 6);
-  assert.ok(html.includes('data-group="rollups" data-name="Rollups" data-targets="2 6" aria-pressed="false">Rollups</button>') && html.includes('<a href="research/#for-rollups">5 open</a>'));
+  assert.ok(html.includes('data-group="rollups" data-name="Rollups" data-targets="3 7" aria-pressed="false">Rollups</button>') && html.includes('<a href="research/#for-rollups">5 open</a>'));
   // A named project is an example of a type: the page says so, and never says a project uses or backs the work.
   assert.ok(html.includes('Named projects are examples, not affiliates.'));
   assert.doesNotMatch(html + JSON.stringify(audiences.groups), /used by|adopted|partner|endorse|backed by/i);
