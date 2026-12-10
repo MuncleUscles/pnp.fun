@@ -106,7 +106,7 @@ test('ethpq.org home names one problem in plain words; researchers leave for the
 
 test('ethpq.org/research/ is an ethpq page: its header, links on ethpq.org, no calendar or sales words', () => {
   const {research} = rendered();
-  assert.ok(research.includes('<html lang="en" class="theme-ethpq">'));
+  assert.ok(research.includes('<html lang="en" class="theme-ethpq" data-nav-one data-nav-free'));
   assert.ok(research.includes('<link rel="canonical" href="https://ethpq.org/research/">'));
   assert.match(research, /<title>ETHPQ Research · ethpq — runs on pnp\.fun<\/title>/);
   for (const href of ['../#tracks', '../app/#/contributions?track=ethereum-pq', '../app/#/leaderboard?track=ethereum-pq', '../app/#/how-it-works?track=ethereum-pq', '../#agent', '../research/'])
@@ -156,9 +156,9 @@ test('the page opens with a title, two sentences and the way down; then the targ
   }
   assert.ok(html.includes('<th scope="col">Reduction</th><th scope="col">Minimum step</th><th scope="col">Records</th></tr>') && !html.includes('Flag or review'));
   assert.ok(!html.includes('Live ratchets (') && !html.includes('class="directory-row"'));
-  for (const text of ['52,828 gas</td><td>34,696 gas</td><td>1.5× cut', '62,699 gas</td><td>5,958 gas</td><td>10.5× cut'])
+  for (const text of ['52,828 gas</td><td>34,155 gas</td><td>1.5× cut', '62,699 gas</td><td>4,628 gas</td><td>13.5× cut'])
     assert.ok(html.includes(text), text);
-  for (const text of ['127,842 gas</td><td>5,235 gas</td><td>24.4× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>14,869 gas</td><td>15.6× cut', '365,268 gas</td><td>23,234 gas</td><td>15.7× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
+  for (const text of ['127,842 gas</td><td>3,899 gas</td><td>32.8× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>12,560 gas</td><td>18.5× cut', '365,268 gas</td><td>19,392 gas</td><td>18.8× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
     assert.ok(html.includes(text), text);
   assert.ok(html.includes('24 × 1,600 independent quadratic χ outputs'));
   // What is proved sits under the open problem it bears on: the statement as checked, its PRs and the candid caveats.
@@ -323,21 +323,31 @@ test('the Pages workflow deploys ethpq.org/research/, and llms.txt points agents
   assert.ok(build.includes('[Technical Brief for Researchers & Maintainers](https://ethpq.org/research/)'));
 });
 
+test('the figures row leads with the library’s Lean proofs, then the listed problems settled', () => {
+  const library = {stats: {totalBricks: 835}, bricks: []};
+  const row = html => html.match(/<ul class="status-counts research-headline"[^>]*>(.*?)<\/ul>/)[1];
+  // The same count the library section gives further down the page, ahead of the smaller count of problems.
+  assert.match(row(rendered({bricks: library}).research), /^<li><b>835<\/b><span>Lean proofs<\/span><\/li><li><b>\d+<\/b><span>listed problems settled<\/span><\/li><li><b>[\d.]+×<\/b><span>largest gas cut<\/span><\/li>/);
+  // With no library the row does not claim Lean for what it cannot count.
+  assert.equal(row(rendered({bricks: null}).research).includes('Lean proofs'), false);
+  assert.equal(rendered({bricks: library}).research.includes('problems solved'), false);
+});
+
 test('the research page opens on headline figures, and results merged upstream without a named goal are listed', async () => {
   const {researchBriefMarkup} = await import('../public/open/research-brief.mjs');
   const bounties = JSON.parse(fs.readFileSync(new URL('../public/open/bounties.json', import.meta.url), 'utf8'));
-  const html = researchBriefMarkup(bounties, {parts: {headline: [['61', 'problems solved'], ['695', 'machine-checked proofs'], ['33.2×', 'largest gas cut'], ['173', 'contributors']]}});
+  const html = researchBriefMarkup(bounties, {parts: {headline: [['695', 'Lean proofs'], ['61', 'listed problems settled'], ['33.2×', 'largest gas cut'], ['173', 'contributors']]}});
   const head = html.split('<header class="research-head">')[1].split('</header>')[0];
   assert.ok(head.startsWith('<h1>ETHPQ Research</h1>') && head.includes('Open autoresearch on Ethereum’s post-quantum transition.'));
-  assert.ok(head.includes('<ul class="status-counts research-headline" aria-label="ETHPQ research so far"><li><b>61</b><span>problems solved</span></li><li><b>695</b><span>machine-checked proofs</span></li><li><b>33.2×</b><span>largest gas cut</span></li><li><b>173</b><span>contributors</span></li></ul>'));
+  assert.ok(head.includes('<ul class="status-counts research-headline" aria-label="ETHPQ research so far"><li><b>695</b><span>Lean proofs</span></li><li><b>61</b><span>listed problems settled</span></li><li><b>33.2×</b><span>largest gas cut</span></li><li><b>173</b><span>contributors</span></li></ul>'));
   // The row sits between the opening sentence and the small print, and is left out when the build counted too little.
   assert.ok(head.indexOf('research-headline') > head.indexOf('section-intro') && head.indexOf('research-headline') < head.indexOf('class="fine"'));
-  for (const headline of [undefined, [], [['61', 'problems solved']], [['', 'x'], [61, 'y'], null]])
+  for (const headline of [undefined, [], [['61', 'listed problems settled']], [['', 'x'], [61, 'y'], null]])
     assert.ok(!researchBriefMarkup(bounties, {parts: {headline}}).includes('research-headline'));
   assert.ok(researchBriefMarkup(bounties, {parts: {headline: [['<b>', 'a"b'], ['2', 'c']]}}).includes('<li><b>&lt;b&gt;</b><span>a&quot;b</span></li>'));
   // Every ported result names a track pull request, a merged upstream pull request and its commit in the same repository.
   const goals = JSON.parse(fs.readFileSync(new URL('../public/open/research-goals.json', import.meta.url), 'utf8'));
-  assert.equal(goals.ported.length, 4);
+  assert.equal(goals.ported.length, 23);
   for (const item of goals.ported) {
     assert.ok(/^(pq-evm-blueprints|keccak-proving)$/.test(item.track) && Number.isSafeInteger(item.pr) && item.short.endsWith('.'));
     assert.match(item.upstream, /^https:\/\/github\.com\/ethereum\/EthLib\/pull\/\d+$/);

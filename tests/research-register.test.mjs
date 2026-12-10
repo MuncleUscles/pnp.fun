@@ -109,7 +109,7 @@ test('the home page carries the map, one worked example and three steps for an a
   publishInitiativePages(out, 'abc123', undefined, true, undefined, undefined, {redirected:false});
   const home = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8'), old = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   const results = home.slice(home.indexOf('<section id="results"'), home.indexOf('<section id="record"'));
-  assert.ok(results.includes('<h2 id="results-heading">All results</h2>') && results.includes(`${map.counts.results} merged results as of 8 Dec 2026, grouped by what they target.`));
+  assert.ok(results.includes('<h2 id="results-heading">All results</h2>') && results.includes(`${map.counts.results.toLocaleString('en-US')} merged results as of 10 Dec 2026, grouped by what they target.`));
   assert.ok(results.includes('<figure class="results-map">') && results.includes('href="research/#targets"'));
   assert.ok(home.indexOf('<section id="record"') < home.indexOf('class="example-result"') && home.indexOf('class="example-result"') < home.indexOf('<section id="progress"'));
   // Headings are plain labels: none is a sentence with a comma in it.
@@ -144,7 +144,7 @@ test('who it helps is a short list of project types, each tied to targets and op
   const html = helpsMarkup(rows, {research:'research/'});
   assert.ok(html.startsWith('<section id="helps" class="initiative-helps" aria-labelledby="helps-heading"><h2 id="helps-heading">Who it helps</h2>'));
   assert.equal(html.split('<button type="button" class="helps-pick"').length - 1, 6);
-  assert.ok(html.includes('data-group="rollups" data-name="Rollups" data-targets="2 4" aria-pressed="false">Rollups</button>') && html.includes('<a href="research/#for-rollups">5 open</a>'));
+  assert.ok(html.includes('data-group="rollups" data-name="Rollups" data-targets="3 7" aria-pressed="false">Rollups</button>') && html.includes('<a href="research/#for-rollups">5 open</a>'));
   // A named project is an example of a type: the page says so, and never says a project uses or backs the work.
   assert.ok(html.includes('Named projects are examples, not affiliates.'));
   assert.doesNotMatch(html + JSON.stringify(audiences.groups), /used by|adopted|partner|endorse|backed by/i);
@@ -169,13 +169,13 @@ test('the records are drawn as steps down from each reference, from the merged r
   assert.equal(series[0].name, 'ZKNox ML-DSA 18-bit z unpacker');
   assert.deepEqual([series[0].reference, series[0].best, series[0].steps.length], [142586, 4294, 3]);
   assert.equal(series[1].name, 'WHIR folding round');
-  assert.deepEqual([series[1].reference, series[1].best, series[1].steps.length], [127842, 5235, 2]);
+  assert.deepEqual([series[1].reference, series[1].best, series[1].steps.length], [127842, 3899, 3]);
   assert.ok(series.every((row, index) => row.steps.length && (!index || series[index - 1].reference / series[index - 1].best >= row.reference / row.best)));
   assert.equal(series.reduce((sum, row) => sum + row.steps.length, 0), history.records.length);
   const html = recordsChartMarkup(series, history);
   assert.equal(html.split('<li class="record-panel">').length - 1, series.length);
   assert.equal(html.split('<circle ').length - 1, history.records.length);
-  assert.ok(html.includes('<p class="record-cut"><b>24.4×</b> less gas</p>') && html.includes('<a href="https://github.com/MuncleUscles/pq-ratchets/pull/7"><circle '));
+  assert.ok(html.includes('<p class="record-cut"><b>32.8×</b> less gas</p>') && html.includes('<a href="https://github.com/MuncleUscles/pq-ratchets/pull/7"><circle '));
   assert.ok(html.includes('<summary>Show as a table</summary>') && !html.includes('is not drawn'));
   assert.ok(recordsChartMarkup(series, {...history, omitted:[{target:targets[0].id, pr:1, why:'x'}]}).includes('1 record that states no exact figure is not drawn.'));
   // The home page takes the panels alone; hostile names stay text.
@@ -197,9 +197,9 @@ test('the home page says who the work helps above the map, and draws its gas rec
   // The research page: the targets say what is solved and open for each, then one section holds every problem.
   assert.ok(research.includes('<th scope="col" class="target-number">Goals solved</th><th scope="col" class="target-number">Open problems</th>'));
   const solved = research.slice(research.indexOf('id="solved"'), research.indexOf('id="measured"'));
-  assert.equal(solved.split('<li class="problem ').length - 1, 62);
-  assert.equal(solved.split(' data-targets="').length - 1, 62);
-  assert.ok(solved.includes('<summary class="solved-more">Show all 62</summary>') && solved.includes(' data-targets="leanVM" data-for="validators|provers">'));
+  assert.equal(solved.split('<li class="problem ').length - 1, 88);
+  assert.equal(solved.split(' data-targets="').length - 1, 88);
+  assert.ok(solved.includes('<summary class="solved-more">Show all 88</summary>') && solved.includes(' data-targets="leanVM" data-for="validators|provers">'));
   assert.equal(research.split('<h2').length - 1, 9);
   // A reward from outside the project. The home page, for someone with an agent, says who pays, how much
   // and how to claim it; the research page only lists it, beside the way to add another.
