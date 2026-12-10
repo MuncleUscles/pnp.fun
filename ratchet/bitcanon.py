@@ -137,10 +137,26 @@ class KnownBits:
                     z, o = z & cz, o | co
                 return z, o
             tz = min(_trailing(cz) for cz, _ in kbs)        # no operand has a one below tz: no carry
-            return _mask(min(tz, w)), 0
+            top = sum(m & ~cz for cz, _ in kbs)             # largest possible exact sum
+            high = m ^ _mask(top.bit_length()) if top <= m else 0   # no wrap: bits above it are zero
+            return _mask(min(tz, w)) | high, 0
         if k == z3.Z3_OP_BMUL:
             tz = sum(_trailing(self._get(c)[0]) for c in ch)  # 2^a * 2^b divides the product
-            return _mask(min(tz, w)), 0
+            top = 1
+            for c in ch:
+                top *= m & ~self._get(c)[0]                 # largest possible exact product
+            high = m ^ _mask(top.bit_length()) if top <= m else 0
+            return _mask(min(tz, w)) | high, 0
+        if k in (z3.Z3_OP_BUREM, z3.Z3_OP_BUREM_I) and len(ch) == 2:
+            # bvurem(x, y) <= x (bvurem(x, 0) == x in SMT-LIB), and < y for a constant y > 0:
+            # every bit above the bound's top bit is zero (e.g. the 256-bit residue of ADDMOD/MULMOD).
+            bound = m & ~self._get(ch[0])[0]
+            if z3.is_bv_value(ch[1]) and ch[1].as_long() > 0:
+                bound = min(bound, ch[1].as_long() - 1)
+            return m ^ _mask(bound.bit_length()), 0
+        if k in (z3.Z3_OP_BUDIV, z3.Z3_OP_BUDIV_I) and len(ch) == 2 and z3.is_bv_value(ch[1]) and ch[1].as_long() > 0:
+            bound = (m & ~self._get(ch[0])[0]) // ch[1].as_long()     # constant non-zero divisor only
+            return m ^ _mask(bound.bit_length()), 0
         return 0, 0
 
 
