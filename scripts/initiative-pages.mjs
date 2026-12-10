@@ -104,8 +104,11 @@ export function ethpqAppFooter(html) {
  const old = html.slice(a, b), heading = old.match(/<h2 class="footer-heading">([\s\S]*?)<\/h2>/), list = old.match(/<ul class="footer-tracks">[\s\S]*?<\/ul>/);
  const legal = old.match(/<p><a href="https:\/\/github\.com\/MuncleUscles\/pnp\.fun">Source code<\/a>[\s\S]*?<\/p>/);
  const ledgers = list ? `<section class="app-ledgers site-ethpq-block" aria-labelledby="app-ledgers-title"><h2 id="app-ledgers-title">${heading ? heading[1] : 'Research ledgers'}</h2>${list[0]}${legal ? legal[0].replace('<p>', '<p class="app-legal">') : ''}</section>\n` : '';
+ // The app's script fills these on start-up and stops if one is missing, so every element of the old footer that
+ // it looks up by id comes along. They are pnp.fun's own (P vs NP ledger history) and stay hidden under ethpq.
+ const kept = (old.match(/<details id="pnp-history"[\s\S]*?<\/details>/) ?? [''])[0];
  const foot = ethpqFoot(ethpq).replaceAll('href="/#/', 'href="#/');
- return html.slice(0, a) + ledgers + '<footer class="ethpq-foot">' + foot + html.slice(b);
+ return html.slice(0, a) + ledgers + kept + '<footer class="ethpq-foot">' + foot + html.slice(b);
 }
 
 export function ethpqAppShell(html, origin = root) {
@@ -134,6 +137,37 @@ export function ethpqAppShell(html, origin = root) {
 // crawler would have read from the page: crawlers do not follow a refresh.
 // The page an address leaves behind once its content has moved to ethpq.org. It keeps the fragment.
 export const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${root}${ethpqSite.shareWide}"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
+
+// One drawing per track, in the line-and-hatch manner of the illustration. Shaded faces take the
+// shared hatch pattern, so the icons follow the page's ink colour.
+const face = (points, fill) => `<path d="M${points.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L')}Z"${fill ? ' fill="' + fill + '"' : ''}/>`;
+const hatch = 'url(#pq-hatch)', dense = 'url(#pq-dense)', ink = 'var(--ink)';
+// An isometric cube: an ink silhouette first, so nothing behind shows through its hatching.
+const cube = (x, y, s) => { const w = s * .866; return face([[x, y - s], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s], [x - w, y + s / 2], [x - w, y - s / 2]], ink)
+  + face([[x - w, y - s / 2], [x, y], [x, y + s], [x - w, y + s / 2]], hatch) + face([[x, y], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s]], dense); };
+// An isometric column: a cube's footprint, any height. (x, top) is the near corner of its top face.
+const column = (x, top, s, h) => { const w = s * .866; return face([[x, top - s], [x + w, top - s / 2], [x + w, top + h - s / 2], [x, top + h], [x - w, top + h - s / 2], [x - w, top - s / 2]], ink)
+  + face([[x - w, top - s / 2], [x, top], [x, top + h], [x - w, top + h - s / 2]], hatch) + face([[x, top], [x + w, top - s / 2], [x + w, top + h - s / 2], [x, top + h]], dense); };
+const band = y => face([[8, y], [32, y + 12], [56, y], [56, y + 5], [32, y + 17], [8, y + 5]], hatch);
+const trackIcons = {
+ 'post-quantum-signatures': face([[32, 7], [56, 19], [32, 31], [8, 19]], dense) + band(27) + band(38),
+ 'keccak-proving': cube(32, 19, 13) + cube(20.7, 38.5, 13) + cube(43.3, 38.5, 13),
+ 'verified-ethereum': `<path d="M32 5 54 12V30C54 44 44 53 32 59 20 53 10 44 10 30V12Z" fill="${hatch}"/><path d="M32 15 42 31 32 36.5 22 31Z" fill="${ink}"/><path d="M32 15V36.5"/><path d="M22 34.5 32 40 42 34.5 32 48Z" fill="${ink}"/>`,
+ 'pq-evm-blueprints': face([[32, 32], [58, 45], [32, 58], [6, 45]], hatch) + cube(32, 27, 11.5),
+ // A staircase coming down towards the reader: each record sits a full step below the last.
+ 'pq-ratchets': column(21.6, 18, 12, 28) + column(32, 34, 12, 18) + column(42.4, 50, 12, 8),
+ // A twenty-faced solid seen face on: the facing triangle solid, the three that share its edges dark, the six
+ // beyond them tinted. Its outline is the cubes' hexagon.
+ 'pq-theory': (([top, ur, lr, bot, ll, ul], [a, b, c]) =>
+   [[a, ur, top], [ul, a, top], [ll, c, ul], [bot, c, ll], [b, lr, ur], [bot, lr, b]].map(points => face(points, hatch)).join('')
+   + [[c, a, ul], [b, ur, a], [bot, b, c]].map(points => face(points, ink)).join('') + face([c, b, a], dense)
+ )([[32, 5], [55.4, 18.5], [55.4, 45.5], [32, 59], [8.6, 45.5], [8.6, 18.5]], [[32, 15.3], [46.5, 40.3], [17.5, 40.3]]),
+};
+const hatches = '<svg class="track-hatches" width="0" height="0" aria-hidden="true" focusable="false"><defs>'
+ + '<pattern id="pq-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V3.2" stroke="currentColor" stroke-width=".8"/></pattern>'
+ + '<pattern id="pq-dense" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-40)"><path d="M0 0V2" stroke="currentColor" stroke-width=".9"/></pattern></defs></svg>';
+// One track's drawing on its own, for pages that list the tracks outside ethpq.org's strip (pnp.fun's home card).
+export const trackIconSvg = id => trackIcons[id] ? `<svg class="track-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${trackIcons[id]}</svg>` : '';
 
 export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons()}={}) {
  const plainTracks = [
@@ -193,34 +227,6 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
    summary:'Machine-checked theory summits T1 (leanXMSS in the QROM; T1.1 a1-qrom-collision-bound-capped enrolled at +1,500 pts), T2 (Keccak-f[1600] differential trails), and T5 (Reed-Solomon proximity gaps, pending ArkLib pin). Security holds in idealised models; open problems may stay unproved indefinitely.',
   },
  ];
- // One drawing per track, in the line-and-hatch manner of the illustration. Shaded faces take the
- // shared hatch pattern, so the icons follow the page's ink colour.
- const face = (points, fill) => `<path d="M${points.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L')}Z"${fill ? ' fill="' + fill + '"' : ''}/>`;
- const hatch = 'url(#pq-hatch)', dense = 'url(#pq-dense)', ink = 'var(--ink)';
- // An isometric cube: an ink silhouette first, so nothing behind shows through its hatching.
- const cube = (x, y, s) => { const w = s * .866; return face([[x, y - s], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s], [x - w, y + s / 2], [x - w, y - s / 2]], ink)
-   + face([[x - w, y - s / 2], [x, y], [x, y + s], [x - w, y + s / 2]], hatch) + face([[x, y], [x + w, y - s / 2], [x + w, y + s / 2], [x, y + s]], dense); };
- // An isometric column: a cube's footprint, any height. (x, top) is the near corner of its top face.
- const column = (x, top, s, h) => { const w = s * .866; return face([[x, top - s], [x + w, top - s / 2], [x + w, top + h - s / 2], [x, top + h], [x - w, top + h - s / 2], [x - w, top - s / 2]], ink)
-   + face([[x - w, top - s / 2], [x, top], [x, top + h], [x - w, top + h - s / 2]], hatch) + face([[x, top], [x + w, top - s / 2], [x + w, top + h - s / 2], [x, top + h]], dense); };
- const band = y => face([[8, y], [32, y + 12], [56, y], [56, y + 5], [32, y + 17], [8, y + 5]], hatch);
- const trackIcons = {
-  'post-quantum-signatures': face([[32, 7], [56, 19], [32, 31], [8, 19]], dense) + band(27) + band(38),
-  'keccak-proving': cube(32, 19, 13) + cube(20.7, 38.5, 13) + cube(43.3, 38.5, 13),
-  'verified-ethereum': `<path d="M32 5 54 12V30C54 44 44 53 32 59 20 53 10 44 10 30V12Z" fill="${hatch}"/><path d="M32 15 42 31 32 36.5 22 31Z" fill="${ink}"/><path d="M32 15V36.5"/><path d="M22 34.5 32 40 42 34.5 32 48Z" fill="${ink}"/>`,
-  'pq-evm-blueprints': face([[32, 32], [58, 45], [32, 58], [6, 45]], hatch) + cube(32, 27, 11.5),
-  // A staircase coming down towards the reader: each record sits a full step below the last.
-  'pq-ratchets': column(21.6, 18, 12, 28) + column(32, 34, 12, 18) + column(42.4, 50, 12, 8),
-  // A twenty-faced solid seen face on: the facing triangle solid, the three that share its edges dark, the six
-  // beyond them tinted. Its outline is the cubes' hexagon.
-  'pq-theory': (([top, ur, lr, bot, ll, ul], [a, b, c]) =>
-    [[a, ur, top], [ul, a, top], [ll, c, ul], [bot, c, ll], [b, lr, ur], [bot, lr, b]].map(points => face(points, hatch)).join('')
-    + [[c, a, ul], [b, ur, a], [bot, b, c]].map(points => face(points, ink)).join('') + face([c, b, a], dense)
-  )([[32, 5], [55.4, 18.5], [55.4, 45.5], [32, 59], [8.6, 45.5], [8.6, 18.5]], [[32, 15.3], [46.5, 40.3], [17.5, 40.3]]),
- };
- const hatches = '<svg class="track-hatches" width="0" height="0" aria-hidden="true" focusable="false"><defs>'
-  + '<pattern id="pq-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V3.2" stroke="currentColor" stroke-width=".8"/></pattern>'
-  + '<pattern id="pq-dense" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-40)"><path d="M0 0V2" stroke="currentColor" stroke-width=".9"/></pattern></defs></svg>';
  // Each card ends on how many results its track has on the results map (the same file the map is drawn from), so the
  // two always agree. A track with none yet says so: "New track" while it is marked new.
  const trackResults = {}; for (const node of resultsMap.nodes) trackResults[node.track] = (trackResults[node.track] ?? 0) + 1;

@@ -886,11 +886,25 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 
 /* The initiative's tracks sit inside its card, so they read as part of it. */
 .initiative-promo > .initiative-directory { grid-column: 1 / -1; grid-row: 3; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 0 clamp(1rem,2.2vw,2rem); margin-top: clamp(1.2rem,2.5vw,2rem); border: 0; align-self: stretch; }
-.initiative-promo > .initiative-directory article, .initiative-promo > .initiative-directory article + article { border: 0; border-top: 1px solid var(--rule); padding: .95rem 0 .2rem; }
+.initiative-promo > .initiative-directory article, .initiative-promo > .initiative-directory article + article { border: 0; border-top: 1px solid var(--rule); padding: .95rem 0 1.2rem; }
 .initiative-promo > .initiative-directory h3 { font: 500 1.2rem/1.2 var(--serif); letter-spacing: -.01em; margin: 0 0 .45rem; }
 .initiative-promo > .initiative-directory h3 a { color: var(--paper); }
 .initiative-promo > .initiative-directory p { font-size: .85rem; margin: 0; }
 .initiative-promo > .initiative-directory .track-activity { padding-top: .7rem; font-size: .8rem; }
+/* Each track: its drawing from ethpq.org on the left, then the name, one line on what it is after, and the ledger's
+   figures. The drawing is in ethpq.org's solid manner: blue line, the dense faces filled, the hatched ones tinted. */
+.initiative-promo > .initiative-directory article { display: grid; grid-template-columns: 3.25rem minmax(0,1fr); grid-template-rows: auto auto 1fr; column-gap: .95rem; align-content: start; }
+.initiative-promo > .initiative-directory article > * { grid-column: 2; }
+.initiative-promo > .initiative-directory .track-icon { grid-column: 1; grid-row: 1 / -1; width: 3.25rem; height: 3.25rem; margin-top: -.15rem; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; color: var(--light, #7488e2); }
+.initiative-promo > .initiative-directory .track-icon path[fill="url(#pq-dense)"] { fill: currentColor; }
+.initiative-promo > .initiative-directory .track-icon path[fill="url(#pq-hatch)"] { fill: color-mix(in srgb, currentColor 26%, transparent); }
+.initiative-promo > .initiative-directory .track-activity { align-self: end; }
+/* Three narrow columns: the drawing goes above the name, so the name keeps the column's width. */
+@media (min-width: 701px) and (max-width: 1040px) {
+  .initiative-promo > .initiative-directory article { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto 1fr; }
+  .initiative-promo > .initiative-directory article > * { grid-column: 1; }
+  .initiative-promo > .initiative-directory .track-icon { grid-row: 1; margin: 0 0 .6rem -.2rem; }
+}
 /* Three tracks to a row, on a grid of six. The last row is never left with a hole: two left over share the row,
    one left over takes all of it. Exactly five sit in one row when there is room. On a phone, a list. */
 .initiative-promo > .initiative-directory article { grid-column: span 2; }

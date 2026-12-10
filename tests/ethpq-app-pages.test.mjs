@@ -179,3 +179,21 @@ test('the home record shows what is open before what is settled', () => {
   assert.ok(record.indexOf('id="open-board"') > 0 && record.indexOf('id="open-board"') < record.indexOf('id="goal-board"'));
   assert.match(app, /\$\('open-board'\)\.innerHTML = openBoardMarkup\(bounties\)/);
 });
+
+// The app's script looks its elements up by id and sets them without checking. One missing element stops start-up
+// before any ledger is read: on 10 Dec 2026 ethpq.org/app lost the old footer's history block that way, and its
+// leaderboard, activity and feed stayed empty. Whatever the script looks up on pnp.fun's page must be on this one.
+test('the ethpq app page keeps every element the app script looks up', async () => {
+  const {ethpqAppShell} = await import('../scripts/initiative-pages.mjs');
+  const read = name => fs.readFileSync(new URL('../public/open/' + name, import.meta.url), 'utf8');
+  const page = read('index.html'), shell = ethpqAppShell(page);
+  const wanted = [...new Set([...read('app.mjs').matchAll(/\$\('([A-Za-z0-9_-]+)'\)/g)].map(m => m[1]))];
+  assert.ok(wanted.length > 20 && wanted.includes('pnp-history'));
+  const lost = wanted.filter(id => page.includes(`id="${id}"`) && !shell.includes(`id="${id}"`));
+  assert.deepEqual(lost, []);
+  // Same day, same way: ethpq-nav.js puts a measuring copy of the bar in the header, a nav whose anchors have no
+  // address, and the route code read every header anchor's address. It must look at links only.
+  assert.ok(read('assets/ethpq-nav.js').includes("el('nav', 'pn-twin')"));
+  assert.ok(read('app.mjs').includes("querySelectorAll('.masthead nav a[href]')"));
+  assert.ok(!read('app.mjs').includes("querySelectorAll('.masthead nav a')"));
+});

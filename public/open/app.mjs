@@ -383,7 +383,8 @@ function route(){
  $('header-agent').href = initiative ? '#/agent/' + initiative : agentTracks.some(item => item.id === trackId) ? '#/agent/' + trackId : '#/agent';
  const isDetail=name.startsWith('/contributions/'),views=isAppeal?['appeals']:track?['track']:isDetail?['detail']:(viewMap[name]||viewMap['/']);
  document.querySelectorAll('.view').forEach(node=>node.hidden=!views.includes(node.id.replace('-view',''))||(node.id==='federation-view'&&!data?.federation));
- document.querySelectorAll('.masthead nav a').forEach(node=>{if(node.getAttribute('href').split('?')[0]==='#'+name || (name.startsWith('/problems/') && node.getAttribute('href')==='#/problems'))node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');});
+ // Links only: under ethpq the header also holds the nav script's measuring copy, whose anchors have no address.
+ document.querySelectorAll('.masthead nav a[href]').forEach(node=>{if(node.getAttribute('href').split('?')[0]==='#'+name || (name.startsWith('/problems/') && node.getAttribute('href')==='#/problems'))node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');});
  $('pnp-ledger-view').hidden = name!=='/problems/p-vs-np';
  if (track) {
   showProblemTrack(trackId, track);
