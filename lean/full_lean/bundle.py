@@ -86,7 +86,7 @@ def policy_limits(policy_version=6):
         # Multi-step cryptographic game-hopping, EVM bytecode refinement (M1..M5-v2), and
         # bridge reductions over EthLib/VCVio allow single-PR closures up to 250,000 B Lean
         # source / 262,144 B bundle JSON, 32 imported artifacts, depth 16, 8 direct fan-in,
-        # and 2,097,152 closure bytes. MAX_TOTAL_EXPORT (1,536 MiB) still bounds serialized NDJSON.
+        # and 2,097,152 closure bytes. V7_MAX_TOTAL_EXPORT (3,072 MiB) still bounds serialized NDJSON.
         return {'max_imports': 16, 'max_closure_imports': 96, 'max_direct': 8,
                 'max_imported': 32, 'max_depth': 16, 'max_bundle': 262144,
                 'max_source': 250000, 'max_closure': 2097152, 'module': V7_MODULE}
