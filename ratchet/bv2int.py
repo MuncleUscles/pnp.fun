@@ -20,6 +20,8 @@ assignment-independent) is the plain integer sum, which then needs no wrap.
 Terms without an exact arithmetic rule are kept as `BV2Int(term)` (exact by
 definition), with each bit-vector variable linked to its integer twin.
 """
+import math
+
 import z3
 
 from .bitcanon import KnownBits, disjoint
@@ -28,16 +30,17 @@ from .common import RatchetError
 
 def _conjuncts(f, out):
     """Top-level conjuncts only: And, Not(Or), Not(Not). Never descends into Or/If."""
-    if z3.is_and(f):
-        for c in f.children():
-            _conjuncts(c, out)
-    elif z3.is_not(f) and z3.is_or(f.children()[0]):
-        for c in f.children()[0].children():
-            _conjuncts(z3.Not(c), out)
-    elif z3.is_not(f) and z3.is_not(f.children()[0]):
-        _conjuncts(f.children()[0].children()[0], out)
-    else:
-        out.append(f)
+    stack = [f]
+    while stack:
+        cur = stack.pop()
+        if z3.is_and(cur):
+            stack.extend(reversed(cur.children()))
+        elif z3.is_not(cur) and z3.is_or(cur.children()[0]):
+            stack.extend(z3.Not(c) for c in reversed(cur.children()[0].children()))
+        elif z3.is_not(cur) and z3.is_not(cur.children()[0]):
+            stack.append(cur.children()[0].children()[0])
+        else:
+            out.append(cur)
 
 
 class Lifter:
@@ -53,6 +56,9 @@ class Lifter:
         self.words = {}           # byte-leaf key -> (int name, lo, hi)
         self.word_facts = {}      # byte-leaf key -> (lo, hi) from top-level conjunct facts
         self.kb = KnownBits()     # assignment-independent known-zero/one bits (packed lanes)
+        self.keep_alive = []
+        self.pending_word_facts = []
+        self.name_bounds = {}     # concat! name id -> (lo, hi) of its definition
 
     # -- facts
     def add_facts(self, formula):
@@ -96,12 +102,57 @@ class Lifter:
                 lo = hi = c
             old = self.facts.get(term.get_id(), (0, (1 << term.size()) - 1))
             self.facts[term.get_id()] = (max(old[0], lo), min(old[1], hi))
-            parts = self.byte_parts(term) if z3.is_app(term) and term.decl().kind() in (
-                z3.Z3_OP_CONCAT, z3.Z3_OP_EXTRACT, z3.Z3_OP_ZERO_EXT) else None
+            self.keep_alive.append(term)
+            inner = None
+            if z3.is_app_of(term, z3.Z3_OP_ZERO_EXT):
+                inner = term.arg(0)
+            elif z3.is_app_of(term, z3.Z3_OP_CONCAT) and term.num_args() == 2 and z3.is_bv_value(term.arg(0)) \
+                    and term.arg(0).as_long() == 0:
+                inner = term.arg(1)
+            if inner is not None and lo < (1 << inner.size()):
+                # A zero-extension has the value of its operand: the fact bounds the operand too.
+                old = self.facts.get(inner.get_id(), (0, (1 << inner.size()) - 1))
+                self.facts[inner.get_id()] = (max(old[0], lo), min(old[1], hi, (1 << inner.size()) - 1))
+                self.keep_alive.append(inner)
+            if z3.is_app(term) and term.decl().kind() in (z3.Z3_OP_CONCAT, z3.Z3_OP_EXTRACT, z3.Z3_OP_ZERO_EXT):
+                self.pending_word_facts.append((term, lo, hi))   # keyed once all facts are known
+
+    def _finish_facts(self):
+        """Word facts need byte_parts, which may consult facts (_decided): key them after all facts."""
+        pending, self.pending_word_facts = self.pending_word_facts, []
+        for term, lo, hi in pending:
+            parts = self.byte_parts(term)
             if parts is not None and len(self._word_key(parts)[0]) > 1:
                 wkey = self._word_key(parts)[1]
                 old = self.word_facts.get(wkey, (0, (1 << term.size()) - 1))
                 self.word_facts[wkey] = (max(old[0], lo), min(old[1], hi))
+
+    def _decided(self, cond):
+        """True / False if the top-level facts decide `cond` (an unsigned comparison of a term with a
+        constant) in every model of the conjunction, else None."""
+        if not z3.is_app(cond) or cond.num_args() != 2:
+            return None
+        k = cond.decl().kind()
+        if k not in (z3.Z3_OP_ULEQ, z3.Z3_OP_ULT, z3.Z3_OP_UGEQ, z3.Z3_OP_UGT):
+            return None
+        a, b = cond.children()
+        if z3.is_bv_value(b) and not z3.is_bv_value(a):
+            term, c, swap = a, b.as_long(), False
+        elif z3.is_bv_value(a) and not z3.is_bv_value(b):
+            term, c, swap = b, a.as_long(), True
+        else:
+            return None
+        lo, hi = self.facts.get(term.get_id(), (0, (1 << term.size()) - 1))
+        if swap:                                   # c REL term  ->  term REL' c
+            k = {z3.Z3_OP_ULEQ: z3.Z3_OP_UGEQ, z3.Z3_OP_ULT: z3.Z3_OP_UGT,
+                 z3.Z3_OP_UGEQ: z3.Z3_OP_ULEQ, z3.Z3_OP_UGT: z3.Z3_OP_ULT}[k]
+        if k == z3.Z3_OP_ULEQ:
+            return True if hi <= c else False if lo > c else None
+        if k == z3.Z3_OP_ULT:
+            return True if hi < c else False if lo >= c else None
+        if k == z3.Z3_OP_UGEQ:
+            return True if lo >= c else False if hi < c else None
+        return True if lo > c else False if hi <= c else None
 
     # -- helpers
     def var(self, e):
@@ -132,15 +183,40 @@ class Lifter:
             return t, lo, hi
         return t % mod, 0, mod - 1
 
-    def _bool01(self, e):
-        if z3.is_app_of(e, z3.Z3_OP_ITE):
-            c, a, b = e.children()
-            if z3.is_bv_value(a) and z3.is_bv_value(b):
-                if a.as_long() == 1 and b.as_long() == 0:
-                    return self.T(c)
-                if a.as_long() == 0 and b.as_long() == 1:
-                    return z3.Not(self.T(c))
-        return None
+    def _one_bit_flags(self, ch):
+        """(b, constant parts, Boolean bit-b values) if the operands vary in one common bit b, else None."""
+        b, parts = None, []
+        for c in ch:
+            if z3.is_bv_value(c):
+                parts.append((c.as_long(), None))
+                continue
+            if not z3.is_app_of(c, z3.Z3_OP_ITE):
+                return None
+            cond, x, y = c.children()
+            if not (z3.is_bv_value(x) and z3.is_bv_value(y)):
+                return None
+            x, y = x.as_long(), y.as_long()
+            d = x ^ y
+            if d == 0:                                 # If(c, A, A) == A
+                parts.append((x, None))
+                continue
+            if d & (d - 1) or (b is not None and d != 1 << b):
+                return None
+            b = d.bit_length() - 1
+            parts.append((x & ~d, (cond, bool(x & d))))
+        if b is None:
+            return None
+        rests, bits = [], []
+        for v, flag in parts:
+            if flag is None:
+                rests.append(v & ~(1 << b))
+                bits.append(z3.BoolVal(bool(v >> b & 1), ch[0].ctx))
+            else:
+                cond, one_when_true = flag
+                rests.append(v)
+                t = self.T(cond)
+                bits.append(t if one_when_true else z3.Not(t))
+        return b, rests, bits
 
     def _fallback(self, e):
         stack, seen = [e], set()
@@ -173,6 +249,8 @@ class Lifter:
 
     def T(self, e):
         """Exact integer value [[e]] of a bit-vector term, or the translated Boolean."""
+        if self.pending_word_facts:
+            self._finish_facts()
         key = e.get_id()
         hit = self.cache.get(key)
         if hit is not None:
@@ -242,9 +320,7 @@ class Lifter:
         # wrap is applied once, by T(), only where an exact value is needed.
         if k == z3.Z3_OP_BADD and not disjoint([self.kb(c)[0] for c in ch], mod - 1):
             parts = [self.R(c) for c in ch]
-            acc = parts[0][0]
-            for t, _, _ in parts[1:]:
-                acc = acc + t
+            acc = parts[0][0] if len(parts) == 1 else z3.Sum([t for t, _, _ in parts])
             return acc, sum(p[1] for p in parts), sum(p[2] for p in parts)
         if k == z3.Z3_OP_BMUL:
             def factor(c):
@@ -307,6 +383,7 @@ class Lifter:
                 lo, hi = lo * (1 << c.size()) + clo, hi * (1 << c.size()) + chi
             name = z3.Int('concat!%d' % e.get_id(), e.ctx)
             self.definitions.append(name == acc)
+            self.name_bounds[name.get_id()] = (lo, hi)
             return name, lo, hi
         if k == z3.Z3_OP_EXTRACT:
             high, low = e.params()
@@ -365,26 +442,36 @@ class Lifter:
                             t = self.T(x)
                             return (t / (1 << b)) % (1 << n) * (1 << b), 0, m
         if k in (z3.Z3_OP_BAND, z3.Z3_OP_BOR, z3.Z3_OP_BXOR):
-            flags = [self._bool01(c) for c in ch]
-            if all(f is not None for f in flags):
+            flags = self._one_bit_flags(ch)
+            if flags is not None:
+                # Every operand is a constant or If(c, A, B) with constants A, B that differ in the
+                # same single bit 2^b: the other bits are constants (combined bitwise), bit b is a
+                # Boolean combination of the conditions. Covers 0/1 flags and NOT-flags
+                # If(c, 2^w - 2, 2^w - 1) as left by z3.simplify for and(iszero(..), iszero(..)).
+                b, rests, bits = flags
+                rest = rests[0]
+                for r in rests[1:]:
+                    rest = rest & r if k == z3.Z3_OP_BAND else rest | r if k == z3.Z3_OP_BOR else rest ^ r
                 combine = {z3.Z3_OP_BAND: z3.And, z3.Z3_OP_BOR: z3.Or}.get(k)
                 if combine is not None:
-                    cond = combine(flags)
+                    cond = combine(bits)
                 else:
-                    cond = flags[0]
-                    for f in flags[1:]:
+                    cond = bits[0]
+                    for f in bits[1:]:
                         cond = z3.Xor(cond, f)
-                return z3.If(cond, z3.IntVal(1, e.ctx), z3.IntVal(0, e.ctx)), 0, 1
+                flag = z3.If(cond, z3.IntVal(1, e.ctx), z3.IntVal(0, e.ctx))
+                if rest == 0 and b == 0:
+                    return flag, 0, 1
+                return z3.IntVal(rest, e.ctx) + flag * (1 << b), rest, rest + (1 << b)
         if k in (z3.Z3_OP_BOR, z3.Z3_OP_BXOR, z3.Z3_OP_BADD) and disjoint([self.kb(c)[0] for c in ch], mod - 1):
             # Packed lanes: no bit may be one in two operands, so or == xor == add, without carry
             # or wrap (the sum equals the bitwise or, which is below 2^w).
-            acc, lo, hi = None, 0, 0
+            ts, lo, hi = [], 0, 0
             for c in ch:
-                t = self.T(c)
+                ts.append(self.T(c))
                 clo, chi = self.B(c)
-                acc = t if acc is None else acc + t
                 lo, hi = lo + clo, hi + chi
-            return acc, lo, min(hi, mod - 1)
+            return (ts[0] if len(ts) == 1 else z3.Sum(ts)), lo, min(hi, mod - 1)
         return self._fallback(e)
 
     def byte_parts(self, e):
@@ -420,6 +507,10 @@ class Lifter:
             if sub is not None and (high + 1) % 8 == 0 and low % 8 == 0:
                 n = len(sub)
                 out = sub[n - (high + 1) // 8: n - low // 8]
+        elif z3.is_app_of(e, z3.Z3_OP_ITE) and e.size() % 8 == 0 and self._decided(e.arg(0)) is not None:
+            # A byte guarded by a condition the top-level facts decide (calldata past a length the
+            # path already bounds: If(ULE(cds, k), 0, cd_k) with cds > k) is the taken branch.
+            out = self.byte_parts(e.arg(1) if self._decided(e.arg(0)) else e.arg(2))
         elif z3.is_bv(e) and e.size() == 8:
             out = [e]                                  # an opaque byte leaf (variable, If, ...)
         self.parts_memo[key] = (e, out)                # keep e alive so its id is not reused
@@ -458,6 +549,92 @@ class Lifter:
         self.words[key] = (name, lo, hi)
         return name, lo, hi
 
+    def expansions(self):
+        """name id -> exact expansion of each named word, for ModNormalizer, plus chunk bounds.
+
+        Two programs may load the same calldata bytes in different chunks (one 4-byte word
+        versus two 2-byte words). Inside a residue, a named word may be replaced by anything
+        equal to it, so every word is written over the coarsest byte runs ("chunks") that no
+        word boundary splits: a chunk that is itself a word keeps that word's name; a new
+        chunk gets a fresh name `chunk!k` and its exact definition `chunk!k == sum(byte*256^i)`
+        is appended to `self.definitions` (a conservative extension: it only names a value).
+        When both programs chunk alike, no word is expanded at all. `concat!` names expand to
+        their own definitions. Returns (expansions, bounds of the new chunk names).
+        """
+        out, bounds = {}, {}
+        pred, succ = {}, {}
+        for key in self.words:
+            for i, (kind, x) in enumerate(key):
+                if kind != 's':
+                    continue                           # a constant byte is a boundary
+                before = key[i - 1][1] if i and key[i - 1][0] == 's' else None
+                after = key[i + 1][1] if i + 1 < len(key) and key[i + 1][0] == 's' else None
+                pred.setdefault(x, set()).add(before)
+                succ.setdefault(x, set()).add(after)
+
+        def joined(p, x):                              # x always directly follows p, p always precedes x
+            return pred[x] == {p} and succ[p] == {x}
+        names = {}
+        for key, (name, _, _) in self.words.items():
+            if all(kind == 's' for kind, _ in key):
+                names[tuple(x for _, x in key)] = name
+        byte_terms = {}
+        for e, parts in self.parts_memo.values():
+            for p in parts or ():
+                if not isinstance(p, int):
+                    byte_terms[p.get_id()] = p
+        chunk_names = {}
+        for key, (name, _, _) in self.words.items():
+            pieces, cur = [], None                     # pieces: ('s', [leaf ids]) / ('c', byte)
+            for kind, x in key:
+                if kind == 's' and cur is not None and joined(cur[-1], x):
+                    cur.append(x)
+                    continue
+                if kind == 's':
+                    cur = [x]
+                    pieces.append(('s', cur))
+                else:
+                    cur = None
+                    pieces.append(('c', x))
+            if len(pieces) == 1 and pieces[0][0] == 's':
+                continue                               # the word is one chunk: keep its name
+            ctx = name.ctx
+            terms, shift, const = [], 0, 0
+            for kind, piece in reversed(pieces):
+                if kind == 'c':
+                    const += piece << shift
+                    shift += 8
+                    continue
+                t = tuple(piece)
+                if t in names:
+                    atom = names[t]
+                elif len(t) == 1:
+                    atom = self.T(byte_terms[t[0]])
+                else:
+                    atom = chunk_names.get(t)
+                    if atom is None:
+                        atom = z3.Int('chunk!%d' % len(chunk_names), ctx)
+                        val = z3.IntVal(0, ctx)
+                        for x in t:
+                            val = val * 256 + self.T(byte_terms[x])
+                        self.definitions.append(atom == val)
+                        chunk_names[t] = atom
+                        bounds[atom.get_id()] = (0, (1 << (8 * len(t))) - 1)
+                terms.append(atom if shift == 0 else atom * (1 << shift))
+                shift += 8 * len(t)
+            if const:
+                terms.append(z3.IntVal(const, ctx))
+            out[name.get_id()] = terms[0] if len(terms) == 1 else z3.Sum(terms)
+            self.keep_alive.append(out[name.get_id()])
+        for d in self.definitions:
+            n = d.arg(0)
+            if n.decl().name().startswith('concat!'):
+                out[n.get_id()] = d.arg(1)
+        for name, lo, hi in self.words.values():
+            bounds[name.get_id()] = (lo, hi)          # byte ranges and top-level facts: implied
+        bounds.update(self.name_bounds)
+        return out, bounds
+
     @staticmethod
     def _signed(x, w):
         return z3.If(x >= (1 << (w - 1)), x - (1 << w), x)
@@ -465,10 +642,23 @@ class Lifter:
 
 MAX_MONOMIALS = 65536
 MAX_DEGREE = 64            # per monomial: squaring chains would otherwise double it each step
+MAX_POLY_DEPTH = 128       # safe Python recursion bound inside polynomial expansion
 
 
 class _TooBig(Exception):
     pass
+
+
+class _TooDeep(_TooBig):
+    """Nesting beyond MAX_POLY_DEPTH: a property of the call stack, never cached."""
+
+
+class _OverBudget(Exception):
+    """More than MAX_TOTAL_MONOMIALS stored: restart normalization with linear products."""
+
+
+MAX_TOTAL_MONOMIALS = 4_000_000   # whole-formula expansion budget before the linear-products cut
+LINEAR_EXPAND_LIMIT = 64          # in the cut, products expanding to at most this many monomials are distributed
 
 
 class ModNormalizer:
@@ -485,52 +675,98 @@ class ModNormalizer:
     AST: re-associated, lazily reduced or re-ordered modular arithmetic then
     compares syntactically. Atoms are any other sub-terms (variables, div, other
     moduli, If, BV2Int), themselves normalized recursively. Expansion beyond
-    MAX_MONOMIALS monomials or MAX_DEGREE factors per monomial leaves the term in
-    its original form (still exact).
+    MAX_MONOMIALS monomials, MAX_DEGREE factors per monomial, or MAX_POLY_DEPTH
+    nesting leaves the term in its original form (still exact).
     """
 
-    def __init__(self):
+    def __init__(self, linear=False, budget=None):
         self.memo = {}
         self.polys = {}
         self.keep = []
+        self._poly_depth = 0
+        self.linear = linear          # linear-products cut (see _poly)
+        self.prod_res = {}            # product atom id -> its sorted factor residues
+        self.budget = budget          # total stored monomials before _OverBudget (None: unlimited)
+        self.spent = 0
 
-    def norm(self, e):
-        key = e.get_id()
+    def norm(self, root):
+        key = root.get_id()
         hit = self.memo.get(key)
         if hit is not None:
             return hit
-        out = self._norm(e)
-        self.memo[key] = out
-        self.keep.append(e)
-        return out
+        stack = [(root, False)]
+        while stack:
+            e, ready = stack.pop()
+            ek = e.get_id()
+            if ek in self.memo:
+                continue
+            if not z3.is_app(e) or e.num_args() == 0 or not (z3.is_int(e) or z3.is_bool(e)):
+                self.memo[ek] = self.rep(e) if self.rhs and ek in self.rhs else e
+                self.keep.append(e)
+                continue
+            k = e.decl().kind()
+            if not ready and k == z3.Z3_OP_MOD and z3.is_int_value(e.arg(1)) and e.arg(1).as_long() > 0:
+                q = e.arg(1).as_long()
+                try:
+                    poly = self.poly(e.arg(0), q)
+                except _TooBig:
+                    pass
+                else:
+                    self.memo[ek] = self.build(poly, q, e.ctx) % q
+                    self.keep.append(e)
+                    continue
+            if (not ready and k == z3.Z3_OP_IDIV and self.defs is not None and z3.is_int_value(e.arg(1))
+                    and e.arg(1).as_long() > 1):
+                # `Y div c` anywhere (not only inside a residue): the exact quotient when the
+                # remainder part of Y provably stays in one window (lane_split); e.g. the
+                # zero high slices of a residue below 2^32 in a packed xor of lanes.
+                split = self.lane_split(e.arg(0), e.arg(1).as_long())
+                if split is not None:
+                    self.memo[ek] = self.build(split[0], None, e.ctx)
+                    self.keep.append(e)
+                    continue
+            ch = e.children()
+            if not ready:
+                todo = [c for c in ch if c.get_id() not in self.memo]
+                if todo:
+                    stack.append((e, True))
+                    for c in reversed(todo):
+                        stack.append((c, False))
+                    continue
+            kids = [self.memo[c.get_id()] for c in ch]
+            if all(a.eq(b) for a, b in zip(kids, ch)) and k != z3.Z3_OP_MUL:
+                out = e
+            elif k == z3.Z3_OP_ADD:
+                out = z3.Sum(kids)
+            elif k == z3.Z3_OP_MUL:
+                out = z3.Product(sorted(kids, key=lambda t: t.get_id()))   # commutative: one order
+            elif k == z3.Z3_OP_AND:
+                out = z3.And(kids)
+            elif k == z3.Z3_OP_OR:
+                out = z3.Or(kids)
+            elif k == z3.Z3_OP_DISTINCT:
+                out = z3.Distinct(kids)
+            else:
+                out = e.decl()(*kids)
+            self.memo[ek] = out
+            self.keep.append(e)
+        return self.memo[key]
 
-    def _norm(self, e):
-        if not z3.is_app(e) or e.num_args() == 0:
-            return e
-        if not (z3.is_int(e) or z3.is_bool(e)):
-            return e                                   # bit-vector sub-terms (BV2Int fallback) stay as they are
-        k = e.decl().kind()
-        if k == z3.Z3_OP_MOD and z3.is_int_value(e.arg(1)) and e.arg(1).as_long() > 0:
-            q = e.arg(1).as_long()
-            try:
-                poly = self.poly(e.arg(0), q)
-            except _TooBig:
-                return e.decl()(self.norm(e.arg(0)), e.arg(1))
-            return self.build(poly, q, e.ctx) % q
-        kids = [self.norm(c) for c in e.children()]
-        if all(a.eq(b) for a, b in zip(kids, e.children())):
-            return e
-        if k == z3.Z3_OP_ADD:
-            return z3.Sum(kids)
-        if k == z3.Z3_OP_MUL:
-            return z3.Product(kids)
-        if k == z3.Z3_OP_AND:
-            return z3.And(kids)
-        if k == z3.Z3_OP_OR:
-            return z3.Or(kids)
-        if k == z3.Z3_OP_DISTINCT:
-            return z3.Distinct(kids)
-        return e.decl()(*kids)
+    def rep(self, name):
+        """One representative per class of defined names with identical normalized definitions.
+
+        `a == A` and `b == B` are conjuncts; if norm(A) and norm(B) are the same AST then
+        a == b in every model, so b may be replaced by a everywhere (b's own definition then
+        restates a's). Two programs that build the same packed word through different terms
+        then share one name, and terms over it compare syntactically."""
+        hit = self.reps.get(name.get_id())
+        if hit is not None:
+            return hit
+        r = self.norm(self.rhs[name.get_id()])
+        self.keep.append(r)
+        out = self.byrhs.setdefault(r.get_id(), name)
+        self.reps[name.get_id()] = out
+        return out
 
     def atom(self, e):
         a = self.norm(e)
@@ -538,36 +774,114 @@ class ModNormalizer:
         return {(a.get_id(),): 1}, a
 
     def poly(self, e, q):
-        """Polynomial of e reduced mod q: {monomial (sorted atom ids): coefficient in [1, q)}."""
+        """Polynomial of e reduced mod q: {monomial (sorted atom ids): coefficient in [1, q)}.
+
+        q None: the exact integer polynomial (coefficients in Z, nothing reduced).
+        """
         key = (e.get_id(), q)
         hit = self.polys.get(key)
         if hit is not None:
+            if hit[0] is None:
+                raise _TooBig()                        # known too big: fail fast
             return hit[0]
-        out = self._poly(e, q)
+        if self._poly_depth >= MAX_POLY_DEPTH:
+            raise _TooDeep()
+        self._poly_depth += 1
+        try:
+            out = self._poly(e, q)
+        except _TooDeep:
+            raise
+        except _TooBig:
+            self.polys[key] = (None, e)
+            raise
+        finally:
+            self._poly_depth -= 1
         if len(out) > MAX_MONOMIALS:
+            self.polys[key] = (None, e)
             raise _TooBig()
         self.polys[key] = (out, e)
+        self.spent += len(out)
+        if self.budget is not None and self.spent > self.budget:
+            raise _OverBudget()
         return out
 
+    @staticmethod
+    def _red(v, q):
+        return v if q is None else v % q
+
     def _poly(self, e, q):
+        red = self._red
         if z3.is_int_value(e):
-            v = e.as_long() % q
+            v = red(e.as_long(), q)
             return {(): v} if v else {}
         k = e.decl().kind() if z3.is_app(e) else None
         if k == z3.Z3_OP_ADD:
             acc = {}
             for c in e.children():
                 for m, v in self.poly(c, q).items():
-                    acc[m] = (acc.get(m, 0) + v) % q
+                    acc[m] = red(acc.get(m, 0) + v, q)
             return {m: v for m, v in acc.items() if v}
         if k == z3.Z3_OP_SUB:
             acc = dict(self.poly(e.arg(0), q))
             for c in e.children()[1:]:
                 for m, v in self.poly(c, q).items():
-                    acc[m] = (acc.get(m, 0) - v) % q
+                    acc[m] = red(acc.get(m, 0) - v, q)
             return {m: v for m, v in acc.items() if v}
         if k == z3.Z3_OP_UMINUS:
-            return {m: (-v) % q for m, v in self.poly(e.arg(0), q).items()}
+            return {m: red(-v, q) for m, v in self.poly(e.arg(0), q).items()}
+        if k == z3.Z3_OP_MUL and self.linear:
+            # Linear-products cut: inside residue q a product only depends on its factors mod q,
+            # so x*y == (x mod q)*(y mod q) (mod q). Non-constant factors are replaced by their
+            # canonical residue terms and the product of those (sorted) is one exact atom; only
+            # constant factors scale it. Exact contexts (q None) keep products unexpanded.
+            if q is None:
+                raise _TooBig()
+            coef, factors = 1, []
+            for c in e.children():
+                f = self.poly(c, q)
+                if not f:
+                    return {}
+                if list(f) == [()]:
+                    coef = coef * f[()] % q
+                else:
+                    factors.append(f)
+            if not factors:
+                return {(): coef} if coef else {}
+            if len(factors) == 1:
+                return {m: v * coef % q for m, v in factors[0].items() if v * coef % q}
+            size = 1
+            for f in factors:
+                size *= len(f)
+            if size <= LINEAR_EXPAND_LIMIT:          # small products are still distributed
+                acc = {(): coef}
+                for f in factors:
+                    nxt = {}
+                    for m1, v1 in acc.items():
+                        for m2, v2 in f.items():
+                            if len(m1) + len(m2) > MAX_DEGREE:
+                                raise _TooBig()
+                            m = tuple(sorted(m1 + m2))
+                            nxt[m] = (nxt.get(m, 0) + v1 * v2) % q
+                    acc = {m: v for m, v in nxt.items() if v}
+                return acc
+            residues = []
+            for f in factors:
+                lead = f[min(f)]                       # monic factors: scalars move into coef
+                if lead != 1 and math.gcd(lead, q) == 1:
+                    inv = pow(lead, -1, q)
+                    f = {m: v * inv % q for m, v in f.items()}
+                    coef = coef * lead % q
+                if len(f) == 1 and f.get(next(iter(f))) == 1 and len(next(iter(f))) == 1 \
+                        and next(iter(f))[0] in self.prod_res:
+                    residues.extend(self.prod_res[next(iter(f))[0]])     # flatten nested products
+                else:
+                    residues.append(self.build(f, q, e.ctx) % q)
+            residues.sort(key=lambda t: t.get_id())
+            prod = z3.Product(residues)
+            self.keep.append(prod)
+            self.atoms[prod.get_id()] = prod
+            self.prod_res[prod.get_id()] = residues
+            return {(prod.get_id(),): coef} if coef else {}
         if k == z3.Z3_OP_MUL:
             acc = {(): 1}
             for c in e.children():
@@ -580,16 +894,175 @@ class ModNormalizer:
                         if len(m1) + len(m2) > MAX_DEGREE:
                             raise _TooBig()
                         m = tuple(sorted(m1 + m2))
-                        nxt[m] = (nxt.get(m, 0) + v1 * v2) % q
+                        nxt[m] = red(nxt.get(m, 0) + v1 * v2, q)
                 acc = {m: v for m, v in nxt.items() if v}
             return acc
-        if k == z3.Z3_OP_MOD and z3.is_int_value(e.arg(1)) and e.arg(1).as_long() == q:
-            return self.poly(e.arg(0), q)              # (Y mod q) == Y (mod q)
+        if q is not None and k == z3.Z3_OP_MOD and z3.is_int_value(e.arg(1)) and e.arg(1).as_long() > 0 \
+                and e.arg(1).as_long() % q == 0:
+            # (Y mod c) == Y - c*floor(Y/c) == Y (mod q) whenever q divides c (c == q included):
+            # e.g. a 2^256 wrap inside a 2^16 lane mask. If Y's expansion is too big, the residue
+            # itself stays one (exact) atom, so the enclosing polynomial is still canonical.
+            try:
+                return self.poly(e.arg(0), q)
+            except _TooDeep:
+                raise
+            except _TooBig:
+                pass
+            p, a = self.atom(e)
+            self.atoms[a.get_id()] = a
+            return p
+        if self.defs is not None and z3.is_const(e) and e.get_id() in self.defs:
+            # A named word (`word!k == sum(byte * 256^i)`, `concat!k == ...`) is equal to its
+            # definition in every model of the conjunction (the definition is a conjunct), so
+            # it may be expanded inside a polynomial: ring-equal residues computed from
+            # differently chunked loads (2-byte vs 4-byte calldata words) then share atoms.
+            return self.poly(self.defs[e.get_id()], q)
+        if (q is not None and k == z3.Z3_OP_IDIV and self.defs is not None and z3.is_int_value(e.arg(1))
+                and e.arg(1).as_long() > 1 and math.gcd(e.arg(1).as_long(), q) == 1):
+            # Exact division (Montgomery REDC and friends): if A's polynomial mod R is zero, R divides
+            # A for every integer assignment, so A div R == A / R and, R being invertible mod q,
+            # A div R == A * R^-1 (mod q).
+            r = e.arg(1).as_long()
+            try:
+                exact = not self.poly(e.arg(0), r)
+            except _TooBig:
+                exact = False
+            if exact:
+                inv = pow(r, -1, q)
+                return {m: v * inv % q for m, v in self.poly(e.arg(0), q).items() if v * inv % q}
+        if k in (z3.Z3_OP_IDIV, z3.Z3_OP_MOD) and self.defs is not None and z3.is_int_value(e.arg(1)):
+            c = e.arg(1).as_long()
+            if c > 1 and (k == z3.Z3_OP_IDIV or c & (c - 1) == 0):
+                split = self.lane_split(e.arg(0), c)
+                if split is not None:
+                    part = split[0] if k == z3.Z3_OP_IDIV else split[1]
+                    return self._reduce_exact(part, q)
         p, a = self.atom(e)
         self.atoms[a.get_id()] = a
         return p
 
+    def _reduce_exact(self, part, q):
+        """An exact polynomial read in the residue context q: coefficients reduced, and every atom
+        `Y mod c` with q | c replaced by Y's residue polynomial (the same congruence as in _poly)."""
+        if q is None:
+            return dict(part)
+        acc = {}
+        for m, v in part.items():
+            term = {(): v % q}
+            for i in m:
+                a = self.atoms[i]
+                if (z3.is_app_of(a, z3.Z3_OP_MOD) and z3.is_int_value(a.arg(1)) and a.arg(1).as_long() > 0
+                        and a.arg(1).as_long() % q == 0):
+                    f = self.poly(a.arg(0), q)
+                else:
+                    f = {(i,): 1}
+                if len(term) * len(f) > MAX_MONOMIALS:
+                    raise _TooBig()
+                nxt = {}
+                for m1, v1 in term.items():
+                    for m2, v2 in f.items():
+                        if len(m1) + len(m2) > MAX_DEGREE:
+                            raise _TooBig()
+                        mm = tuple(sorted(m1 + m2))
+                        nxt[mm] = (nxt.get(mm, 0) + v1 * v2) % q
+                term = nxt
+            for mm, vv in term.items():
+                acc[mm] = (acc.get(mm, 0) + vv) % q
+        return {m: v for m, v in acc.items() if v}
+
+    # -- exact lane split (packed SWAR words)
+    def lane_split(self, x, c):
+        """(high, low) exact polynomials with x == c * high + low and 0 <= low < c in every model, or None.
+
+        x's exact integer polynomial P = sum(v_m * m) is split coefficient-wise, v_m = c * h_m + l_m
+        (l_m the floor or the signed residue of v_m mod c). If the interval of L = sum(l_m * m),
+        computed from proven atom bounds, lies inside one window [j*c, (j+1)*c), then
+        x == c * (H + j) + (L - j*c) with 0 <= L - j*c < c, hence (Euclidean div/mod, c > 0)
+        x div c == H + j and x mod c == L - j*c. Pure integer identities: no assumption on
+        the program, only on the atom ranges, which are side conditions of the conjunction.
+        """
+        key = (x.get_id(), c, 'split')
+        if key in self.splits:
+            return self.splits[key][0]
+        out = None
+        try:
+            p = self.poly(x, None)
+        except _TooBig:
+            p = None
+        if p is not None:
+            for signed in (False, True):
+                hi_p, lo_p = {}, {}
+                for m, v in p.items():
+                    l = v % c
+                    if signed and l > c // 2:
+                        l -= c
+                    h = (v - l) // c
+                    if h:
+                        hi_p[m] = h
+                    if l:
+                        lo_p[m] = l
+                iv = self.interval(lo_p)
+                if iv is None:
+                    break
+                j = iv[0] // c
+                if iv[1] // c == j:
+                    if j:
+                        hi_p[()] = hi_p.get((), 0) + j
+                        lo_p[()] = lo_p.get((), 0) - j * c
+                    out = ({m: v for m, v in hi_p.items() if v}, {m: v for m, v in lo_p.items() if v})
+                    break
+        self.splits[key] = (out, x)
+        return out
+
+    def interval(self, p):
+        """Interval of an exact polynomial from atom bounds (None if some atom is unbounded)."""
+        lo = hi = 0
+        for m, v in p.items():
+            mlo = mhi = 1
+            for i in m:
+                b = self.atom_bounds(i)
+                if b is None:
+                    return None
+                corners = (mlo * b[0], mlo * b[1], mhi * b[0], mhi * b[1])
+                mlo, mhi = min(corners), max(corners)
+            if v >= 0:
+                lo, hi = lo + v * mlo, hi + v * mhi
+            else:
+                lo, hi = lo + v * mhi, hi + v * mlo
+        return lo, hi
+
+    def atom_bounds(self, i):
+        hit = self.abounds.get(i)
+        if hit is not None or i in self.abounds:
+            return hit
+        a = self.atoms[i]
+        out = None
+        if z3.is_const(a) and a.get_id() in self.var_bounds:
+            out = self.var_bounds[a.get_id()]
+        elif z3.is_app(a):
+            k = a.decl().kind()
+            if k == z3.Z3_OP_MOD and z3.is_int_value(a.arg(1)) and a.arg(1).as_long() > 0:
+                out = (0, a.arg(1).as_long() - 1)          # Euclidean mod, positive modulus
+            elif k == z3.Z3_OP_BV2INT:
+                out = (0, (1 << a.arg(0).size()) - 1)
+            elif k == z3.Z3_OP_IDIV and z3.is_int_value(a.arg(1)) and a.arg(1).as_long() > 0:
+                d = a.arg(1).as_long()
+                try:
+                    b = self.interval(self.poly(a.arg(0), None))
+                except _TooBig:
+                    b = None
+                if b is not None:
+                    out = (b[0] // d, b[1] // d)          # floor is monotone
+        self.abounds[i] = out
+        return out
     atoms = None
+    defs = None
+    rhs = None
+    byrhs = None
+    reps = None
+    splits = None
+    abounds = None
+    var_bounds = None
 
     def build(self, poly, q, ctx):
         terms = []
@@ -603,9 +1076,34 @@ class ModNormalizer:
         return terms[0] if len(terms) == 1 else z3.Sum(terms)
 
 
-def normalize_mod(formulas):
-    n = ModNormalizer()
+def normalize_mod(formulas, expansions=None, var_bounds=None, definitions=None):
+    """Full expansion within MAX_TOTAL_MONOMIALS, else the linear-products cut (both exact)."""
+    try:
+        return _normalize_mod(formulas, expansions, var_bounds, definitions, False, MAX_TOTAL_MONOMIALS)
+    except _OverBudget:
+        return _normalize_mod(formulas, expansions, var_bounds, definitions, True, None)
+
+
+def _normalize_mod(formulas, expansions, var_bounds, definitions, linear, budget):
+    """Normalize every `X mod q`.
+
+    With `expansions` (Int name id -> a term equal to that name in every model of the
+    conjunction, e.g. by a definition conjunct) and `var_bounds` (Int variable id -> (lo, hi),
+    implied by conjuncts), names are expanded inside residues and packed lanes are split
+    exactly (ModNormalizer.lane_split). Without them the normal form is the plain one."""
+    n = ModNormalizer(linear, budget)
     n.atoms = {}
+    n.splits = {}
+    n.abounds = {}
+    n.var_bounds = dict(var_bounds or {})
+    if expansions is not None:
+        n.defs = dict(expansions)
+    n.rhs, n.byrhs, n.reps = {}, {}, {}
+    for d in definitions or ():
+        n.rhs[d.arg(0).get_id()] = d.arg(1)
+        n.keep.append(d)
+    for d in definitions or ():                    # creation order: a name's parts come first, so
+        n.rep(d.arg(0))                            # each rep() finds earlier names done (no recursion)
     return [n.norm(f) for f in formulas]
 
 
@@ -616,4 +1114,6 @@ def lift(formulas):
     translated = [lifter.T(f) for f in formulas]
     # Definitions are exact conjuncts too.  Normalize them in the same shared
     # pass so packed outputs expose ring-equal residues to the solver.
-    return normalize_mod(translated + lifter.side_conditions()), lifter
+    expansions, bounds = lifter.expansions()
+    bounds.update({iv.get_id(): (0, (1 << bv.size()) - 1) for bv, iv in lifter.ints.values()})
+    return normalize_mod(translated + lifter.side_conditions(), expansions, bounds, lifter.definitions), lifter

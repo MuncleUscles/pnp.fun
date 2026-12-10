@@ -372,5 +372,17 @@ test('the research page credits watched external leanVM PQ soundness problems wi
   for (const needle of ['Q1', 'Q2', 'Model-I', 'Why not enrolled yet:', 'How to help right now']) {
     assert.ok(watching.includes(needle), needle);
   }
-  assert.doesNotMatch(watching, /royalt|payout|management fee|Wave|Season|co-sponsor|used by|adopted|partner|\b(?:prize|token|price|GEN|USD)\b/i);
+  assert.ok(watching.includes('id="watching-lean-sphincs-mu-and-qrpm"'));
+  assert.ok(watching.includes('George Kadianakis') && watching.includes('@asn-d6') && watching.includes('@asn_d6'));
+  for (const url of [
+    'https://github.com/ethereum/lean-sphincs/issues/9',
+    'https://github.com/ethereum/lean-sphincs/pull/54',
+    'https://github.com/ethereum/lean-sphincs/issues/10',
+    'https://github.com/Verified-zkEVM/VCVio/pull/1509',
+    'https://github.com/ethereum/lean-sphincs',
+  ]) assert.ok(watching.includes(url), url);
+  for (const needle of ['MU-SUF-CMA', 'Model/MuSufCma.lean', 'multiUserStronglyUnforgeable_one_iff', 'qrpmSpec', '132-bit security at u &lt;= 2^20', '128-bit security at u &lt;= 2^30']) {
+    assert.ok(watching.includes(needle), needle);
+  }
+  assert.doesNotMatch(watching, /royalt|payout|management fee|Wave|Season|co-sponsor|used by|adopted|partner|\b(?:prize|token|price|GEN|USD|bounty)\b/i);
 });

@@ -108,3 +108,21 @@ def test_packed_lazy_ntt_fixture_exercises_exact_side_definitions():
 def test_packed_lazy_ntt_fixture_does_not_hide_a_wrong_twiddle():
     result, _, _ = _solve(wrong_root=True)
     assert result == z3.sat
+
+
+def test_normalize_mod_handles_deep_ast_without_recursion_error():
+    x = z3.Int('deep_x')
+    # Exceed Python's default recursion limit (1000) with both non-mod and nested-mod chains.
+    deep_chain = x
+    for i in range(1500):
+        deep_chain = z3.If(deep_chain > i, deep_chain + 1, deep_chain + 2)
+    deep_mod = x
+    for _ in range(400):
+        deep_mod = (deep_mod + 1) % Q
+    normalized = bv2int.normalize_mod([deep_chain == deep_chain, deep_mod == (x + 400) % Q])
+    s = z3.Solver()
+    s.add(z3.Not(normalized[0]))
+    assert s.check() == z3.unsat
+    s2 = z3.Solver()
+    s2.add(x == 7, z3.Not(normalized[1]))
+    assert s2.check() == z3.unsat

@@ -20,7 +20,7 @@ pytest.importorskip('z3')
 pytest.importorskip('pysat')
 import z3  # noqa: E402
 
-from ratchet import bitblast_sat as B, evm_miter as E  # noqa: E402
+from ratchet import bitblast_sat as B, evm_miter as E, symbolic_evm as S  # noqa: E402
 from ratchet.common import Counterexample, RatchetError  # noqa: E402
 
 SOURCE = (ROOT / 'ratchet' / 'targets' / 'shake256-keccak-perm-evm' / 'Reference.sol').read_text()
@@ -173,3 +173,22 @@ def test_rare_single_bit_bug_is_a_replayed_counterexample(tmp_path):
 def test_rare_single_bit_bug_at_three_rounds_is_caught_by_the_bitlevel_route(tmp_path):
     with pytest.raises(Counterexample, match=r'NOT equivalent \((CaDiCaL|Z3)'):
         E._bitlevel_unflattened(compile_sol(ref(3), tmp_path), compile_sol(wrong(3), tmp_path), set(), None, None)
+
+
+def test_sparse_mul_fastpath_proves_replicated_lanes_and_rejects_mismatches():
+    """Issue #248 synthetic regression: ((A << 128) | B) * (1 + 2^64) == [A, A, B, B] in 256-bit EVM arithmetic."""
+    a64 = z3.BitVec('lane_a', 64)
+    b64 = z3.BitVec('lane_b', 64)
+    a256 = z3.ZeroExt(192, a64)
+    b256 = z3.ZeroExt(192, b64)
+    expected = (a256 << 192) | (a256 << 128) | (b256 << 64) | b256
+    packed = ((a256 << 128) | b256) * z3.BitVecVal((1 << 64) + 1, 256)
+
+    def outcome(word, ok=True, extra_bytes=0):
+        ret = [(word, i) for i in range(32)] + [0] * extra_bytes
+        return S.Outcome([], ok, ret, 0, 'RETURN' if ok else 'REVERT', 1)
+
+    assert E._sparse_mul_fastpath(outcome(expected), outcome(packed)) is True
+    assert E._sparse_mul_fastpath(outcome(expected), outcome(packed ^ z3.BitVecVal(1, 256))) is False
+    assert E._sparse_mul_fastpath(outcome(expected), outcome(packed, extra_bytes=32)) is False
+    assert E._sparse_mul_fastpath(outcome(expected, ok=True), outcome(packed, ok=False)) is False
