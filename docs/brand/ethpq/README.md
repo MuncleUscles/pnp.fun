@@ -91,7 +91,9 @@ For video at 1920×1080, scale the web sizes by about 1.5 and keep the ratios.
 
 ## Share cards
 
-`public/open/assets/ethpq-poster-6.jpg` (1200×1200) and `ethpq-poster-6-wide.jpg` (1200×630): the wordmark and "I want your agent." on Ink with the reticle, no monkey. A changed card gets a new file name, because chat apps cache cards by address.
+`public/open/assets/ethpq-poster-7-wide.jpg` (1200×630) is the link card on every ethpq page, for both `og:image` and `twitter:image`: the wordmark, the monkey, "I want your agent." and "For a post-quantum Ethereum." on Ink with the reticle. Some apps crop a card to a square, so everything that matters sits in the centre square between the two rails (x 285 to 915); the corners outside hold only what can be lost. `ethpq-poster-7.jpg` (1200×1200) is the same stack as a square, for posts.
+
+The source is `cards/share-card.html`: open it in a 1200×630 window (or `?shape=square` in a 1200×1200 one), capture the window and save as JPEG. A changed card gets a new file name, because chat apps cache cards by address.
 
 ## Rules for anything public
 
