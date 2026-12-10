@@ -207,8 +207,12 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   'pq-evm-blueprints': face([[32, 32], [58, 45], [32, 58], [6, 45]], hatch) + cube(32, 27, 11.5),
   // A staircase coming down towards the reader: each record sits a full step below the last.
   'pq-ratchets': column(21.6, 18, 12, 28) + column(32, 34, 12, 18) + column(42.4, 50, 12, 8),
-  // A diamond summit above hatched slopes.
-  'pq-theory': face([[32, 8], [48, 18], [32, 28], [16, 18]], dense) + face([[16, 18], [32, 28], [32, 56], [16, 46]], hatch) + face([[32, 28], [48, 18], [48, 46], [32, 56]], ink),
+  // A twenty-faced solid seen face on: the facing triangle solid, the three that share its edges dark, the six
+  // beyond them tinted. Its outline is the cubes' hexagon.
+  'pq-theory': (([top, ur, lr, bot, ll, ul], [a, b, c]) =>
+    [[a, ur, top], [ul, a, top], [ll, c, ul], [bot, c, ll], [b, lr, ur], [bot, lr, b]].map(points => face(points, hatch)).join('')
+    + [[c, a, ul], [b, ur, a], [bot, b, c]].map(points => face(points, ink)).join('') + face([c, b, a], dense)
+  )([[32, 5], [55.4, 18.5], [55.4, 45.5], [32, 59], [8.6, 45.5], [8.6, 18.5]], [[32, 15.3], [46.5, 40.3], [17.5, 40.3]]),
  };
  const hatches = '<svg class="track-hatches" width="0" height="0" aria-hidden="true" focusable="false"><defs>'
   + '<pattern id="pq-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V3.2" stroke="currentColor" stroke-width=".8"/></pattern>'
