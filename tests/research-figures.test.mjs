@@ -187,7 +187,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(stub.includes('<meta http-equiv="refresh" content="0; url=https://ethpq.org/">'));
   assert.ok(stub.includes("location.replace('https://ethpq.org/'+location.hash)"));
   // A link shared before the move still gets its preview card.
-  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-7-wide.jpg"><meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(stub.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-8-wide.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(stub.includes('<meta property="og:url" content="https://ethpq.org/">') && stub.includes('<meta property="og:title" content="I want your agent. For a post-quantum Ethereum.">'));
   assert.ok(!stub.includes('goal-board'));
   assert.ok(fs.existsSync(path.join(out, 'ethereum-pq/progress.json')));
@@ -295,7 +295,7 @@ test('ethpq.org wears its own palette and illustration, and pnp.fun keeps its ow
   const onPnp = fs.readFileSync(path.join(out, 'ethereum-pq/index.html'), 'utf8');
   assert.ok(ethpq.startsWith('<!doctype html><html lang="en" class="theme-ethpq" data-nav-one data-nav-free'));
   assert.ok(ethpq.includes('<img src="https://pnp.fun/assets/ethpq-hero.webp"'));
-  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-7-wide.jpg"><meta name="twitter:card" content="summary_large_image">'));
+  assert.ok(ethpq.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-8-wide.jpg"><meta name="twitter:card" content="summary_large_image">'));
   assert.ok(!onPnp.includes('theme-ethpq') && !onPnp.includes('ethpq-hero'));
   assert.ok(fs.statSync(new URL('../public/open/assets/ethpq-hero.webp', import.meta.url)).size > 10_000);
   // The theme changes colours only where the page opts in.
@@ -312,11 +312,11 @@ test('the motto closes the page as one plain line, and the home card keeps its p
   // The hero's own line is the recruiting one; the motto is a single quiet line at the bottom of the page.
   assert.ok(html.includes('<h1 class="want-headline">I want <em>your</em> agent.</h1><p class="want-sub">For a post-quantum Ethereum.</p></div>'));
   assert.ok(html.indexOf('class="motto-band"') > html.indexOf('id="progress"'));
-  // The link card is one wide picture for every app, with the wordmark, the monkey and the line inside its centre
-  // square, which is what an app that crops cards to a square keeps. The title beside it is the hero's two lines.
-  for (const card of ['ethpq-poster-7-wide.jpg', 'ethpq-poster-7.jpg']) assert.ok(fs.statSync(new URL('../public/open/assets/' + card, import.meta.url)).size > 10_000);
+  // The link card is one wide picture for every app: the monkey with the headline over its coat, both inside the
+  // centre square, which is what an app that crops cards to a square keeps. The title beside it is the hero's two lines.
+  for (const card of ['ethpq-poster-8-wide.jpg', 'ethpq-poster-8.jpg', 'ethpq-poster-7-wide.jpg']) assert.ok(fs.statSync(new URL('../public/open/assets/' + card, import.meta.url)).size > 10_000);
   assert.ok(html.includes('<title>I want your agent. For a post-quantum Ethereum. · ethpq — runs on pnp.fun</title>') && html.includes('<meta property="og:title" content="I want your agent. For a post-quantum Ethereum.">'));
-  assert.ok(html.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-7-wide.jpg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://pnp.fun/assets/ethpq-poster-7-wide.jpg">'));
+  assert.ok(html.includes('<meta property="og:image" content="https://pnp.fun/assets/ethpq-poster-8-wide.jpg"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://pnp.fun/assets/ethpq-poster-8-wide.jpg">'));
   const motto = /<div class="motto-band"><p class="motto-line">(.*?)<\/p>/.exec(html)[1];
   assert.equal(motto, 'Apes together migrate Ethereum to <span>post-quantum</span> cryptography.');
   assert.ok(!html.includes('pq-headline'));
