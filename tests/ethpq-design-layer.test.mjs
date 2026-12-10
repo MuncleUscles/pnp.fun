@@ -158,8 +158,23 @@ test('each track card ends on its number of results, counted from the map’s ow
   assert.equal(total, map.nodes.length, 'every result on the map belongs to one of the six tracks');
 });
 
+test('every page takes the brand guide’s palette: Line, Cream, Blue and Sheet, with gold left to gas figures', () => {
+  const at = layer.indexOf('/* ethpq.org, the brand guide on every page'), block = layer.slice(at, layer.indexOf('/* ethpq.org, every page but the home page'));
+  assert.ok(at > 0);
+  const key = 'html.theme-ethpq:where([data-tone])[data-tone="dark"]';
+  for (const [list] of rules(block)) for (const selector of selectors(list)) assert.ok(selector.startsWith(key), selector);
+  // Only the guide's colours are named, and gold is not one of them here.
+  const guide = new Set(['#0f0e0d', '#090908', '#181714', '#dcd5c6', '#958e7f', '#35322b', '#554e40', '#5f73d1']);
+  const drawn = new Set(['#c4912a', '#d97348', '#5fae7f', '#7488e2', '#1e1c19', '#23211d', '#1a1916', '#161513', '#35322d']);   // attribute values matched in the library's drawing
+  for (const colour of block.match(/#[0-9a-f]{6}\b/g)) assert.ok(guide.has(colour) || drawn.has(colour), colour);
+  assert.ok(!/var\(--(?:p-)?gold\)|#d9a84a/.test(block) && !/gradient|text-transform|font-style/.test(block));
+  assert.ok(block.includes(`${key} { --rule: #35322b; --paper: #dcd5c6; --light: #5f73d1;`));
+  for (const rule of ['.flagship .pin { background: #5f73d1; color: #dcd5c6; }', '.lean .nm { color: #dcd5c6; }', '[data-track-accent] { --brick-accent: #5f73d1; }'])
+    assert.ok(block.includes(`${key} ${rule}`), rule);
+});
+
 test('the cards use the site’s drawings with solid faces, and stay level across a row', () => {
-  const at = layer.indexOf('/* The six tracks (Edgars'), block = layer.slice(at, layer.indexOf('/* ethpq.org, every page but the home page'));
+  const at = layer.indexOf('/* The six tracks (Edgars'), block = layer.slice(at, layer.indexOf('/* ethpq.org, the brand guide on every page'));
   assert.ok(at > 0);
   const key = 'html.theme-ethpq:where([data-tone])[data-track-icons="solid"]';
   for (const [list] of rules(block)) for (const selector of selectors(list)) assert.ok(selector.startsWith(key), selector);

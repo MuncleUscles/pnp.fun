@@ -3640,6 +3640,50 @@ html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a:h
   html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > .track-count { grid-row: 2 !important; grid-column: 2 !important; margin-top: 0; }
 }
 
+/* ethpq.org, the brand guide on every page (docs/brand/ethpq, checked 10 Dec 2026). The redesign set the guide's
+   palette on the home page's own parts; the rest of the site still drew from the earlier theme's values. Here they
+   are brought to the guide: Line for every hairline, Cream for type, Blue for the accent, Sheet for a raised
+   panel, and Gold for gas figures only. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] { --rule: #35322b; --paper: #dcd5c6; --light: #5f73d1; --edge-low: #35322b; --panel: #181714; --plot: #181714; --code: var(--ts-mono); }
+/* Sections that set the earlier values for themselves. The agent card is left out: it is the blue sheet, with ink type. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] :is(.initiative-header, .masthead, .initiative-hero, .initiative-why > .strip-title, .initiative-why > .track-strip, .initiative-agent, .initiative-progress) { --paper: #dcd5c6; --muted: #958e7f; --rule: #35322b; --light: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .initiative-questions details > p { color: #958e7f; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] :is(.initiative-questions summary, .foot-links a, .foot-run a, .initiative-header nav a, .masthead nav a):hover { color: #dcd5c6; }
+/* Lean statements: keywords in the accent, names in plain type. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .lean .kw { color: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .lean .nm { color: #dcd5c6; }
+/* Gold is for gas. The formal-verification figure, the labels over the two flagship results, the upstream
+   repository names and the home page's "next" label take the accent or the label colour. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .flagship-kind { color: #958e7f; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .flagship .pin { background: #5f73d1; color: #dcd5c6; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .frame-cell.is-proof { border-color: #5f73d1; background: rgba(95, 115, 209, .2); }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .frame-brace.over { border-bottom-color: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .upstream-repo { color: #dcd5c6; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .initiative-next .next-label { border-color: #5f73d1; color: #5f73d1; }
+/* The proof library: one accent for every track (the track is named in words on each proof), flat faces, no
+   highlights or shadows. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] [data-track-accent] { --brick-accent: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .brick-credit { color: #dcd5c6; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] :is(.lego-studs i, .lego-body, .lego-brick:hover .lego-body, .lego-brick.is-active .lego-body, .brick-inspector-card) { box-shadow: none; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .bricks-budget-bar span { background: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] :is(.watching-tag, .bricks-budget-text, .brick-rel-btn) { font-family: var(--ts-sans); }
+/* The library's drawing on the home page carries its colours as attributes: the four track colours become the
+   accent, its panels the Sheet. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] #bricks-teaser svg :is([fill="#c4912a"], [fill="#d97348"], [fill="#5fae7f"], [fill="#7488e2"]) { fill: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] #bricks-teaser svg :is([stroke="#c4912a"], [stroke="#d97348"], [stroke="#5fae7f"], [stroke="#7488e2"]) { stroke: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] #bricks-teaser svg :is([fill="#1e1c19"], [fill="#23211d"], [fill="#1a1916"], [fill="#161513"]) { fill: #181714; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] #bricks-teaser svg [stroke="#35322d"] { stroke: #35322b; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] :is(.ratchet-figure, .bounds-figure) { --plot: #181714; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .research-brief .open-list .priority-badge { color: #5f73d1; }
+/* Bounds: what is proved impossible in the accent, what is built in plain type's colour. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .bounds-no { background: #5f73d1; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .bounds-yes { background: #dcd5c6; }
+html.theme-ethpq:where([data-tone])[data-tone="dark"] .bounds-gap { border-block-color: #554e40; }
+/* Fields. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"] :is(input:not([type="range"], [type="checkbox"], [type="radio"]), select, textarea) { border: 1px solid #35322b; border-radius: 0; background-color: #181714; color: #dcd5c6; }
+/* Buttons outside the menu bar are 44 px tall, as on the home page. */
+html.theme-ethpq:where([data-tone])[data-tone="dark"][data-inner] main :is(a.button, button.button):not(.small) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding-block: 4px; }
+
 /* ethpq.org, every page but the home page (Edgars, 10 Dec 2026). These pages carry the home page's picks, so palette, bar,
    buttons and section titles already match. The home page finds the rest of its titles and labels by script; here they are
    named, so the app's pages (drawn after load) get the same type with no script: one serif for titles and figures, one sans
