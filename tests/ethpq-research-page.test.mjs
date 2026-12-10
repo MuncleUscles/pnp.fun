@@ -156,9 +156,9 @@ test('the page opens with a title, two sentences and the way down; then the targ
   }
   assert.ok(html.includes('<th scope="col">Reduction</th><th scope="col">Minimum step</th><th scope="col">Records</th></tr>') && !html.includes('Flag or review'));
   assert.ok(!html.includes('Live ratchets (') && !html.includes('class="directory-row"'));
-  for (const text of ['52,828 gas</td><td>34,696 gas</td><td>1.5× cut', '62,699 gas</td><td>5,958 gas</td><td>10.5× cut'])
+  for (const text of ['52,828 gas</td><td>34,155 gas</td><td>1.5× cut', '62,699 gas</td><td>4,628 gas</td><td>13.5× cut'])
     assert.ok(html.includes(text), text);
-  for (const text of ['127,842 gas</td><td>5,235 gas</td><td>24.4× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>14,869 gas</td><td>15.6× cut', '365,268 gas</td><td>23,234 gas</td><td>15.7× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
+  for (const text of ['127,842 gas</td><td>3,899 gas</td><td>32.8× cut', '138,223 gas</td><td>17,037 gas</td><td>8.1× cut', '231,892 gas</td><td>12,560 gas</td><td>18.5× cut', '365,268 gas</td><td>19,392 gas</td><td>18.8× cut', '38,400 AND gates</td><td>38,400 AND gates</td><td>Tight for this model'])
     assert.ok(html.includes(text), text);
   assert.ok(html.includes('24 × 1,600 independent quadratic χ outputs'));
   // What is proved sits under the open problem it bears on: the statement as checked, its PRs and the candid caveats.
@@ -347,7 +347,7 @@ test('the research page opens on headline figures, and results merged upstream w
   assert.ok(researchBriefMarkup(bounties, {parts: {headline: [['<b>', 'a"b'], ['2', 'c']]}}).includes('<li><b>&lt;b&gt;</b><span>a&quot;b</span></li>'));
   // Every ported result names a track pull request, a merged upstream pull request and its commit in the same repository.
   const goals = JSON.parse(fs.readFileSync(new URL('../public/open/research-goals.json', import.meta.url), 'utf8'));
-  assert.equal(goals.ported.length, 4);
+  assert.equal(goals.ported.length, 23);
   for (const item of goals.ported) {
     assert.ok(/^(pq-evm-blueprints|keccak-proving)$/.test(item.track) && Number.isSafeInteger(item.pr) && item.short.endsWith('.'));
     assert.match(item.upstream, /^https:\/\/github\.com\/ethereum\/EthLib\/pull\/\d+$/);

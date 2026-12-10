@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-09",
+ "generated": "2026-12-10",
  "source": "Credited records on the pq-ratchets evidence branch, with the gas the pinned checker measured.",
  "records": [
   {
@@ -350,7 +350,8 @@
    "pr": 92,
    "by": "akwayi20",
    "at": "2026-12-08T06:09:15Z",
-   "value": 29102
+   "value": 29102,
+   "upstream": "https://github.com/ZKNoxHQ/ETHDILITHIUM/pull/44"
   },
   {
    "target": "mldsa-unpackz256-packed-evm",
@@ -687,6 +688,231 @@
    "by": "hrishikeshio",
    "at": "2026-12-09T09:04:50Z",
    "value": 77264
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 201,
+   "by": "luclu",
+   "at": "2026-12-09T12:30:35Z",
+   "value": 26810
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 204,
+   "by": "playfaculty",
+   "at": "2026-12-09T12:55:02Z",
+   "value": 23843
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 191,
+   "by": "evgk",
+   "at": "2026-12-09T14:48:08Z",
+   "value": 25850
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 210,
+   "by": "pixelcircuits",
+   "at": "2026-12-09T14:58:08Z",
+   "value": 146120
+  },
+  {
+   "target": "ethfalcon-core-evm",
+   "pr": 212,
+   "by": "banse",
+   "at": "2026-12-09T15:18:26Z",
+   "value": 398271,
+   "upstream": "https://github.com/ZKNoxHQ/ETHFALCON/pull/63"
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 213,
+   "by": "evgk",
+   "at": "2026-12-09T15:28:31Z",
+   "value": 23341
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 214,
+   "by": "playfaculty",
+   "at": "2026-12-09T15:38:40Z",
+   "value": 87014
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 215,
+   "by": "hossein6191",
+   "at": "2026-12-09T15:51:26Z",
+   "value": 146468
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 216,
+   "by": "playfaculty",
+   "at": "2026-12-09T16:11:51Z",
+   "value": 96697
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 217,
+   "by": "evgk",
+   "at": "2026-12-09T16:22:42Z",
+   "value": 24442
+  },
+  {
+   "target": "ethfalcon-normalize512-evm",
+   "pr": 219,
+   "by": "playfaculty",
+   "at": "2026-12-09T17:16:13Z",
+   "value": 72404
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 220,
+   "by": "playfaculty",
+   "at": "2026-12-09T18:25:08Z",
+   "value": 87316
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 221,
+   "by": "playfaculty",
+   "at": "2026-12-09T18:40:55Z",
+   "value": 76209
+  },
+  {
+   "target": "mldsa-unpackz256-packed-evm",
+   "pr": 224,
+   "by": "misaka-eth",
+   "at": "2026-12-09T19:29:58Z",
+   "value": 23296
+  },
+  {
+   "target": "shake256-keccak-perm-evm",
+   "pr": 226,
+   "by": "playfaculty",
+   "at": "2026-12-09T20:16:17Z",
+   "value": 3655
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 229,
+   "by": "misaka-eth",
+   "at": "2026-12-09T20:40:20Z",
+   "value": 70273
+  },
+  {
+   "target": "mldsa-nttfw256-packed-evm",
+   "pr": 228,
+   "by": "misaka-eth",
+   "at": "2026-12-09T20:50:41Z",
+   "value": 29916
+  },
+  {
+   "target": "whir-johnson128-coset8-evm",
+   "pr": 234,
+   "by": "misaka-eth",
+   "at": "2026-12-09T21:29:49Z",
+   "value": 5310
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 225,
+   "by": "misaka-eth",
+   "at": "2026-12-09T22:16:08Z",
+   "value": 81327
+  },
+  {
+   "target": "keccak-f1600-24r-evm",
+   "pr": 241,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T00:19:41Z",
+   "value": 22861
+  },
+  {
+   "target": "ethdilithium-nttfw256-evm",
+   "pr": 242,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T00:34:02Z",
+   "value": 69006
+  },
+  {
+   "target": "leanpcs-gf128-mulfield-coset8-evm",
+   "pr": 244,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T01:29:18Z",
+   "value": 11740
+  },
+  {
+   "target": "ethdilithium-nttinv256-evm",
+   "pr": 245,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T01:41:11Z",
+   "value": 75298
+  },
+  {
+   "target": "ethfalcon-ntt64-norm-evm",
+   "pr": 246,
+   "by": "playfaculty",
+   "at": "2026-12-10T01:51:22Z",
+   "value": 19392
+  },
+  {
+   "target": "mldsa-nttinv256-packed-evm",
+   "pr": 247,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T02:01:25Z",
+   "value": 34155
+  },
+  {
+   "target": "whir-pcs-fold-evm",
+   "pr": 249,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T03:01:13Z",
+   "value": 3899
+  },
+  {
+   "target": "mldsa-nttfw256-packed-evm",
+   "pr": 250,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T03:12:22Z",
+   "value": 29374
+  },
+  {
+   "target": "whir-johnson128-coset8-evm",
+   "pr": 251,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T04:29:53Z",
+   "value": 4628
+  },
+  {
+   "target": "mldsa-ntt64-norm-evm",
+   "pr": 252,
+   "by": "Lord-Bogdanoff",
+   "at": "2026-12-10T04:41:56Z",
+   "value": 12560
+  },
+  {
+   "target": "ethfalcon-nttinv512-evm",
+   "pr": 257,
+   "by": "playfaculty",
+   "at": "2026-12-10T06:35:52Z",
+   "value": 71351
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 259,
+   "by": "luclu",
+   "at": "2026-12-10T07:22:42Z",
+   "value": 64564
+  },
+  {
+   "target": "ethfalcon-nttfw512-evm",
+   "pr": 266,
+   "by": "playfaculty",
+   "at": "2026-12-10T09:24:48Z",
+   "value": 57368
   }
  ],
  "omitted": []

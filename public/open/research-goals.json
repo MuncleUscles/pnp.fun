@@ -1,12 +1,12 @@
 {
-  "transcribed": "2026-12-08",
+  "transcribed": "2026-12-10",
   "source": "Goal tables in each track's README. Every settled entry names the pull request that settled it; the site links it to the credited ledger record when it has one loaded, otherwise to the pull request.",
   "tracks": [
     {
       "id": "post-quantum-signatures",
       "name": "Post-Quantum Signature Aggregation",
       "readme": "https://github.com/MuncleUscles/post-quantum-signatures#readme",
-      "openDirections": 4,
+      "openDirections": 0,
       "goals": [
         {
           "id": "Goal1_GeneralSwapMin",
@@ -94,26 +94,44 @@
         {
           "id": "GoalLv_XmssCorrectness",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def LeanVM leanXMSS correctness (leanEthereum/leanVM@b813e679 Statement.LeanXmss): prove leanXmss_correct showing Verification.verify π (keygen π sk) msg sig = true ∧ sig.fields.leafIndex = leaf (+2,500 pts milestone)."
+          "state": "proved",
+          "pr": 433,
+          "plain": "Proved in PR #433 (pr-433-1480ddcf8e04-dcdb245f0ba4) — Pinned 0-self-def LeanVM leanXMSS correctness (leanEthereum/leanVM@b813e679 Statement.LeanXmss): prove leanXmss_correct showing Verification.verify π (keygen π sk) msg sig = true ∧ sig.fields.leafIndex = leaf (+2,500 pts milestone)."
         },
         {
           "id": "GoalLv_SphincsCorrectness",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def LeanVM leanSPHINCS correctness (leanEthereum/leanVM@b813e679 Statement.LeanSphincs): prove leanSphincs_correct showing Verification.verify π (keygen π sk) msg sig = true (+2,500 pts milestone)."
+          "state": "proved",
+          "pr": 435,
+          "plain": "Proved in PR #435 (pr-435-fb4124f462b6-b9e31b288fa6) — Pinned 0-self-def LeanVM leanSPHINCS correctness (leanEthereum/leanVM@b813e679 Statement.LeanSphincs): prove leanSphincs_correct showing Verification.verify π (keygen π sk) msg sig = true (+2,500 pts milestone)."
         },
         {
           "id": "GoalOts_UpperRiscv_340",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove upper_riscv_340 showing ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 340 ∧ S.image.byteSize < 1048576 (<= 340 RV64IM cycles, beating live record 341; +2,000 pts milestone)."
+          "state": "proved",
+          "pr": 518,
+          "plain": "Proved in PR #518 (pr-518-2658d1e66a31-2c13d6061c9b) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove upper_riscv_340 showing ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 340 ∧ S.image.byteSize < 1048576 (<= 340 RV64IM cycles, beating live record 341; +2,000 pts milestone)."
         },
         {
           "id": "GoalOts_UpperRiscvHint_309",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove upper_riscv_hint_309 showing ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 309 ∧ S.image.byteSize < 1048576 (<= 309 hinted RV64IM cycles, beating live record 310; +1,800 pts milestone)."
+          "state": "proved",
+          "pr": 476,
+          "plain": "Proved in PR #476 (pr-476-9483d8dcdb48-9438c3bae60f) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove upper_riscv_hint_309 showing ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 309 ∧ S.image.byteSize < 1048576 (<= 309 hinted RV64IM cycles, beating live record 310; +1,800 pts milestone)."
+        },
+        {
+          "id": "GoalOts_LowerGenerality1_91",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 428,
+          "plain": "Proved in PR #428 (pr-428-b3036bcef068-9c4f1394fc32) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
+        },
+        {
+          "id": "GoalOts_UpperCompressions_84",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 482,
+          "plain": "Proved in PR #482 (pr-482-4d633829f65a-6f40f5736683) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove ∃ S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible ∧ S.Secure ∧ S.VerifyCostAtMost 84 (< 85 compressions)."
         }
       ]
     },
@@ -121,7 +139,7 @@
       "id": "keccak-proving",
       "name": "Keccak Proving Optimization",
       "readme": "https://github.com/MuncleUscles/keccak-proving#readme",
-      "openDirections": 5,
+      "openDirections": 4,
       "goals": [
         {
           "id": "Goal1_Slicing",
@@ -253,14 +271,14 @@
         {
           "id": "GoalOts_LowerGenerality1_91",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
+          "state": "retired",
+          "plain": "Retired (enrolled on post-quantum-signatures as ots-lower-generality1-91, settled there in PR #428) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
         },
         {
           "id": "GoalOts_UpperCompressions_84",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove ∃ S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible ∧ S.Secure ∧ S.VerifyCostAtMost 84 (< 85 compressions)."
+          "state": "retired",
+          "plain": "Retired (enrolled on post-quantum-signatures as ots-upper-compressions-84, settled there in PR #482) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove ∃ S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible ∧ S.Secure ∧ S.VerifyCostAtMost 84 (< 85 compressions)."
         },
         {
           "id": "GoalOts_UpperRiscv_686",
@@ -280,6 +298,33 @@
           "state": "proved",
           "plain": "Proved in PR #411 (pr-411-5033a9749615-e3aced3fa208) — Pinned 0-self-def tight Keccak-256 sponge indifferentiability over EthLib@212d502f (EthLib.Cryptography.Proofs.Hash.Keccak.Indifferentiability): prove keccak256_indifferentiable_tight : Keccak256Indifferentiable (<= 12 * q^2 / 2^512; +3,000 pts milestone).",
           "pr": 411
+        },
+        {
+          "id": "GoalKeccak256TwoBlockLower258",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 397,
+          "plain": "The two-block pad10*1 keccak256 digest circuit (200 bytes, 48 rounds) needs at least 258 AND gates."
+        },
+        {
+          "id": "GoalKeccak256Merkle64Upper36992",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 404,
+          "plain": "A keccak256 circuit for a 64-byte Merkle node fits in 36,992 AND gates or fewer."
+        },
+        {
+          "id": "GoalPolyRmfe64Lower107",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 406,
+          "plain": "A 64-channel binary packing into an unreduced GF(2) polynomial needs width at least 107."
+        },
+        {
+          "id": "GoalKeccakF1600_24rLower1621",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "All 24 rounds of Keccak-f[1600] need at least 1,621 AND gates in an XOR-AND circuit."
         }
       ]
     },
@@ -371,6 +416,61 @@
           "pr": 244,
           "upstream": "https://github.com/ethereum/EIPs/pull/12803#discussion_r4818902442",
           "plain": "After EIPs#12714 switched EIP-8141’s canonical paymaster to HASCLAIM(SECP256K1_VERIFIER, owner, TXPARAM(0x08)), EIP-8151 / EIP-8298 code adoption no longer retires the owner’s old ECDSA key unless the pay path checks the owner’s raw code."
+        },
+        {
+          "id": "GoalVe_GuestClaimsBridgeEthlib",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 349,
+          "plain": "leanVM’s guest claim lists are injective, and a leaf node relation holds its claims, bridged to EthLib’s XMSS checks and the 0x81a3 verifier."
+        },
+        {
+          "id": "GoalVe_Eip8141LeansphincsExecuteProofFrame",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 352,
+          "plain": "The 0x81a3 leanSPHINCS verifier executes an EIP-8141 proof frame, substitutes the zero hash, and uses exactly 515 permutations."
+        },
+        {
+          "id": "GoalVe_Eip8298SetcodefromRetiresEoa",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 353,
+          "plain": "Once EIP-8298 SETCODEFROM and writePendingCode run, the account can no longer send under EIP-3607 or act as an EIP-7702 authority."
+        },
+        {
+          "id": "GoalVe_LeanvmVerifierWireAndMerkle",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 360,
+          "plain": "A leanVM proof splits into front scalars, unread data and back openings, the sponge queue stays within its rate, and every opening climbs to a committed root."
+        },
+        {
+          "id": "GoalVe_MulfieldGf128TowerWire",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 387,
+          "plain": "The MULFIELD GF(2^64) to GF(2^128) tower wire codec, XOR addition and Karatsuba product obey their laws."
+        },
+        {
+          "id": "GoalVe_LeanvmWhirNovelFold",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 388,
+          "plain": "WHIR’s multi-round affine row fold equals a tensor dot product plus a novel-basis split."
+        },
+        {
+          "id": "GoalVe_LeanpcsOodMultilinear",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 391,
+          "plain": "leanPCS’s GF(2^128) multilinear evaluation and its out-of-domain consistency check agree across seven identities."
+        },
+        {
+          "id": "GoalVe_LeanpcsProofFrameElisionBridge",
+          "tier": "Frontier",
+          "state": "retired",
+          "plain": "Retired (moved to pq-evm-blueprints as ethlib-eip8141-proof-frame-elision-bridge, settled there in PR #423) — Eliding a proof frame’s witness leaves the EIP-8141 and EIP-8288 signature hash unchanged, and the transaction hash stays bound to the witness."
         }
       ]
     },
@@ -378,7 +478,7 @@
       "id": "pq-evm-blueprints",
       "name": "Post-Quantum EVM & QROM Blueprints",
       "readme": "https://github.com/MuncleUscles/pq-evm-blueprints#readme",
-      "openDirections": 3,
+      "openDirections": 1,
       "goals": [
         {
           "id": "W3B.KoalaBearQuinticIrred",
@@ -475,14 +575,15 @@
         {
           "id": "EthLib2060_QuorumDriftWithinPq",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#2060 (EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift @ 7e6e4b91): prove quorumDriftWithin_pq extending fast-confirmation quorum drift bounds to post-quantum forks (.pq <= fork)."
+          "state": "proved",
+          "pr": 389,
+          "plain": "Proved in PR #389 (pr-389-4f12bc51ba03-a60dc6d615e5) — Pinned 0-self-def ethereum/EthLib#2060 (EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift @ 7e6e4b91): prove quorumDriftWithin_pq extending fast-confirmation quorum drift bounds to post-quantum forks (.pq <= fork)."
         },
         {
           "id": "EthLib5604_ProtocolVerifierSecp256k1",
           "tier": "Frontier",
-          "state": "open",
-          "plain": "Pinned 0-self-def ethereum/EthLib#5604 EL-A1 (EthLib.Execution.Proofs.Evm.ProtocolVerifiers @ 7e6e4b91): prove proveWithProtocolVerifier_secp256k1_of_sign establishing EIP-8141 secp256k1 protocol verifier (0x81a1) completeness from RFC 6979 Ecdsa.sign."
+          "state": "retired",
+          "plain": "Retired (blocked at EthLib@7e6e4b91; replaced by ethlib-el-a1-v2-protocol-verifier-secp256k1, settled in PR #420) — Pinned 0-self-def ethereum/EthLib#5604 EL-A1 (EthLib.Execution.Proofs.Evm.ProtocolVerifiers @ 7e6e4b91): prove proveWithProtocolVerifier_secp256k1_of_sign establishing EIP-8141 secp256k1 protocol verifier (0x81a1) completeness from RFC 6979 Ecdsa.sign."
         },
         {
           "id": "EthLib5604_FrameTxHashInjective",
@@ -584,6 +685,62 @@
           "state": "refuted",
           "pr": 364,
           "plain": "Enrolled universal quantification over [LawfulGasMeter Meter] in leanSphincs_evm_processMessage_iff_verify admits a meter that refuses every charge, so no EVM bytecode satisfies the statement without a concrete gas-meter precondition."
+        },
+        {
+          "id": "EthLib5604_ProtocolVerifierSecp256k1V2",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 420,
+          "plain": "The 0x81a1 protocol verifier accepts a canonical low-s secp256k1 proof that recovers to the claimed address, given at least 3,000 gas."
+        },
+        {
+          "id": "EthLib5604_ProofFrameElisionBridge",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 423,
+          "plain": "Eliding a proof frame’s witness leaves the EIP-8141 signature hash unchanged, and the transaction hash stays bound to the witness."
+        },
+        {
+          "id": "EthLib5604_ContractProofFrameIsolation",
+          "tier": "Frontier",
+          "state": "refuted",
+          "pr": 395,
+          "plain": "Enrolled statement on contract proof-frame isolation in EIP-8141. Refuted: leaving out the frame at the given index makes the transaction environment not pure."
+        },
+        {
+          "id": "EthLib8151_Erc2612EcrecoverBrick",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 424,
+          "plain": "Under EIP-8151, ECRECOVER stays silent for a migrated PQ account, so an ERC-2612-style recovery cannot replay a signature for it."
+        },
+        {
+          "id": "EthLib8151_Paymaster0x01Divergence",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 426,
+          "plain": "ECRECOVER at 0x01 is silenced for an account while EIP-8141’s 0x81a1 secp256k1 verifier still accepts a claim for it."
+        },
+        {
+          "id": "EthLib8151_MultisigThresholdLivenessV2",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 429,
+          "plain": "An EIP-8151 k-of-n multisig at 0x01 loses liveness below k live owners, and keeps it through ISignatureValidator."
+        },
+        {
+          "id": "EthLib8151_EcrecoverOptinIsolationV2",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 493,
+          "plain": "Under EIP-8151, ECRECOVER is unchanged for unmigrated EOAs and EIP-7702 delegated accounts, and returns empty for accounts migrated to PQ contract code."
+        },
+        {
+          "id": "LeanSphincsEvm_M5V2_HonestMeterVerify",
+          "tier": "Frontier",
+          "state": "proved",
+          "pr": 433,
+          "plain": "The 4,234-byte leanSPHINCS EVM runtime equals Sphincs.verify under any honest gas meter."
         }
       ]
     },
@@ -726,13 +883,14 @@
       "id": "pq-theory",
       "name": "Post-Quantum Cryptographic Theory",
       "readme": "https://github.com/MuncleUscles/pq-theory#readme",
-      "openDirections": 1,
+      "openDirections": 0,
       "goals": [
         {
           "id": "GoalT1_1_QromCollisionBoundCapped",
           "tier": "Target",
-          "state": "open",
-          "plain": "Summit T1 rung T1.1 (a1-qrom-collision-bound-capped, +1,500 pts): prove qrom_collision_bound_capped in VCVio compressed-oracle QROM showing ∃ C <= 64 such that every q-query adversary finds a hash collision with probability at most C * (q + 2)^3 / |Y|."
+          "state": "proved",
+          "pr": 2,
+          "plain": "Proved in PR #2 (pr-2-a44654984c1e-d765d4bf891d) — Summit T1 rung T1.1 (a1-qrom-collision-bound-capped, +1,500 pts): prove qrom_collision_bound_capped in VCVio compressed-oracle QROM showing ∃ C <= 64 such that every q-query adversary finds a hash collision with probability at most C * (q + 2)^3 / |Y|."
         }
       ]
     }
@@ -878,6 +1036,139 @@
       "short": "Keccak-256 over a uniform permutation is indifferentiable from a random oracle, with the tight bound of Bertoni et al.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5840",
       "changed": "https://github.com/ethereum/EthLib/commit/1e8afdb6ef57611ebc3a04662b4c99ae715bb752"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 353,
+      "short": "From PQ, a block passes the parent payload step of a parent from before the PQ fork.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5818",
+      "changed": "https://github.com/ethereum/EthLib/commit/1041d7731c6890c098cf5a5d80c1a6de35eea287"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 476,
+      "short": "After the PQ fork, a lone validator’s leanXMSS double vote or double proposal is slashed.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5851",
+      "changed": "https://github.com/ethereum/EthLib/commit/1ca14407640608e28c2b9fbf57592680028bed9e"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 484,
+      "short": "The PQ registration fold keeps every prior entry unless a request names it, and adds only what a request carries.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5852",
+      "changed": "https://github.com/ethereum/EthLib/commit/c115071cc88624fafc87ffefc1a2d68910dbf3cf"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 488,
+      "short": "A queued consolidation removes and suppresses the source validator’s PQ registration.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5853",
+      "changed": "https://github.com/ethereum/EthLib/commit/a16d93f8c64cbc5c605634cec1655013b4b4a068"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 478,
+      "short": "After a failed atomic batch, EIP-8141 frame execution resumes with the frames after it.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5854",
+      "changed": "https://github.com/ethereum/EthLib/commit/764acba68754960c72c7838047527fcfee7d3195"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 498,
+      "short": "The EIP-8141 refund saturation threshold, and the exact gain to the payer.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5861",
+      "changed": "https://github.com/ethereum/EthLib/commit/d1ddc5fddbc63561a23b0b2185bffea31b9f7632"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 497,
+      "short": "EIP-7906 event indices stay stable across rollback and replay.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5862",
+      "changed": "https://github.com/ethereum/EthLib/commit/58206361da886a6a0ddb6ed8dd3a7dbed806a396"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 504,
+      "short": "EIP-7906 transaction diffs roll back and refill correctly, and TXTRACE reports them soundly.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5863",
+      "changed": "https://github.com/ethereum/EthLib/commit/35d81f28c02a0eb885cf1c6863817fadcd08516f"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 499,
+      "short": "Substituting an uncommitted proof witness leaves EIP-8141 frame transaction admission unchanged.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5864",
+      "changed": "https://github.com/ethereum/EthLib/commit/6881417f5809c533b2f68a7e295d3582ecfa61a4"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 510,
+      "short": "EIP-8250 keyed nonces: validation, reads, first use and isolation.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5865",
+      "changed": "https://github.com/ethereum/EthLib/commit/08058dc2c4bc1f6ca64acb3c0ac24f3551818951"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 505,
+      "short": "Authorized EIP-8483 validator key refreshes give the same result in any order.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5866",
+      "changed": "https://github.com/ethereum/EthLib/commit/83bc189499c5987b212a539851f282ee6f2eb6d7"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 494,
+      "short": "From PQ, each lookahead proposer is active in its epoch, except in the epochs the upgrade carries over.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5867",
+      "changed": "https://github.com/ethereum/EthLib/commit/1755a72ef3a075b347a8e2052a0e0c1e6bcec5b8"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 506,
+      "short": "The upgrade to PQ keeps every builder’s debt and reserve covered.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5868",
+      "changed": "https://github.com/ethereum/EthLib/commit/cf3970af17cb5dee1363e5f067524823e042c82f"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 532,
+      "short": "EIP-8141 block gas is exactly the sum of the receipts of a successful frame transaction.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5870",
+      "changed": "https://github.com/ethereum/EthLib/commit/826753b5003b793165885038960cacdf3e41a568"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 541,
+      "short": "EIP-8141 fee settlement is exact at the level of accounts in the block transition.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5876",
+      "changed": "https://github.com/ethereum/EthLib/commit/165569d6bd6cfc18d4330eb6212c16f25b7eab81"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 547,
+      "short": "The exact capacity condition for replaying a suffix of an EIP-8141 frame transaction.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5877",
+      "changed": "https://github.com/ethereum/EthLib/commit/9831ed99de147370ee790c3307984892dff274f7"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 560,
+      "short": "The Engine and execution-request boundary agree on the requests at payload admission.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5881",
+      "changed": "https://github.com/ethereum/EthLib/commit/a038327ee5b2fd8c273c730e84ecdd916ca3805c"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 575,
+      "short": "Replaying an accepted PQ attestation leaves the state unchanged.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5888",
+      "changed": "https://github.com/ethereum/EthLib/commit/72ca2782f81c31466c7c0660bc17c50257632c1e"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 588,
+      "short": "EIP-8141 frame transactions do not interfere through transient storage.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5893",
+      "changed": "https://github.com/ethereum/EthLib/commit/7fc1db1da17c4f242efe7d6a55188b68300e4eef"
     }
   ],
   "watching": [
