@@ -104,8 +104,11 @@ export function ethpqAppFooter(html) {
  const old = html.slice(a, b), heading = old.match(/<h2 class="footer-heading">([\s\S]*?)<\/h2>/), list = old.match(/<ul class="footer-tracks">[\s\S]*?<\/ul>/);
  const legal = old.match(/<p><a href="https:\/\/github\.com\/MuncleUscles\/pnp\.fun">Source code<\/a>[\s\S]*?<\/p>/);
  const ledgers = list ? `<section class="app-ledgers site-ethpq-block" aria-labelledby="app-ledgers-title"><h2 id="app-ledgers-title">${heading ? heading[1] : 'Research ledgers'}</h2>${list[0]}${legal ? legal[0].replace('<p>', '<p class="app-legal">') : ''}</section>\n` : '';
+ // The app's script fills these on start-up and stops if one is missing, so every element of the old footer that
+ // it looks up by id comes along. They are pnp.fun's own (P vs NP ledger history) and stay hidden under ethpq.
+ const kept = (old.match(/<details id="pnp-history"[\s\S]*?<\/details>/) ?? [''])[0];
  const foot = ethpqFoot(ethpq).replaceAll('href="/#/', 'href="#/');
- return html.slice(0, a) + ledgers + '<footer class="ethpq-foot">' + foot + html.slice(b);
+ return html.slice(0, a) + ledgers + kept + '<footer class="ethpq-foot">' + foot + html.slice(b);
 }
 
 export function ethpqAppShell(html, origin = root) {
