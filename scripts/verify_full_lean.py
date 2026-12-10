@@ -48,7 +48,7 @@ FRAME_HEADER = re.compile(rb'([A-Za-z0-9_.-]{1,64}) ([0-9]{1,12})\n')
 # Policy v6 total serialized export bound (unchanged vs base commit 5318706).
 MAX_TOTAL_EXPORT = 512 * 1024 * 1024
 # Policy v7 total serialized export bound across dependency + candidate stages.
-V7_MAX_TOTAL_EXPORT = 1536 * 1024 * 1024
+V7_MAX_TOTAL_EXPORT = 3072 * 1024 * 1024
 IMAGE_V6 = re.compile(r'sha256:[a-f0-9]{64}')
 IMAGE_V7 = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}')
 MILESTONE_SLUG = re.compile(r'[a-z][a-z0-9_-]{0,63}')

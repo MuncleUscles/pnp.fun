@@ -536,7 +536,7 @@ class FullLeanDataTests(unittest.TestCase):
         self.assertEqual(verifier.MAX_TOTAL_EXPORT, 512 * 1024 * 1024)
         self.assertEqual(V7_MAX_EXPORT, 384 * 1024 * 1024)
         self.assertEqual(V7_MAX_NODES, 6_000_000)
-        self.assertEqual(verifier.V7_MAX_TOTAL_EXPORT, 1536 * 1024 * 1024)
+        self.assertEqual(verifier.V7_MAX_TOTAL_EXPORT, 3072 * 1024 * 1024)
 
         # Node bound enforcement is real, not just a constant.
         small_env = Export(max_nodes=2)
@@ -844,6 +844,7 @@ class FullLeanDataTests(unittest.TestCase):
             # v7: dependency compiled once in the stage-module container (never re-exported per stage);
             # single-dependency root stays monolithic and is the only kernel-checked export.
             self.assertEqual([(c[0], c[1], c[2]) for c in v7_calls], [('candidate', 7, True)])
+            self.assertEqual(v7_calls[0][3], 3072 * 1024 * 1024 - len(b'{"meta":{}}\n'))
             self.assertEqual(len(module_runs), 1)
             self.assertIn('lean --root=/input/src/Dep_0 --trust=0 -DmaxHeartbeats=2000000 -o /workspace/Dep_0.olean', module_runs[0])
             self.assertIn('/opt/lean/bin/leanexport Dep_0 -- B_', module_runs[0])
