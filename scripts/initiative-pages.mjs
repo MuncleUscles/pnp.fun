@@ -19,7 +19,7 @@ import resultTargets from '../public/open/result-targets.json' with {type:'json'
 import {resultsMapMarkup, resultsMapTips, exampleResultMarkup, mapDate} from '../public/open/results-map.mjs';
 import audiences from '../public/open/audiences.json' with {type:'json'};
 import bundledRatchetHistory from '../public/open/ratchet-history.json' with {type:'json'};
-import {recordSeries, recordsChartMarkup, withLiveRecords} from '../public/open/records-chart.mjs';
+import {recordSeries, recordsChartMarkup, withLiveRecords, frontierRows, frontierTableMarkup} from '../public/open/records-chart.mjs';
 import {flagshipMarkup} from '../public/open/flagship.mjs';
 import {bricksLibraryMarkup, bricksTeaserMarkup} from '../public/open/bricks-library.mjs';
 import {loadBundledBricks} from './build-bricks-index.mjs';
@@ -252,7 +252,9 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const cuts = recordCutsMarkup(ratchetResults, {names: ratchetNames});
  // ethpq.org draws the same records as step charts: the four largest cuts, each record a step down.
  const cutCharts = recordsChartMarkup(recordSeries(bounties?.ratchets?.targets, ratchetHistory, ratchetNames).slice(0, 4), ratchetHistory, {caption:false});
- const proofFor = (example, charts = '') => `<section id="record" class="initiative-proof"><h2>Proved so far</h2>${cuts ? `<div class="proof-cuts"><h3>Gas records</h3><p class="fine">${charts ? 'Each step is a record, proved equal to its reference on every input.' : 'Each record is proved equal to its reference on every input.'}</p>${charts || cuts}<a class="text-link" href="/#/problems/pq-ratchets">Live records</a></div>` : ''}<div class="proof-solved"><h3>${solvedMark}Solved: ${plural(settledGoals, 'problem')}</h3>${solvedWallMarkup(goals, figures)}<a class="text-link" href="/ethereum-pq/research/#solved">Read what each one shows</a></div>${example}</section>`;
+ // Under the charts, every upstream-pinned target with its best record: what a visitor can pull and check.
+ const frontier = frontierTableMarkup(frontierRows(bounties?.ratchets?.targets, ratchetHistory, ratchetNames));
+ const proofFor = (example, charts = '') => `<section id="record" class="initiative-proof"><h2>Proved so far</h2>${cuts ? `<div class="proof-cuts"><h3>Gas records</h3><p class="fine">${charts ? 'Each step is a record, proved equal to its reference on every input.' : 'Each record is proved equal to its reference on every input.'}</p>${charts || cuts}<a class="text-link" href="/#/problems/pq-ratchets">Live records</a>${charts ? frontier : ''}</div>` : ''}<div class="proof-solved"><h3>${solvedMark}Solved: ${plural(settledGoals, 'problem')}</h3>${solvedWallMarkup(goals, figures)}<a class="text-link" href="/ethereum-pq/research/#solved">Read what each one shows</a></div>${example}</section>`;
  const proof = proofFor(exampleResultMarkup(selectedResults, resultsMap), cutCharts);
  // Every merged result at once: where the work is aimed, and what builds on what.
  // Solved goals whose target the maintainers upstream have since changed: the result, and the commit that did it.

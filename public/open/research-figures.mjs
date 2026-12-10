@@ -320,6 +320,8 @@ export const ratchetNames = {
   'ethdilithium-nttinv256-evm':'ZKNox ML-DSA inverse NTT (compact)',
   'ethdilithium-bitunpack-evm':'ZKNox ML-DSA 18-bit z unpacker',
   'leanpcs-gf128-mulfield-coset8-evm':'leanPCS GF(2^128) WHIR coset-8 fold',
+  'leanpcs-privacy-piop-sumcheck-evm':'leanPCS privacy PIOP sumcheck verifier',
+  'leansphincs-144bit-wotsc-leaf-evm':'leanSPHINCS WOTS+C leaf (144-bit)',
   'ethfalcon-core-evm':'ZKNox ETHFALCON fused core (n = 512)',
 };
 const ratchetUnits = {exec_gas:'gas', and_gates:'AND gates'};

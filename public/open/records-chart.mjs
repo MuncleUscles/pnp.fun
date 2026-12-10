@@ -64,3 +64,50 @@ export function recordsChartMarkup(series, history, {caption = true, table} = {}
     + `<figcaption>Each chart runs from ${escape(span)} ${new Date(last).getUTCFullYear()}. The top line is the pinned reference, the bottom is zero, and each step is a record proved equal to the reference on every input.${omitted}`
     + `<details class="fold"><summary>Show as a table</summary>${table ?? `<div class="table-wrap"><table class="research-table"><thead><tr><th scope="col">Target</th><th scope="col">Reference</th><th scope="col">Best</th><th scope="col">Cut</th><th scope="col">Records</th></tr></thead><tbody>${rows}</tbody></table></div>`}</details></figcaption></figure>`;
 }
+
+// The upstream frontier: one row for each target pinned to a function in someone else's repository,
+// with the reference's gas, the cheapest bytecode proved equal to it, and where to read both. The
+// pin (repository, commit, file, function), the reference gas and the size cap come from the
+// enrolled target; the best record, its size, licence, source file and proof report from the
+// record history. A record the build added by itself (newer than the history file) has no source or
+// report yet, and links its pull request alone until the history is refreshed.
+const repo = 'https://github.com/MuncleUscles/pq-ratchets';
+const pinned = target => {
+  const up = target?.upstream;
+  if (typeof up?.repository !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/.test(up.repository)) return null;
+  if (typeof up.commit !== 'string' || !/^[0-9a-f]{40}$/.test(up.commit) || typeof up.path !== 'string' || !/^[A-Za-z0-9._\/-]+$/.test(up.path) || up.path.includes('..')) return null;
+  // The function is the first name in the target's description of it: "_NTTFW (+ helpers)" reads "_NTTFW".
+  const fn = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(typeof up.function === 'string' ? up.function : '')?.[0] ?? '';
+  return {repository: up.repository, at: up.commit.slice(0, 8), fn, href: `https://github.com/${up.repository}/blob/${up.commit}/${up.path}`};
+};
+export function frontierRows(targets, history, names = {}) {
+  const records = Array.isArray(history?.records) ? history.records : [];
+  return (Array.isArray(targets) ? targets : []).map(target => {
+    const pin = pinned(target), reference = whole(target?.baseline);
+    if (!pin || target.metric !== 'exec_gas' || !(reference > 0)) return null;
+    const best = records.filter(record => record.target === target.id && Number.isSafeInteger(record.value) && record.value > 0 && record.value < reference)
+      .sort((a, b) => a.value - b.value || Date.parse(a.at) - Date.parse(b.at))[0];
+    if (!best) return null;
+    return {id: target.id, name: names[target.id] ?? target.id, pin, reference, best: best.value, record: best, cap: Number.isSafeInteger(target.maxCodesize) ? target.maxCodesize : null};
+  }).filter(Boolean).sort((a, b) => b.reference / b.best - a.reference / a.best);
+}
+
+export function frontierTableMarkup(rows, {heading = 'h3', lead = true} = {}) {
+  if (!rows.length) return '';
+  const body = rows.map(row => {
+    const record = row.record, pr = Number(record.pr);
+    const source = typeof record.source === 'string' && /^research\/artifacts\/[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(record.source) ? `<a href="${repo}/blob/research/${record.source}">${record.generator ? 'Generator' : 'Source'}</a>` : '';
+    const proof = typeof record.report === 'string' && /^pr-\d+-[0-9a-f]{12}-[0-9a-f]{12}$/.test(record.report) ? `<a href="${repo}/blob/evidence/reports/${record.report}.json">${record.staged ? 'Z3 and CaDiCaL proof' : 'Z3 proof'}</a>` : '';
+    const size = Number.isSafeInteger(record.bytes) ? `${count(record.bytes)} bytes${row.cap ? `<small>cap ${count(row.cap)}</small>` : ''}` : '';
+    const licence = typeof record.spdx === 'string' && /^[A-Za-z0-9.+ -]+$/.test(record.spdx) ? `<code>${escape(record.spdx)}</code>` : '';
+    return `<tr><th scope="row">${escape(row.name)}<small><a href="${row.pin.href}">${escape(row.pin.repository)}@${row.pin.at}</a>${row.pin.fn ? ` <code>${escape(row.pin.fn)}</code>` : ''}</small></th>`
+      + `<td class="frontier-gas" data-label="Baseline">${count(row.reference)}</td><td class="frontier-gas frontier-best" data-label="Frontier"><b>${count(row.best)}</b><small>${cutOf(row.reference, row.best)} less</small></td>`
+      + `<td data-label="Runtime">${size}</td><td data-label="Licence">${licence}</td>`
+      + `<td class="frontier-links">${source}${proof}<a href="${pull(pr)}">PR ${pr}</a></td></tr>`;
+  }).join('');
+  return `<div id="frontier" class="frontier"><${heading}>Upstream frontier</${heading}>`
+    + (lead ? `<p class="fine">${count(rows.length)} functions pinned in upstream repositories, each with the cheapest bytecode proved equal to it on every input.</p>` : '')
+    + `<div class="frontier-wrap"><table class="frontier-table"><thead><tr><th scope="col">Target</th><th scope="col">Baseline gas</th><th scope="col">Frontier gas</th><th scope="col">Runtime size</th><th scope="col">Licence</th><th scope="col">Source and proof</th></tr></thead><tbody>${body}</tbody></table></div>`
+    + (rows.length > 5 ? `<label class="frontier-more"><input type="checkbox">Show all ${count(rows.length)}</label>` : '')
+    + `<p class="fine frontier-how">Rebuild a row with <code>pnp export-source</code> and re-run its proof with <code>pnp check</code>. <a href="${repo}#upstream-frontier">How to reproduce</a></p></div>`;
+}

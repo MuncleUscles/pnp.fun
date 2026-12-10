@@ -3612,6 +3612,60 @@ html.theme-ethpq:where([data-tone])[data-grid="on"] :is(.initiative-page + foote
 html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-page > .motto-band { padding-bottom: clamp(3.5rem, 6vw, 6rem) !important; }
 html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-page > .motto-band::before { bottom: 0 !important; }
 
+/* The upstream frontier (Edgars, 10 Dec 2026): under the gas charts, one row for each function pinned in an
+   upstream repository, with the reference's gas, the best proved record, its size and licence, and links to
+   its source and proof. Hairlines in Line, figures tabular, gold on the gas cut alone. Under 960 px a row is
+   a block: the name, then its figures in two columns under their labels, then the links. */
+html.theme-ethpq:where([data-tone]) .frontier { grid-column: 1 / -1; min-width: 0; margin-top: clamp(2.5rem, 5vw, 4rem); scroll-margin-top: 6rem; }
+html.theme-ethpq:where([data-tone]) .frontier > .fine { max-width: 40rem; margin: 6px 0 0; font: 400 .875rem/1.5 var(--ts-sans); color: var(--quiet); }
+html.theme-ethpq:where([data-tone]) .frontier-wrap { margin-top: 20px; border-top: 1px solid var(--line); }
+html.theme-ethpq:where([data-tone]) .frontier-table { width: 100%; min-width: 0; border-collapse: collapse; font: 400 .875rem/1.4 var(--ts-sans); color: var(--cream); font-variant-numeric: tabular-nums lining-nums; }
+html.theme-ethpq:where([data-tone]) .frontier-table :is(th, td) { padding: 12px 20px 12px 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; vertical-align: top; font-family: var(--ts-sans); font-weight: 400; letter-spacing: 0; text-transform: none; }
+html.theme-ethpq:where([data-tone]) .frontier-table :is(th, td):last-child { padding-right: 0; }
+html.theme-ethpq:where([data-tone]) .frontier-table thead th { padding-block: 10px; font: 500 .8125rem/1.4 var(--ts-sans); letter-spacing: 0; color: var(--quiet); white-space: nowrap; }
+html.theme-ethpq:where([data-tone]) .frontier-table tbody th { width: 34%; font-size: .9375rem; font-weight: 600; color: var(--cream); }
+html.theme-ethpq:where([data-tone]) .frontier-table td[data-label="Runtime"] { white-space: nowrap; }
+html.theme-ethpq:where([data-tone]) .frontier-table small { display: block; margin-top: 3px; font: 400 .8125rem/1.4 var(--ts-sans); color: var(--quiet); }
+html.theme-ethpq:where([data-tone]) .frontier-table code { padding: 0; border: 0; background: none; font: 400 .75rem/1.4 var(--ts-mono); color: var(--quiet); overflow-wrap: anywhere; }
+html.theme-ethpq:where([data-tone]) .frontier-table td code { color: var(--cream); }
+html.theme-ethpq:where([data-tone]) .frontier-table a { color: inherit; text-decoration: underline; text-decoration-color: var(--edge); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+html.theme-ethpq:where([data-tone]) .frontier-table a:hover { text-decoration-color: currentColor; }
+html.theme-ethpq:where([data-tone]) .frontier-table :is(thead th:nth-child(2), thead th:nth-child(3), .frontier-gas) { text-align: right; white-space: nowrap; }
+html.theme-ethpq:where([data-tone]) .frontier-best b { font-weight: 600; }
+html.theme-ethpq:where([data-tone]) .frontier-best small { color: var(--p-gold); }
+html.theme-ethpq:where([data-tone]) .frontier-links { width: 1%; white-space: nowrap; }
+html.theme-ethpq:where([data-tone]) .frontier-links a { margin-right: 16px; }
+html.theme-ethpq:where([data-tone]) .frontier-links a:last-child { margin-right: 0; color: var(--quiet); }
+html.theme-ethpq:where([data-tone]) .frontier-more { display: none; }
+html.theme-ethpq:where([data-tone]) .frontier-how { max-width: none; margin: 14px 0 0; font: 400 .8125rem/1.5 var(--ts-sans); color: var(--quiet); }
+html.theme-ethpq:where([data-tone]) .frontier-how code { padding: 0; border: 0; background: none; font: 400 .75rem/1.4 var(--ts-mono); color: var(--cream); }
+html.theme-ethpq:where([data-tone]) .frontier-how a { color: var(--cream); text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; }
+@media (max-width: 1099px) {
+  html.theme-ethpq:where([data-tone]) .frontier-table tbody th { width: 30%; }
+  html.theme-ethpq:where([data-tone]) .frontier-table :is(th, td) { padding-right: 14px; }
+  html.theme-ethpq:where([data-tone]) .frontier-links a { margin-right: 10px; }
+}
+@media (max-width: 959px) {
+  html.theme-ethpq:where([data-tone]) .frontier-table, html.theme-ethpq:where([data-tone]) .frontier-table tbody { display: block; }
+  html.theme-ethpq:where([data-tone]) .frontier-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  html.theme-ethpq:where([data-tone]) .frontier-table tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  html.theme-ethpq:where([data-tone]) .frontier-table tbody :is(th, td, td.frontier-gas) { display: block; width: auto; padding: 0; border: 0; text-align: left; white-space: normal; }
+  html.theme-ethpq:where([data-tone]) .frontier-table tbody :is(th, .frontier-links) { grid-column: 1 / -1; }
+  html.theme-ethpq:where([data-tone]) .frontier-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font: 500 .75rem/1.4 var(--ts-sans); color: var(--quiet); }
+  html.theme-ethpq:where([data-tone]) .frontier-links a { display: inline-block; padding-block: 6px; }
+}
+@media (max-width: 559px) {
+  html.theme-ethpq:where([data-tone]) .frontier-table tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 959px) {
+  /* A small screen shows the five largest cuts, and the rest on request. */
+  html.theme-ethpq:where([data-tone]) .frontier:not(:has(.frontier-more input:checked)) .frontier-table tbody tr:nth-child(n+6) { display: none; }
+  html.theme-ethpq:where([data-tone]) .frontier-more { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 16px; padding: 0 16px; border: 1px solid var(--line); font: 500 .875rem/1 var(--ts-sans); color: var(--cream); cursor: pointer; }
+  html.theme-ethpq:where([data-tone]) .frontier-more:has(input:checked) { display: none; }
+  html.theme-ethpq:where([data-tone]) .frontier-more:has(input:focus-visible) { outline: 2px solid var(--p-blue); outline-offset: 2px; }
+  html.theme-ethpq:where([data-tone]) .frontier-more input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+}
+
 /* The six tracks (Edgars, 9 Dec 2026): the cards keep the design's grid, with three changes. The site's own drawings
    stand in for the stock line icons, in the blue of the buttons and with solid faces (fine hatching shimmers at this
    size, and the hatch patterns take their colour from another element, which mixed blue lines with cream fill). Each

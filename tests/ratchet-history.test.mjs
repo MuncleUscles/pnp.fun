@@ -88,3 +88,27 @@ test('the pages draw a record the build knows before the checked-in list is refr
   assert.ok(live.home.includes('<b>71.3×</b> less gas') && !still.home.includes('<b>71.3×</b>'));
   assert.ok(!live.research.includes('<script>x') && !live.home.includes('<script>x') && !live.research.includes('<code>no-such-target</code>'));
 });
+
+test('a record names its report, and its artifact’s path, size and licence when the artifact is at hand', () => {
+  const full = (pr, id, path) => ({id, pr, status:'credited', record:{evidence:{ratchet:{id:'a', metric_value:100 - pr}, artifact_path:path}}});
+  const files = {
+    'research/artifacts/one.json': {bytecode:'0x6001600155', source:'// SPDX-License-Identifier: CC0-1.0 OR MIT OR Apache-2.0\ncontract A {}', compiler:{language:'Yul'}, format:'evm-equivalence-v1'},
+    'research/artifacts/two.json': {bytecode:'0x60', source:'# SPDX-License-Identifier: MIT\nprint()', compiler:{language:'Python3'}, format:'evm-staged-keccak-v1'},
+    'research/artifacts/three.json': {bytecode:'0x6', source:'// SPDX-License-Identifier: MIT"><script>'},
+  };
+  const history = ratchetHistory([
+    full(1, 'pr-1-aaaaaaaaaaaa-bbbbbbbbbbbb', 'research/artifacts/one.json'),
+    full(2, 'pr-2-aaaaaaaaaaaa-bbbbbbbbbbbb', 'research/artifacts/two.json'),
+    full(3, 'pr-3-aaaaaaaaaaaa-bbbbbbbbbbbb', 'research/artifacts/three.json'),
+    full(4, '../pr-4', 'research/artifacts/../../secrets.json'),
+    full(5, 'pr-5-aaaaaaaaaaaa-bbbbbbbbbbbb', 'research/artifacts/missing.json'),
+  ], [1, 2, 3, 4, 5].map(n => pull(n, 'x', `2026-12-0${n}T10:00:00Z`)), {generated:'x', artifact: path => files[path]});
+  const row = pr => { const {target, by, at, value, pr: _, ...rest} = history.records.find(record => record.pr === pr); return rest; };
+  assert.deepEqual(row(1), {report:'pr-1-aaaaaaaaaaaa-bbbbbbbbbbbb', source:'research/artifacts/one.json', bytes:5, spdx:'CC0-1.0 OR MIT OR Apache-2.0'});
+  assert.deepEqual(row(2), {report:'pr-2-aaaaaaaaaaaa-bbbbbbbbbbbb', source:'research/artifacts/two.json', bytes:1, spdx:'MIT', generator:true, staged:true});
+  // Odd bytecode gives no size, and a licence line stops at the first character SPDX does not use.
+  assert.deepEqual(row(3), {report:'pr-3-aaaaaaaaaaaa-bbbbbbbbbbbb', source:'research/artifacts/three.json', spdx:'MIT'});
+  // A report name or a path in any other form is not kept, so neither can reach a link.
+  assert.deepEqual(row(4), {});
+  assert.deepEqual(row(5), {report:'pr-5-aaaaaaaaaaaa-bbbbbbbbbbbb'});
+});
