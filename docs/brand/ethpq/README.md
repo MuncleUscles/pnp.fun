@@ -91,9 +91,11 @@ For video at 1920×1080, scale the web sizes by about 1.5 and keep the ratios.
 
 ## Share cards
 
-`public/open/assets/ethpq-poster-7-wide.jpg` (1200×630) is the link card on every ethpq page, for both `og:image` and `twitter:image`: the wordmark, the monkey, "I want your agent." and "For a post-quantum Ethereum." on Ink with the reticle. Some apps crop a card to a square, so everything that matters sits in the centre square between the two rails (x 285 to 915); the corners outside hold only what can be lost. `ethpq-poster-7.jpg` (1200×1200) is the same stack as a square, for posts.
+`public/open/assets/ethpq-poster-8-wide.jpg` (1200×630) is the link card on every ethpq page, for both `og:image` and `twitter:image`. The monkey fills the height of the centre square on a flat blue disc, and "I WANT YOUR AGENT." lies over its coat in two lines, with "your" in the logo blue. The wordmark is top left and "For a post-quantum Ethereum." top right. An app that crops the card to a square keeps the monkey and the headline and loses only the two corners. The headline ends above the bottom 80 px, where X lays the page title over the picture. `ethpq-poster-8.jpg` (1200×1200) is the centre square on its own, with the second line under the headline, for posts.
 
-The source is `cards/share-card.html`: open it in a 1200×630 window (or `?shape=square` in a 1200×1200 one), capture the window and save as JPEG. A changed card gets a new file name, because chat apps cache cards by address.
+The card is a poster, and it is the one place that breaks three rules of this guide, on purpose (Edgars, 10 Dec 2026): the coat fades to Ink under the words, so the words and the monkey are one picture; the headline is in capitals; and it is set in a bold italic serif, the wordmark's voice (Georgia, since Geist Serif has one weight and no italic). None of this carries over to the site.
+
+The source is `cards/share-card.html`: open it in a 1200×630 window (or `?shape=square` in a 1200×1200 one) on a machine that has Georgia, capture the window and save as JPEG. A changed card gets a new file name, because chat apps cache cards by address. `ethpq-poster-7-wide.jpg` is the card before this one; it stays for a while for links that were shared with it.
 
 ## Rules for anything public
 
