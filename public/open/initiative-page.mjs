@@ -151,13 +151,15 @@ if (mapFigure) {
     if (slider) slider.value = String(count);
     if (clock) clock.textContent = count ? day(results.nodes[order[count - 1]][7]) + ' · ' + count.toLocaleString('en-US') + (count === 1 ? ' result' : ' results') : day(0);
   };
-  const play = () => {
+  // The replay button runs at an even pace, to be watched. The first build is for someone scrolling past: it is
+  // short and front-loaded (more than half the results within half a second), so the map is never seen empty.
+  const play = (length = 6500, pace = part => part) => {
     cancelAnimationFrame(frame);
-    const total = order.length, started = performance.now(), length = 6500;
+    const total = order.length, started = performance.now();
     const step = now => {
       // A frame's timestamp can be a little earlier than the click that started the replay.
       const part = Math.min(1, Math.max(0, (now - started) / length));
-      draw(Math.round(part * total));
+      draw(Math.round(pace(part) * total));
       if (part < 1) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
@@ -267,7 +269,7 @@ if (mapFigure) {
   });
   showing?.querySelector('.map-all')?.addEventListener('click', () => pin(null));
 
-  // The data is read as the map nears the screen; the build plays once, when the map is in view.
+  // The data is read as the map nears the screen; the build plays once, as soon as a tenth of the map is in view.
   let armed = false, played = false;
   const arm = async () => {
     if (armed) return;
@@ -284,8 +286,8 @@ if (mapFigure) {
     new IntersectionObserver((entries, observer) => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();
-      if (!played) { played = true; play(); }
-    }, {threshold:.25}).observe(mapFigure);
+      if (!played) { played = true; play(2000, part => 1 - (1 - part) ** 3); }
+    }, {threshold:.1}).observe(mapFigure);
   };
   if ('IntersectionObserver' in window) new IntersectionObserver((entries, observer) => {
     if (!entries.some(entry => entry.isIntersecting)) return;
