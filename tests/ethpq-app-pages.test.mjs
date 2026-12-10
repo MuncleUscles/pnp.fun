@@ -109,7 +109,7 @@ test('the wallet page signs from the ethpq submit route as well as the plain one
 test('ethpq.org serves its own copy of the app page, with pnp.fun only as the named host', async () => {
   const {ethpqAppShell} = await import('../scripts/initiative-pages.mjs');
   const shell = ethpqAppShell(html.replace('href="style.css"', 'href="style.css?v=abc"').replace('src="app.js"', 'src="app.js?v=abc"'));
-  assert.ok(shell.includes('<html lang="en" class="theme-ethpq" data-site="ethpq">'), 'the ethpq look from the first paint');
+  assert.ok(/<html lang="en" class="theme-ethpq" data-site="ethpq" data-type="paper"[^>]* data-tone="dark"[^>]* data-inner>/.test(shell), 'the ethpq look, the home page’s picks included, from the first paint');
   assert.ok(shell.includes('<title>ethpq</title><link rel="canonical" href="https://ethpq.org/app/">'));
   assert.ok(shell.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc">'));
   assert.ok(shell.includes('<script type="module" src="https://pnp.fun/app.js?v=abc"></script>'));

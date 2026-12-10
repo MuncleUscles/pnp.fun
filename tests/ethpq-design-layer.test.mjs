@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
+import {ethpqAppShell, publishInitiativePages} from '../scripts/initiative-pages.mjs';
 
 const file = name => fs.readFileSync(new URL(`../public/open/${name}`, import.meta.url), 'utf8');
 const css = file('style.css'), design = file('assets/ethpq-design.js'), nav = file('assets/ethpq-nav.js'), page = file('initiative-page.mjs');
@@ -38,14 +38,39 @@ const rules = text => {
 };
 const selectors = list => { const out = []; let depth = 0, from = 0; for (let i = 0; i <= list.length; i++) { const c = list[i]; if (c === '(') depth++; else if (c === ')') depth--; else if ((c === ',' && !depth) || i === list.length) { out.push(list.slice(from, i).trim()); from = i + 1; } } return out; };
 
-test('the home page carries the design picks from the start, the same ones the script sets', () => {
+test('every ethpq page carries the design picks from the start, the same ones the script sets', () => {
   const {home, research, changelog} = rendered();
   const picks = Function(`return ${design.match(/const PICKS = (\{[^}]*\})/)[1]}`)();
-  const onPage = attributes(htmlTag(home));
-  for (const [key, value] of Object.entries(picks)) assert.equal(onPage[kebab(key)], value, key);
   assert.equal(Object.keys(picks).length, 17);
-  assert.equal(attributes(htmlTag(research)).tone, undefined, 'inner pages carry no picks');
+  // One look on every page: the home page, the static pages and the app's shell all carry the same picks.
+  const app = ethpqAppShell(fs.readFileSync(new URL('../public/open/index.html', import.meta.url), 'utf8'));
+  for (const html of [home, research, app]) {
+    const onPage = attributes(htmlTag(html));
+    for (const [key, value] of Object.entries(picks)) assert.equal(onPage[kebab(key)], value, key);
+  }
+  // Only the pages other than the home page are marked for the rules that name their titles and labels.
+  assert.equal('inner' in attributes(htmlTag(home)), false);
+  assert.ok(htmlTag(research).endsWith(' data-inner>') && htmlTag(app).endsWith(' data-inner>'));
   assert.equal(htmlTag(changelog), '<html lang="en">', 'pnp.fun pages carry nothing');
+});
+
+test('the other pages take the home page’s type from the stylesheet alone', () => {
+  const at = layer.indexOf('/* ethpq.org, every page but the home page'), block = layer.slice(at);
+  assert.ok(at > 0);
+  const key = 'html.theme-ethpq:where([data-tone])[data-inner][data-type]';
+  const found = rules(block);
+  assert.ok(found.length >= 10, String(found.length));
+  for (const [list] of found) for (const selector of selectors(list)) assert.ok(selector.startsWith(key), selector);
+  // Titles in the serif at regular weight, nothing in capitals, and the column the home page measures by script.
+  assert.ok(block.includes(`${key} h1 { font-family: var(--ts-head) !important; font-weight: var(--ts-head-w) !important;`));
+  assert.equal(/text-transform: uppercase/.test(block), false);
+  assert.ok(block.includes('--grid-w: calc(min(100% - 2 * var(--gutter), 100rem) - 2 * var(--grid-g)); --grid-in: calc(var(--inset) - var(--grid-g));'));
+  // The app's header is a different element from the static pages' header; every bar rule names both.
+  const before = layer.slice(0, at);
+  assert.ok(before.split('.initiative-header.pn-bar').length > 30);
+  assert.equal(before.split('.initiative-header.pn-bar').length, before.split('.masthead.pn-bar').length);
+  // The inner pages need no script for this: neither script reads or sets the mark.
+  assert.equal(design.includes('data-inner') || design.includes('dataset.inner') || nav.includes('data-inner'), false);
 });
 
 test('every ethpq page starts with the menu bar marked, and pnp.fun pages do not', () => {
@@ -134,7 +159,7 @@ test('each track card ends on its number of results, counted from the map’s ow
 });
 
 test('the cards use the site’s drawings with solid faces, and stay level across a row', () => {
-  const at = layer.indexOf('/* The six tracks (Edgars'), block = layer.slice(at);
+  const at = layer.indexOf('/* The six tracks (Edgars'), block = layer.slice(at, layer.indexOf('/* ethpq.org, every page but the home page'));
   assert.ok(at > 0);
   const key = 'html.theme-ethpq:where([data-tone])[data-track-icons="solid"]';
   for (const [list] of rules(block)) for (const selector of selectors(list)) assert.ok(selector.startsWith(key), selector);

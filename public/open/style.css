@@ -3447,17 +3447,17 @@ html.theme-ethpq:where([data-tone])[data-titles="tech"] .want-headline em::after
 .pt-grid b::after { left: 0; top: 6px; width: 13px; height: 1px; }
 @media print { .pt-grid { display: none; } }
 /* The menu: one bar from rail to rail, held at the top of the window. */
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar { position: sticky; top: 0; z-index: 40; box-sizing: border-box; width: var(--grid-w, 100%); max-width: none; margin: 0 auto; padding: 0; gap: 0; justify-content: space-between; align-items: stretch; min-height: 56px; border: 1px solid var(--line); border-top: 0; border-radius: 0; background: rgba(15,14,13,.88); }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .lockup { display: flex; align-items: center; align-self: stretch; height: auto; margin: 0; padding: 0 20px; border-right: 1px solid var(--line); }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar { height: 56px; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav { align-self: stretch; align-items: stretch; flex: 1 1 auto; width: auto !important; height: auto !important; max-width: none; margin: 0; gap: 0; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; height: auto !important; padding: 0 clamp(10px, 1.3vw, 20px); line-height: 1; white-space: nowrap; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a + a { border-left: 1px solid var(--line); }
-@media (hover: hover) and (pointer: fine) { html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a:hover { background: #1a1916; } }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .pn-toggle { align-self: stretch; flex: 0 0 55px; width: 55px; height: auto; min-height: 0; margin-left: auto; padding: 0; border: 0; border-left: 1px solid var(--line); background: none; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar > .button, html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .header-actions .button { align-self: stretch; align-items: center; min-height: 0; height: auto; margin: 0; padding: 0 22px; line-height: 1; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .header-actions { align-self: stretch; margin: 0; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header { margin-bottom: 0; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar { position: sticky; top: 0; z-index: 40; box-sizing: border-box; width: var(--grid-w, 100%); max-width: none; margin: 0 auto; padding: 0; gap: 0; justify-content: space-between; align-items: stretch; min-height: 56px; border: 1px solid var(--line); border-top: 0; border-radius: 0; background: rgba(15,14,13,.88); }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .lockup, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar .lockup { display: flex; align-items: center; align-self: stretch; height: auto; margin: 0; padding: 0 20px; border-right: 1px solid var(--line); }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar { height: 56px; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar nav { align-self: stretch; align-items: stretch; flex: 1 1 auto; width: auto !important; height: auto !important; max-width: none; margin: 0; gap: 0; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar nav a { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; height: auto !important; padding: 0 clamp(10px, 1.3vw, 20px); line-height: 1; white-space: nowrap; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a + a, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar nav a + a { border-left: 1px solid var(--line); }
+@media (hover: hover) and (pointer: fine) { html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a:hover, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar nav a:hover { background: #1a1916; } }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .pn-toggle, html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .masthead.pn-bar .pn-toggle { align-self: stretch; flex: 0 0 55px; width: 55px; height: auto; min-height: 0; margin-left: auto; padding: 0; border: 0; border-left: 1px solid var(--line); background: none; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar > .button, html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .header-actions .button , html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar .header-actions > .button, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar .header-actions .button { align-self: stretch; align-items: center; min-height: 0; height: auto; margin: 0; padding: 0 22px; line-height: 1; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .header-actions, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar .header-actions { align-self: stretch; margin: 0; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead { margin-bottom: 0; }
 html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-hero { padding-top: clamp(2rem, 4vw, 3.5rem); }
 @media (min-width: 901px) { html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-hero > img { align-self: center; margin-bottom: clamp(1.5rem, 3vw, 3rem); } }
 /* The numbers: three cells of the reticle, out to the rails, not three boxes. */
@@ -3471,11 +3471,11 @@ html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-why > .track-str
 html.theme-ethpq:where([data-tone])[data-grid="on"] .track-strip > a:nth-of-type(n) { background: none; border: 0; outline: 1px solid var(--line); outline-offset: 0; }
 @media (hover: hover) and (pointer: fine) { html.theme-ethpq:where([data-tone])[data-grid="on"] .track-strip > a:nth-of-type(n):hover { background-color: #191815; } }
 /* The bar (round 11): 52 px, a smaller logo and button; anything you tap stays 44 px or more. */
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar { height: 52px; min-height: 52px; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .lockup { --logo: 1.5rem; padding: 0 18px; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar > .button { padding: 0 18px !important; font-size: .75rem !important; letter-spacing: .04em; min-height: 0 !important; height: auto !important; }
-html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a { font-size: .75rem; }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .pn-toggle { flex-basis: 51px; width: 51px; min-width: 51px; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar { height: 52px; min-height: 52px; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar .lockup, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar .lockup { --logo: 1.5rem; padding: 0 18px; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar > .button, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar .header-actions > .button { padding: 0 18px !important; font-size: .75rem !important; letter-spacing: .04em; min-height: 0 !important; height: auto !important; }
+html.theme-ethpq:where([data-tone])[data-grid="on"] .initiative-header.pn-bar nav a, html.theme-ethpq:where([data-tone])[data-grid="on"] .masthead.pn-bar nav a { font-size: .75rem; }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .pn-toggle, html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .masthead.pn-bar .pn-toggle { flex-basis: 51px; width: 51px; min-width: 51px; }
 /* The menu (round 11): one solid sheet under the bar, rail to rail, down to the bottom of the window. No icons, big links, no glass. */
 html.theme-ethpq:where([data-tone])[data-grid="on"] .pn-sheet.pn-drop { margin-top: -8px; height: calc(100dvh - var(--pn-y, 60px) + 8px); max-height: none; overflow-y: auto; align-content: start; gap: 0; padding: 0; border: 1px solid var(--line); border-top: 0; border-radius: 0; background: var(--p-ink, #0f0e0d); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 html.theme-ethpq:where([data-tone])[data-grid="on"] .pn-drop .pn-item { min-height: 64px; padding: 0 20px; gap: 0; border-radius: 0; border-bottom: 1px solid var(--line); font-size: 1.25rem; }
@@ -3529,8 +3529,8 @@ html.theme-ethpq:where([data-tone])[data-type="paper"] .results-map svg text { f
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) h3.pt-title[data-pt-kind] { font-family: var(--ts-sans) !important; font-weight: 600 !important; font-size: 18px !important; letter-spacing: -.01em !important; text-transform: none !important; }
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) .initiative-numbers dt::first-letter { text-transform: uppercase; }
 html.theme-ethpq:where([data-tone])[data-type="tech"] .initiative-numbers dt::first-letter { text-transform: none; }
-html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) .initiative-header.pn-bar > .button { font-family: var(--ts-ui) !important; font-weight: var(--ts-ui-w) !important; font-size: 14px !important; letter-spacing: var(--ts-ui-ls) !important; text-transform: var(--ts-ui-tt) !important; }
-html.theme-ethpq:where([data-tone])[data-type="tech"] .initiative-header.pn-bar > .button { font-size: 13px !important; }
+html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) .initiative-header.pn-bar > .button, html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) .masthead.pn-bar .header-actions > .button { font-family: var(--ts-ui) !important; font-weight: var(--ts-ui-w) !important; font-size: 14px !important; letter-spacing: var(--ts-ui-ls) !important; text-transform: var(--ts-ui-tt) !important; }
+html.theme-ethpq:where([data-tone])[data-type="tech"] .initiative-header.pn-bar > .button, html.theme-ethpq:where([data-tone])[data-type="tech"] .masthead.pn-bar .header-actions > .button { font-size: 13px !important; }
 /* Display: the hero line. */
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) :is(.want-headline, .want-headline.pt-title, .want-headline em) { font-family: var(--ts-head) !important; font-weight: var(--ts-head-w) !important; font-style: normal !important; font-size: var(--hero-fs, 64px) !important; letter-spacing: calc(var(--ts-head-ls) * 1.4) !important; line-height: 1 !important; text-transform: none !important; }
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) .want-headline em { font-size: inherit !important; }
@@ -3546,8 +3546,8 @@ html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) 
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) :is(.initiative-numbers dd, .initiative-numbers dd.pt-title) { font-family: var(--ts-num) !important; font-weight: var(--ts-num-w) !important; font-size: clamp(36px, 1.6rem + 1.6vw, 48px) !important; line-height: 1 !important; letter-spacing: -.02em !important; font-variant-numeric: tabular-nums; text-transform: none !important; }
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) :is(.record-cut b, .record-cut b.pt-title, .reward-amount b, .reward-amount b.pt-title, .size-row b, .size-row b.pt-title, .initiative-leaders strong.pt-title) { font-family: var(--ts-num) !important; font-weight: var(--ts-num-w) !important; font-size: 32px !important; line-height: 1.1 !important; letter-spacing: -.01em !important; font-variant-numeric: tabular-nums; text-transform: none !important; }
 /* UI: menu links, buttons, tabs, text links that act as buttons. */
-html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) :is(.initiative-header nav a, .initiative-header nav a.pt-title, .initiative-header .button, .button, .button.pt-title, .helps-pick, .helps-pick.pt-title, .next-links .text-link) { font-family: var(--ts-ui) !important; font-weight: var(--ts-ui-w) !important; font-size: 14px !important; letter-spacing: var(--ts-ui-ls) !important; text-transform: var(--ts-ui-tt) !important; }
-html.theme-ethpq:where([data-tone])[data-type="tech"] :is(.initiative-header nav a, .initiative-header .button, .button, .next-links .text-link, .pn-acts .button) { font-size: 13px !important; }
+html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) :is(.initiative-header nav a, .initiative-header nav a.pt-title, .initiative-header .button, .button, .button.pt-title, .helps-pick, .helps-pick.pt-title, .next-links .text-link), html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) :is(.masthead nav a, .masthead nav a.pt-title, .masthead .button, .button, .button.pt-title, .helps-pick, .helps-pick.pt-title, .next-links .text-link) { font-family: var(--ts-ui) !important; font-weight: var(--ts-ui-w) !important; font-size: 14px !important; letter-spacing: var(--ts-ui-ls) !important; text-transform: var(--ts-ui-tt) !important; }
+html.theme-ethpq:where([data-tone])[data-type="tech"] :is(.initiative-header nav a, .initiative-header .button, .button, .next-links .text-link, .pn-acts .button), html.theme-ethpq:where([data-tone])[data-type="tech"] :is(.masthead nav a, .masthead .button, .button, .next-links .text-link, .pn-acts .button) { font-size: 13px !important; }
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) .helps-pick { font-size: 16px !important; }
 html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) .pn-drop .pn-item { font-family: var(--ts-sans) !important; font-weight: 500 !important; font-size: 20px !important; text-transform: none !important; letter-spacing: -.01em !important; }
 /* Labels: the quiet captions under numbers, the tag, hints, ranks. The smallest text on the page. */
@@ -3562,24 +3562,24 @@ html.theme-ethpq:where([data-tone]):is([data-type="paper"], [data-type="tech"]) 
 
 /* Floating menu bar (round 13): it sits 12 px under the top of the window, only as wide as what it holds, centred.
    The links are packed with their own padding, so there is no stretched space between Tracks and the button. */
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar { top: 12px; width: fit-content; max-width: calc(100% - 24px); height: 48px; min-height: 48px; margin: 12px auto 0; border: 1px solid var(--line); background: rgba(15, 14, 13, .9); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar .lockup { padding: 0 20px 0 16px; border-right: 0; }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav { flex: 0 0 auto; }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a { flex: 0 0 auto; padding: 0 14px; }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a + a { border-left: 0; }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a:last-child { margin-right: 10px; }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar > .button { margin: 5px 5px 5px 0; padding: 0 16px !important; }
-@media (hover: hover) and (pointer: fine) { html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a:hover { background: none; color: var(--p-cream); } }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a { color: color-mix(in srgb, var(--p-cream) 72%, transparent); transition: color 150ms ease-out; }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a[aria-current] { color: var(--p-cream); }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar { top: 12px; width: fit-content; max-width: calc(100% - 24px); height: 48px; min-height: 48px; margin: 12px auto 0; border: 1px solid var(--line); background: rgba(15, 14, 13, .9); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar .lockup, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar .lockup { padding: 0 20px 0 16px; border-right: 0; }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav { flex: 0 0 auto; }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav a { flex: 0 0 auto; padding: 0 14px; }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a + a, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav a + a { border-left: 0; }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a:last-child, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav a:last-child { margin-right: 10px; }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar > .button, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar .header-actions > .button { margin: 5px 5px 5px 0; padding: 0 16px !important; }
+@media (hover: hover) and (pointer: fine) { html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a:hover, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav a:hover { background: none; color: var(--p-cream); } }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav a { color: color-mix(in srgb, var(--p-cream) 72%, transparent); transition: color 150ms ease-out; }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a[aria-current], html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav a[aria-current] { color: var(--p-cream); }
 @media (max-width: 1180px) {
-  html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a { padding: 0 10px; }
-  html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar .lockup { padding: 0 14px 0 14px; }
-  html.theme-ethpq:where([data-tone])[data-type="tech"][data-bar="float"] .initiative-header.pn-bar :is(nav a, > .button) { font-size: 12px !important; letter-spacing: .03em !important; }
+  html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar nav a, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar nav a { padding: 0 10px; }
+  html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .initiative-header.pn-bar .lockup, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .masthead.pn-bar .lockup { padding: 0 14px 0 14px; }
+  html.theme-ethpq:where([data-tone])[data-type="tech"][data-bar="float"] .initiative-header.pn-bar :is(nav a, > .button), html.theme-ethpq:where([data-tone])[data-type="tech"][data-bar="float"] .masthead.pn-bar :is(nav a, .header-actions > .button) { font-size: 12px !important; letter-spacing: .03em !important; }
 }
 /* Folded (under 1,000 px): the same bar, full width inside the margins, name left and the square button right. */
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"][data-nav-fold] .initiative-header.pn-bar { width: calc(100% - 24px); max-width: var(--grid-w, none); }
-html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"][data-nav-fold] .initiative-header.pn-bar .pn-toggle { flex-basis: 46px; width: 46px; min-width: 46px; border-left: 1px solid var(--line); }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"][data-nav-fold] .initiative-header.pn-bar, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"][data-nav-fold] .masthead.pn-bar { width: calc(100% - 24px); max-width: var(--grid-w, none); }
+html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"][data-nav-fold] .initiative-header.pn-bar .pn-toggle, html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"][data-nav-fold] .masthead.pn-bar .pn-toggle { flex-basis: 46px; width: 46px; min-width: 46px; border-left: 1px solid var(--line); }
 /* The open menu hangs 8 px under the floating bar, same width, down to 12 px above the bottom of the window. */
 html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .pn-sheet.pn-drop { margin-top: 0; height: auto; max-height: calc(100dvh - var(--pn-y, 68px) - 12px); border-top: 1px solid var(--line); box-shadow: 0 16px 40px rgba(0, 0, 0, .45); }
 
@@ -3587,9 +3587,9 @@ html.theme-ethpq:where([data-tone])[data-grid="on"][data-bar="float"] .pn-sheet.
    the rails, the name 28 px, and a "Menu" button 44 px tall. The open menu fills the screen under the bar: links in Geist
    30 px, 56 px rows, no lines between them; the two buttons sit at the bottom, blue first. */
 @media (max-width: 699px) {
-  html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar { top: 0; width: var(--grid-w, 100%) !important; max-width: none !important; height: 64px; min-height: 64px; margin: 0 auto; border: 1px solid var(--line); border-top: 0; box-shadow: none; background: rgba(15, 14, 13, .92); }
-  html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .lockup { --logo: 1.75rem; padding: 0 20px; border-right: 0; }
-  html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .pn-toggle { align-self: center; flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; height: 44px !important; margin: 0 10px 0 auto !important; padding: 0 18px !important; border: 1px solid var(--line) !important; border-radius: 0; background: none; color: var(--p-cream); font: 500 16px/1 "Geist", ui-sans-serif, system-ui, sans-serif; letter-spacing: -.01em; }
+  html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar, html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .masthead.pn-bar { top: 0; width: var(--grid-w, 100%) !important; max-width: none !important; height: 64px; min-height: 64px; margin: 0 auto; border: 1px solid var(--line); border-top: 0; box-shadow: none; background: rgba(15, 14, 13, .92); }
+  html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .lockup, html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .masthead.pn-bar .lockup { --logo: 1.75rem; padding: 0 20px; border-right: 0; }
+  html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .initiative-header.pn-bar .pn-toggle, html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .masthead.pn-bar .pn-toggle { align-self: center; flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; height: 44px !important; margin: 0 10px 0 auto !important; padding: 0 18px !important; border: 1px solid var(--line) !important; border-radius: 0; background: none; color: var(--p-cream); font: 500 16px/1 "Geist", ui-sans-serif, system-ui, sans-serif; letter-spacing: -.01em; }
   html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .pn-toggle::before { content: "Menu"; width: auto; height: auto; background: none; transform: none !important; }
   html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold] .pn-toggle::after { display: none; }
   html.theme-ethpq:where([data-tone])[data-grid="on"][data-nav-fold][data-nav-open="menu"] .pn-toggle { background: rgba(236, 230, 216, .08); }
@@ -3639,3 +3639,28 @@ html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a:h
   html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > span:not(.track-count) { grid-row: 1 !important; grid-column: 2 !important; }
   html.theme-ethpq:where([data-tone])[data-track-icons="solid"] .track-strip > a > .track-count { grid-row: 2 !important; grid-column: 2 !important; margin-top: 0; }
 }
+
+/* ethpq.org, every page but the home page (Edgars, 10 Dec 2026). These pages carry the home page's picks, so palette, bar,
+   buttons and section titles already match. The home page finds the rest of its titles and labels by script; here they are
+   named, so the app's pages (drawn after load) get the same type with no script: one serif for titles and figures, one sans
+   for text and labels, nothing in capitals. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] { --code: var(--ts-mono); }
+/* The home page measures its column by script (the rails) and hands the footer and the folded menu its width. Here the
+   same sum is done in the stylesheet: the column, less half its inset on each side. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] { --grid-g: clamp(8px, var(--inset) / 2, 40px); --grid-w: calc(min(100% - 2 * var(--gutter), 100rem) - 2 * var(--grid-g)); --grid-in: calc(var(--inset) - var(--grid-g)); }
+html.theme-ethpq:where([data-tone])[data-inner][data-type] .pin-list dd { font-family: var(--ts-mono); }
+/* The page's title. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] h1 { font-family: var(--ts-head) !important; font-weight: var(--ts-head-w) !important; font-size: clamp(2.25rem, 1.4rem + 2.6vw, 3.5rem) !important; line-height: 1.05 !important; letter-spacing: -.02em !important; text-transform: none !important; text-wrap: balance; }
+/* Group titles inside a section, as "The six tracks" is on the home page. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] :is(.research-subhead, .check-lists h3, .trust-split h3, .track-boards h2, .track-background > h2) { font-family: var(--ts-head) !important; font-weight: var(--ts-head-w) !important; font-size: 24px !important; line-height: 1.2 !important; letter-spacing: calc(var(--ts-head-ls) * .6) !important; text-transform: none !important; }
+/* A track's question, under its name: text, not a title. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] .track-lead h2 { font-family: var(--ts-sans) !important; font-weight: 400 !important; font-size: clamp(18px, 1.5vw, 22px) !important; line-height: 1.4 !important; letter-spacing: 0 !important; text-transform: none !important; text-wrap: pretty; }
+/* Figures. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] .status-counts b { font-family: var(--ts-num); font-weight: var(--ts-num-w); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+/* The footer's line, as on the home page. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] .foot-line { font-family: var(--ts-num) !important; font-weight: var(--ts-num-w) !important; font-size: 32px !important; line-height: 1.1 !important; letter-spacing: 0 !important; text-transform: none !important; }
+/* Labels: the small captions, dates, footer links. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] :is(.eyebrow, .log-days > li > h2, .problem-criteria > p, .brick-col-label, .research-tiers h3 > span, .foot-links p, .foot-links a, .foot-run, .foot-run a, .app-ledgers > h2, .pn-item > span) { font-family: var(--ts-label) !important; font-weight: 500 !important; font-size: var(--ts-label-fs) !important; line-height: 1.35 !important; letter-spacing: var(--ts-label-ls) !important; text-transform: var(--ts-label-tt) !important; }
+/* Table heads keep their sizes; only the capitals and the tracking go. */
+html.theme-ethpq:where([data-tone])[data-inner][data-type] :is(th, th a, th span) { font-family: var(--ts-sans); letter-spacing: 0; text-transform: none; }
+html.theme-ethpq:where([data-tone])[data-inner][data-type] th code { letter-spacing: 0; text-transform: none; }

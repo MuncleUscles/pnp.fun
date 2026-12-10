@@ -61,7 +61,8 @@ const ethpqNav = home => '<nav aria-label="Main navigation"><a href="'+home+'#tr
 // Every ethpq page starts with the menu bar's marks (data-nav-one and data-nav-free on <html>, pn-bar on the header), so
 // the bar is drawn right before ethpq-nav.js runs; the script then adds what needs a script (the fold, the sheets).
 // The home page's look is a set of picks from the design, carried on <html> so the stylesheet draws it from the first paint
-// (style.css, "the home page layer"). Only the home page has them.
+// (style.css, "the home page layer"). Every ethpq page has them, so type, palette, bar and buttons are the same everywhere;
+// pages other than the home page are also marked data-inner, for what the stylesheet says only about them.
 const ethpqPicks = Object.entries({type:'paper', bar:'float', 'nav-scroll':'full', grid:'on', 'title-face':'serif', 'hero-face':'title', 'hero-split':'split', 'mono-face':'geist',
   'data-face':'serif', 'button-text':'cream', titles:'tech', 'text-font':'geist', tone:'dark', monkey:'ink', 'track-icons':'solid', corners:'square', 'helps-start':'all'}).map(([key, value]) => ` data-${key}="${value}"`).join('');
 // ethpq.org's own footer: what it is, every link in three columns, the name across the full width (drawn, so it fits on any device), and the small print.
@@ -73,7 +74,7 @@ const ethpqSite = {name:'ethpq — runs on pnp.fun', lockup:ethpqLockup('./'), n
 const ethpqBelow = {...ethpqSite, lockup:ethpqLockup('../'), nav:ethpqNav('../'), foot:ethpqFoot('../')};
 
 function page(canonical, title, description, body, commit, site = pnpSite) {
- return `<!doctype html><html lang="en"${site.theme ? ' class="theme-'+site.theme+'" data-nav-one data-nav-free' + (body.includes('class="agent-section initiative-agent"') ? ethpqPicks : '') : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ return `<!doctype html><html lang="en"${site.theme ? ' class="theme-'+site.theme+'" data-nav-one data-nav-free' + ethpqPicks + (body.includes('class="agent-section initiative-agent"') ? '' : ' data-inner') : ''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)} · ${site.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${canonical}">
 <meta property="og:type" content="website"><meta property="og:site_name" content="${site.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${canonical}"><meta property="og:image" content="${root}${site.share ?? site.illustration}"><meta name="twitter:card" content="${site.share ? 'summary_large_image' : 'summary'}">${site.shareWide ? `<meta name="twitter:image" content="${root}${site.shareWide}">` : ''}
 ${site.icon}<link rel="stylesheet" href="/style.css?v=${commit}"></head><body>
@@ -116,7 +117,7 @@ export function ethpqAppShell(html, origin = root) {
  // The page's own description, title and share card are pnp.fun's; ethpq.org's copy carries the initiative's.
  const page = start < 0 || end < start ? html : html.slice(0, start) + head + html.slice(end + '<link rel="stylesheet" href="style.css'.length);
  return ethpqAppFooter(page).replace('</body>', '<script src="/assets/ethpq-nav.js" defer></script></body>')
-  .replace('<html lang="en">', '<html lang="en" class="theme-ethpq" data-site="ethpq">')
+  .replace('<html lang="en">', '<html lang="en" class="theme-ethpq" data-site="ethpq"' + ethpqPicks + ' data-inner>')
   .replace(/\s*<link rel="preload"[^>]*>/, '')
   .replaceAll('<a class="run-on" href="#/">', '<a class="run-on" href="/">')
   .replace(/\b(href|src)="(?![#/]|[a-z][a-z0-9+.-]*:)([^"]*)"/g, '$1="/$2"')
