@@ -952,7 +952,8 @@ test('the scheduled sweep releases a fenced registered claim once its PR can no 
  const {candidate,pr,report,select,closed}=await registeredClaim();
  // An open PR on its signed head stays fenced exactly as before.
  assert.equal(await select(),null);
- for(const stale of [closed,{...pr,head:{sha:commit('b')}},{...pr,base:{...pr.base,ref:'main'}}])
+ // Closed, on another head, retargeted, or open on its signed head but in conflict with the branch.
+ for(const stale of [closed,{...pr,head:{sha:commit('b')}},{...pr,base:{...pr.base,ref:'main'}},{...pr,mergeable:false}])
   releaseOnly(await select({pr:stale}),candidate);
  // Merged work, another author's PR and finished reports are never released.
  assert.equal(await select({pr:{...closed,merged:true}}),null);

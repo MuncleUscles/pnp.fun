@@ -591,7 +591,7 @@ export function formatOpenTrackingComment({report,problem,candidate,pr}){
   headline=(isResearchNote
    ?'**Envelope & schema check passed (research note — no Lean stage), but GenLayer Studio consensus finalized UNDETERMINED,'
    :'**6-checker verification passed, but GenLayer Studio consensus finalized UNDETERMINED,')+' and this PR is now closed.** No further review round can run for a closed PR.';
-  whoActsNext=`**Platform worker (automatic)** — the scheduled worker releases this claim's registered slot. After that you can sign + submit a fresh claim from a new PR against \`${d.branch}\` (or from this one, reopened).`;
+  whoActsNext=`**Platform worker (automatic)** — the worker releases this claim's registered slot; nothing for you to do until then. After that you can sign + submit a fresh claim from a new PR against \`${d.branch}\` (or from this one, reopened).`;
   stage1='Passed';stage2='Undetermined (PR closed, releasing the slot)';stage3='Not started';stage4='Not started';
  }else if(report.blockedConsensus){
   headline=isResearchNote
