@@ -21,6 +21,7 @@ import {initiativeIds,isSeason0Calibration} from './initiative-activity.mjs';
 import {season1Summary,initiativeTrackScope,usablePublishedStandings} from './standings.mjs';
 import {followInitiativeActivity} from './initiative-live.mjs';
 import {siteFile} from './initiative-origin.mjs';
+import {readUpstreamBoard,showsUpstreamBoard,upstreamAsOf} from './upstream-board-view.mjs';
 import {highlightLean} from './lean-highlight.mjs';
 import resultTargets from './result-targets.json' with {type:'json'};
 // The specification or codebase a result targets, where result-targets.json names one for its pull request.
@@ -85,6 +86,7 @@ function contributorLink(id){
 function renderIdentities(){renderVisibleTrackRanks();renderFeed();renderLeaderboard();renderFederation();if(location.hash.startsWith('#/contributions/'))route();}
 let data,read,accountRead,currentView=null,accountView=null,federationView=null,nextEnd=0,busy=false,accountBusy=false,federationBusy=false,records=[],impacts=[],model=null;
 let trackReads;
+let upstreamBoard=null;
 const activity = new Map();
 let contributionArchive = null, archiveSettled = false, returnToFeed = null;
 const attempted = new Map();
@@ -321,6 +323,7 @@ function route(){
  const rankingRoute = path.split('?')[0] === '/leaderboard';
  const rankTrack = rankingRoute ? new URLSearchParams(path.split('?')[1]).get('track') : null;
  if (rankingRoute && lastAgentRoute !== path) $('ranking-track').value = Object.hasOwn(trackNames,rankTrack) || rankTrack === initiativeScope ? rankTrack : 'all';
+ if (rankingRoute) renderUpstreamBoard();
  const name = agentRoute ? '/agent' : scope !== null ? '/contributions' : rankingRoute ? '/leaderboard' : path.split('?')[0];
  const initiative = initiativeRoute(path);
  // On ethpq.org a page outside the initiative has no place: its ethpq counterpart if it has one, else pnp.fun.
@@ -818,7 +821,25 @@ function renderFederationLeaderboard(){
  $('ranking-status').textContent=missing.length?(selected==='all'||selected===initiativeScope?'Combined ranks appear when all track ledgers reconcile.':'Rankings appear when this track’s totals reconcile.'):scopes.map(({track,attribution})=>trackNames[track]+' · '+new Date(attribution.completedAt).toLocaleString()).join(' / ');
  $('reserve-status').textContent=missing.length?'':fmt(scopes.reduce((sum,{attribution})=>sum+BigInt(attribution.state.total_reserved_points),0n))+' points reserved for earlier work in this selection.';
 }
+// upstream-board.json: contributors by results the target code's maintainers merged or acted on.
+function renderUpstreamBoard(){
+ const board=upstreamBoard,section=$('upstream-leaderboard');
+ section.hidden=!board||!showsUpstreamBoard($('ranking-track').value);
+ if(!board)return;
+ const tbody=$('upstream-leaderboard-rows');tbody.replaceChildren();
+ for(const row of board.rows){
+  const tr=el('tr'),person=el('td',undefined,'contributor');
+  person.append(link('@'+row.github,'https://github.com/'+row.github,'github-user'));
+  tr.append(el('td',String(row.rank)),person,el('td',row.results.toLocaleString('en-US'),'numeric'));
+  tbody.append(tr);
+ }
+ $('upstream-leaderboard-lead').textContent='Contributors ranked by results that the maintainers of the target code merged or acted on.'+(board.asOf?' As of '+upstreamAsOf(board.asOf)+'.':'');
+ const all=$('upstream-leaderboard-all');
+ all.hidden=!(board.register&&board.results);
+ if(!all.hidden){all.textContent='All '+board.results.toLocaleString('en-US')+' results';all.href=board.register;}
+}
 function renderLeaderboard(){
+ renderUpstreamBoard();
  if(data?.federation){renderFederationLeaderboard();return;}
  const coverage=accountView?.snapshot&&currentView?.snapshot?githubAccountsCoverage(accountView.snapshot,currentView.snapshot):null;
  const rows=(accountView?.snapshot?.accounts||[]).filter(row=>BigInt(row.points)>0n).sort((a,b)=>BigInt(a.points)===BigInt(b.points)?a.github_author_id.localeCompare(b.github_author_id):BigInt(a.points)>BigInt(b.points)?-1:1),tbody=$('leaderboard');tbody.replaceChildren();
@@ -983,6 +1004,8 @@ $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.write
 route();
 void fetch(siteFile('./standings.json'),{cache:'no-cache',signal:AbortSignal.timeout(8000)}).then(response=>response.ok?response.json():null)
  .then(json=>{publishedRanks=json;if(json&&data)renderLeaderboard();}).catch(()=>{});
+void fetch(siteFile('./upstream-board.json'),{cache:'no-cache',signal:AbortSignal.timeout(8000)}).then(response=>response.ok?response.json():null)
+ .then(json=>{upstreamBoard=readUpstreamBoard(json);renderUpstreamBoard();}).catch(()=>{});
 try{
  const response=await fetch(siteFile('./problem.json'));if(!response.ok)throw Error('Reviewed configuration unavailable');data=await response.json();
  for(const label of data.profileLabels??[])if(validProfileLabel(label))githubLabels.set(label.id,label);
