@@ -1169,6 +1169,97 @@
       "short": "EIP-8141 frame transactions do not interfere through transient storage.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5893",
       "changed": "https://github.com/ethereum/EthLib/commit/7fc1db1da17c4f242efe7d6a55188b68300e4eef"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 554,
+      "short": "A frame transaction that fits a block still fits when less of the block’s gas is used.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5900",
+      "changed": "https://github.com/ethereum/EthLib/commit/b5deaf02737209e93957d507ec0b45813a0417d1"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 524,
+      "short": "A VERIFY frame’s default code accepts only a secp256k1 claim, so a P-256 proof frame alone never approves it.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5901",
+      "changed": "https://github.com/ethereum/EthLib/commit/b4ea4da3b34e10c869c870b9c4bcdfaffb99e34c"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 517,
+      "short": "An accepted EIP-8141 proof fixes which protocol verifier checked it.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5904",
+      "changed": "https://github.com/ethereum/EthLib/commit/2bc777cdcb8f8ca4683734f608e97a5547ade8ef"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 515,
+      "short": "Under EIP-3076 slashing protection, one leanXMSS leaf signs only one root.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5905",
+      "changed": "https://github.com/ethereum/EthLib/commit/95c37281b90f68b6d95851d3eac15bb75cc2b440"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 526,
+      "short": "EIP-8141 intrinsic gas adds up exactly, frame by frame.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5907",
+      "changed": "https://github.com/ethereum/EthLib/commit/d0d0ac239c9c3a4b6c930040b7fdd19cd9538d15"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 540,
+      "short": "The EIP-8250 single-use nonce costs no gas; any other nonce sequence adds an exact charge.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5907",
+      "changed": "https://github.com/ethereum/EthLib/commit/d0d0ac239c9c3a4b6c930040b7fdd19cd9538d15"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 531,
+      "short": "A leanSPHINCS proof frame adds at least 499,931 gas to the EIP-7976 call data floor, so a transaction holds at most 33.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5908",
+      "changed": "https://github.com/ethereum/EthLib/commit/ccefb81ba713d12b6912f704bc5c6b641db2ca53"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 600,
+      "short": "A batch of builder PQ registrations that all name one value changes nothing when run again.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5909",
+      "changed": "https://github.com/ethereum/EthLib/commit/8804a3fe32bab089f8235412126cf6c820cb1dce"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 483,
+      "short": "Validator and builder PQ registration batches give the same result in either order.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5910",
+      "changed": "https://github.com/ethereum/EthLib/commit/dbb804981319f68a4ad2563125af06d352d52139"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 593,
+      "short": "At every fork, an epoch’s pending deposits leave alone the balance of a validator that is exiting.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5912",
+      "changed": "https://github.com/ethereum/EthLib/commit/d3dfa34566c0609513a9650c3f6285d961b186cc"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 513,
+      "short": "Exactly when the aggregation bits a node has seen cover new ones.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5913",
+      "changed": "https://github.com/ethereum/EthLib/commit/96c15aaa7550004fa6f60d683298c645862ece50"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 564,
+      "short": "A compounding deposit adds no PQ registration; registering appends exactly one entry, and exit removes it.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5914",
+      "changed": "https://github.com/ethereum/EthLib/commit/fdfd7951b722e2cb6e8aea00e4091414b110d594"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 583,
+      "short": "On the same inputs, the PQ draw of a payload timeliness committee is the cut prefix of the Heze committee.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/5916",
+      "changed": "https://github.com/ethereum/EthLib/commit/95397a5f705b2cd277ad5d7a06dae98bba88d3c1"
     }
   ],
   "watching": [

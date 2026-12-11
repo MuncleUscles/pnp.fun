@@ -70,6 +70,10 @@ test('the map is drawn twice, wide and tall, with a legend that carries the coun
   assert.equal(marked.match(/ changed" data-i="/g).length, 2);
   assert.ok(marked.includes('<span><i class="key-changed"></i><b><a href="' + commit + '">Changed upstream</a></b> 1</span>'));
   assert.ok(!html.includes('changed') && !resultsMapMarkup(map, {changed:[{track:'no-such-track', pr:1, href:commit}]}).includes('changed'));
+  // A result named by two upstream changes is one lit dot and counts once in the key.
+  const twice = resultsMapMarkup(map, {changed:[{track:one.track, pr:one.pr, href:commit}, {track:one.track, pr:one.pr, href:commit + '5'}]});
+  assert.equal(twice.match(/ changed" data-i="/g).length, 2);
+  assert.ok(twice.includes('Changed upstream</a></b> 1</span>'));
   assert.deepEqual(resultsMapTips(map, {}, [{track:one.track, pr:one.pr, href:commit}]).changed, [map.nodes.indexOf(one)]);
   assert.ok(!('changed' in resultsMapTips(map, {})));
   const tips = resultsMapTips(map, {'keccak-proving':'Keccak Optimization'});
