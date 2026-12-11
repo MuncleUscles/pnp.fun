@@ -254,7 +254,7 @@ function world(specs,{clock=0,inFlight=[]}={}){
    // scheduler's exclusion keeps an in-flight claim from being started a second time.
    const settled=c=>index.some(e=>e.id===c.id&&e.needsResume!==true);
    const next=claims.find(c=>!excludeCommentIds.has(c.commentId)&&!c.done&&!settled(c));
-   return next?{commentId:next.commentId,id:next.id,claim:{pr:next.commentId,submission_path:`research/submissions/${next.slug??next.id}.json`}}:null;
+   return next?{commentId:next.commentId,id:next.id,...(next.releaseOnly?{recoveryOnly:true}:{}),claim:{pr:next.commentId,submission_path:`research/submissions/${next.slug??next.id}.json`}}:null;
   },
   planBuild:async({selected})=>claims.find(c=>c.id===selected.id).needsDocker?{needs_lean:true}:{needs_lean:false},
   claimKeys:async({selected})=>{
@@ -395,6 +395,18 @@ test('a merged claim that only needs its impact window settled is not started wh
  const w=world([{},{savedStatus:'credited',endsAtStart:'credited'}]);
  await drainOpenClaimPipeline(w.options);
  assert.deepEqual(w.order(),['start c1','merge c1','start c2']);
+});
+
+test('a release-only claim runs at once as a single action, even next to an open window of the same author',async()=>{
+ // c2 is a registered claim whose PR can no longer use it: its pass only releases the slot.
+ const w=world([{},{author:1,releaseOnly:true,endsAtStart:'expired',reviewMs:30_000},{}]);
+ let keysAsked=0;
+ const claimKeys=w.options.claimKeys;
+ const result=await drainOpenClaimPipeline({...w.options,claimKeys:async args=>{if(args.selected.id==='c2')keysAsked++;return claimKeys(args);}});
+ assert.deepEqual(w.order(),['start c1','start c2','start c3','merge c1','merge c3']);
+ assert.equal(keysAsked,0);
+ assert.deepEqual(result.outcomes.find(o=>o.id==='c2'),{commentId:101,id:'c2',kind:'start',status:'completed'});
+ assert.equal(w.maxOpen(),2,'the release opened no window');
 });
 
 test('at most three windows are open at once',async()=>{

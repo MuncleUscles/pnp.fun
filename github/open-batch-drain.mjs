@@ -378,7 +378,8 @@ export async function drainOpenClaimPipeline({
     log.log(`Pipeline stops starting claims at FIFO claim ${selected.commentId} (${selected.id}): requires Docker verification; deferring to the next worker job.`);
     return null;
    }
-   if(!flight.length)return selected;
+   // A release-only claim is one action that frees a slot: it opens no window and competes for nothing.
+   if(!flight.length||(selected.recoveryOnly===true&&selected.abandonOnly!==true))return selected;
    const keys=await claimKeys({github,problem,selected,readEvidence});
    // A merged claim whose impact window is still open would be slept on; leave it for an idle pass.
    const reason=keys.savedStatus==='credited'?'its impact window is settled by an idle pass':pipelineConflict(keys,[...flightKeys,...held.values()]);
