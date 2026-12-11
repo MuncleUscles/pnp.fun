@@ -93,3 +93,32 @@ test('generic pre-registration failure on a note says research-note or submissio
  const formal={id:'x',transactions:{},status:'invalid',error:'Submission schema rejected: missing title'};
  assert.match(body(formal),/proof or bundle check failed/);
 });
+
+test('a fenced claim on a closed PR is told its slot is being released, not to retry',()=>{
+ const report=states.blockedConsensus('formal');
+ const withPR=pr=>formatOpenTrackingComment({report,problem,candidate,pr});
+ const retry=`pnp retry 135 ${reviewHash} --send`;
+ // Unknown, open or merged PRs keep the retry instruction.
+ for(const pr of [undefined,{state:'open',merged:false},{state:'closed',merged:true}])assert(withPR(pr).includes(retry));
+ const closed=withPR({state:'closed',merged:false});
+ assert.doesNotMatch(closed,/pnp retry/);
+ assert.match(closed,/this PR is now closed/);
+ assert.match(closed,/Platform worker \(automatic\)/);
+ assert.match(closed,/releases this claim's registered slot/);
+ assert(closed.includes(FORMAL_ROW+' Passed |'));
+ const note=formatOpenTrackingComment({report:states.blockedConsensus('research-note'),problem,candidate,pr:{state:'closed',merged:false}});
+ assert.doesNotMatch(note,/pnp retry/);assert(note.includes(NOTE_ROW));noKernelWording(note);
+});
+
+test('an expired claim on a closed PR says the PR closed and asks for a fresh claim',()=>{
+ const report={...states.blockedConsensus('formal'),status:'expired',blockedConsensus:undefined,record:{status:'expired'},completedAt:'2026-12-11T00:00:00Z'};
+ const open=formatOpenTrackingComment({report,problem,candidate});
+ assert.match(open,/rebase onto `upstream\/research`/);
+ const closed=formatOpenTrackingComment({report,problem,candidate,pr:{state:'closed',merged:false}});
+ assert.match(closed,/PR was closed without merging/);
+ assert.match(closed,/registered slot is released/);
+ assert.doesNotMatch(closed,/pnp retry|rebase onto/);
+ // A claim that never registered held no slot.
+ const unregistered=formatOpenTrackingComment({report:{...base('formal'),status:'expired',expiredBeforeRegistration:true},problem,candidate,pr:{state:'closed',merged:false}});
+ assert.match(unregistered,/PR was closed without merging, so this claim can no longer be used\./);
+});

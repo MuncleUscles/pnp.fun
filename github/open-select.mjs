@@ -171,8 +171,10 @@ export function exactOpenReport(candidate,report,deployment){
 }
 
 // A saved wallet signature supplies an immutable claim, not fresh GitHub or
-// native authority. The worker must verify the signed attestation and exact
-// successful registration before this candidate can release anything.
+// native authority. The worker must verify the exact successful registration
+// and its native record before this candidate can release anything.
+// A claim with a saved registration may carry a prior policy of this ledger and a
+// worker pin the track no longer lists: releasing its slot must not depend on either.
 export async function readOpenRecoveryClaim({report,problem,commentId}){
  if(!positiveId(commentId)||report?.commentId!==commentId||
   typeof report.commentCreatedAt!=='string'||!Number.isFinite(Date.parse(report.commentCreatedAt))||
@@ -182,7 +184,8 @@ export async function readOpenRecoveryClaim({report,problem,commentId}){
  if(!envelope||typeof envelope!=='object'||Object.keys(envelope).length!==2||
   !Object.hasOwn(envelope,'claim')||!Object.hasOwn(envelope,'signature'))throw Error('Saved exact signed envelope required');
  const {claim,signature}=envelope;
- validateOpenClaim(claim,problem,{now:Date.parse(report.commentCreatedAt),allowPriorPolicies:Boolean(report?.transactions?.register)});
+ const registered=Boolean(report?.transactions?.register);
+ validateOpenClaim(claim,problem,{now:Date.parse(report.commentCreatedAt),allowPriorPolicies:registered,allowRetiredPins:registered});
  if(typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature)||
   (await recoverMessageAddress({message:message(claim),signature})).toLowerCase()!==claim.wallet.toLowerCase())
   throw Error('Invalid saved wallet claim');
@@ -215,7 +218,16 @@ export async function openClaimLive({github,claim,pr}){
  return false;
 }
 
-export async function selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries}){
+// A release that failed for a reason other than the network is retried by the
+// scheduled sweep only after this pause, so one stuck slot cannot take a place in every run.
+export const RELEASE_RETRY_MS=6*3600_000;
+const releaseFailedRecently=(report,now=Date.now())=>{
+ const failedAt=Date.parse(report?.releaseFailedAt);
+ return Number.isFinite(failedAt)&&now-failedAt<RELEASE_RETRY_MS;
+};
+
+// `automatic` marks a selection nobody asked for by comment ID (the sweep, a comment event).
+export async function selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries,automatic=false}){
  const d=problem.deployment;
  if(!entries){
   const index=await readEvidence('index.json');
@@ -228,6 +240,7 @@ export async function selectOpenRecoveryClaim({github,problem,commentId,readEvid
  if(matches.length!==1)return null;
  const report=await readEvidence(`reports/${matches[0].id}.json`);
  if(!report||report.completedAt||['credited','rejected','invalid','expired'].includes(report.status))return null;
+ if(automatic&&releaseFailedRecently(report))return null;
  let candidate;
  try{candidate=await readOpenRecoveryClaim({report,problem,commentId});}catch{return null;}
  if(candidate.id!==matches[0].id)return null;
@@ -328,6 +341,13 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
     explicit=true;
    }
   }
+  // A fenced registered claim is never resumed here. Once its PR can no longer use it
+  // (closed, retargeted, on another head, or unable to merge) only its slot is released.
+  // An open PR on its signed head stays fenced; a merged PR is never released.
+  if(!explicit&&report?.blockedConsensus===true&&report.transactions?.register&&!current){
+   const release=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries,automatic:true});
+   return release&&release.abandonOnly!==true&&release.id===item.id?release:null;
+  }
   if(!eligibleOpenClaim({candidate:item,pr,deployment:d,canonicalHead,report,entries,explicit,baseEligible}))return null;
   if(!report){
    // The branch may advance during selection; a fresh claim stays eligible only if
@@ -372,7 +392,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   let comment;
   try{comment=await github.request(`/issues/comments/${commentId}`);}
   catch(error){if(error.message!=='GitHub 404')throw error;}
-  const recover=()=>selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries});
+  const recover=()=>selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries,automatic:options.explicit!==true});
   if(!comment)return recover();
   const prefix=`https://api.github.com/repos/${d.repository}/issues/`;
   if(comment?.id!==commentId||typeof comment.issue_url!=='string'||!comment.issue_url.startsWith(prefix))return null;

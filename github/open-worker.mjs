@@ -250,7 +250,7 @@ export function openClaimFailureOutcome(report,error){
  return claimFailureOutcome(report,error);
 }
 
-export async function recordOpenFailure({report,error,failure=String(error.message),save,check,finalizedCheck}){
+export async function recordOpenFailure({report,error,failure=String(error.message),save,check,finalizedCheck,releaseOnly=false}){
  failure=redactStudioSecrets(failure);
  const {status,registrationRejection}=openClaimFailureOutcome(report,error);
  report.status=status;
@@ -259,13 +259,16 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
   report.completedAt=new Date().toISOString();
   delete report.blockedConsensus;
  }else{
-  report.blockedConsensus=blockedOpenConsensus(error,failure);
+  // A failed release never reopens a fenced claim for automatic processing.
+  report.blockedConsensus=(releaseOnly&&report.blockedConsensus===true)||blockedOpenConsensus(error,failure);
  }
  // This marker comes only from this run's verified native decision and check
  // publication, never from a saved report. Stale-claim expiry still revokes it.
  const preserveFinalized=!registrationRejection&&finalizedCheck&&['approved','credited'].includes(report.record?.status);
  report.error=failure;
  report.temporaryFailure=temporaryResearchFailure(error);
+ // The scheduled sweep waits RELEASE_RETRY_MS before it tries this release again.
+ if(releaseOnly&&!report.temporaryFailure)report.releaseFailedAt=new Date().toISOString();
  if(preserveFinalized){
   report.operationalErrors??=[];
   report.operationalErrors.push({stage:'post-finalization',message:failure,at:new Date().toISOString(),
@@ -375,6 +378,50 @@ export async function runOpenV6Decision({id,report,claim,native,tx,recordState,w
  return {record,rejected:false,deferred:impact?.deferred===true};
 }
 
+// The comment a maintainer named when dispatching this run by hand, if any.
+export function dispatchedCommentId(env=process.env){
+ if(env.GITHUB_EVENT_NAME!=='workflow_dispatch'||!env.GITHUB_EVENT_PATH)return null;
+ try{
+  const raw=JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'))?.inputs?.comment_id;
+  return typeof raw==='string'&&/^[1-9][0-9]*$/.test(raw)?Number(raw):null;
+ }catch{return null;}
+}
+
+/**
+ * A fenced registered claim is processed again only for its wallet retry or a
+ * maintainer dispatch that names it. Every other run may only release the slot of
+ * a PR that can no longer use the claim (`selectRelease` returns that cleanup
+ * candidate, or null while the PR is current). A current PR stays fenced.
+ */
+export async function releaseOnlyForFencedClaim({candidate,report,retryHash,explicit=false,selectRelease}){
+ if(candidate.recoveryOnly||report?.blockedConsensus!==true||!report.transactions?.register||retryHash)return candidate;
+ const release=await selectRelease();
+ if(release&&release.recoveryOnly===true&&release.abandonOnly!==true&&release.id===candidate.id&&
+  release.createdAt===candidate.createdAt&&canonical(release.envelope)===canonical(candidate.envelope))return release;
+ if(explicit)return candidate;
+ throw Error('Fenced claim on a current PR awaits its wallet retry');
+}
+
+/**
+ * Release-only cleanup does not check the saved attestation against today's
+ * policy or worker pin: both rotate, and a registered slot must stay releasable.
+ * It binds the saved registered bytes to this exact claim instead. The caller
+ * then requires the exact native register receipt for these bytes and a native
+ * record with their digest before anything is released.
+ */
+export function savedRegisteredEvidence({report,candidate,deployment:d}){
+ const {claim,id,commentId,createdAt}=candidate;
+ let e;
+ try{e=JSON.parse(report.evidenceJSON);}catch{}
+ if(!e||typeof e!=='object'||Array.isArray(e)||e.id!==id||e.claim_digest!==digest(claim)||
+  e.contract!==d.contract||e.repository!==d.repository||e.branch!==d.branch||
+  e.pr!==claim.pr||e.head!==claim.head||e.base!==claim.base||e.wallet!==claim.wallet||
+  e.claim_comment_id!==commentId||e.claim_comment_created_at!==createdAt||
+  !positiveId(e.github_author_id)||e.github_author_id!==report.attestation?.evidence?.github_author_id)
+  throw Error('Saved registered evidence does not match this signed claim');
+ return e;
+}
+
 export async function recoverStaleOpenRegistration({github,candidate,deployment,authorId,confirmRegistration,readRecord,expire}){
  if(candidate.recoveryOnly!==true)throw Error('Cleanup-only saved claim required');
  // These callbacks verify the exact native receipt and evidence digest; no
@@ -481,8 +528,10 @@ export async function prepareWalletWork({intake,candidate,report,requestedRetry,
  return submitted;
 }
 
-export function formatOpenTrackingComment({report,problem,candidate}){
+// `pr` is optional: without it the text assumes the PR is still open.
+export function formatOpenTrackingComment({report,problem,candidate,pr}){
  const d=problem.deployment,claim=candidate.claim,commentId=candidate.commentId;
+ const prClosed=pr?.state==='closed'&&pr.merged===false;
  const marker=`<!-- open-mathematics-status:${commentId} -->`;
  const shortHead=String(claim.head||'').slice(0,12);
  const runLink=report.run?`[Worker Actions run](${report.run})`:'Worker Actions run';
@@ -522,6 +571,10 @@ export function formatOpenTrackingComment({report,problem,candidate}){
    headline='**Submission received. Verification stopped: an independent checker hit a resource, stack, timeout, or 32 KB statement limit.** Your proof **has NOT been judged on merit** (0 penalty), and **no retry is scheduled**.';
    whoActsNext=`**Your agent** — simplify large \`decide\`/\`omega\`/\`Rat\` proof terms or move helper definitions out of your \`theorem\` signature, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) on this PR to verify all 6 checkers for free before signing, then push a new commit and post + submit a fresh signed claim.`;
    stage1='Stopped (checker resource/size limit — proof not judged)';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
+  }else if(classified.category==='expired'&&prClosed){
+   headline=`**Submission expired before merge.** This PR was closed without merging, so this claim can no longer be used${report.record?' and its registered slot is released':''}. **No retry is scheduled.**`;
+   whoActsNext=`**Your agent** — to continue, open a new PR against \`${d.branch}\` (or reopen this one), then sign + submit a fresh claim.`;
+   stage1=report.attestation?'Passed':'Stopped';stage2=report.record?'Expired':'Not started';stage3='Expired';stage4='Expired (PR closed)';
   }else if(classified.category==='expired'){
    headline='**Submission expired before merge.** The PR head changed, its submission slug now exists on canonical `research` (or GitHub reports a conflict), or its signed base fell outside the 250-commit ancestor window. **No retry is scheduled.**';
    whoActsNext=`**Your agent** — rebase onto \`upstream/${d.branch}\`, optionally run \`pnp preflight ${claim.pr} --wait\`, and sign + submit the new revision.`;
@@ -533,6 +586,13 @@ export function formatOpenTrackingComment({report,problem,candidate}){
    whoActsNext=`**Your agent** — fix the error reported below, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) to verify before signing, push a new commit, and submit a fresh signed claim.`;
    stage1='Failed';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
   }
+ }else if(report.blockedConsensus&&prClosed){
+  // A retry needs an open PR on the signed head, so never ask for one here.
+  headline=(isResearchNote
+   ?'**Envelope & schema check passed (research note — no Lean stage), but GenLayer Studio consensus finalized UNDETERMINED,'
+   :'**6-checker verification passed, but GenLayer Studio consensus finalized UNDETERMINED,')+' and this PR is now closed.** No further review round can run for a closed PR.';
+  whoActsNext=`**Platform worker (automatic)** — the scheduled worker releases this claim's registered slot. After that you can sign + submit a fresh claim from a new PR against \`${d.branch}\` (or from this one, reopened).`;
+  stage1='Passed';stage2='Undetermined (PR closed, releasing the slot)';stage3='Not started';stage4='Not started';
  }else if(report.blockedConsensus){
   headline=isResearchNote
    ?'**Envelope & schema check passed (research note — no Lean stage), but GenLayer Studio consensus finalized UNDETERMINED.** Validators did not reach consensus in this round.'
@@ -875,6 +935,11 @@ async function main(){
  }
  const reportPath=`reports/${id}.json`;
  const savedReport=(await getFile(reportPath))?.data;
+ // The substitute carries the same id, comment time and signed envelope as the comment's claim.
+ candidate=await releaseOnlyForFencedClaim({candidate,report:savedReport,retryHash:rawRetryHash,explicit:dispatchedCommentId(env)===commentId,
+  selectRelease:()=>selectOpenRecoveryClaim({github,problem,commentId,readEvidence:async file=>(await getFile(file))?.data})});
+ // Cleanup of a registered claim: release its slot, nothing else.
+ const releaseOnly=candidate.recoveryOnly===true&&candidate.abandonOnly!==true;
  const priorUpdatedAt=savedReport?.updatedAt;
  // A credited-but-unfinished report only needs its impact reserve settled (it was
  // picked at the tail of an empty queue), so wait out any remaining seconds now.
@@ -892,9 +957,9 @@ async function main(){
   report.updatedAt=new Date().toISOString();
   report.run=`https://github.com/${d.repository}/actions/runs/${env.GITHUB_RUN_ID}`;
   await writeOpenReport({report,problem,claim,id,commentId,getFile,putFile});
-  if(!candidate.recoveryOnly){
+  if(!candidate.recoveryOnly||releaseOnly){
    try{
-    const body=formatOpenTrackingComment({report,problem,candidate});
+    const body=formatOpenTrackingComment({report,problem,candidate,pr});
     await syncOpenTrackingComment({github,prNumber:claim.pr,commentId,body,state:trackingState});
    }catch(commentError){
     console.warn('Could not sync PR tracking comment:',safeError(commentError));
@@ -1008,7 +1073,8 @@ async function main(){
     throw error;
    }
   }
-  report.evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:pr.user.id,cached:report.evidenceJSON,relatedContributions});
+  if(releaseOnly)savedRegisteredEvidence({report,candidate,deployment:d});
+  else report.evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:pr.user.id,cached:report.evidenceJSON,relatedContributions});
   report.attestation=attestation;
   evidenceValidated=true;
   if(candidate.recoveryOnly){
@@ -1027,14 +1093,14 @@ async function main(){
     readRecord:recordState,expire:expireIfStale});
    if(recoveredOutcome?.status==='unregistered'){
     if(!invalidateUnregisteredOpenReport(report))throw Error('Registration journal reappeared during unbroadcast recovery');
-    report.recovery='Original signed comment became unavailable after an unbroadcast registration intent was confirmed absent from Studio.';
+    report.recovery='This signed claim could no longer be processed, and its unbroadcast registration intent was confirmed absent from Studio.';
     delete report.error;delete report.blockedConsensus;
     await save();
     await check('open-mathematics/finalized','failure','Unregistered claim invalidated',report.recovery,id);
     return;
    }
    report.completedAt=new Date().toISOString();
-   report.recovery='Expired stale unmerged work from its exact saved signed evidence after the original comment became unavailable.';
+   report.recovery='Released the registered slot of stale unmerged work from its exact saved registered evidence: its PR closed or changed, or its original signed comment became unavailable.';
    delete report.error;delete report.blockedConsensus;
    await save();
    await check('open-mathematics/finalized','failure','Stale contribution expired',report.recovery,report.transactions.expire?.hash||id);
@@ -1134,7 +1200,7 @@ async function main(){
    catch(recovery){failure+='\nStale-claim recovery: '+safeError(recovery);}
   }
   // Retry publishing the known outcome without recomputing the submitted proof.
-  await recordOpenFailure({report,error,failure,save:()=>recoverResearchOperation(save),check,finalizedCheck});
+  await recordOpenFailure({report,error,failure,save:()=>recoverResearchOperation(save),check,finalizedCheck,releaseOnly:candidate.recoveryOnly===true});
   if(temporaryResearchFailure(error))throw error;
   throw Error(failure);
  }

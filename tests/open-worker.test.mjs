@@ -7,7 +7,7 @@ import path from 'node:path';
 import {privateKeyToAccount} from 'viem/accounts';
 import {canonical,digest,message} from '../src/security.mjs';
 import {FULL_LEAN,validateFullLeanBundle} from '../src/full-lean.mjs';
-import {sha256,openMigrationHash} from '../src/open-research.mjs';
+import {sha256,openMigrationHash,validateOpenClaim} from '../src/open-research.mjs';
 import {verifyFinalizedOutcome} from '../src/studio.mjs';
 import {readOpenClaimComment,requireClaimAuthor,exactOpenReport,eligibleOpenClaim,selectOpenClaim,readOpenRecoveryClaim} from '../github/open-select.mjs';
 import {
@@ -15,7 +15,8 @@ import {
  verifyOpenAttestation,writeOpenDependencyManifest,
 } from '../github/open-verify.mjs';
 import {FinalizedExecutionError} from "../github/runtime.mjs";
-import {prepareOpenPriorContext,settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration} from '../github/open-worker.mjs';
+import {prepareOpenPriorContext,settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration,
+ savedRegisteredEvidence,releaseOnlyForFencedClaim,dispatchedCommentId,recordOpenFailure,openIndexEntry} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -918,4 +919,149 @@ test('protocol.previousCommits: an attestation signed under a prior worker pin v
  await assert.rejects(verifyOpenAttestation(attestation,{...input,problem:dropped}),error=>error.code==='WORKER_ATTESTATION_MISMATCH');
  const crossed=await signedAttestation({...attestation.evidence,worker_commit:commit('5')},claim);
  await assert.rejects(verifyOpenAttestation(crossed,{...input,problem:upgraded}),error=>error.code==='WORKER_ATTESTATION_MISMATCH');
+});
+
+// --- A registered claim whose PR can no longer use it is released, and only released ---
+
+const retiredPin=problem=>({...problem,descriptor:{...problem.descriptor,protocol:{commit:commit('5'),previousCommits:[commit('6')]}}});
+
+async function registeredClaim(changes={}){
+ const f=await fixture(),{problem,claim,candidate,attestation}=f,d=problem.deployment;
+ const evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:AUTHOR});
+ const report={id:candidate.id,commentId:COMMENT,commentCreatedAt:CREATED,contract:d.contract,chainId:d.chainId,
+  repository:d.repository,pr:PR,head:claim.head,base:claim.base,claim:candidate.envelope,attestation,evidenceJSON,
+  status:'submitted',blockedConsensus:true,error:'Transaction UNDETERMINED: 0x'+hash('a'),record:{status:'submitted',round:0},
+  transactions:{register:{hash:'0x'+hash('4')},'adjudicate-r0':{hash:'0x'+hash('a')}},...changes};
+ const entry={id:candidate.id,contract:d.contract,chainId:d.chainId,repository:d.repository,commentId:COMMENT,
+  status:report.status,needsResume:!report.blockedConsensus,updatedAt:CREATED};
+ const select=({problem:rules=problem,pr=f.pr,saved=report,entries=[entry],eventName='schedule',event={}}={})=>selectOpenClaim({
+  problem:rules,eventName,event,readEvidence:async file=>file==='index.json'?{entries}:structuredClone(saved),
+  github:{repository:d.repository,branchHead:async()=>claim.base,pr:async()=>pr,request:async endpoint=>{
+   if(endpoint===`/issues/comments/${COMMENT}`)return f.comment;
+   if(endpoint.startsWith('/pulls?'))return [];
+   assert.fail(endpoint);
+  }}});
+ return {...f,d,evidenceJSON,report,entry,select,closed:{...f.pr,state:'closed'}};
+}
+const dispatch={eventName:'workflow_dispatch',event:{inputs:{comment_id:String(COMMENT)}}};
+const releaseOnly=(selected,candidate)=>{
+ assert.equal(selected?.id,candidate.id);assert.equal(selected.recoveryOnly,true);assert.equal(selected.abandonOnly,false);
+};
+
+test('the scheduled sweep releases a fenced registered claim once its PR can no longer use it',async()=>{
+ const {candidate,pr,report,select,closed}=await registeredClaim();
+ // An open PR on its signed head stays fenced exactly as before.
+ assert.equal(await select(),null);
+ for(const stale of [closed,{...pr,head:{sha:commit('b')}},{...pr,base:{...pr.base,ref:'main'}}])
+  releaseOnly(await select({pr:stale}),candidate);
+ // Merged work, another author's PR and finished reports are never released.
+ assert.equal(await select({pr:{...closed,merged:true}}),null);
+ assert.equal(await select({pr:{...closed,user:{id:AUTHOR+1}}}),null);
+ assert.equal(await select({pr:closed,saved:{...report,status:'expired',completedAt:CREATED}}),null);
+ // A fenced report with no registration holds no native slot and stays fenced.
+ assert.equal(await select({pr:closed,saved:{...report,status:'verifying',record:undefined,transactions:{}}}),null);
+ // A contributor's wake or retry comment on the closed PR starts nothing.
+ const issue={pull_request:{},number:PR};
+ for(const body of ['Open-Mathematics-Process: '+COMMENT,'Open-Mathematics-Retry: '+COMMENT+' 0x'+hash('a')])
+  assert.equal(await select({pr:closed,eventName:'issue_comment',event:{action:'created',issue,comment:{id:COMMENT+1,user:{id:AUTHOR},body}}}),null);
+});
+
+test('a release that just failed is not retried by every sweep',async()=>{
+ const {candidate,report,select,closed}=await registeredClaim();
+ const failedAt=ms=>({...report,releaseFailedAt:new Date(Date.now()-ms).toISOString()});
+ assert.equal(await select({pr:closed,saved:failedAt(60_000)}),null);
+ releaseOnly(await select({pr:closed,saved:failedAt(7*3600_000)}),candidate);
+ // A maintainer dispatch is never held back.
+ assert.equal((await select({pr:closed,saved:failedAt(60_000),...dispatch}))?.id,candidate.id);
+});
+
+test('a registered claim outlives its worker pin for release only',async()=>{
+ const {problem,claim,candidate,pr,report,entry,select,closed}=await registeredClaim();
+ const rules=retiredPin(problem),now=Date.parse(CREATED);
+ assert.throws(()=>validateOpenClaim(claim,rules,{now,allowPriorPolicies:true}),/worker pin/);
+ const unfenced={...report,blockedConsensus:false,error:undefined};
+ for(const saved of [report,unfenced])for(const trigger of [{},dispatch]){
+  releaseOnly(await select({problem:rules,pr:closed,saved,...trigger}),candidate);
+  releaseOnly(await select({problem:rules,pr:{...pr,head:{sha:commit('b')}},saved,...trigger}),candidate);
+  // Never while the PR is open on its signed head, never once merged.
+  assert.equal(await select({problem:rules,saved,...trigger}),null);
+  assert.equal(await select({problem:rules,pr:{...closed,merged:true},saved,...trigger}),null);
+  // A claim that was never registered still needs an accepted pin, saved or fresh.
+  assert.equal(await select({problem:rules,pr:closed,saved:{...saved,status:'verifying',record:undefined,transactions:{}},...trigger}),null);
+  assert.equal(await select({problem:rules,pr:closed,saved:null,entries:[],...trigger}),null);
+ }
+ releaseOnly(await readOpenRecoveryClaim({problem:rules,commentId:COMMENT,report}),candidate);
+ await assert.rejects(readOpenRecoveryClaim({problem:rules,commentId:COMMENT,report:{...report,transactions:{}}}),/worker pin/);
+ // Only the pin list is waived; the claim must still be an exact claim for this ledger.
+ assert.equal(validateOpenClaim(claim,rules,{now,allowRetiredPins:true}),claim);
+ for(const change of [{protocol_commit:'retired'},{policy:hash('e')},{repository:'Other/problem'},{contract:address('f')}])
+  assert.throws(()=>validateOpenClaim({...claim,...change},rules,{now,allowRetiredPins:true}));
+ assert.equal(entry.status,'submitted');
+});
+
+test('release-only cleanup binds the saved registered bytes without the signing-time pin or policy',async()=>{
+ const {problem,candidate,attestation,evidenceJSON,report}=await registeredClaim();
+ const release={...candidate,recoveryOnly:true,abandonOnly:false},rules=retiredPin(problem);
+ // Full attestation verification follows today's pin list, so it cannot gate a release.
+ await assert.rejects(openEvidenceJSON({attestation,problem:rules,candidate,authorId:AUTHOR,cached:evidenceJSON}),error=>error.code==='WORKER_ATTESTATION_MISMATCH');
+ assert.equal(savedRegisteredEvidence({report,candidate:release,deployment:rules.deployment}).github_author_id,AUTHOR);
+ const saved=JSON.parse(evidenceJSON);
+ for(const change of [{id:B},{pr:PR+1},{head:commit('b')},{base:commit('b')},{claim_digest:hash('e')},{wallet:address('f')},
+  {github_author_id:AUTHOR+1},{contract:address('f')},{repository:'Other/problem'},{claim_comment_id:COMMENT+1},{claim_comment_created_at:'2025-11-23T00:00:01Z'}])
+  assert.throws(()=>savedRegisteredEvidence({report:{...report,evidenceJSON:JSON.stringify({...saved,...change})},candidate:release,deployment:problem.deployment}),/Saved registered evidence/,JSON.stringify(change));
+ for(const evidenceJSON of ['{','null','[]',undefined])
+  assert.throws(()=>savedRegisteredEvidence({report:{...report,evidenceJSON},candidate:release,deployment:problem.deployment}),/Saved registered evidence/);
+});
+
+test('a fenced registered claim reaches the worker only for a wallet retry, a maintainer dispatch or its release',async()=>{
+ const {candidate,report}=await registeredClaim();
+ const release={...candidate,recoveryOnly:true,abandonOnly:false};
+ let asked=0;
+ const run=(changes={})=>releaseOnlyForFencedClaim({candidate,report,retryHash:undefined,explicit:false,selectRelease:async()=>{asked++;return release;},...changes});
+ assert.equal(await run(),release);
+ assert.equal(await run({explicit:true}),release);
+ // The PR is current again: a sweep-selected run stops before it touches anything.
+ await assert.rejects(run({selectRelease:async()=>null}),/awaits its wallet retry/);
+ assert.equal(await run({explicit:true,selectRelease:async()=>null}),candidate);
+ // A release candidate for other bytes, or an abandon-only one, is never substituted.
+ for(const other of [{...release,abandonOnly:true},{...release,id:B},{...release,createdAt:'2025-11-23T00:00:01Z'},{...release,envelope:{...release.envelope,signature:'0x'+'1'.repeat(130)}}])
+  await assert.rejects(run({selectRelease:async()=>other}),/awaits its wallet retry/);
+ asked=0;
+ assert.equal(await run({retryHash:'0x'+hash('a')}),candidate);
+ assert.equal(await run({report:{...report,blockedConsensus:false}}),candidate);
+ assert.equal(await run({report:{...report,transactions:{}}}),candidate);
+ assert.equal(await run({report:undefined}),candidate);
+ assert.equal(await run({candidate:release}),release);
+ assert.equal(asked,0);
+});
+
+test('a failed release-only run keeps the consensus fence and records when it failed',async()=>{
+ const {problem,claim,candidate,report}=await registeredClaim();
+ const error=Error('Cleanup requires a stale unmerged PR with the attested original author');
+ const fail=async(saved,options)=>{const copy=structuredClone(saved);await recordOpenFailure({report:copy,error,save:async()=>{},check:async()=>{},...options});return copy;};
+ const index=saved=>openIndexEntry({report:saved,problem,claim,id:candidate.id,commentId:COMMENT});
+ const kept=await fail(report,{releaseOnly:true});
+ assert.equal(kept.blockedConsensus,true);assert.equal(kept.status,'submitted');assert.equal(index(kept).needsResume,false);
+ assert.ok(Number.isFinite(Date.parse(kept.releaseFailedAt)));
+ // An ordinary run still clears a fence its own error does not justify.
+ const ordinary=await fail(report);
+ assert.equal(ordinary.blockedConsensus,false);assert.equal(ordinary.releaseFailedAt,undefined);
+ // A release-only run adds no fence of its own, and a network failure is simply retried.
+ assert.equal((await fail({...report,blockedConsensus:false},{releaseOnly:true})).blockedConsensus,false);
+ const network=structuredClone(report);
+ await recordOpenFailure({report:network,error:Object.assign(Error('fetch failed'),{code:'RESEARCH_NETWORK'}),save:async()=>{},check:async()=>{},releaseOnly:true});
+ assert.equal(network.blockedConsensus,true);assert.equal(network.releaseFailedAt,undefined);
+});
+
+test('only a manual dispatch that names the comment counts as a maintainer dispatch',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'open-math-event-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const event=value=>{const file=path.join(dir,'event.json');fs.writeFileSync(file,typeof value==='string'?value:JSON.stringify(value));return file;};
+ const env=(name,value)=>({GITHUB_EVENT_NAME:name,GITHUB_EVENT_PATH:event(value)});
+ assert.equal(dispatchedCommentId(env('workflow_dispatch',{inputs:{comment_id:String(COMMENT)}})),COMMENT);
+ for(const inputs of [{},{comment_id:''},{comment_id:'0'},{comment_id:COMMENT},{recover_run:'5'}])
+  assert.equal(dispatchedCommentId(env('workflow_dispatch',{inputs})),null);
+ assert.equal(dispatchedCommentId(env('schedule',{inputs:{comment_id:String(COMMENT)}})),null);
+ assert.equal(dispatchedCommentId(env('workflow_dispatch','{')),null);
+ assert.equal(dispatchedCommentId({GITHUB_EVENT_NAME:'workflow_dispatch'}),null);
 });

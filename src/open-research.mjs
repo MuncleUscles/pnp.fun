@@ -166,13 +166,16 @@ export async function withPolicyGrace(problem,read,{now=Date.now()}={}){
  return {...problem,gracePolicy:openGracePolicy(grace,problem,{now})};
 }
 
-export function validateOpenClaim(claim,problem,{now=Date.now(),allowPriorPolicies=false}={}){
+// allowRetiredPins waives only the accepted-pin list. It is for release-only cleanup of a claim
+// that is already registered: a track keeps at most eight prior pins, and a slot must stay releasable after that.
+export function validateOpenClaim(claim,problem,{now=Date.now(),allowPriorPolicies=false,allowRetiredPins=false}={}){
  const fields=['version','domain','chainId','problem','repository','pr','head','base','branch','contract','policy','submission_path','submission_hash','wallet','nonce','expires'];
  need(exact(claim,[...fields,'protocol_commit'])&&claim.version===4,'exact v4 open signed claim required');
  // The previous policy is accepted only while the chain's grace window is open (problem.gracePolicy, set by withPolicyGrace).
  const d=problem.deployment,policies=allowPriorPolicies?openLedgerPolicies(problem):[problem.policyHash];
  if(typeof problem.gracePolicy==='string'&&isHash(problem.gracePolicy)&&problem.gracePolicy!==problem.policyHash)policies.push(problem.gracePolicy);
- need(claim.repository===d.repository&&policies.includes(claim.policy)&&acceptedOpenProtocolCommits(problem).includes(claim.protocol_commit),'wrong repository, rules or worker pin');
+ const pinned=allowRetiredPins?isCommit(claim.protocol_commit):acceptedOpenProtocolCommits(problem).includes(claim.protocol_commit);
+ need(claim.repository===d.repository&&policies.includes(claim.policy)&&pinned,'wrong repository, rules or worker pin');
  const legacy=Object.fromEntries(fields.map(k=>[k,claim[k]]));legacy.version=2;
  validateClaim(legacy,{domain:d.origin,chainId:d.chainId,contract:d.contract,policy:claim.policy,branch:d.branch,problem:d.problem,now});
  need(recordPath.test(claim.submission_path)&&isCommit(claim.head)&&isCommit(claim.base),'exact immutable contribution binding required');
