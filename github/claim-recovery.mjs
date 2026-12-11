@@ -44,3 +44,45 @@ export async function expireStaleUnmergedClaim({
   }
   return true;
 }
+
+// Studio ended a transaction in one of these states without running its call.
+const UNEXECUTED = new Set(['UNDETERMINED', 'CANCELED', 'LEADER_TIMEOUT', 'VALIDATORS_TIMEOUT']);
+// The first release and at most three more. Past that the saved call is left for a person.
+export const MAX_RELEASE_SENDS = 4;
+
+// Each send is a distinct exact call, so receipt recovery never adopts a retired one.
+export function releaseReason(reason, attempts) {
+  return Array.isArray(attempts) && attempts.length ? `${reason} Release attempt ${attempts.length + 1}.` : reason;
+}
+
+// The journal never sends an exact call twice. For a release that is too strict: a call
+// Studio never executed, or one whose broadcast was reverted, would hold the slot for good.
+// A second release is safe by contract. An id is never registered twice, and a release of a
+// record that is no longer active fails, so a late first call cannot touch anything.
+// This retires such a saved release so that the caller decides afresh from the PR and the
+// native record. `transactionStatus` and `recordStatus` must read Studio, never the report.
+export async function retireUnexecutedRelease({ report, transactionStatus, recordStatus, save, now = Date.now }) {
+  const entry = report.transactions.expire;
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry) || entry.receipt != null) return null;
+  const attempts = report.releaseAttempts ?? [];
+  if (!Array.isArray(attempts)) throw Error('Malformed release attempt journal');
+  let cause;
+  if (entry.failedReceipt != null) {
+    // The call ran and failed. That settles the release only if another send already expired the record.
+    if (await recordStatus() !== 'expired') return null;
+    cause = 'record-already-expired';
+  } else if (typeof entry.hash === 'string') {
+    const status = await transactionStatus(entry.hash);
+    if (!UNEXECUTED.has(status)) return null;
+    cause = status;
+  } else if (entry.transportFailure) {
+    cause = 'studio-envelope-reverted';
+  } else {
+    return null; // A plain uncertain broadcast stays with the journal's nonce check.
+  }
+  if (cause !== 'record-already-expired' && attempts.length >= MAX_RELEASE_SENDS - 1) return null;
+  report.releaseAttempts = [...attempts, { cause, retiredAt: new Date(now()).toISOString(), stage: entry }];
+  delete report.transactions.expire;
+  await save();
+  return cause;
+}
