@@ -334,18 +334,64 @@ export function openReleaseMethod(protocolVersion,transactions){
  return Object.keys(transactions).some(stage=>stage.startsWith('adjudicate-r')||stage.startsWith('begin-adjudicate-r'))?'release_unmerged':'release_unadjudicated';
 }
 
+// A window with less than this left is simply waited out.
+export const WINDOW_DEFER_MIN_MS=15_000;
+/** Rolling pipeline switch (ResearchV6 only): a claim's pass ends while its challenge window runs. */
+export const openPipelineEnabled=(env=process.env)=>/^(1|true|on)$/i.test(String(env?.OPEN_WORKER_PIPELINE??'').trim());
+
+/**
+ * Accepted claims that are not credited yet. The contract shows the jury credited
+ * records only, so a review that starts while these are in flight does not see them.
+ */
+export function inFlightAcceptedIds(entries,deployment,ownId){
+ return (Array.isArray(entries)?entries:[]).filter(entry=>openIndexScope(entry,deployment)&&entry.id!==ownId&&
+  typeof entry.id==='string'&&['provisional','approved'].includes(entry.status)).map(entry=>entry.id).slice(0,50);
+}
+
+/** Record, before a review is requested, which accepted claims its jury will not see. */
+export async function noteOpenInFlightAtAdjudication({report,record,deployment,id,readIndex,retry,now=Date.now}){
+ const stage=`adjudicate-r${Number(record.round)}`;
+ // A resumed pass that only recovers the same review keeps the first snapshot.
+ if(report.transactions?.[stage]?.hash&&!retry&&report.inFlightAtAdjudication?.[stage])return false;
+ // An audit log must not fail a review: an unreadable index is recorded as unknown.
+ let ids=null;
+ try{ids=inFlightAcceptedIds((await readIndex())?.entries,deployment,id);}catch{}
+ report.inFlightAtAdjudication={...(report.inFlightAtAdjudication||{}),[stage]:{at:new Date(now()).toISOString(),...(ids?{ids}:{unavailable:true})}};
+ return true;
+}
+
+/**
+ * End a pass at a verified provisional review while its challenge window runs.
+ * Not a failure and not complete: the index keeps needsResume for the merge pass.
+ */
+export async function deferOpenChallengeWindow({report,record,save,now=Date.now}){
+ if(record?.status!=='provisional'||!Number.isSafeInteger(Number(record.deadline)))throw Error('Only an open challenge window can be deferred');
+ delete report.error;delete report.temporaryFailure;delete report.blockedConsensus;
+ report.windowDeferredAt=new Date(now()).toISOString();
+ await save();
+ return {deadline:Number(record.deadline)};
+}
+
 /**
  * ResearchV6 decision driver. Happy path: register (done) -> adjudicate(id, 0, witness)
  * -> confirm_merge after the window, with no begin_adjudication, finalize or review_impact.
  * finalize is used only for rejected verdicts and superseded ratchet rungs, which are
  * therefore never merged into the canonical branch.
  */
-export async function runOpenV6Decision({id,report,claim,native,tx,recordState,waitWindow,github,expireIfStale,mergeAccepted,reconcileImpact}){
+export async function runOpenV6Decision({id,report,claim,native,tx,recordState,waitWindow,github,expireIfStale,mergeAccepted,reconcileImpact,
+ deferWindow=false,now=Date.now,beforeAdjudicate}){
  const witness=report.evidenceJSON;
  let record=await recordState();
+ if(beforeAdjudicate&&['submitted','challenged'].includes(record.status))await beforeAdjudicate(record);
  if(await adjudicateOpenRecord({id,record,tx,witness}))record=await recordState();
  if(record.status==='provisional'){
   await tx(`adjudicate-r${record.round}`,'adjudicate',[id,Number(record.round),witness],true);
+  // deferWindow ends this pass at the verified provisional review while the challenge
+  // window runs. A later pass under the same lock resumes here and merges or finalizes;
+  // the contract accepts confirm_merge and finalize at any time after the deadline.
+  const remainingMs=Number(record.deadline)*1000+1500-now();
+  if(deferWindow===true&&Number.isFinite(remainingMs)&&remainingMs>WINDOW_DEFER_MIN_MS)
+   return {record,rejected:false,deferred:false,windowDeferred:true};
   await waitWindow(record);
   record=await recordState();
   if(record.status==='challenged')throw Error('Challenge blocks merge. Resume this signed comment for another review.');
@@ -814,6 +860,25 @@ export async function writeOpenReport({report,problem,claim,id,commentId,getFile
 
 const impactElapsed=(impact,now)=>now>Number(impact?.deadline)*1000+1500;
 
+// Every call of a claim names its signed comment (register) or the id derived from
+// it, so none can predate that comment. The margin absorbs clock skew between GitHub
+// and Studio. Receipt recovery stops reading operator history at this time.
+export const HISTORY_BOUND_MARGIN_MS=60*60_000;
+export function claimHistoryBound(createdAt){
+ const created=Date.parse(createdAt??'');
+ return Number.isFinite(created)&&created>HISTORY_BOUND_MARGIN_MS?Math.floor(created)-HISTORY_BOUND_MARGIN_MS:undefined;
+}
+
+// Wall-clock cost of one journal stage, kept in the report for later measurement only.
+export function recordStageTiming(report,stage,timing,startedAt,endedAt=Date.now()){
+ const span=(from,to)=>Number.isFinite(from)&&Number.isFinite(to)&&to>=from?to-from:undefined;
+ const entry={at:new Date(startedAt).toISOString(),totalMs:span(startedAt,endedAt),
+  scanMs:span(timing.scanStartedAt,timing.scanEndedAt),sendMs:span(timing.scanEndedAt,timing.sentAt),
+  finalityMs:span(timing.sentAt??timing.scanEndedAt??startedAt,timing.finalizedAt)};
+ report.timings={...(report.timings&&typeof report.timings==='object'&&!Array.isArray(report.timings)?report.timings:{}),
+  [stage]:Object.fromEntries(Object.entries(entry).filter(([,value])=>value!==undefined))};
+}
+
 /**
  * Piggybacked on a worker run that already holds the research-executor lock:
  * settle up to maxDrain credited contributions whose deferred impact window
@@ -855,7 +920,7 @@ export async function drainElapsedCreditedImpacts({github,problem,native,executo
    }
    const tx=async(stage,method,args,recoverOnly=false)=>(await transact({client:executor,address:d.contract,sender:d.executor,
     method,args,independent:method==='review_impact',recoverOnly,transactions:otherReport.transactions,stage,save,
-    staleIntentAt:priorUpdatedAt})).hash;
+    staleIntentAt:priorUpdatedAt,notBefore:claimHistoryBound(otherReport.commentCreatedAt)})).hash;
    async function recordState({settledImpact}={}){
     const record=requireOpenRecord(await native('get',[entry.id]),otherReport.evidenceJSON,{settledImpact,protocolVersion:d.protocolVersion});
     otherReport.record=record;otherReport.status=record.status;
@@ -1008,12 +1073,19 @@ async function main(){
    }
   }
   const transact=method==='adjudicate'?journaledReview:journaledTransaction;
-  const result=await transact({
-   client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
-   independent:['adjudicate','review_impact'].includes(method),recoverOnly,transactions:report.transactions,stage,save:saveTransaction,
-   retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
-  });
-  return result.hash;
+  const timing={},startedAt=Date.now(),known=Boolean(report.transactions[stage]?.receipt);
+  try{
+   const result=await transact({
+    client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
+    independent:['adjudicate','review_impact'].includes(method),recoverOnly,transactions:report.transactions,stage,save:saveTransaction,
+    retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
+    notBefore:claimHistoryBound(createdAt),timing,
+   });
+   return result.hash;
+  }finally{
+   // A stage that already held its receipt is only re-verified; keep its first timing.
+   if(!known)recordStageTiming(report,stage,timing,startedAt);
+  }
  }
  async function check(name,conclusion,title,summary,externalId){
   const result=await github.request('/check-runs',{method:'POST',body:{
@@ -1022,6 +1094,11 @@ async function main(){
   }});
   if(result.app?.id!==(name==='open-mathematics/evidence'?d.verifierAppId:d.appId))throw Error('Wrong check publisher');
  }
+ const pipeline=d.protocolVersion===6&&(options.pipeline??openPipelineEnabled(env))===true;
+ let windowDeferred;
+ // Log which accepted claims the jury could not see, so the exposure can be audited.
+ const noteInFlightAtAdjudication=record=>noteOpenInFlightAtAdjudication({report,record,deployment:d,id,retry:requestedRetry,
+  readIndex:async()=>(await getFile('index.json'))?.data});
  async function waitWindow(record){
   const deadline=Number(record.deadline)*1000+1500;
   if(!Number.isSafeInteger(deadline))throw Error('Invalid native deadline');
@@ -1148,8 +1225,14 @@ async function main(){
     }});
    };
    const outcome=await runOpenV6Decision({id,report,claim,native,tx:executorTx,recordState,waitWindow,github,expireIfStale,mergeAccepted,
+    deferWindow:pipeline,beforeAdjudicate:noteInFlightAtAdjudication,
     reconcileImpact:current=>reconcileOpenImpact({id,record:current,report,native,waitWindow,recordState,save,tx:executorTx,witness:report.evidenceJSON,deferWindow:!impactResumeOnly})});
    record=outcome.record;
+   if(outcome.windowDeferred){
+    windowDeferred=await deferOpenChallengeWindow({report,record,save});
+    console.log('Challenge window open until',new Date(Number(record.deadline)*1000).toISOString()+'; merge deferred to a later pass under this lock.');
+    return;
+   }
    if(outcome.rejected){
     const receipt=report.transactions[`finalize-r${record.round}`]?.hash||report.transactions.merge?.hash||id;
     await check('open-mathematics/finalized','failure','GenLayer rejected contribution',String(record.verdict?.settlement_reason||record.verdict?.reason_excerpt||record.verdict?.reason||'Rejected'),receipt);
@@ -1222,7 +1305,7 @@ async function main(){
    runUrl:`https://github.com/${d.repository}/actions/runs/${env.GITHUB_RUN_ID}`});
   if(drained.length)console.log('Settled deferred impact reserves:',drained.join(', '));
  }catch(error){console.warn('Could not drain elapsed impact windows:',safeError(error));}
- return {id,commentId,status:report.status};
+ return {id,commentId,status:report.status,...(windowDeferred?{windowDeferred:true,deadline:windowDeferred.deadline}:{})};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

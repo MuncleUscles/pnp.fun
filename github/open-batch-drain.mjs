@@ -8,8 +8,11 @@ import {verifyOpenCheckout} from '../src/open-research.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
-import {loadWorkflowOpenProblem,positiveId,selectOpenClaim,selectedBuildPlan,withChainPolicyGrace} from './open-select.mjs';
-import {createOpenOperatorClients,executeOpenClaim,safeError} from './open-worker.mjs';
+import {loadWorkflowOpenProblem,openIndexScope,positiveId,selectOpenClaim,selectedBuildPlan,withChainPolicyGrace} from './open-select.mjs';
+import {createOpenOperatorClients,executeOpenClaim,openPipelineEnabled,safeError} from './open-worker.mjs';
+import {pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
+import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
+import {sleep} from './runtime.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 
@@ -189,6 +192,269 @@ export async function drainOpenClaimBatch({
  return {outcomes,processedIds:[...processedIds],stopReason};
 }
 
+// Rolling pipeline (ResearchV6). The challenge window only waits, so while one
+// claim's window runs the same lock holder registers and reviews the next claim and
+// merges each claim as its window closes. Exactly one claim step runs at a time.
+export const PIPELINE_MAX_DEPTH=3;
+export const PIPELINE_MAX_CLAIMS=12;
+// Budget kept for a claim started now: its review, its window, and a merge pass for every open window.
+export const PIPELINE_START_ALLOWANCE_MS=4*60_000;
+export const PIPELINE_MERGE_ALLOWANCE_MS=150_000;
+export const PIPELINE_RESCAN_MS=60_000;
+const WINDOW_MARGIN_MS=1500;
+const MAX_HOLDS_PER_SCAN=6;
+
+const idList=value=>(Array.isArray(value)?value:[]).map(item=>typeof item==='string'?item:item?.id).filter(id=>typeof id==='string'&&id);
+
+/**
+ * What two claims must not share while both are registered and unmerged. Each key
+ * mirrors a contract or merge rule that would turn a valid claim into a failure:
+ * one active contribution per GitHub account, one live rung per ratchet, settled
+ * dependencies only, and one submission slug per merge.
+ */
+export function pipelineClaimKeys({id,claim,evidence,authorId}){
+ let paths=[];
+ try{paths=submissionSlugCandidatePaths(claim?.submission_path);}catch{}
+ if(typeof evidence?.artifact_path==='string'&&evidence.artifact_path)paths.push(evidence.artifact_path);
+ const author=positiveId(Number(authorId??evidence?.github_author_id))?Number(authorId??evidence?.github_author_id):null;
+ const hash=value=>typeof value==='string'&&value?value:null;
+ return {id,author,ratchet:typeof evidence?.ratchet?.id==='string'?evidence.ratchet.id:null,
+  dependencies:idList(evidence?.submission?.dependencies??evidence?.dependencies),paths,
+  // The contract fences a statement or bundle while any claim on it is unresolved.
+  content:[hash(evidence?.statement_hash),hash(evidence?.bundle_hash)].filter(Boolean),
+  // Without verified evidence the ratchet and dependencies are unknown: never overlap such a claim.
+  known:Boolean(evidence)&&author!==null&&paths.length>0};
+}
+
+/**
+ * Why `candidate` cannot be started while the claims in `ahead` are unresolved, or null.
+ * `ahead` holds the in-flight claims and the earlier claims this scan is holding back:
+ * a claim never passes an earlier one it conflicts with, so conflicting claims keep queue order.
+ */
+export function pipelineConflict(candidate,ahead){
+ for(const other of ahead){
+  if(!candidate?.known||!other?.known)return 'its evidence or an earlier claim\'s evidence is not known yet';
+  if(candidate.content?.some(key=>other.content?.includes(key)))return `same statement or bundle as ${other.id}`;
+  if(candidate.author===other.author)return `same GitHub author as ${other.id}`;
+  if(candidate.ratchet!==null&&candidate.ratchet===other.ratchet)return `same ratchet as ${other.id}`;
+  if(candidate.dependencies.includes(other.id)||other.dependencies.includes(candidate.id))return `depends on ${other.id}`;
+  if(candidate.paths.some(a=>other.paths.some(b=>pathsCollide(a,b))))return `same submission or artifact path as ${other.id}`;
+ }
+ return null;
+}
+
+/** Conflict keys of a claim that has not started: its saved attestation, else its signed pre-verification. */
+export async function pipelineCandidateKeys({github,problem,selected,readEvidence,fetchPreverify=fetchVerifiedPreverifyArtifact}){
+ const saved=await readEvidence(`reports/${selected.id}.json`);
+ let evidence=saved?.attestation?.evidence,authorId=evidence?.github_author_id;
+ if(!evidence){
+  authorId=(await github.pr(selected.claim.pr))?.user?.id;
+  const cached=await fetchPreverify({github,problem,candidate:selected,authorId});
+  if(cached?.ok===true)evidence=cached.attestation?.evidence;
+ }
+ return {...pipelineClaimKeys({id:selected.id,claim:selected.claim,evidence,authorId}),savedStatus:saved?.status};
+}
+
+function inFlightClaim(entry,report,deployment){
+ const deadline=Number(report?.record?.deadline);
+ const bound=report?.id===entry.id&&report.commentId===entry.commentId&&report.contract===deployment.contract&&
+  report.chainId===deployment.chainId&&report.repository===deployment.repository&&report.status==='provisional'&&
+  Number.isSafeInteger(deadline)&&deadline>0;
+ // An unreadable in-flight report is due at once (its own pass reports the problem) and overlaps nothing.
+ return {id:entry.id,commentId:entry.commentId,dueAt:bound?deadline*1000+WINDOW_MARGIN_MS:0,
+  keys:bound?pipelineClaimKeys({id:entry.id,claim:report.claim?.claim,evidence:report.attestation?.evidence}):{id:entry.id,known:false}};
+}
+
+export async function drainOpenClaimPipeline({
+ github,
+ problem,
+ readEvidence,
+ intake,
+ primaryCommentId,
+ initialExcludeCommentIds=[],
+ maxClaims=PIPELINE_MAX_CLAIMS,
+ maxDepth=PIPELINE_MAX_DEPTH,
+ jobStartMs,
+ budgetMs,
+ rescanMs=PIPELINE_RESCAN_MS,
+ now=Date.now,
+ wait=sleep,
+ env=process.env,
+ selectClaim=selectOpenClaim,
+ planBuild=selectedBuildPlan,
+ claimKeys=pipelineCandidateKeys,
+ strictBranch,
+ executeClaim,
+ log=console,
+}){
+ if(typeof executeClaim!=='function')throw Error('Batch claim executor callback required');
+ const d=problem.deployment;
+ if(d.protocolVersion!==6)throw Error('The rolling pipeline requires a ResearchV6 deployment');
+ const windowMs=(Number.isSafeInteger(d.windowSeconds)&&d.windowSeconds>0?d.windowSeconds:300)*1000;
+ // On a branch that requires up-to-date pull requests every merge invalidates the other
+ // open claims, so overlapping windows would expire valid claims after a paid review.
+ if(maxDepth>1&&await (strictBranch??(()=>requiresUpToDateBranch(github,d.branch)))()){
+  maxDepth=1;
+  log.log('Pipeline: this branch requires up-to-date pull requests; one window at a time.');
+ }
+ const startReserveMs=windowMs+PIPELINE_START_ALLOWANCE_MS+maxDepth*PIPELINE_MERGE_ALLOWANCE_MS;
+ const effectiveBudgetMs=budgetMs??defaultJobBudgetMs(problem,env);
+ const envStart=Number(env.OPEN_WORKER_JOB_START_MS);
+ const startMs=Number.isFinite(jobStartMs)?jobStartMs:(Number.isFinite(envStart)&&envStart>0?envStart:now());
+ const remaining=()=>effectiveBudgetMs-Math.max(0,now()-startMs);
+
+ // Comment ids this pass will never start again as a new claim.
+ const started=new Set();
+ const primaryId=Number(primaryCommentId);
+ const hasPrimary=/^[1-9][0-9]*$/.test(String(primaryCommentId??''))&&positiveId(primaryId);
+ if(hasPrimary)started.add(primaryId);
+ for(const extra of initialExcludeCommentIds)if(positiveId(Number(extra)))started.add(Number(extra));
+ let startedCount=hasPrimary?1:0;
+
+ const outcomes=[],batchIntake=intakeRunCache(intake);
+ // held: comment id -> conflict keys of a claim this scan is holding back.
+ const skipCommentIds=new Set(),skipResumableIds=new Set(),held=new Map();
+ const mergePasses=new Set(),reports=new Map();
+ let busy=false,starting=true,halted=false,stopReason,lastScanAt=-Infinity,scannedFlight='';
+
+ // The journal's dropped-broadcast check and the evidence branch both assume a single
+ // writer, so two claim steps must never overlap.
+ async function step(kind,item,call){
+  if(busy)throw Object.assign(Error('Pipeline claim steps must not overlap'),{fatal:true});
+  busy=true;
+  try{
+   const result=await executeClaim(call);
+   outcomes.push({commentId:item.commentId,id:item.id,kind,status:result?.windowDeferred===true?'window-open':'completed'});
+  }catch(error){
+   if(isFatalBatchError(error))throw error;
+   const message=safeError(error);
+   if(temporaryResearchFailure(error)){
+    halted=true;stopReason='temporary-failure';
+    log.warn(`Stopping pipeline after temporary service failure on claim ${item.commentId} (${item.id}): ${message}`);
+    outcomes.push({commentId:item.commentId,id:item.id,kind,status:'temporary-error',error:message});
+   }else{
+    log.warn(`Pipeline claim ${item.commentId} (${item.id}) finished with claim failure: ${message}`);
+    outcomes.push({commentId:item.commentId,id:item.id,kind,status:'claim-error',error:message});
+   }
+  }finally{busy=false;}
+ }
+
+ // In-flight claims come from the evidence index on every turn, never from memory, so a
+ // pass that starts after a crash or a timeout resumes them exactly like its own.
+ async function readFlight(){
+  const index=await readEvidence('index.json');
+  if(index&&!Array.isArray(index.entries))throw Error('Malformed evidence index');
+  const flight=[];
+  for(const entry of index?.entries||[]){
+   if(!openIndexScope(entry,d)||entry.status!=='provisional'||entry.needsResume!==true||
+    !positiveId(entry.commentId)||typeof entry.id!=='string')continue;
+   let cached=reports.get(entry.id);
+   if(!cached||cached.updatedAt!==entry.updatedAt){
+    cached={updatedAt:entry.updatedAt,claim:inFlightClaim(entry,await readEvidence(`reports/${entry.id}.json`),d)};
+    reports.set(entry.id,cached);
+   }
+   flight.push(cached.claim);
+  }
+  return flight;
+ }
+
+ // Next FIFO claim that can start now. A claim that conflicts with an in-flight one is
+ // held until the flight changes. A later claim may pass it only if it conflicts with
+ // neither the flight nor any held claim, so claims that compete keep their queue order.
+ async function nextStartable(flight){
+  const flightKeys=flight.map(item=>item.keys);
+  for(let attempt=0;attempt<MAX_HOLDS_PER_SCAN;attempt++){
+   const selected=await selectClaim({github,problem,eventName:'schedule',event:{},readEvidence,intake:batchIntake,
+    excludeCommentIds:new Set([...started,...flight.map(item=>item.commentId),...held.keys()]),skipCommentIds,skipResumableIds});
+   if(!selected)return null;
+   if(!positiveId(selected.commentId)||started.has(selected.commentId)){
+    starting=false;stopReason='already-processed';
+    log.log(`Pipeline stops starting claims: comment ${selected.commentId} was already attempted in this pass.`);
+    return null;
+   }
+   const plan=await planBuild({github,problem,selected,readEvidence});
+   if(plan?.needs_lean!==false||plan?.needs_ratchet===true){
+    starting=false;stopReason='needs-docker';
+    log.log(`Pipeline stops starting claims at FIFO claim ${selected.commentId} (${selected.id}): requires Docker verification; deferring to the next worker job.`);
+    return null;
+   }
+   // A release-only claim is one action that frees a slot: it opens no window and competes for nothing.
+   if(!flight.length||(selected.recoveryOnly===true&&selected.abandonOnly!==true))return selected;
+   const keys=await claimKeys({github,problem,selected,readEvidence});
+   // A merged claim whose impact window is still open would be slept on; leave it for an idle pass.
+   const reason=keys.savedStatus==='credited'?'its impact window is settled by an idle pass':pipelineConflict(keys,[...flightKeys,...held.values()]);
+   if(!reason)return selected;
+   held.set(selected.commentId,keys);
+   log.log(`Pipeline holds claim ${selected.commentId} (${selected.id}) while windows are open: ${reason}.`);
+  }
+  return null;
+ }
+
+ while(!halted){
+  if(remaining()<=0){
+   stopReason='time-budget';
+   log.log('Stopping pipeline: the job budget is spent; open windows resume in the next worker job.');
+   break;
+  }
+  const flight=await readFlight();
+  const passKey=item=>`${item.id}:${item.dueAt}`;
+  const pending=flight.filter(item=>!mergePasses.has(passKey(item)));
+
+  // 1. A closed window goes first: merge or finalize the oldest one.
+  const due=pending.filter(item=>item.dueAt<=now()).sort((a,b)=>a.dueAt-b.dueAt||a.commentId-b.commentId)[0];
+  if(due){
+   // The steps after the drain need the margin under the job timeout, so a merge pass
+   // starts only with its allowance of budget left.
+   if(remaining()<PIPELINE_MERGE_ALLOWANCE_MS){
+    stopReason='time-budget';
+    log.log(`Stopping pipeline with ${pending.length} window(s) to settle: not enough job budget for a merge pass; the next worker job resumes them.`);
+    break;
+   }
+   // One merge pass per window in this job. A claim that stays provisional keeps its conflict keys.
+   mergePasses.add(passKey(due));
+   log.log(`Pipeline: window closed for claim ${due.commentId} (${due.id}); merging or finalizing.`);
+   await step('merge',due,{commentId:due.commentId,...(batchIntake?{intake:batchIntake}:{})});
+   continue;
+  }
+
+  // 2. Otherwise start the next claim, while depth and budget allow.
+  if(starting&&startedCount>=maxClaims){starting=false;stopReason='batch-limit';}
+  if(starting&&remaining()<=startReserveMs){
+   starting=false;stopReason='time-budget';
+   log.log(`Pipeline stops starting claims: ${Math.floor(remaining()/60_000)}m of job budget left (<= ${Math.ceil(startReserveMs/60_000)}m reserve).`);
+  }
+  const signature=flight.map(item=>item.id).sort().join(',');
+  if(signature!==scannedFlight)held.clear();
+  const canStart=starting&&pending.length<maxDepth;
+  if(canStart&&(signature!==scannedFlight||now()-lastScanAt>=rescanMs)){
+   const selected=await nextStartable(flight);
+   lastScanAt=now();scannedFlight=signature;
+   if(selected){
+    started.add(selected.commentId);startedCount++;
+    log.log(`Pipeline [${startedCount}/${maxClaims}]: starting claim comment ${selected.commentId} (${selected.id}) with ${pending.length} window(s) open.`);
+    await step('start',selected,{commentId:selected.commentId,retryHash:selected.retryHash,candidate:selected,...(batchIntake?{intake:batchIntake}:{})});
+    continue;
+   }
+  }
+
+  // 3. Nothing to do now: wait for the earliest window, or finish.
+  if(!pending.length){
+   stopReason??='queue-empty';
+   log.log('Pipeline complete: no open window and no startable claim.');
+   break;
+  }
+  const earliest=Math.min(...pending.map(item=>item.dueAt));
+  if(remaining()<earliest-now()+PIPELINE_MERGE_ALLOWANCE_MS){
+   stopReason='time-budget';
+   log.log(`Stopping pipeline with ${pending.length} window(s) open: not enough job budget to wait and merge; the next worker job resumes them.`);
+   break;
+  }
+  const until=starting&&pending.length<maxDepth?Math.min(earliest,lastScanAt+rescanMs):earliest;
+  await wait(Math.max(250,Math.min(until-now(),60_000)));
+ }
+ return {outcomes,processedIds:[...started],stopReason:stopReason??'queue-empty'};
+}
+
 async function main(){
  const loaded=loadWorkflowOpenProblem(process.env),d=loaded.deployment;
  verifyOpenCheckout(loaded,PROTOCOL_ROOT);
@@ -199,11 +465,12 @@ async function main(){
  if(process.env.GITHUB_EVENT_PATH&&fs.existsSync(process.env.GITHUB_EVENT_PATH)){
   try{event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));}catch{}
  }
+ // Every run that holds the executor lock drains the queue, so interrupted claims
+ // do not depend on the schedule. Selection finds nothing quickly when it is empty.
  if(!hasPrimary){
   console.log(isPinnedSelectionTrigger(eventName,event)
-   ?'No primary claim selected for this trigger; skipping batch drain.'
-   :'Primary unpinned FIFO scan selected no eligible claims; skipping batch drain.');
-  return;
+   ?'No primary claim selected for this trigger; draining the queue.'
+   :'Primary FIFO scan selected no claim; checking the queue once more.');
  }
  const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
  const clients=createOpenOperatorClients(d,process.env);
@@ -211,15 +478,24 @@ async function main(){
  const intake=walletIntake(problem,clients.reader);
  async function readEvidence(file){return (await readEvidenceFile(github,file))?.data??null;}
 
- const result=await drainOpenClaimBatch({
+ const pipeline=d.protocolVersion===6&&openPipelineEnabled(process.env);
+ // The build plan and the conflict keys both read a claim's signed pre-verification; fetch it once per pass.
+ const preverified=new Map();
+ const fetchPreverify=args=>{
+  const key=`${args?.candidate?.id}:${args?.authorId}`;
+  if(!preverified.has(key))preverified.set(key,fetchVerifiedPreverifyArtifact(args));
+  return preverified.get(key);
+ };
+ const result=await (pipeline?drainOpenClaimPipeline:drainOpenClaimBatch)({
   github,
   problem,
   readEvidence,
   intake,
-  primaryCommentId:Number(primaryRaw),
+  primaryCommentId:hasPrimary?Number(primaryRaw):undefined,
   env:process.env,
   selectClaim:args=>recoverResearchOperation(()=>selectOpenClaim(args)),
-  planBuild:args=>recoverResearchOperation(()=>selectedBuildPlan(args)),
+  planBuild:args=>recoverResearchOperation(()=>selectedBuildPlan({...args,fetchPreverify})),
+  claimKeys:args=>recoverResearchOperation(()=>pipelineCandidateKeys({...args,fetchPreverify})),
   executeClaim:({commentId,retryHash,intake:runIntake})=>recoverResearchOperation(()=>executeOpenClaim({
    commentId,
    retryHash,
@@ -229,10 +505,11 @@ async function main(){
    clients,
    intake:runIntake,
    protocolRoot:PROTOCOL_ROOT,
+   pipeline,
   })),
  });
  if(result.outcomes.length){
-  console.log(`Batch drain processed ${result.outcomes.length} additional claim(s) (stopReason=${result.stopReason}).`);
+  console.log(`${pipeline?'Pipeline':'Batch drain'} ran ${result.outcomes.length} claim step(s) (stopReason=${result.stopReason}).`);
  }
 }
 

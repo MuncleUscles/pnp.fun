@@ -78,26 +78,52 @@ on:
     - cron: '*/15 * * * *'
 ${researchPermissions}
 jobs:
-  process:
+  # Runs outside the executor queue. A comment-triggered run with nothing to do stops here.
+  gate:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'created' && github.event.issue.pull_request && (startsWith(github.event.comment.body, 'Open-Mathematics-Claim: ') || startsWith(github.event.comment.body, 'Open-Mathematics-Process: ') || startsWith(github.event.comment.body, 'Open-Mathematics-Retry: '))))
     environment: protocol
-${executorConcurrency}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${v7?65:50}
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: protocol
     env:
       OPEN_MATH_PROBLEM_DIR: \${{ github.workspace }}/problem
+    outputs:
+      work: \${{ steps.gate.outputs.work }}
+    steps:
+${checkouts}      - name: Check for work before queueing for the executor
+        id: gate
+        run: node github/open-select.mjs --gate
+        env:
+          GITHUB_TOKEN: \${{ github.token }}${studioKey}
+  process:
+    needs: gate
+    # The gate is only a filter: selection is repeated under the lock, and a failed gate lets the run through.
+    if: >-
+      \${{ !cancelled() && needs.gate.result != 'skipped' &&
+      (needs.gate.result != 'success' || needs.gate.outputs.work != 'false') }}
+    environment: protocol
+${executorConcurrency}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${v7?70:55}
+    defaults:
+      run:
+        working-directory: protocol
+    env:
+      OPEN_MATH_PROBLEM_DIR: \${{ github.workspace }}/problem
+      OPEN_WORKER_PIPELINE: \${{ vars.OPEN_WORKER_PIPELINE || '' }}
     steps:
 ${checkouts}      - name: Select a valid signed claim
         id: claim
         run: node github/open-select.mjs
         env:
           GITHUB_TOKEN: \${{ github.token }}${studioKey}
+          # The gate already waited for the wallet submission outside the lock.
+          OPEN_SELECT_INTAKE_POLL: \${{ needs.gate.result == 'success' && '0' || '1' }}
 ${freeDisk("steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_lean != 'false'")}      - name: Build pinned isolated Lean
         if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_lean != 'false'
         run: bash ${buildScript}${buildEnv}
@@ -110,6 +136,8 @@ ${ratchetBuild}      - name: Verify and implement GenLayer's final decision
           GITHUB_TOKEN: \${{ github.token }}
           VERIFIER_SIGNING_KEY: \${{ secrets.VERIFIER_SIGNING_KEY }}
           EXECUTOR_SIGNING_KEY: \${{ secrets.EXECUTOR_SIGNING_KEY }}${studioKey}
+      # A run that holds the lock drains the queue with or without its own claim.
+      # A failed claim step still ends the run here, as before.
       - name: Batch-drain pre-verified claims
         run: node github/open-batch-drain.mjs
         env:
@@ -117,22 +145,9 @@ ${ratchetBuild}      - name: Verify and implement GenLayer's final decision
           GITHUB_TOKEN: \${{ github.token }}
           VERIFIER_SIGNING_KEY: \${{ secrets.VERIFIER_SIGNING_KEY }}
           EXECUTOR_SIGNING_KEY: \${{ secrets.EXECUTOR_SIGNING_KEY }}${studioKey}
-  accounts:
-    needs: process
-    if: >-
-      always() && !cancelled() && needs.process.result != 'skipped' &&
-      github.ref == 'refs/heads/main'
-    environment: protocol
-${executorConcurrency}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: protocol
-    env:
-      OPEN_MATH_PROBLEM_DIR: \${{ github.workspace }}/problem
-    steps:
-${checkouts}      - name: Reconcile native GitHub identity and points
+      # Same executor key as the worker, so it runs inside this job instead of re-entering the queue.
+      - name: Reconcile native GitHub identity and points
+        if: \${{ !cancelled() }}
         run: node github/sync-accounts.mjs ../problem
         env:
           GITHUB_TOKEN: \${{ github.token }}

@@ -549,12 +549,13 @@ test('trigger classification distinguishes pinned comment/recovery runs from unp
   fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),JSON.stringify({version}));
   execFileSync(process.execPath,['scripts/render-open-workflows.mjs',dir,commit('6')],{cwd:ROOT,encoding:'utf8'});
   const research=fs.readFileSync(path.join(dir,'.github/workflows/research.yml'),'utf8');
+  // The drain runs in every job that holds the lock, even after a failed claim step.
   assert.match(research,/- name: Batch-drain pre-verified claims\n        run: node github\/open-batch-drain\.mjs\n        env:\n          PRIMARY_COMMENT_ID: \$\{\{ steps\.claim\.outputs\.comment_id \}\}/);
   assert.match(research,/run: node github\/open-batch-drain\.mjs\n        env:\n(?:          [^\n]+\n)+          STUDIO_API_KEY: \$\{\{ secrets\.STUDIO_API_KEY \}\}/);
  }
 });
 
-test('executeOpenClaim forwards options cleanly and open-batch-drain CLI exits immediately on empty unpinned schedule scan',async t=>{
+test('executeOpenClaim forwards options cleanly and open-batch-drain CLI drains the queue without a primary claim',async t=>{
  const problem=makeProblem(6);
  await assert.rejects(executeOpenClaim({commentId:'',problem,env:{}}),/Selected signed claim comment ID required/);
 
@@ -592,23 +593,31 @@ test('executeOpenClaim forwards options cleanly and open-batch-drain CLI exits i
  const eventPath=path.join(tmp,'event.json');
  fs.writeFileSync(eventPath,'{}');
 
- const stdout=execFileSync(process.execPath,[path.join(ROOT,'github/open-batch-drain.mjs')],{
-  cwd:ROOT,
-  encoding:'utf8',
-  env:{
-   PATH:process.env.PATH,
-   OPEN_MATH_PROBLEM_DIR:probDir,
-   OPEN_MATH_VERIFIER_DIR:protoDir,
-   GITHUB_REF:'refs/heads/main',
-   GITHUB_REPOSITORY:problem.deployment.repository,
-   GITHUB_EVENT_NAME:'schedule',
-   GITHUB_EVENT_PATH:eventPath,
-   PRIMARY_COMMENT_ID:'',
-  },
- });
- assert.match(stdout,/Primary unpinned FIFO scan selected no eligible claims; skipping batch drain/);
+ // No primary claim no longer skips the drain: the CLI goes on to open its operator
+ // clients, which this key-less environment refuses. Reaching that point proves the scan runs.
+ const runCli=eventName=>{
+  try{
+   execFileSync(process.execPath,[path.join(ROOT,'github/open-batch-drain.mjs')],{
+    cwd:ROOT,encoding:'utf8',stdio:'pipe',
+    env:{
+     PATH:process.env.PATH,
+     OPEN_MATH_PROBLEM_DIR:probDir,
+     OPEN_MATH_VERIFIER_DIR:protoDir,
+     GITHUB_REF:'refs/heads/main',
+     GITHUB_REPOSITORY:problem.deployment.repository,
+     GITHUB_EVENT_NAME:eventName,
+     GITHUB_EVENT_PATH:eventPath,
+     PRIMARY_COMMENT_ID:'',
+    },
+   });
+  }catch(error){return {stdout:String(error.stdout),stderr:String(error.stderr),status:error.status};}
+  return {status:0};
+ };
+ const sweep=runCli('schedule');
+ assert.equal(sweep.status,1);
+ assert.match(sweep.stdout,/Primary FIFO scan selected no claim; checking the queue once more/);
+ assert.match(sweep.stderr,/Wrong enrolled operator/);
 
- // Empty PRIMARY_COMMENT_ID must skip full FIFO scans on issue_comment, recover_run, and comment_id triggers too.
  assert.equal(shouldRunBatchDrain({primaryCommentId:''}),false);
  assert.equal(shouldRunBatchDrain({primaryCommentId:'0'}),false);
  assert.equal(shouldRunBatchDrain({primaryCommentId:'101'}),true);
@@ -618,21 +627,10 @@ test('executeOpenClaim forwards options cleanly and open-batch-drain CLI exits i
   ['workflow_dispatch',{inputs:{comment_id:'77'}}],
  ]){
   fs.writeFileSync(eventPath,JSON.stringify(payload));
-  const out=execFileSync(process.execPath,[path.join(ROOT,'github/open-batch-drain.mjs')],{
-   cwd:ROOT,
-   encoding:'utf8',
-   env:{
-    PATH:process.execPath?process.env.PATH:process.env.PATH,
-    OPEN_MATH_PROBLEM_DIR:probDir,
-    OPEN_MATH_VERIFIER_DIR:protoDir,
-    GITHUB_REF:'refs/heads/main',
-    GITHUB_REPOSITORY:problem.deployment.repository,
-    GITHUB_EVENT_NAME:eventName,
-    GITHUB_EVENT_PATH:eventPath,
-    PRIMARY_COMMENT_ID:'',
-   },
-  });
-  assert.match(out,/No primary claim selected for this trigger; skipping batch drain/);
+  const pinned=runCli(eventName);
+  assert.equal(pinned.status,1);
+  assert.match(pinned.stdout,/No primary claim selected for this trigger; draining the queue/);
+  assert.match(pinned.stderr,/Wrong enrolled operator/);
  }
 });
 
@@ -712,3 +710,40 @@ test('drainOpenClaimBatch caches intake.has and skipped open-PR comments within 
  assert.equal(hasCalls.get(items[1].commentId),2);
 });
 
+
+test('selection under the lock never waits for a wallet submission, while the gate still polls',async()=>{
+ const problem=makeProblem(7);
+ const item=await makeQueuedClaim(problem,{index:1,note:true});
+ const harness=buildQueueHarness(problem,[item]);
+ const event={action:'created',issue:{pull_request:{},number:item.prNumber},comment:{id:item.commentId,body:item.comment.body,user:{id:AUTHOR}}};
+ for(const [pollIntake,expectedWaits] of [[true,4],[false,0]]){
+  let waits=0,asked=0;
+  const selected=await selectOpenClaim({github:harness.github,problem,eventName:'issue_comment',event,readEvidence:harness.readEvidence,
+   intake:{has:async()=>{asked++;return false;},canRetry:async()=>false},wait:async()=>{waits++;},pollIntake});
+  assert.equal(selected,null);
+  assert.equal(waits,expectedWaits);
+  assert.equal(asked,expectedWaits+1);
+ }
+});
+
+test('a repeated queue scan skips saved claims it already found unselectable, only when asked to remember them',async()=>{
+ const problem=makeProblem(7);
+ const item=await makeQueuedClaim(problem,{index:1,preverified:true});
+ const scope={repository:problem.deployment.repository,chainId:problem.deployment.chainId,contract:problem.deployment.contract};
+ // A saved claim whose original comment is gone and that has no report to recover from.
+ const stale={id:'pr-99-'+'a'.repeat(12)+'-'+'b'.repeat(12),...scope,commentId:7777,status:'verifying',needsResume:true,updatedAt:'2026-12-01T00:00:00Z'};
+ const harness=buildQueueHarness(problem,[item],{initialEntries:[stale]});
+ let lookups=0;
+ const request=harness.github.request;
+ harness.github.request=async url=>{if(url==='/issues/comments/7777')lookups++;return request(url);};
+ const scan=extra=>selectOpenClaim({github:harness.github,problem,eventName:'schedule',event:{},readEvidence:harness.readEvidence,
+  intake:{has:async()=>true,canRetry:async()=>false},...extra});
+ assert.equal((await scan()).commentId,item.commentId);
+ assert.equal((await scan()).commentId,item.commentId);
+ assert.equal(lookups,2,'without a memory every scan re-reads the stale claim');
+ const skipResumableIds=new Set();
+ assert.equal((await scan({skipResumableIds})).commentId,item.commentId);
+ assert.deepEqual([...skipResumableIds],[stale.id]);
+ assert.equal((await scan({skipResumableIds})).commentId,item.commentId);
+ assert.equal(lookups,3,'the remembered claim is not read again');
+});

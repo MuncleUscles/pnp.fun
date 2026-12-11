@@ -1,0 +1,138 @@
+// Bounded operator-history scan: receipt recovery may stop at the first row older
+// than the time before which its exact call cannot exist.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { abi } from 'genlayer-js';
+import { readOperatorHistory, MAX_HISTORY_SCAN_ROWS } from '../github/studio-history.mjs';
+import { recoverReceipt } from '../github/receipt-recovery.mjs';
+import { journaledTransaction } from '../github/journaled-transaction.mjs';
+
+const address = '0x' + '1'.repeat(40);
+const sender = '0x' + 'a'.repeat(40);
+const T0 = Date.parse('2026-12-11T12:00:00Z');
+const calldata = Buffer.from(abi.calldata.encode({ method: 'adjudicate', args: ['id', 0] })).toString('base64');
+const hashOf = index => '0x' + index.toString(16).padStart(64, '0');
+
+// Row 0 is the newest. Rows are one minute apart unless `at` overrides the time.
+function explorer(count, { at = index => T0 - index * 60_000, totals } = {}) {
+  const pages = [];
+  const rows = Array.from({ length: count }, (_, index) => {
+    const time = at(index);
+    return { hash: hashOf(index + 1), type: 2, from_address: sender, to_address: address, data: { calldata },
+      ...(time === null ? {} : { created_at: new Date(time).toISOString().replace('Z', '123+00:00') }) };
+  });
+  const readPage = async ({ page, limit }) => {
+    pages.push(page);
+    const total = totals ? totals(pages.length) : count;
+    return { pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+      transactions: rows.slice((page - 1) * limit, page * limit) };
+  };
+  return { readPage, pages };
+}
+
+test('an unbounded scan reads every page and still refuses more than the row limit', async () => {
+  const small = explorer(10);
+  assert.equal((await readOperatorHistory({ address, sender }, small.readPage)).length, 10);
+  assert.deepEqual(small.pages, [1, 2, 3]);
+  const large = explorer(MAX_HISTORY_SCAN_ROWS + 1);
+  await assert.rejects(readOperatorHistory({ address, sender }, large.readPage), /Incomplete or changing Studio history/);
+  assert.deepEqual(large.pages, [1]);
+});
+
+test('a bounded scan stops at the first page holding a row older than the bound', async () => {
+  const history = explorer(5000);
+  // Rows 0..5 are newer than the bound; row 6 (six minutes old) is the first older one.
+  const rows = await readOperatorHistory({ address, sender, since: T0 - 5.5 * 60_000 }, history.readPage);
+  assert.deepEqual(history.pages, [1, 2]);
+  assert.equal(rows.length, 8);
+  assert.equal(rows[0].hash, hashOf(1));
+});
+
+test('a bound older than every row reads the whole history when it fits', async () => {
+  const history = explorer(9);
+  assert.equal((await readOperatorHistory({ address, sender, since: T0 - 3_600_000 }, history.readPage)).length, 9);
+  assert.deepEqual(history.pages, [1, 2, 3]);
+});
+
+test('a bounded scan refuses a history with more rows inside the bound than the limit', async () => {
+  const history = explorer(MAX_HISTORY_SCAN_ROWS + 40, { at: index => T0 - index });
+  await assert.rejects(readOperatorHistory({ address, sender, since: T0 - 3_600_000 }, history.readPage),
+    /Incomplete or changing Studio history/);
+  assert.equal(history.pages.length, MAX_HISTORY_SCAN_ROWS / 4);
+});
+
+test('a total that changes between pages of a bounded scan is refused', async () => {
+  const history = explorer(40, { totals: call => call === 1 ? 40 : 41 });
+  await assert.rejects(readOperatorHistory({ address, sender, since: T0 - 30 * 60_000 }, history.readPage),
+    /Incomplete or changing Studio history/);
+});
+
+test('rows that are not newest first cancel the bound', async () => {
+  // Row 2 is newer than row 1, so the order cannot be trusted.
+  const shuffled = index => index === 2 ? T0 + 60_000 : T0 - index * 60_000;
+  const fits = explorer(12, { at: shuffled });
+  assert.equal((await readOperatorHistory({ address, sender, since: T0 - 60_000 }, fits.readPage)).length, 12);
+  assert.deepEqual(fits.pages, [1, 2, 3]);
+  const tooLarge = explorer(MAX_HISTORY_SCAN_ROWS + 1, { at: shuffled });
+  await assert.rejects(readOperatorHistory({ address, sender, since: T0 - 60_000 }, tooLarge.readPage),
+    /Incomplete or changing Studio history/);
+});
+
+test('a row without a readable creation time cancels the bound', async () => {
+  const history = explorer(12, { at: index => index === 1 ? null : T0 - index * 60_000 });
+  assert.equal((await readOperatorHistory({ address, sender, since: T0 - 60_000 }, history.readPage)).length, 12);
+  assert.deepEqual(history.pages, [1, 2, 3]);
+});
+
+test('a complete scan reads everything while the history fits and uses the bound only beyond the limit', async () => {
+  const fits = explorer(20);
+  assert.equal((await readOperatorHistory({ address, sender, since: T0 - 60_000, complete: true }, fits.readPage)).length, 20);
+  assert.equal(fits.pages.length, 5);
+  const beyond = explorer(MAX_HISTORY_SCAN_ROWS + 1);
+  assert.equal((await readOperatorHistory({ address, sender, since: T0 - 60_000, complete: true }, beyond.readPage)).length, 4);
+  assert.deepEqual(beyond.pages, [1]);
+});
+
+test('an invalid bound is refused before any read', async () => {
+  const history = explorer(4);
+  for (const since of [0, -1, 1.5, NaN, '2026-12-11']) {
+    await assert.rejects(readOperatorHistory({ address, sender, since }, history.readPage), /Invalid Studio history lower bound/);
+    await assert.rejects(recoverReceipt({}, { address, sender, method: 'adjudicate', args: ['id', 0], since }),
+      /Receipt recovery requires/);
+  }
+  assert.deepEqual(history.pages, []);
+});
+
+test('the journal bounds a first scan and asks for a complete one once an intent exists', async () => {
+  const hash = '0x' + 'c'.repeat(64), queries = [], notBefore = T0 - 3_600_000;
+  const receipt = { hash, from_address: sender, to_address: address, statusName: 'FINALIZED', result: 6,
+    result_name: 'MAJORITY_AGREE', leader_only: false,
+    data: { calldata: { raw: [...Buffer.from(abi.calldata.encode({ method: 'finalize', args: ['id', 0] }))] } },
+    consensus_data: { leader_receipt: [{ execution_result: 'SUCCESS' }],
+      validators: [{ mode: 'validator', vote: 'agree', execution_result: 'SUCCESS' }] } };
+  const client = {
+    account: { address: sender },
+    readOperatorHistory: async query => { queries.push(query); return []; },
+    getTransaction: async () => receipt,
+    writeContract: async () => hash,
+  };
+  const options = { client, address, sender, method: 'finalize', args: ['id', 0], stage: 'finalize-r0', save: async () => {}, notBefore };
+  const timing = {};
+  const fresh = {};
+  await journaledTransaction({ ...options, transactions: fresh, timing });
+  assert.deepEqual(queries, [{ address, sender, since: notBefore, complete: false }]);
+  assert.equal(fresh['finalize-r0'].hash, hash);
+  for (const key of ['scanStartedAt', 'scanEndedAt', 'sentAt', 'finalizedAt']) assert.equal(typeof timing[key], 'number');
+
+  // A saved intent without a hash is an uncertain broadcast: prefer the whole history.
+  queries.length = 0;
+  const uncertain = { 'finalize-r0': { intent: { ...fresh['finalize-r0'].intent } } };
+  await assert.rejects(journaledTransaction({ ...options, transactions: uncertain }), /Ambiguous broadcast/);
+  assert.deepEqual(queries, [{ address, sender, since: notBefore, complete: true }]);
+
+  // Without a bound the query keeps its original shape.
+  queries.length = 0;
+  await journaledTransaction({ ...options, notBefore: undefined, transactions: {} });
+  assert.deepEqual(queries, [{ address, sender }]);
+  await assert.rejects(journaledTransaction({ ...options, notBefore: -5, transactions: {} }), /exact transaction and persistent journal stage/);
+});
