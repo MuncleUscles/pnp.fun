@@ -11,6 +11,7 @@ export const LEAN_BRICK_TRACKS = [
   'keccak-proving',
   'verified-ethereum',
   'pq-evm-blueprints',
+  'pq-theory',
 ];
 
 export const V7_BRICK_LIMITS = {
@@ -784,7 +785,7 @@ function matchBrickToOpenMilestones(brick, openMilestonesForTrack) {
 }
 
 /**
- * Build the complete deterministic `bricks.json` Proof LEGO index across the 4 Lean tracks.
+ * Build the complete deterministic `bricks.json` Proof LEGO index across the Lean tracks in `LEAN_BRICK_TRACKS`.
  */
 export function buildBricksIndex({
   feeds = {},
@@ -1122,7 +1123,7 @@ export function formatBrickLeanHeader(brick) {
 }
 
 /**
- * Search and rank bricks on a track (or across all 4 Lean tracks) by `--milestone`, `--symbol`, and `--query`.
+ * Search and rank bricks on a track (or across every Lean track) by `--milestone`, `--symbol`, and `--query`.
  */
 export function queryBricks(index, {
   track = null,

@@ -11,14 +11,21 @@ import {execFile, spawnSync} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {sha256} from '../src/open-research.mjs';
-import {LEAN_BRICK_TRACKS} from '../src/bricks-index.mjs';
 import {CANONICAL_FAMILIES, CANONICAL_HARNESSES, HARNESS_LABELS, formatHarnessLabel, normalizeAgentAttribution} from '../src/agent-attribution.mjs';
 import {withContributionHistory} from '../public/open/contribution-pages.mjs';
 
 const execFileAsync = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export const MODEL_STATS_TRACKS = [...LEAN_BRICK_TRACKS, 'pq-ratchets'];
+// The model charts keep the four Lean tracks they were built for; the proof library also covers pq-theory.
+export const MODEL_STATS_LEAN_TRACKS = [
+  'post-quantum-signatures',
+  'keccak-proving',
+  'verified-ethereum',
+  'pq-evm-blueprints',
+];
+
+export const MODEL_STATS_TRACKS = [...MODEL_STATS_LEAN_TRACKS, 'pq-ratchets'];
 
 export const RATCHET_TARGET_FAMILIES = [
   {
@@ -584,8 +591,8 @@ export function buildModelStats({
   );
 
   // Scoreboard accumulators per track and overall
-  const leanFamilyMaps = new Map(LEAN_BRICK_TRACKS.map(t => [t, new Map()]));
-  const leanHarnessMaps = new Map(LEAN_BRICK_TRACKS.map(t => [t, new Map()]));
+  const leanFamilyMaps = new Map(MODEL_STATS_LEAN_TRACKS.map(t => [t, new Map()]));
+  const leanHarnessMaps = new Map(MODEL_STATS_LEAN_TRACKS.map(t => [t, new Map()]));
   const allLeanFamilyMap = new Map();
   const allLeanHarnessMap = new Map();
   const overallFamilyMap = new Map();
@@ -604,7 +611,7 @@ export function buildModelStats({
       bump(overallFamilyMap, c.family, 'ratchetRecords', 1);
       bump(overallHarnessMap, hKey, 'ratchetRecords', 1);
     }
-    if (LEAN_BRICK_TRACKS.includes(c.track)) {
+    if (MODEL_STATS_LEAN_TRACKS.includes(c.track)) {
       bump(allLeanFamilyMap, c.family, 'creditedResults', 1);
       bump(allLeanHarnessMap, hKey, 'creditedResults', 1);
       bump(leanFamilyMaps.get(c.track), c.family, 'creditedResults', 1);
@@ -613,7 +620,7 @@ export function buildModelStats({
   }
 
   // Join 3: `research-goals.json` (solved milestones + upstream merges into ethereum/EthLib)
-  for (const track of LEAN_BRICK_TRACKS) {
+  for (const track of MODEL_STATS_LEAN_TRACKS) {
     const goalTrack = (effectiveGoals?.tracks ?? []).find(gt => gt.id === track);
     for (const goal of goalTrack?.goals ?? []) {
       if (goal.state !== 'proved' && goal.state !== 'refuted') continue;
@@ -641,7 +648,7 @@ export function buildModelStats({
   }
 
   // Join 4: `bricks.json` Proof LEGO citations (downstream dependency edges per originating contribution)
-  for (const track of LEAN_BRICK_TRACKS) {
+  for (const track of MODEL_STATS_LEAN_TRACKS) {
     const trackBricks = (bricksIndex?.bricks ?? []).filter(b => b.track === track);
     if (trackBricks.length) {
       for (const brick of trackBricks) {
@@ -799,7 +806,7 @@ export function buildModelStats({
     version: 1,
     generatedAt: stamp,
     tracks: MODEL_STATS_TRACKS,
-    leanTracks: LEAN_BRICK_TRACKS,
+    leanTracks: MODEL_STATS_LEAN_TRACKS,
     families: CANONICAL_FAMILIES,
     harnesses: CANONICAL_HARNESSES,
     summary: {
@@ -814,7 +821,7 @@ export function buildModelStats({
         byFamily: toFamilyRows(allLeanFamilyMap),
         byHarness: toHarnessRows(allLeanHarnessMap),
       },
-      tracks: Object.fromEntries(LEAN_BRICK_TRACKS.map(track => [
+      tracks: Object.fromEntries(MODEL_STATS_LEAN_TRACKS.map(track => [
         track,
         {
           label: TRACK_LABELS[track] ?? track,
