@@ -223,7 +223,8 @@ export async function openClaimLive({github,claim,pr}){
 export const RELEASE_RETRY_MS=6*3600_000;
 const releaseFailedRecently=(report,now=Date.now())=>{
  const failedAt=Date.parse(report?.releaseFailedAt);
- return Number.isFinite(failedAt)&&now-failedAt<RELEASE_RETRY_MS;
+ // A stamp from the future is not a recent failure; it must not hold a release back for good.
+ return Number.isFinite(failedAt)&&failedAt<=now&&now-failedAt<RELEASE_RETRY_MS;
 };
 
 // `automatic` marks a selection nobody asked for by comment ID (the sweep, a comment event).

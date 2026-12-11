@@ -974,6 +974,9 @@ test('a release that just failed is not retried by every sweep',async()=>{
  const failedAt=ms=>({...report,releaseFailedAt:new Date(Date.now()-ms).toISOString()});
  assert.equal(await select({pr:closed,saved:failedAt(60_000)}),null);
  releaseOnly(await select({pr:closed,saved:failedAt(7*3600_000)}),candidate);
+ // A stamp dated in the future, or an unreadable one, holds nothing back.
+ releaseOnly(await select({pr:closed,saved:failedAt(-30*86400_000)}),candidate);
+ releaseOnly(await select({pr:closed,saved:{...report,releaseFailedAt:'soon'}}),candidate);
  // A maintainer dispatch is never held back.
  assert.equal((await select({pr:closed,saved:failedAt(60_000),...dispatch}))?.id,candidate.id);
 });
