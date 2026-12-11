@@ -1605,6 +1605,7 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 [data-track-accent="signatures"] { --brick-accent: #7488e2; }
 [data-track-accent="keccak"] { --brick-accent: #d97348; }
 [data-track-accent="soundness"] { --brick-accent: #5fae7f; }
+[data-track-accent="theory"] { --brick-accent: #a3b5e5; }
 
 .initiative-bricks {
   margin: clamp(3rem, 6vw, 4.75rem) 0 0;

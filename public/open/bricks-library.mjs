@@ -18,6 +18,7 @@ export const TRACK_META = {
   'post-quantum-signatures': {label: 'Signatures', slug: 'signatures'},
   'keccak-proving': {label: 'Keccak', slug: 'keccak'},
   'verified-ethereum': {label: 'Protocol Soundness', slug: 'soundness'},
+  'pq-theory': {label: 'Theory', slug: 'theory'},
 };
 
 export const TRACK_LABELS = Object.fromEntries(
@@ -29,6 +30,7 @@ export const TRACK_ORDER = [
   'post-quantum-signatures',
   'keccak-proving',
   'verified-ethereum',
+  'pq-theory',
 ];
 
 // Keep ethpq.org/research/ free of disallowed terms across dynamic contribution titles/statements.
@@ -198,11 +200,13 @@ const TRACK_COLORS = {
   signatures: '#7488e2',
   keccak: '#d97348',
   soundness: '#5fae7f',
+  theory: '#a3b5e5',
 };
 
 export function bricksTeaserMarkup(index) {
   if (!index || !Array.isArray(index.bricks) || !index.bricks.length) return '';
-  const towers = selectFeaturedChains(index, 3);
+  // The drawing below has room for four towers, so the teaser shows the first four tracks in TRACK_ORDER.
+  const towers = selectFeaturedChains(index, 3).slice(0, 4);
   if (!towers.length) return '';
 
   const stats = index.stats ?? {};
