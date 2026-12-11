@@ -47,9 +47,24 @@ flowchart LR
 
 The verifier admits immutable documentary associations, not merit or allocation.
 The GitHub adapter bounds bytes and requests, checks Git blob SHA-1 plus content
-SHA-256, and binds the changed file to its merged source PR and exact head.
-The pilot accepts newly added files from human-type GitHub user accounts, not
-modified files, bots, arbitrary repository snapshots or non-GitHub papers.
+SHA-256, and binds the changed file to its source PR and exact head. By default
+that PR is merged. With `"mode": "open-pr-head"` the PR may still be open and
+unmerged; the cited commit must then be exactly its current head, and the native
+evidence carries `"association": "open-pr-head"` (absent means merged). A milestone
+`prior_art` holdback is paid only for a merged source: with an `open-pr-head`
+source the holdback must be `0` (the jury still sees the source), and once the
+PR merges the milestone is corrected by registering the merged result, retiring
+the milestone and enrolling the same statement under a new id. The pilot
+accepts files added by the PR, or modified by it when the registered statement
+excerpt is absent from that file at the PR base commit, from human-type GitHub
+user accounts, not renamed or removed files, bots, arbitrary repository snapshots
+or non-GitHub papers. Contents and blobs are read from the base repository at the
+head commit, so a fork PR whose head cannot be fetched there is refused.
+
+An open-PR source is re-checked when an attribution case is attested: it passes
+while the PR is still open at the same head, or once merged with a blob at the
+merge commit identical to the recorded one. A PR closed without merging, or a head
+that moved, fails the attestation.
 Source registration awards **zero** points and never grants a local proof badge.
 The native registry records an exact statement excerpt; broader source bytes and
 license evidence remain in the public packet. This is a trusted evidence-admission
@@ -161,9 +176,12 @@ registration takes exactly:
   "theorem": "Source.theoremName",
   "statement": "EXACT_CONTIGUOUS_SOURCE_EXCERPT",
   "origin": "formalization",
-  "attributionBasis": "Document exactly what the source PR establishes and what remains unknown."
+  "attributionBasis": "Document exactly what the source PR establishes and what remains unknown.",
+  "mode": "merged"
 }
 ```
+
+`mode` is optional (`merged` by default; `open-pr-head` for an open PR head).
 
 The operator does not supply an author ID, receiving wallet, allocation, or arbitrary
 fetch URL. The collector resolves source identity from GitHub. Preserve the returned

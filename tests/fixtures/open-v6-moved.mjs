@@ -1,4 +1,4 @@
-// Shared fixture: a ResearchV6 problem before and after enroll_ratchets moved it to a new policy.
+// Shared fixture: a ResearchV6 problem before and after rotate_policy moved it to a new policy.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

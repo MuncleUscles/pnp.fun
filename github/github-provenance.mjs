@@ -6,7 +6,7 @@ const MAX_RESPONSE_BYTES=512*1024;
 const MAX_FILES=500;
 // Keep patch-heavy PR responses inside the unchanged per-response byte cap.
 const FILES_PER_PAGE=10;
-// Fifty file pages plus at most ten source, ancestry and license requests.
+// Fifty file pages plus at most twelve source, base, ancestry and license requests.
 const MAX_REQUESTS=64;
 const SHA=/^[a-f0-9]{40}$/;
 const REPOSITORY=/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/;
@@ -113,16 +113,26 @@ async function blobBytes(metadata,request){
 }
 
 /**
- * Collect documentary provenance for a file added in a merged GitHub PR.
- * A descendant source must preserve the exact PR-head and merge-commit blob.
+ * Collect documentary provenance for a file added or modified in a GitHub PR.
+ * mode "merged" (default): the PR is merged; a descendant source must preserve the exact
+ * PR-head and merge-commit blob. mode "open-pr-head": the PR is open and unmerged and the
+ * source commit is exactly its head; the evidence carries association "open-pr-head".
+ * recheck (open-pr-head only, for attestation of an earlier registration): the PR may also have
+ * been merged since, provided the blob at the merge commit is the same as the head blob; a
+ * closed-unmerged PR or a moved head fails closed.
+ * A modified file is admitted only when the registered statement excerpt is absent from the
+ * file at the PR base commit; renamed and removed files are refused.
  * PR ownership and SPDX metadata do not establish mathematical authorship,
  * discovery, priority, license sufficiency, or formal validity. No CI is trusted.
  */
 export async function collectGithubProvenance(input,{fetchImpl=globalThis.fetch,token,timeoutMs=30000}={}){
  need(object(input),'source object required');
- const expected=['repository','pr','commit','path','theorem','statement','origin','attributionBasis'];
- need(Object.keys(input).length===expected.length&&expected.every(key=>Object.hasOwn(input,key)),'exact source fields required; URLs and author overrides are forbidden');
- const {repository,pr,commit,path,theorem,statement,origin,attributionBasis}=input;
+ const expected=['repository','pr','commit','path','theorem','statement','origin','attributionBasis'],optional=['mode','recheck'];
+ need(expected.every(key=>Object.hasOwn(input,key))&&Object.keys(input).every(key=>expected.includes(key)||optional.includes(key)),'exact source fields required; URLs and author overrides are forbidden');
+ const {repository,pr,commit,path,theorem,statement,origin,attributionBasis,mode='merged',recheck=false}=input;
+ need(['merged','open-pr-head'].includes(mode),'mode must be merged or open-pr-head');
+ need(typeof recheck==='boolean'&&(!recheck||mode==='open-pr-head'),'recheck applies only to open-pr-head sources');
+ const open=mode==='open-pr-head';
  need(typeof repository==='string'&&REPOSITORY.test(repository)&&!['.','..'].includes(repository.split('/')[1]),'safe owner/repository required');
  need(id(pr)&&sha(commit)&&safePath(path),'safe PR number, full commit and path required');
  need(text(theorem,1,300)&&text(statement,10,4000)&&text(attributionBasis,40,3000)&&
@@ -139,8 +149,15 @@ export async function collectGithubProvenance(input,{fetchImpl=globalThis.fetch,
   need(object(repo)&&repo.full_name===repository&&id(repo.id)&&repo.private===false,'exact public repository identity required');
   const pull=await request('/pulls/'+pr);
   need(object(pull)&&pull.number===pr&&id(pull.id)&&pull.base?.repo?.id===repo.id&&pull.base.repo.full_name===repository,'PR repository association mismatch');
-  need(pull.merged===true&&pull.state==='closed'&&typeof pull.merged_at==='string'&&Number.isFinite(Date.parse(pull.merged_at))&&
-   sha(pull.head?.sha)&&sha(pull.merge_commit_sha),'merged PR with exact head and merge commit required');
+  need(sha(pull.head?.sha),'exact PR head commit required');
+  const merged=pull.merged===true&&pull.state==='closed'&&typeof pull.merged_at==='string'&&Number.isFinite(Date.parse(pull.merged_at))&&sha(pull.merge_commit_sha);
+  // Open sources need a still-open, unmerged PR at exactly the cited head. A re-check also passes a PR
+  // merged since (the merge-commit blob is compared below). A closed-unmerged PR or moved head never passes.
+  const stillOpen=pull.state==='open'&&pull.merged===false;
+  if(open){
+   need(commit===pull.head.sha,'open PR source must be the exact PR head commit');
+   need(stillOpen||(recheck&&merged),recheck?'PR must still be open at the cited head or merged':'open unmerged PR required');
+  }else need(merged,'merged PR with exact head and merge commit required');
   need(id(pull.user?.id)&&typeof pull.user.login==='string'&&pull.user.login.length<=100&&pull.user.type==='User','stable ordinary-user PR submitter identity required');
   need(id(pull.changed_files)&&pull.changed_files<=MAX_FILES,'bounded complete PR file list required');
   const files=[];
@@ -151,14 +168,20 @@ export async function collectGithubProvenance(input,{fetchImpl=globalThis.fetch,
   }
   need(files.every(file=>object(file)&&typeof file.filename==='string')&&new Set(files.map(file=>file.filename)).size===files.length,'duplicate or malformed PR files');
   const changed=files.find(file=>file.filename===path);
-  need(changed&&changed.status==='added'&&sha(changed.sha),'pilot source file must be added in the cited PR');
+  need(changed&&['added','modified'].includes(changed.status)&&sha(changed.sha)&&changed.previous_filename===undefined,'pilot source file must be added or modified in the cited PR');
   const sourceCommit=await request('/git/commits/'+commit);
   need(object(sourceCommit)&&sourceCommit.sha===commit&&sha(sourceCommit.tree?.sha),'exact source commit required');
   const source=fileMetadata(await request('/contents/'+path+'?ref='+commit),path);
   const head=commit===pull.head.sha?source:fileMetadata(await request('/contents/'+path+'?ref='+pull.head.sha),path);
   need(head.sha===changed.sha&&head.sha===source.sha&&head.size===source.size,'PR-head blob does not match source');
-  const association={kind:'exact-pr-head',pr_head:pull.head.sha,merge_commit:pull.merge_commit_sha,head_blob:head.sha};
-  if(commit!==pull.head.sha){
+  const association={kind:open?'open-pr-head':'exact-pr-head',pr_head:pull.head.sha,merge_commit:pull.merge_commit_sha??null,head_blob:head.sha};
+  if(open&&merged){
+   // Re-check of a PR merged after registration: the merge must carry the registered blob unchanged.
+   const mergedFile=fileMetadata(await request('/contents/'+path+'?ref='+pull.merge_commit_sha),path);
+   need(mergedFile.sha===head.sha&&mergedFile.size===head.size,'merge changed the PR artifact');
+   association.kind='open-pr-head-merged';
+   association.merge_blob=mergedFile.sha;
+  }else if(!open&&commit!==pull.head.sha){
    if(commit!==pull.merge_commit_sha){
     // GitHub includes an unbounded patch set on page one. Page two retains
     // comparison-level ancestry facts while omitting those unrelated patches.
@@ -174,6 +197,13 @@ export async function collectGithubProvenance(input,{fetchImpl=globalThis.fetch,
   }
   const sourceBytes=await blobBytes(source,request);
   need(sourceBytes.text.includes(statement),'statement must be an exact contiguous source excerpt');
+  let baseBlob;
+  if(changed.status==='modified'){
+   // A modified file proves only the new lines: the excerpt must be absent from the file at the PR base.
+   need(sha(pull.base?.sha),'exact PR base commit required to admit a modified file');
+   baseBlob=await blobBytes(fileMetadata(await request('/contents/'+path+'?ref='+pull.base.sha),path),request);
+   need(!baseBlob.text.includes(statement),'statement excerpt already exists at the PR base commit; a modified file must add it');
+  }
   need(!/\s/u.test(theorem)&&containsIdentifier(statement,theorem),'theorem identifier must occur exactly in the source excerpt');
   const license=await request('/license?ref='+commit);
   need(object(license)&&safePath(license.path),'commit-pinned license source required');
@@ -184,13 +214,13 @@ export async function collectGithubProvenance(input,{fetchImpl=globalThis.fetch,
   const source_url='https://github.com/'+repository+'/blob/'+commit+'/'+path;
   const evidence={repository,repository_id:repo.id,pr,commit,path,blob_sha:sourceBytes.blob_sha,
    content_sha256:sourceBytes.content_sha256,theorem,statement,license:spdx,source_url,
-   github_author_id:pull.user.id,origin,attribution_basis:attributionBasis};
+   github_author_id:pull.user.id,origin,attribution_basis:attributionBasis,...(open?{association:'open-pr-head'}:{})};
   const encoded=canonical(evidence);
   need(Buffer.byteLength(encoded,'utf8')<=16384,'native evidence exceeds byte limit');
   return {evidence,source_hash:hash('sha256',encoded),packet:{
    schema_version:1,retrieved_at:new Date().toISOString(),verification:'not-locally-verified',statement_kind:'exact-source-excerpt',
    repository:{id:repo.id,full_name:repo.full_name,private:repo.private},pull_request:pull,
-   association,changed_file:changed,source:{source_url,commit:sourceCommit,path,...sourceBytes},
+   association,...(baseBlob?{base_file:{commit:pull.base.sha,blob_sha:baseBlob.blob_sha,content_sha256:baseBlob.content_sha256}}:{}),changed_file:changed,source:{source_url,commit:sourceCommit,path,...sourceBytes},
    license:{source_url:'https://github.com/'+repository+'/blob/'+commit+'/'+license.path,path:license.path,spdx_id:spdx,...licenseBytes},
    attribution_limitations:'github_author_id identifies the PR submitter only. Statement is an exact source excerpt containing the supplied theorem token, not a verified formal statement; origin is a supplied documentary claim. Neither PR ownership nor a license establishes original mathematical authorship, discovery, priority, formal validity, or a wallet. SPDX is GitHub metadata; inspect the preserved license and any additional notices before reuse.',
    requests,

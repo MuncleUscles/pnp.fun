@@ -25,7 +25,7 @@ export const PQ_RATCHET_TARGETS=Object.freeze([
  {id:'keccak24',name:'Full 24-round Keccak-f[1600] {XOR, AND, NOT} circuit',
   brief:'Keccak-f[1600] (FIPS 202, 24 rounds) as an {XOR, AND, NOT} circuit in 24 one-round stages, with optional invertible GF(2) stage-boundary bases. The metric is the total AND-gate count; the canonical baseline is 24 × 1,600 χ ANDs.',
   status:'closed',statusNote:'**Closed — proved tight in the 1-round staged model** (merged research note [PR #8](https://github.com/MuncleUscles/pq-ratchets/pull/8)): χ needs 1,600 ANDs per round in this format, so the 64-gate minimum step cannot be met without a format change. The ratchet stays enrolled on the ledger for history; do not spend compute on it.'},
- // Wave 4.1: appended after the five live launch targets (enrolled in place with ResearchV6.enroll_ratchets).
+ // Wave 4.1: appended after the five live launch targets (enrolled in place with ResearchV6.rotate_policy).
  // Each pins `max_codesize` in target.json: the looped, scratch-memory baselines already carry no
  // abi.encodePacked or heap fat, and the cap stops straight-line unrolling from paying.
  {id:'whir-johnson128-coset8-evm',name:'Johnson-bound WHIR coset fold + sumcheck over packed KoalaBear^5 (k = 3)',wave:'4.1',
@@ -76,7 +76,7 @@ const isStaged=t=>t.config?.checker==='evm-staged-keccak-v1'||t.target?.checker=
 // The five launch ratchets are live on the pq-ratchets ResearchV6 ledger: never reorder, edit or re-pin them.
 export const LAUNCH_RATCHET_IDS=Object.freeze(['ethfalcon-ntt64-norm-evm','mldsa-ntt64-norm-evm','sphincs-fors-wots-evm','whir-pcs-fold-evm','keccak24']);
 export const POLICY_OBJECTIVE='Lower the exact, checker-measured cost of post-quantum Ethereum kernels without Lean: EVM bytecode for ETHFALCON (n = 64) and ML-DSA (n = 64) verification, a SPHINCS+-style FORS/WOTS/Merkle kernel and a WHIR KoalaBear^5 folding round (exact symbolic worst-case execution gas), and the 24-round Keccak-f[1600] circuit (AND gates). Every rung must be proven equivalent to the pinned reference by the pinned equivalence-ratchet checker and beat the live frontier by the enrolled minimum step; GenLayer judges the incremental value of the method.';
-// POLICY_OBJECTIVE is stored in the live ResearchV6 config and enroll_ratchets never rewrites it: keep it byte-identical.
+// POLICY_OBJECTIVE is stored in the live ResearchV6 config and rotate_policy rewrites it only when the changes carry a new objective: keep it byte-identical.
 export const POLICY_NOTES='Policy v8 equivalence-ratchet-v1: contributions are ratchet artifacts checked in the pinned isolated ratchet image (evm-equivalence-v1, keccak24-circuit-v1, evm-staged-keccak-v1); no Lean proof is required or accepted. Wave 4.1 EVM targets also pin max_codesize, a runtime-bytecode cap that blocks straight-line unrolling. Epoch 2 targets set require_source; evm-staged-keccak-v1 artifacts also carry stage cut invariants that the checker proves by CaDiCaL and Z3. The ResearchV6 contract alone enforces the hard bound, the minimum step and the frontier. At most one credited research note per GitHub account; splitting one improvement into sequential rungs earns nothing after the first installment.';
 
 /** Load each enrolled checker config (exact contract entry) from the protocol checkout via Python. */

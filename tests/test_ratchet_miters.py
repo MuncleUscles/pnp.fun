@@ -1130,7 +1130,7 @@ def test_max_codesize_wave41_keeps_launch_configs_byte_identical_to_the_live_led
     """The first five ratchets must equal the live pq-ratchets ResearchV6 config entries byte-for-byte.
 
     tests/fixtures/pq-ratchets-v6-ledger.json is a finalized read of get_config() on the live ledger
-    0xb8b9102Db3777C43113046E4470e33e5fa358A53 (policy 7c995436...): enroll_ratchets may only append."""
+    0xb8b9102Db3777C43113046E4470e33e5fa358A53 (policy 7c995436...): rotate_policy may only append."""
     from ratchet import keccak_miter as KM
     live = json.loads((ROOT / 'tests/fixtures/pq-ratchets-v6-ledger.json').read_text())
     assert live['contract'] == '0xb8b9102Db3777C43113046E4470e33e5fa358A53'

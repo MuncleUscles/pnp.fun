@@ -248,3 +248,50 @@ test('contributor ranks obey the same complete-ledger and reconciliation gates',
   assert.equal(changed.coverage.contributorStatus, 'unreconciled');
   assert.doesNotThrow(() => JSON.stringify(changed));
 });
+
+test('a prior-art holdback reconciles, is credited to the upstream GitHub account and never to the contributor', () => {
+  // Bonus 1000 at 80% holdback, no bonus reserve: budget 400 + 1000, contributor 320 + 200, upstream escrow 800.
+  const a = credited('ported', address('a'), {award_budget: '1400', initial_paid: '520', credited_points: '600',
+    milestone_id: 'm', milestone_bonus: '1000', prior_art_subject: 'github:77', prior_art_paid: '800'});
+  a.evidence.github_author_id = 5;
+  const result = build([a], [returned(a)], totals({author: '1400'}));
+  assert.equal(result.coverage.reconciled, true);
+  assert.equal(result.coverage.ranked, true);
+  assert.equal(result.coverage.contributorRanked, true);
+  assert.deepEqual(result.coverage.mismatches, []);
+  assert.equal(result.coverage.computed.heldPoints, '800');
+  assert.equal(result.leaderboard.length, 1);
+  assert.equal(result.leaderboard[0].earnedPoints, '600');
+  const mine = result.contributorLeaderboard.find(row => row.githubAuthorId === '5');
+  const upstream = result.contributorLeaderboard.find(row => row.githubAuthorId === '77');
+  assert.equal(mine.earnedPoints, '600');
+  assert.equal(upstream.earnedPoints, '800');
+  assert.equal(upstream.heldPoints, '800');
+  assert.deepEqual(upstream.wallets, []);
+  assert.equal(upstream.rank, 1);
+  assert.equal(result.contributions[0].priorArtHeldPoints, '800');
+  // Fail closed: wrong amount, missing or malformed subject, holdback without a milestone, global totals not including it.
+  const bad = overrides => { const r = {...a, ...overrides}; return () => build([r], [returned(r)], totals({author: '1400'})); };
+  assert.throws(bad({prior_art_paid: '799'}), /budget mismatch/);
+  assert.throws(bad({prior_art_subject: undefined}), /without a valid upstream subject/);
+  assert.throws(bad({prior_art_subject: 'github:0'}), /without a valid upstream subject/);
+  assert.throws(bad({prior_art_subject: 'wallet:1'}), /without a valid upstream subject/);
+  assert.throws(bad({milestone_id: undefined, milestone_bonus: undefined}), /without a valid upstream subject/);
+  const unreconciled = build([a], [returned(a)], totals({author: '600'}));
+  assert.equal(unreconciled.coverage.reconciled, false);
+  assert.equal(unreconciled.coverage.ranked, false);
+  // A record without a holdback is unchanged.
+  assert.equal(build([credited('plain')]).coverage.computed.heldPoints, '0');
+});
+
+// ================================================================== mutation killers
+test('KILL J54: contributions without a holdback expose no prior-art fields at all',()=>{
+  const plain = build([credited('plain')]).contributions[0];
+  assert.equal(Object.hasOwn(plain, 'priorArtHeldPoints'), false);
+  assert.equal(Object.hasOwn(plain, 'priorArtSubject'), false);
+});
+
+test('KILL J55: a prior_art_subject that is not github:<id> is invalid even when nothing was held back',()=>{
+  const r = credited('zero-hold', address('a'), {prior_art_subject: 'bogus', prior_art_paid: '0'});
+  assert.throws(() => build([r], [returned(r)]), /invalid prior-art subject/);
+});

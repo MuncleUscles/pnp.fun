@@ -22,7 +22,7 @@ from ratchet.common import Counterexample, RatchetError  # noqa: E402
 TARGETS = ROOT / 'ratchet' / 'targets'
 FIXTURES = ROOT / 'tests' / 'fixtures' / 'ratchet'
 
-# Live ledger digests (ResearchV6 enroll_ratchets). Never change these.
+# Live ledger digests (ResearchV6 rotate_policy). Never change these.
 FROZEN = {
     'ethfalcon-ntt64-norm-evm': '6bc99c3c170f37e05f6669945814f8c67115bf7d039a2be6e304765cc5e7db0b',
     'mldsa-ntt64-norm-evm': '1aae809031db09aa3951f9f5ddc2fbad369d6f1cce1a1410cbcee3312e333797',

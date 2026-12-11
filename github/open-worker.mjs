@@ -13,7 +13,7 @@ import {readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
 import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
-import {verifyOpenCheckout} from '../src/open-research.mjs';
+import {verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,listOpenPullRequests,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
@@ -720,7 +720,7 @@ export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`re
  const d=problem.deployment;
  return {
   id,contract:d.contract,chainId:d.chainId,repository:d.repository,
-  pr:claim.pr,head:claim.head,wallet:claim.wallet,policy:problem.policyHash,protocolCommit:claim.protocol_commit,
+  pr:claim.pr,head:claim.head,wallet:claim.wallet,policy:claim.policy,protocolCommit:claim.protocol_commit,
   evidenceKind:report.attestation?.evidence?.evidence_kind,verification:report.attestation?.evidence?.verification,
   title:report.attestation?.evidence?.submission?.title||`Submission PR #${claim.pr}`,
   status:report.status,reason:report.registrationRejection?.reason,points:report.record?.credited_points||'0',
@@ -835,11 +835,14 @@ async function main(){
  nextClaimOptions=undefined;
  const env=options.env||process.env;
  const protocolRoot=options.protocolRoot||env.OPEN_MATH_VERIFIER_DIR||PROTOCOL_ROOT;
- const problem=options.problem||loadWorkflowOpenProblem(env),d=problem.deployment;
+ const loaded=options.problem||loadWorkflowOpenProblem(env),d=loaded.deployment;
  const rawCommentId=options.commentId??env.CLAIM_COMMENT_ID;
  const rawRetryHash=options.retryHash??env.REVIEW_RETRY_HASH;
  const commentText=String(rawCommentId??''),commentId=Number(commentText);
  if(!/^[1-9][0-9]*$/.test(commentText)||!positiveId(commentId))throw Error('Selected signed claim comment ID required');
+ const {verifier,executor,reader,native}=options.clients||createOpenOperatorClients(d,env);
+ // The previous policy is acceptable for registration only while the chain's grace window is open.
+ const problem=Object.hasOwn(loaded,'gracePolicy')?loaded:await withPolicyGrace(loaded,(method,args)=>native(method,args));
  const github=options.github||new GitHub({repository:d.repository,token:env.GITHUB_TOKEN});
  let comment,candidate;
  try{comment=await serviceStep('GitHub claim lookup',()=>github.request(`/issues/comments/${commentId}`));}
@@ -898,8 +901,6 @@ async function main(){
    }
   }
  }
- const {verifier,executor,reader,native}=options.clients||createOpenOperatorClients(d,env);
-
  const requestedRetry=rawRetryHash||undefined;
  if(requestedRetry&&!/^0x[a-f0-9]{64}$/.test(requestedRetry))throw Error('Invalid retry transaction hash');
  // Recheck at the signing boundary, including manually dispatched runs.

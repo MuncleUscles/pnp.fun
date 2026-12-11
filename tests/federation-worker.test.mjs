@@ -71,3 +71,20 @@ test('before expiry, a started review remains recovery-only and its terminal fai
  await assert.rejects(processAttribution({id:c.id,now:()=>101999,read:async()=>({...c}),tx:async(...args)=>{calls.push(args);if(args[2]==='review_attribution')throw Error('original UNDETERMINED');}}),/original UNDETERMINED/);
  assert.deepEqual(calls.map(x=>[x[2],x[4]]),[['begin_attribution_review',true],['review_attribution',true]]);
 });
+
+test('attestation re-check forwards open-pr-head evidence as a re-check and leaves merged evidence unchanged',async()=>{
+ for(const association of [undefined,'open-pr-head']){
+  const ev={repository:'lab/proofs',repository_id:42,pr:7,commit:'a'.repeat(40),path:'lean/A.lean',blob_sha:'b'.repeat(40),content_sha256:'c'.repeat(64),theorem:'A.t',statement:'theorem A.t : True',license:'MIT',
+   source_url:'https://github.com/lab/proofs/blob/'+'a'.repeat(40)+'/lean/A.lean',github_author_id:56,origin:'formalization',attribution_basis:'x'.repeat(50),...(association?{association}:{})};
+  const registered={id:'external-a',source_hash:digest(ev),evidence:ev};
+  const c={...base(),request:{sources:[{id:'external-a',source_hash:registered.source_hash}]}};
+  const seen=[];
+  await assert.rejects(processAttribution({id:c.id,read:async method=>method==='get_external_result'?registered:{...c},
+   collect:async input=>{seen.push(input);return {evidence:ev,source_hash:registered.source_hash};},tx:async()=>({})}),/Unresolved attribution case: submitted/);
+  assert.equal(seen.length,1);
+  assert.equal(seen[0].mode,association?'open-pr-head':undefined);
+  assert.equal(seen[0].recheck,association?true:undefined);
+ }
+ const bad={repository:'lab/proofs',repository_id:42,pr:7,github_author_id:56,association:'surprise'};
+ await assert.rejects(processAttribution({id:'attribution-a',read:async method=>method==='get_external_result'?{id:'external-a',source_hash:'x',evidence:bad}:base(),collect:async()=>assert.fail('collect'),tx:async()=>({})}),/Unknown registered source association/);
+});

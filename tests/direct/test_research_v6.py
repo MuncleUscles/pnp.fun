@@ -1511,7 +1511,7 @@ def test_redteam_register_rejects_ids_that_collide_with_trunk_entries(v6, direct
         submit6(v6, direct_vm, direct_alice, direct_owner, "trunk-twin")
 
 
-# ---------------------------------------------------------------- Wave 4.1: in-place upgrade + enroll_ratchets
+# ---------------------------------------------------------------- Wave 4.1: in-place upgrade + rotate_policy (formerly enroll_ratchets)
 
 # Byte-exact copy of the code live on the pq-ratchets ResearchV6 ledger (get_upgrade_state().current_code_hash).
 LIVE_V6 = "tests/direct/fixtures/research_v6_live_5e3a8329.py"
@@ -1528,6 +1528,15 @@ WAVE41 = [{"id": name, "metric": "exec_gas", "direction": "minimize", "baseline_
 def upgrader(vm):
     from genlayer.py.types import Address
     vm.sender = Address(UPGRADER)
+
+
+def rotate(c, policy, grace_seconds=0, **changes):
+    """rotate_policy replaced enroll_ratchets / enroll_milestones / update_policy_objective."""
+    return c.rotate_policy(policy, json.dumps(changes), grace_seconds)
+
+
+def rotated(policy, **counts):
+    return {"policy": policy, "previous_policy": POLICY, "grace_until": 0, **counts}
 
 
 def live_ledger(vm, deploy, verifier, executor, owner, charlie):
@@ -1566,7 +1575,7 @@ def test_in_place_upgrade_from_live_code_then_enroll_keeps_history_byte_exact(di
 
     upgrader(direct_vm)
     revision = int(store(v6).federation_revision)
-    assert v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41)) == {"policy": NEW_POLICY, "ratchet_count": "6"}
+    assert rotate(v6, NEW_POLICY, ratchets=WAVE41) == rotated(NEW_POLICY, milestone_count="0", ratchet_count="6")
     assert int(store(v6).federation_revision) == revision + 1
     # Historical records keep their original policy hash byte for byte, through get() and the stored JSON.
     for key, old in zip(keys, before["records"]):
@@ -1604,55 +1613,60 @@ def test_in_place_upgrade_from_live_code_then_enroll_keeps_history_byte_exact(di
     del credited, formal
 
 
-def test_enroll_ratchets_is_cold_upgrader_only_and_frozen_upgrades_block_it(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+def test_rotate_policy_ratchets_is_cold_upgrader_only_and_frozen_upgrades_block_it(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
     c, *_ = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
     from genlayer.py.types import Address
     v6 = upgrade_live_to_current(direct_vm, c)
     for sender in [direct_alice, direct_bob, direct_owner, direct_charlie, Address(UPGRADER2)]:    # verifier, executor, contributors, stranger
         direct_vm.sender = sender
         with direct_vm.expect_revert("cold upgrader required"):
-            v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41))
+            rotate(v6, NEW_POLICY, ratchets=WAVE41)
     upgrader(direct_vm)
     assert v6.freeze_upgrades()["upgrades_frozen"] is True
     for sender in [Address(UPGRADER), direct_alice]:
         direct_vm.sender = sender
         with direct_vm.expect_revert("permanently frozen"):
-            v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41))
+            rotate(v6, NEW_POLICY, ratchets=WAVE41)
     assert v6.get_config()["policy"] == POLICY and len(v6.list_ratchets()) == 2
 
 
+def wrap_ratchets(payload):
+    return '{"ratchets":' + payload + '}'
+
+
 @pytest.mark.parametrize("policy,payload,error", [
-    (POLICY, json.dumps(WAVE41), "distinct from the current policy"),
-    ("E" * 64, json.dumps(WAVE41), "distinct from the current policy"), ("ab", json.dumps(WAVE41), "distinct from the current policy"),
-    (NEW_POLICY, "[]", "at least one new ratchet"),
-    (NEW_POLICY, json.dumps([KECCAK]), "already enrolled"),
-    (NEW_POLICY, json.dumps([WAVE41[0], WAVE41[0]]), "unique ratchet slug"),
-    (NEW_POLICY, json.dumps([{**WAVE41[0], "extra": 1}]), "exact ratchet fields"),
-    (NEW_POLICY, json.dumps([{**WAVE41[0], "hard_bound": 199000}]), "at least one step"),
-    (NEW_POLICY, json.dumps([{**WAVE41[0], "id": "w%d" % i} for i in range(31)]), "bounded ratchet list"),   # 2 + 31 > 32
-    (NEW_POLICY, json.dumps({"ratchets": WAVE41}), "bounded ratchet list"),
-    (NEW_POLICY, json.dumps(WAVE41) + ', "x": 1', "bounded ratchet list"),
-    (NEW_POLICY, json.dumps(WAVE41)[:-1], "invalid JSON"),
-    (NEW_POLICY, "[NaN]", "invalid JSON constant"),
-    (NEW_POLICY, "[" + json.dumps(WAVE41[0]) + "]" + " " * 32768, "bounded ratchet list"),
+    (POLICY, wrap_ratchets(json.dumps(WAVE41)), "distinct from the current policy"),
+    ("E" * 64, wrap_ratchets(json.dumps(WAVE41)), "distinct from the current policy"), ("ab", wrap_ratchets(json.dumps(WAVE41)), "distinct from the current policy"),
+    (NEW_POLICY, wrap_ratchets("[]"), "at least one new ratchet"),
+    (NEW_POLICY, wrap_ratchets(json.dumps([KECCAK])), "already enrolled"),
+    (NEW_POLICY, wrap_ratchets(json.dumps([WAVE41[0], WAVE41[0]])), "unique ratchet slug"),
+    (NEW_POLICY, wrap_ratchets(json.dumps([{**WAVE41[0], "extra": 1}])), "exact ratchet fields"),
+    (NEW_POLICY, wrap_ratchets(json.dumps([{**WAVE41[0], "hard_bound": 199000}])), "at least one step"),
+    (NEW_POLICY, wrap_ratchets(json.dumps([{**WAVE41[0], "id": "w%d" % i} for i in range(31)])), "bounded ratchet list"),   # 2 + 31 > 32
+    (NEW_POLICY, wrap_ratchets(json.dumps({"ratchets": WAVE41})), "bounded ratchet list"),
+    (NEW_POLICY, wrap_ratchets(json.dumps(WAVE41) + ', "x": 1'), "changes keys"),
+    (NEW_POLICY, wrap_ratchets(json.dumps(WAVE41))[:-2], "invalid JSON"),
+    (NEW_POLICY, wrap_ratchets("[NaN]"), "invalid JSON constant"),
+    (NEW_POLICY, wrap_ratchets("[" + json.dumps(WAVE41[0]) + "]" + " " * 65536), "bounded JSON"),
+    (NEW_POLICY, json.dumps(WAVE41), "JSON object required"),
 ])
-def test_enroll_ratchets_validates_strictly_and_is_atomic(v6, direct_vm, direct_alice, direct_bob, direct_owner, policy, payload, error):
+def test_rotate_policy_ratchets_validate_strictly_and_are_atomic(v6, direct_vm, direct_alice, direct_bob, direct_owner, policy, payload, error):
     credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "rung", value=38000)
     before = (v6.get_config(), v6.list_ratchets(), v6.get("rung"), store(v6).records["rung"])
     upgrader(direct_vm)
     with direct_vm.expect_revert(error):
-        v6.enroll_ratchets(policy, payload)
+        v6.rotate_policy(policy, payload, 0)
     assert (v6.get_config(), v6.list_ratchets(), v6.get("rung"), store(v6).records["rung"]) == before
 
 
-def test_enroll_ratchets_fills_up_to_the_limit_and_can_run_again_under_a_third_policy(v6, direct_vm, direct_alice, direct_bob, direct_owner):
+def test_rotate_policy_ratchets_fill_up_to_the_limit_and_can_run_again_under_a_third_policy(v6, direct_vm, direct_alice, direct_bob, direct_owner):
     credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "rung", value=38000)
     upgrader(direct_vm)
-    assert v6.enroll_ratchets(NEW_POLICY, json.dumps(WAVE41[:2]))["ratchet_count"] == "4"
-    assert v6.enroll_ratchets("f" * 64, json.dumps([{**WAVE41[0], "id": "w%d" % i} for i in range(28)]))["ratchet_count"] == "32"
+    assert rotate(v6, NEW_POLICY, ratchets=WAVE41[:2])["ratchet_count"] == "4"
+    assert rotate(v6, "f" * 64, ratchets=[{**WAVE41[0], "id": "w%d" % i} for i in range(28)])["ratchet_count"] == "32"
     assert v6.get("rung")["evidence"]["policy"] == POLICY and v6.get_config()["policy"] == "f" * 64
     with direct_vm.expect_revert("bounded ratchet list"):
-        v6.enroll_ratchets("0" * 64, json.dumps([{**WAVE41[0], "id": "w-extra"}]))
+        rotate(v6, "0" * 64, ratchets=[{**WAVE41[0], "id": "w-extra"}])
 
 
 # ---------------------------------------------------------------- convex curve, rubric & statement_hash milestones
@@ -1736,13 +1750,13 @@ def test_merit_band_curve_notes_cap_and_calibrated_significance_rubric(direct_vm
     ([{**MILESTONE_A, "reserve_bps": False}], "0..8000"),
     ([{**MILESTONE_A, "statement_hash": "c" * 64}], "already reserved credited or historical"),
 ])
-def test_milestone_validation_in_constructor_and_enroll_milestones(direct_vm, direct_deploy, direct_alice, direct_bob, bad_milestones, error):
+def test_milestone_validation_in_constructor_and_rotate_policy(direct_vm, direct_deploy, direct_alice, direct_bob, bad_milestones, error):
     with direct_vm.expect_revert(error):
         fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob, milestones=bad_milestones))
     c = fresh(direct_vm, direct_deploy, V6, config6(direct_alice, direct_bob))
     upgrader(direct_vm)
     with direct_vm.expect_revert(error):
-        c.enroll_milestones(NEW_POLICY, json.dumps(bad_milestones))
+        rotate(c, NEW_POLICY, milestones=bad_milestones)
 
 
 def test_confirm_merge_milestone_zero_deps_non_divisible_reserve_and_single_claim(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
@@ -1777,7 +1791,7 @@ def test_confirm_merge_milestone_zero_deps_non_divisible_reserve_and_single_clai
 
     # Extending milestones via full prefix [MILESTONE_A, MILESTONE_B] preserves MILESTONE_A's claimed state!
     upgrader(direct_vm)
-    assert c.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A, MILESTONE_B])) == {"policy": NEW_POLICY, "milestone_count": "2"}
+    assert rotate(c, NEW_POLICY, milestones=[MILESTONE_A, MILESTONE_B]) == rotated(NEW_POLICY, milestone_count="2", ratchet_count="2")
     assert c.get("pr-10-cl-a1")["evidence"]["policy"] == POLICY
     live_ms = c.get_milestones()
     assert live_ms[0] == {**MILESTONE_A, "claimed": True, "claimed_by": "pr-10-cl-a1", "merge_commit": merge_sha, "retired": False, "retired_reason": None}
@@ -1786,7 +1800,7 @@ def test_confirm_merge_milestone_zero_deps_non_divisible_reserve_and_single_clai
     other = credited6(c, direct_vm, direct_alice, direct_bob, direct_charlie, "pr-11-already", github_author_id=2, policy=NEW_POLICY)
     upgrader(direct_vm)
     with direct_vm.expect_revert("already reserved credited or historical"):
-        c.enroll_milestones("f" * 64, json.dumps([{**MILESTONE_B, "id": "late-dup", "statement_hash": other["statement_hash"]}]))
+        rotate(c, "f" * 64, milestones=[{**MILESTONE_B, "id": "late-dup", "statement_hash": other["statement_hash"]}])
 
 
 def test_confirm_merge_milestone_routes_impact_reserve_down_dag_and_conserves_points(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
@@ -1842,19 +1856,19 @@ def test_confirm_merge_milestone_routes_impact_reserve_down_dag_and_conserves_po
     assert p3["total_reserved_points"] == "0"
 
 
-def test_in_place_upgrade_from_live_v6_then_enroll_milestones_and_predecessor_credit_compat(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
+def test_in_place_upgrade_from_live_v6_then_rotate_milestones_and_predecessor_credit_compat(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie):
     c, _credited, _formal, pending = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
     in_flight_formal = submit6(c, direct_vm, direct_alice, direct_charlie, "pr-7-inflight-formal", github_author_id=7)
     judge6(c, direct_vm, direct_bob, in_flight_formal, scores=(1, 2, 1))  # judged on old code (award "400")
 
     v6 = upgrade_live_to_current(direct_vm, c)
     assert v6.get_milestones() == []
-    # Access control on enroll_milestones: non-upgrader rejected.
+    # Access control on rotate_policy: non-upgrader rejected.
     direct_vm.sender = direct_alice
     with direct_vm.expect_revert("cold upgrader required"):
-        v6.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A]))
+        rotate(v6, NEW_POLICY, milestones=[MILESTONE_A])
     upgrader(direct_vm)
-    assert v6.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A])) == {"policy": NEW_POLICY, "milestone_count": "1"}
+    assert rotate(v6, NEW_POLICY, milestones=[MILESTONE_A]) == rotated(NEW_POLICY, milestone_count="1", ratchet_count="2")
     # Both pre-upgrade in-flight records kept POLICY and still merge cleanly!
     after_deadline(v6, direct_vm, "pr-6-keccak", "pr-7-inflight-formal")
     assert merge6(v6, direct_vm, direct_bob, pending)["status"] == "credited"
@@ -1978,8 +1992,8 @@ def test_split_config_moves_oversized_monolithic_config_into_extra_state_and_rec
         for i in range(11)
     ]
     upgrader(direct_vm)
-    v6.enroll_milestones(NEW_POLICY, json.dumps(milestones))
-    # enroll_milestones already splits into extra_state, keeping every stored string < 2,500 bytes.
+    rotate(v6, NEW_POLICY, milestones=milestones)
+    # rotate_policy already splits into extra_state, keeping every stored string < 2,500 bytes.
     assert "config:base" in store(v6).extra_state
     for k in store(v6).extra_state:
         assert len(store(v6).extra_state[k]) < 2500
@@ -2485,23 +2499,24 @@ def test_retire_milestone_clears_jury_bonus_and_survives_prefix_enroll_and_split
     assert "milestone_id" not in res_ret and "milestone_bonus" not in res_ret
     assert res_ctrl["award_budget"] == "5650" and res_ctrl["milestone_id"] == MILESTONE_B["id"] and res_ctrl["milestone_bonus"] == "5000"
 
-    # enroll_milestones appending MILESTONE_A via full prefix [MILESTONE_C, MILESTONE_B, MILESTONE_A] keeps retirement and claims!
+    # rotate_policy appending MILESTONE_A via full prefix [MILESTONE_C, MILESTONE_B, MILESTONE_A] keeps retirement and claims!
     upgrader(direct_vm)
-    assert c2.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_C, MILESTONE_B, MILESTONE_A])) == {"policy": NEW_POLICY, "milestone_count": "3"}
+    assert rotate(c2, NEW_POLICY, milestones=[MILESTONE_C, MILESTONE_B, MILESTONE_A]) == rotated(NEW_POLICY, milestone_count="3", ratchet_count="2")
     ms_after_enroll = c2.get_milestones()
     assert ms_after_enroll[0] == {**MILESTONE_C, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": True, "retired_reason": reason}
     assert ms_after_enroll[1]["claimed"] is True and ms_after_enroll[1]["retired"] is False
     assert ms_after_enroll[2] == {**MILESTONE_A, "claimed": False, "claimed_by": None, "merge_commit": None, "retired": False, "retired_reason": None}
 
-    # Cannot re-enroll a retired milestone id or statement_hash via tail mode.
+    # A retired milestone's id is never reused; its statement hash can be enrolled again under a new id only while it is not credited.
+    # Here the pre-judged claim above was credited without a bonus, so the hash stays reserved.
+    with direct_vm.expect_revert("already reserved credited or historical"):
+        rotate(c2, "f" * 64, milestones=[{**MILESTONE_C, "id": "rebranded-c"}])
     with direct_vm.expect_revert("already enrolled"):
-        c2.enroll_milestones("f" * 64, json.dumps([{**MILESTONE_C, "id": "rebranded-c"}]))
-    with direct_vm.expect_revert("already enrolled"):
-        c2.enroll_milestones("f" * 64, json.dumps([{**MILESTONE_C, "statement_hash": digest("other-stmt")}]))
+        rotate(c2, "f" * 64, milestones=[{**MILESTONE_C, "statement_hash": digest("other-stmt")}])
 
-    # update_policy_objective preserves retired state.
+    # An objective-only rotation preserves retired state.
     third_policy = "b" * 64
-    c2.update_policy_objective(third_policy, "Updated objective string of sufficient length to rotate policy in place.")
+    rotate(c2, third_policy, objective="Updated objective string of sufficient length to rotate policy in place.")
     assert c2.get_milestones()[0]["retired"] is True and c2.get_milestones()[0]["retired_reason"] == reason
 
     # split_config validates retirement fields, blocks un-retiring, and preserves retirement across recovery.
@@ -2535,7 +2550,7 @@ def test_in_place_upgrade_from_live_v6_enables_retire_milestone(direct_vm, direc
     c, *_ = live_ledger(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner, direct_charlie)
     v6 = upgrade_live_to_current(direct_vm, c)
     upgrader(direct_vm)
-    assert v6.enroll_milestones(NEW_POLICY, json.dumps([MILESTONE_A, MILESTONE_C])) == {"policy": NEW_POLICY, "milestone_count": "2"}
+    assert rotate(v6, NEW_POLICY, milestones=[MILESTONE_A, MILESTONE_C]) == rotated(NEW_POLICY, milestone_count="2", ratchet_count="2")
 
     # Claim MILESTONE_A first, then retire MILESTONE_C after upgrade.
     claimed_a = credited6(v6, direct_vm, direct_alice, direct_bob, direct_owner, "pr-live-ms-a",
@@ -2566,7 +2581,7 @@ def test_in_place_upgrade_from_live_v6_enables_retire_milestone(direct_vm, direc
 
     # Appending MILESTONE_B afterwards preserves both claimed MILESTONE_A and retired MILESTONE_C.
     upgrader(direct_vm)
-    assert v6.enroll_milestones("f" * 64, json.dumps([MILESTONE_A, MILESTONE_C, MILESTONE_B]))["milestone_count"] == "3"
+    assert rotate(v6, "f" * 64, milestones=[MILESTONE_A, MILESTONE_C, MILESTONE_B])["milestone_count"] == "3"
     ms = v6.get_milestones()
     assert ms[0]["claimed"] is True and ms[0]["claimed_by"] == claimed_a["id"] and ms[0]["retired"] is False
     assert ms[1]["claimed"] is False and ms[1]["retired"] is True and ms[1]["retired_reason"] == reason

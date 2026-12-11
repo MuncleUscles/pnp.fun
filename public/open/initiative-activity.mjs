@@ -15,7 +15,7 @@ export function isSeason0Calibration(track, submittedAt) {
 const validKey = key => typeof key === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,99}$/.test(key);
 const validRow = row => row && validKey(row.id) && typeof row.author === 'string' && /^[1-9][0-9]*$/.test(row.author) &&
   typeof row.creditedProof === 'boolean' && typeof row.final === 'boolean' && typeof row.season0 === 'boolean';
-// A ledger that moved to a new policy in place (ResearchV6 enroll_ratchets) lists its earlier
+// A ledger that moved to a new policy in place (ResearchV6 rotate_policy) lists its earlier
 // policies; records credited under them stay part of the same track.
 const trackPolicies = id => [deployments[id].policy, ...(deployments[id].priorPolicyHashes ?? [])];
 const bound = (track, id) => track?.ledger === deployments[id].ledger && trackPolicies(id).includes(track.policy);

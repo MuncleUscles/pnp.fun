@@ -236,7 +236,7 @@ test('scripts/verify_full_lean.py policy_input accepts valid Policy v7 milestone
   }
 });
 
-test('upgrade-open-v6 and manage-open enroll-milestones plan and execute Policy v7 milestone upgrades cleanly', async t => {
+test('upgrade-open-v6 and manage-open rotate plan and execute Policy v7 milestone upgrades cleanly', async t => {
   const beforeDir = tempDir(t), afterDir = tempDir(t);
   const oldPolicyHash = writeProblem(beforeDir, v7Policy(undefined));
   writeProblem(afterDir, v7Policy([M1, M2]), {priorPolicyHashes: [oldPolicyHash]});
@@ -247,38 +247,44 @@ test('upgrade-open-v6 and manage-open enroll-milestones plan and execute Policy 
   const ledger = {
     config: {...openNativeConfiguration(oldProblem), window: '300', minimum_account_age_days: '30'},
     state: {upgrader: address('C'), upgrades_frozen: false, code_revision: '1', current_code_hash: hash('9')},
+    grace: {previous: '', until: 0, open: false},
   };
   const stages = upgradeStages(CODE_HASH, problem.policyHash);
-  const plan = upgradePlan({problem, codeHash: CODE_HASH, config: ledger.config, state: ledger.state});
+  const plan = upgradePlan({problem, codeHash: CODE_HASH, config: ledger.config, state: ledger.state, graceSeconds: 3600});
   assert.equal(plan.upgradeCode, true);
-  assert.equal(plan.enroll, false);
-  assert.equal(plan.enrollMilestones, true);
+  assert.equal(plan.rotate, true);
+  assert.deepEqual(plan.addedRatchets, []);
   assert.deepEqual(plan.addedMilestones, [M1, M2]);
   assert.deepEqual(plan.steps.map(s => [s.stage, s.method]), [
     [stages.upgrade, 'upgrade_code'],
-    [stages.enrollMilestones, 'enroll_milestones'],
+    [stages.rotate, 'rotate_policy'],
   ]);
 
   const sent = [];
-  const view = async m => structuredClone(m === 'get_config' ? ledger.config : ledger.state);
+  const view = async m => structuredClone(m === 'get_config' ? ledger.config : m === 'get_policy_grace' ? ledger.grace : ledger.state);
   const tx = async (stage, method, args) => {
     sent.push([stage, method]);
     if (method === 'upgrade_code') {
       ledger.state = {...ledger.state, code_revision: '2', current_code_hash: args[1]};
-    } else if (method === 'enroll_milestones') {
+    } else if (method === 'rotate_policy') {
       assert.equal(ledger.state.current_code_hash, CODE_HASH);
-      ledger.config = {...ledger.config, policy: args[0], milestones: [...(ledger.config.milestones ?? []), ...JSON.parse(args[1])]};
+      assert.deepEqual(Object.keys(JSON.parse(args[1])), ['milestones']);
+      assert.equal(args[2], 3600);
+      ledger.grace = {previous: ledger.config.policy, until: 4102444800, open: true};
+      ledger.config = {...ledger.config, policy: args[0], milestones: [...(ledger.config.milestones ?? []), ...JSON.parse(args[1]).milestones]};
     } else assert.fail(method);
     return {hash: '0x' + 'cd'.repeat(32)};
   };
   let verified = 0;
-  await executeUpgrade({problem, code, codeHash: CODE_HASH, view, tx, verify: async () => { verified++; return ledger.config; }});
-  assert.deepEqual(sent, [[stages.upgrade, 'upgrade_code'], [stages.enrollMilestones, 'enroll_milestones']]);
+  await executeUpgrade({problem, code, codeHash: CODE_HASH, view, tx, graceSeconds: 3600, verify: async () => { verified++; return ledger.config; }});
+  assert.deepEqual(sent, [[stages.upgrade, 'upgrade_code'], [stages.rotate, 'rotate_policy']]);
   assert.equal(verified, 1);
   assert.deepEqual(ledger.config.milestones, [M1, M2]);
 
-  // manage-open enroll-milestones delegates argument validation cleanly without network calls.
-  await assert.rejects(runManageOpen(['enroll-milestones']), /upgrade-open-v6\.mjs <upgrade\|enroll-milestones\|update-policy>/);
+  // manage-open rotate delegates argument validation cleanly without network calls; the removed commands are gone.
+  await assert.rejects(runManageOpen(['rotate']), /upgrade-open-v6\.mjs <upgrade\|rotate>/);
+  await assert.rejects(runManageOpen(['enroll-milestones', 'dir', 'journal']), /rotate PROBLEM_DIR JOURNAL --grace-seconds N/);
+  await assert.rejects(runManageOpen(['update-policy', 'dir', 'journal']), /rotate PROBLEM_DIR JOURNAL --grace-seconds N/);
 });
 
 test('open-snapshot validates ResearchV6 compact_reason impact allocations + milestone records and restores ethereum-pq & all standings', async t => {

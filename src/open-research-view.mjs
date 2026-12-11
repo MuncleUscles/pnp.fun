@@ -67,7 +67,7 @@ export function buildResearchView({records, impacts, count, points}) {
   need(global.authorPoints + global.impactPoints === global.earnedPoints && global.earnedPoints + global.reservedPoints === global.awardBudgets &&
     global.returnedPoints <= global.authorPoints && global.notePoints <= global.authorPoints, 'inconsistent global point totals');
   const byId = new Map(), impactById = new Map(), accounts = new Map(), contributors = new Map(), authors = new Map(), missingAuthorIds = [],
-    unresolved = new Set(), nodes = new Map(), edges = [], contributions = [], computed = zeroTotals();
+    unresolved = new Set(), nodes = new Map(), edges = [], contributions = [], computed = {...zeroTotals(), heldPoints: 0n};
   const account = address => {
     const key = wallet(address);
     if (!accounts.has(key)) accounts.set(key, {wallet: key, authorPoints: 0n, impactPoints: 0n, earnedPoints: 0n, returnedPoints: 0n,
@@ -140,12 +140,19 @@ export function buildResearchView({records, impacts, count, points}) {
     }
     const authorPoints = amount(record.credited_points, 'author points');
     need(credited || authorPoints === 0n, 'uncredited contribution has points');
-    let budget = 0n, reserve = 0n, returned = 0n, outstanding = 0n, settledImpact = 0n;
+    let budget = 0n, reserve = 0n, returned = 0n, outstanding = 0n, settledImpact = 0n, held = 0n, heldSubject = null;
     if (credited) {
       budget = amount(record.award_budget, 'award budget'); reserve = amount(record.impact_reserve, 'impact reserve');
       returned = amount(record.reserve_returned, 'returned reserve');
       const initial = amount(record.initial_paid, 'initial payment');
-      need(typeof record.reserve_settled === 'boolean' && initial + reserve === budget && initial + returned === authorPoints && returned <= reserve,
+      held = record.prior_art_paid === undefined ? 0n : amount(record.prior_art_paid, 'prior-art holdback');
+      // A holdback is initial issuance to the upstream author's GitHub subject, never to this contributor.
+      const subject = record.prior_art_subject === undefined ? null : githubAuthorId(String(record.prior_art_subject).replace(/^github:/, ''));
+      need(held === 0n || typeof record.prior_art_subject === 'string' && /^github:[1-9][0-9]*$/.test(record.prior_art_subject) && subject !== null && record.milestone_id !== undefined,
+        'prior-art holdback without a valid upstream subject');
+      need(record.prior_art_subject === undefined || subject !== null, 'invalid prior-art subject');
+      heldSubject = held > 0n ? subject : null;
+      need(typeof record.reserve_settled === 'boolean' && initial + reserve + held === budget && initial + returned === authorPoints && returned <= reserve,
         'contribution budget mismatch');
       need(reuse || reserve === 0n, 'research note cannot have an attribution reserve');
       need(record.reserve_settled || returned === 0n, 'unsettled reserve was returned');
@@ -155,7 +162,16 @@ export function buildResearchView({records, impacts, count, points}) {
         row.authorPoints += authorPoints; row.returnedPoints += returned;
         if (note) row.notePoints += authorPoints;
       }
-      computed.authorPoints += authorPoints; computed.returnedPoints += returned;
+      computed.authorPoints += authorPoints + held; computed.returnedPoints += returned;
+      if (held > 0n) {
+        // Counted once in the global initial issuance; credited to the upstream GitHub account's row, whose wallet (if bound) is not in these reads.
+        computed.heldPoints += held;
+        const key = 'github:' + heldSubject;
+        if (!contributors.has(key)) contributors.set(key, {contributorKey: key, githubAuthorId: heldSubject, wallets: new Set(),
+          authorPoints: 0n, impactPoints: 0n, earnedPoints: 0n, returnedPoints: 0n, notePoints: 0n,
+          acceptedContributions: 0, formalContributions: 0, contributionIds: [], rank: null, heldPoints: 0n});
+        const upstream = contributors.get(key); upstream.authorPoints += held; upstream.heldPoints = (upstream.heldPoints ?? 0n) + held;
+      }
       computed.notePoints += note ? authorPoints : 0n; computed.awardBudgets += budget; computed.reservedPoints += outstanding;
     }
     owner.contributionIds.push(e.id); author.contributionIds.push(e.id);
@@ -198,7 +214,7 @@ export function buildResearchView({records, impacts, count, points}) {
       reason: plain(record.status === 'expired' ? record.expiration_reason :
         record.verdict?.reason ?? record.verdict?.settlement_reason ?? record.verdict?.reason_excerpt) ||
         (record.status === 'expired' ? 'Closed without a merit verdict or points.' : 'No agreed merit verdict is recorded yet.'),
-      authorPoints: String(authorPoints), awardBudget: credited ? String(budget) : null, returnedPoints: String(returned),
+      authorPoints: String(authorPoints), awardBudget: credited ? String(budget) : null, ...(held > 0n ? {priorArtHeldPoints: String(held), priorArtSubject: record.prior_art_subject} : {}), returnedPoints: String(returned),
       reservePoints: String(outstanding), settledImpactPoints: String(settledImpact), dependencyIds: [...e.dependencies]});
   }
   need(!complete || unresolved.size === 0, 'complete registry is missing a dependency wallet');

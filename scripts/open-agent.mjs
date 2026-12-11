@@ -814,7 +814,7 @@ async function listOpenContributionSummaries({native,problem,offset,limit}){
    scope:{claim:card?.claim??null,formal_statement:card?.formal_statement??null,evidence_kind:e.evidence_kind,verification:e.verification,kind:e.kind??null,
     ...(e.ratchet?{ratchet:e.ratchet}:{}),statement_hash:e.statement_hash},
    bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,
-   points:{author_credited:r.credited_points,award_budget:r.award_budget??null,reserve:r.impact_reserve??'0',reserve_settled:r.reserve_settled===true,...(r.milestone_id?{milestone_id:r.milestone_id,milestone_bonus:r.milestone_bonus}:{})},
+   points:{author_credited:r.credited_points,award_budget:r.award_budget??null,reserve:r.impact_reserve??'0',reserve_settled:r.reserve_settled===true,...(r.milestone_id?{milestone_id:r.milestone_id,milestone_bonus:r.milestone_bonus}:{}),...(r.prior_art_subject?{prior_art_subject:r.prior_art_subject,prior_art_paid:r.prior_art_paid}:{})},
    eligible_dependency:r.status==='credited'&&e.evidence_kind==='formal'&&e.verification==='verified',...(inheritance.inherited?{inheritance}:{})});
  }
  return {problem:d.problem,repository:d.repository,chainId:d.chainId,contract:d.contract,protocolCommit:problem.descriptor.protocol.commit,offset,limit,total,next_offset:next,items,

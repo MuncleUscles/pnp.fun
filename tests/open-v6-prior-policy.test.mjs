@@ -1,4 +1,4 @@
-// A live ResearchV6 ledger moved to a new policy in place (enroll_ratchets): history keeps the
+// A live ResearchV6 ledger moved to a new policy in place (rotate_policy): history keeps the
 // old policy hash, new claims use only the current one, and the native config check stays exact.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -114,19 +114,19 @@ test('new claims must use the current policy hash; a prior policy is history onl
  assert.throws(()=>validateOpenClaim({...claim,policy:OLD_POLICY_HASH},problem,{now}),/wrong repository, rules or worker pin/);
 });
 
-// ------------------------------------------------------------------ live configuration after enroll_ratchets
+// ------------------------------------------------------------------ live configuration after rotate_policy
 
 const upgradeState=problem=>({upgrader:problem.deployment.upgrader,upgrades_frozen:false,code_revision:'2',current_code_hash:problem.deployment.codeHash});
 const nativeRead=(config,state)=>async method=>method==='get_config'?config:method==='get_upgrade_state'?state:assert.fail(method);
 const nativeInts=config=>({...config,window:String(config.window),minimum_account_age_days:String(config.minimum_account_age_days),
  ratchets:config.ratchets.map(r=>({...r,baseline_value:String(r.baseline_value),min_step_delta:String(r.min_step_delta),hard_bound:String(r.hard_bound)}))});
 
-test('the post-enroll_ratchets live config (constructor + new policy + appended ratchets) passes the exact check',async t=>{
+test('the post-rotate_policy live config (constructor + new policy + appended ratchets) passes the exact check',async t=>{
  const {old,problem}=movedProblem(t);
  const constructor=openNativeConfiguration(old);
  assert.deepEqual(constructor.ratchets,[KECCAK]);
  assert.equal(constructor.policy,OLD_POLICY_HASH);
- // enroll_ratchets rewrites only policy and ratchets; every other constructor field stays.
+ // a ratchets-only rotate_policy rewrites just policy and ratchets; every other constructor field stays.
  const enrolled=nativeInts({...constructor,policy:problem.policyHash,ratchets:[...constructor.ratchets,EVM]});
  assert.equal(await requireOpenConfiguration(problem,nativeRead(enrolled,upgradeState(problem))),enrolled);
  // Before enrollment the moved problem does not match the live ledger (the worker must stop).

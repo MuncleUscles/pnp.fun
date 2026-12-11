@@ -65,7 +65,7 @@ test('a ResearchV5 ledger still rejects compact or ratchet records', () => {
 test('readTrackFeed reads a v6 ledger from its config version and renders every rung', async () => {
   const byId = new Map(live.records.map(r => [r.evidence.id, r]));
   const read = async (method, args) => {
-    // The fixture predates the in-place Wave 4.1 enroll_ratchets, which moved the live policy; its records keep the prior policy.
+    // The fixture predates the in-place Wave 4.1 rotate_policy, which moved the live policy; its records keep the prior policy.
     if (method === 'get_config') return {...live.config, policy: walletTracks['pq-ratchets'].policy};
     if (method === 'count_contributions') return Number(live.count);
     if (method === 'get_points') return live.points;
