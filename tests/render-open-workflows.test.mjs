@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {preverifyRunName} from '../github/preverify-cache.mjs';
 
 const protocolCommit='6'.repeat(40);
 const files=['research.yml','federation.yml'];
@@ -56,6 +57,25 @@ for(const [name,implementationCommit] of [['matching account pin',protocolCommit
     assert.match(workflow,new RegExp('repository: MuncleUscles/pnp[.]fun\\n          ref: '+protocolCommit));
    }
    for(const file of ['research.yml','federation.yml'])assert.match(fs.readFileSync(path.join(directory,'.github/workflows',file),'utf8'),/run: node github\/sync-accounts\.mjs \.\.\/problem/);
+  }finally{fs.rmSync(directory,{recursive:true,force:true});}
+ });
+}
+
+for(const [name,implementationCommit] of [['matching account pin',protocolCommit],['no account deployment',undefined]]){
+ test('pre-verification run names and the wait flag are rendered with '+name,()=>{
+  const directory=fixture(implementationCommit);
+  try{
+   render(directory);
+   const preverify=fs.readFileSync(path.join(directory,'.github/workflows/preverify.yml'),'utf8');
+   const line=preverify.split('\n').find(row=>row.startsWith('run-name:'));
+   assert.ok(line);
+   const pr=line.match(/github\.event\.issue\.number && format\('([^']*)\{0\}', github\.event\.issue\.number\)/);
+   const comment=line.match(/inputs\.comment_id && format\('([^']*)\{0\}', inputs\.comment_id\)/);
+   assert.ok(pr&&comment,line);
+   assert.equal(pr[1]+'12',preverifyRunName({pr:12}));
+   assert.equal(comment[1]+'34',preverifyRunName({commentId:34}));
+   const research=fs.readFileSync(path.join(directory,'.github/workflows/research.yml'),'utf8');
+   assert.match(research.slice(research.indexOf('\n  process:\n')),/      OPEN_WORKER_PREVERIFY_WAIT: \$\{\{ vars\.OPEN_WORKER_PREVERIFY_WAIT \|\| '' \}\}\n/);
   }finally{fs.rmSync(directory,{recursive:true,force:true});}
  });
 }

@@ -109,13 +109,14 @@ ${checkouts}      - name: Check for work before queueing for the executor
     environment: protocol
 ${executorConcurrency}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${v7?70:55}
+    timeout-minutes: ${v7?90:75}
     defaults:
       run:
         working-directory: protocol
     env:
       OPEN_MATH_PROBLEM_DIR: \${{ github.workspace }}/problem
       OPEN_WORKER_PIPELINE: \${{ vars.OPEN_WORKER_PIPELINE || '' }}
+      OPEN_WORKER_PREVERIFY_WAIT: \${{ vars.OPEN_WORKER_PREVERIFY_WAIT || '' }}
     steps:
 ${checkouts}      - name: Select a valid signed claim
         id: claim
@@ -254,6 +255,7 @@ ${v8?`      - name: Build or pull pinned isolated ratchet checker image
 `;
 // Pre-verification publishes a signed artifact that the research worker consumes.
 const preverify=`name: Open research pre-verification
+run-name: \${{ github.event.issue.number && format('Open research pre-verification PR {0}', github.event.issue.number) || inputs.comment_id && format('Open research pre-verification comment {0}', inputs.comment_id) || 'Open research pre-verification' }}
 on:
   issue_comment:
     types: [created]

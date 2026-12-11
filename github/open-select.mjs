@@ -11,7 +11,7 @@ import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
-import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
+import {fetchVerifiedPreverifyArtifact,preverifyHoldProbe,preverifyPendingReader} from './preverify-cache.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
 import {loadOpenProblem,validateOpenClaim,verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
@@ -733,6 +733,105 @@ export async function selectOpenClaimOrQueue({github,problem,eventName,event,rea
  return {selected:await scan({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false}),fallback:true};
 }
 
+// The research job's timeout is rendered with this wait on top, so a claim that the
+// wait gives up on can still be verified under the lock within the job.
+export const PREVERIFY_WAIT_CAP_MS=20*60_000;
+export const PREVERIFY_POLL_MS=30_000;
+const MAX_PREVERIFY_HOLDS=8;
+// A held claim is checked for a moved head on every fourth poll.
+const STALE_CHECK_EVERY=4;
+const MAX_STALE_RESTARTS=2;
+export const needsDockerPlan=plan=>plan?.needs_lean!==false||plan?.needs_ratchet===true;
+/** A release-only claim is one action that frees a slot: it competes for nothing. */
+export const releaseOnlyClaim=item=>item?.recoveryOnly===true&&item.abandonOnly!==true;
+/** True only when both claim comments carry a time and `a` was posted before `b`. */
+export function signedBefore(a,b){
+ const x=Date.parse(a?.createdAt),y=Date.parse(b?.createdAt);
+ return Number.isFinite(x)&&Number.isFinite(y)&&(x<y||(x===y&&Number(a?.commentId)<Number(b?.commentId)));
+}
+export const preverifyWaitEnabled=(env=process.env)=>!/^(0|false|off)$/i.test(String(env?.OPEN_WORKER_PREVERIFY_WAIT??'').trim());
+
+/**
+ * Selection under the executor lock that does not rebuild Lean for a claim whose
+ * pre-verification run is still going. Such a claim is held. A queued claim signed
+ * before every held claim may go first, and so may a release-only claim; later
+ * claims wait behind it, so a faster runner never reorders two claims that may
+ * compete. When nothing else can start the job waits for a held claim to resolve,
+ * and after `capMs` it builds under the lock as before. Without a pending claim the
+ * result is exactly the first selection.
+ *
+ * `pending(claim)` is true, false or null (unreadable). `awaiting(claim)` is the cheap
+ * poll: true while the claim should stay held. `stale(claim)` is true once the claim
+ * can no longer be processed (its pull request moved or closed).
+ */
+export async function selectReadyClaim({selectFirst,scan,plan,pending,awaiting=async()=>false,stale=async()=>false,
+ wait=delay,now=Date.now,capMs=PREVERIFY_WAIT_CAP_MS,pollMs=PREVERIFY_POLL_MS,log=console}){
+ const started=now();
+ // The run list is read before the plan: a run that ends in between has already
+ // uploaded its result, so "not running" followed by "no result" is never a race.
+ const state=async item=>{
+  const running=await pending(item),itemPlan=await plan(item),docker=needsDockerPlan(itemPlan);
+  return {plan:itemPlan,held:running===true&&docker,unknown:running===null&&docker};
+ };
+ const done=(item,extra={})=>({...item,waitedMs:now()-started,...extra});
+ const dropped=new Set();
+ let round=await selectFirst();
+ for(let restart=0;;restart++){
+  const {selected,fallback}=round;
+  if(!selected)return done({selected,fallback,plan:await plan(selected)});
+  const first=await state(selected);
+  let firstPlan=first.plan;
+  if(!first.held||restart>MAX_STALE_RESTARTS)return done({selected,fallback,plan:firstPlan});
+  log.log(`Claim comment ${selected.commentId} (${selected.id}): pre-verification is still running; not rebuilding it under the lock.`);
+  // One scan of the queue behind the held claim. Only earlier-signed claims can pass it,
+  // and new comments are later by definition, so the wait below needs no rescan.
+  const held=[selected],watch=[];
+  for(let attempt=0;attempt<MAX_PREVERIFY_HOLDS;attempt++){
+   const next=await scan(new Set([...dropped,...held.map(item=>item.commentId)]));
+   if(!next||!positiveId(next.commentId)||held.some(item=>item.commentId===next.commentId))break;
+   if(releaseOnlyClaim(next)){
+    log.log(`Selected release-only claim comment ${next.commentId} (${next.id}) meanwhile.`);
+    return done({selected:next,fallback:true,plan:await plan(next)},{passed:selected.commentId});
+   }
+   if(held.every(item=>signedBefore(next,item))){
+    const nextState=await state(next);
+    if(!nextState.held){
+     log.log(`Selected earlier-signed claim comment ${next.commentId} (${next.id}) instead.`);
+     return done({selected:next,fallback:true,plan:nextState.plan},{passed:selected.commentId});
+    }
+    watch.push(next);
+   }
+   held.push(next);
+  }
+  watch.sort((a,b)=>signedBefore(a,b)?-1:1).push(selected);
+  let moved=false;
+  for(let poll=1;!moved;poll++){
+   if(now()-started>=capMs){
+    log.log(`Pre-verification of claim comment ${selected.commentId} did not finish in ${Math.round(capMs/60_000)} minutes; verifying under the lock.`);
+    return done({selected,fallback,plan:firstPlan},{capped:true});
+   }
+   await wait(pollMs);
+   if(poll%STALE_CHECK_EVERY===0&&await stale(selected)){moved=true;break;}
+   for(const item of watch){
+    if(await awaiting(item))continue;
+    const itemState=await state(item);
+    if(item===selected)firstPlan=itemState.plan;
+    // Still held, or the run list could not be read: keep waiting.
+    if(itemState.held||itemState.unknown)continue;
+    log.log(needsDockerPlan(itemState.plan)
+     ?`Pre-verification of claim comment ${item.commentId} ended without a result; verifying under the lock.`
+     :`Pre-verification of claim comment ${item.commentId} finished; selected without a Lean build.`);
+    return item===selected?done({selected,fallback,plan:itemState.plan})
+     :done({selected:item,fallback:true,plan:itemState.plan},{passed:selected.commentId});
+   }
+  }
+  // The held claim can no longer be processed: start again from the queue without it.
+  log.log(`Claim comment ${selected.commentId} changed while its pre-verification ran; continuing with the queue.`);
+  dropped.add(selected.commentId);
+  round={selected:await scan(new Set(dropped)),fallback:true};
+ }
+}
+
 /**
  * Gate decision for a run that has not queued for the executor lock yet. Only a
  * comment-triggered run can be filtered out; schedule, dispatch and recovery runs
@@ -774,9 +873,22 @@ async function main(){
   console.log(decision.work?`Gate: work found (${decision.reason}); queueing for the executor.`:'Gate: no eligible signed claim; not queueing for the executor.');
   return;
  }
- const {selected,fallback}=await selectQueued();
- if(fallback&&selected)console.log('The triggering claim is not selectable; continuing with the queue.');
- const plan=await selectedBuildPlan({github,problem,selected,readEvidence});
+ const pending=preverifyWaitEnabled(process.env)?preverifyPendingReader({github}):async()=>false;
+ // Scans behind a held claim share what earlier scans ruled out.
+ const skipCommentIds=new Set(),skipResumableIds=new Set();
+ const {selected,fallback,plan,passed}=await selectReadyClaim({
+  selectFirst:selectQueued,
+  scan:excludeCommentIds=>selectOpenClaim({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false,
+   excludeCommentIds,skipCommentIds,skipResumableIds}),
+  plan:candidate=>selectedBuildPlan({github,problem,selected:candidate,readEvidence}),
+  pending,
+  awaiting:preverifyHoldProbe({github,pending}),
+  stale:async candidate=>{
+   try{const pr=await github.pr(candidate.claim.pr);return pr?.state!=='open'||pr.head?.sha!==candidate.claim.head;}
+   catch{return false;}
+  },
+ });
+ if(fallback&&selected&&!passed)console.log('The triggering claim is not selectable; continuing with the queue.');
  fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\nneeds_ratchet=${plan.needs_ratchet===true?'true':'false'}\n`);
  console.log(selected?`Selected public claim comment ${selected.commentId}.`:'No eligible signed claims in the bounded queue.');
 }

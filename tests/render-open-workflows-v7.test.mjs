@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {preverifyRunName} from '../github/preverify-cache.mjs';
+import {PREVERIFY_WAIT_CAP_MS} from '../github/open-select.mjs';
 
 const protocolCommit='6'.repeat(40);
 const allFiles=['research.yml','federation.yml','preverify.yml','verify-readiness.yml'];
@@ -86,11 +88,18 @@ test('the gate job filters runs outside the executor queue and the process job d
 test('Policy v7 timeouts are widened; Policy v6 timeouts are unchanged',t=>{
  const v6=renderPolicy({version:6},t).read,v7=renderPolicy({version:7},t).read,v8=renderPolicy({version:8},t).read;
  // Gate job, then the process job (which now also runs the account sync).
- assert.deepEqual(timeouts(v6('research.yml')),[10,55]);
+ assert.deepEqual(timeouts(v6('research.yml')),[10,75]);
  assert.deepEqual(timeouts(v6('preverify.yml')),[40]);
  assert.deepEqual(timeouts(v6('verify-readiness.yml')),[45]);
  assert.deepEqual(timeouts(v6('federation.yml')),[30]);
- assert.deepEqual(timeouts(v7('research.yml')),[10,70]);
+ assert.deepEqual(timeouts(v7('research.yml')),[10,90]);
+ // The select step may wait up to PREVERIFY_WAIT_CAP_MS for a running pre-verification
+ // before it builds Lean, so the process job gets exactly that much more than its old
+ // 55 (v6) or 70 (v7) minutes.
+ const waitCapMinutes=PREVERIFY_WAIT_CAP_MS/60_000;
+ assert.equal(timeouts(v6('research.yml'))[1]-55,waitCapMinutes);
+ assert.equal(timeouts(v7('research.yml'))[1]-70,waitCapMinutes);
+ assert.equal(timeouts(v8('research.yml'))[1]-70,waitCapMinutes);
  assert.deepEqual(timeouts(v7('preverify.yml')),[55]);
  assert.deepEqual(timeouts(v7('verify-readiness.yml')),[60]);
  assert.deepEqual(timeouts(v8('preflight.yml')),[55]);
@@ -117,4 +126,23 @@ test('free-disk step precedes every Lean v7 build and is absent on v6 and ratche
  assert.ok(!out.files.includes('verify-readiness.yml'));
  assert.doesNotMatch(read('preverify.yml'),/build-full-lean/);
  assert.match(read('preverify.yml'),/build-ratchet-v1\.sh/);
+});
+
+test('preverify.yml names its runs and the process job passes the pre-verification wait flag on every policy',t=>{
+ for(const policy of [{version:6},{version:7},{version:8},ratchetOnly]){
+  const {read}=renderPolicy(policy,t);
+  const preverify=read('preverify.yml');
+  const line=preverify.split('\n').find(row=>row.startsWith('run-name:'));
+  assert.ok(line,JSON.stringify(policy)+' run-name line');
+  assert.ok(preverify.indexOf(line)<preverify.indexOf('\non:'),'run-name precedes the triggers');
+  const expression=line.slice('run-name: '.length);
+  const pr=expression.match(/github\.event\.issue\.number && format\('([^']*)\{0\}', github\.event\.issue\.number\)/);
+  const comment=expression.match(/inputs\.comment_id && format\('([^']*)\{0\}', inputs\.comment_id\)/);
+  assert.ok(pr&&comment,expression);
+  assert.equal(pr[1]+'12',preverifyRunName({pr:12}));
+  assert.equal(comment[1]+'34',preverifyRunName({commentId:34}));
+  const process=read('research.yml').slice(read('research.yml').indexOf('\n  process:\n'));
+  assert.match(process,/      OPEN_WORKER_PREVERIFY_WAIT: \$\{\{ vars\.OPEN_WORKER_PREVERIFY_WAIT \|\| '' \}\}\n/);
+  assert.equal((read('research.yml').match(/^      OPEN_WORKER_PREVERIFY_WAIT:/gm)||[]).length,1);
+ }
 });

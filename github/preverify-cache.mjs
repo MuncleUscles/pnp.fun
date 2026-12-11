@@ -148,3 +148,83 @@ export async function fetchVerifiedPreverifyArtifact({github,problem,candidate,a
  }catch{}
  return null;
 }
+
+export const PREVERIFY_WORKFLOW_FILE='preverify.yml';
+// Run names the pre-verification workflow renders: one per pull request for comment
+// triggers, one per claim comment for a manual dispatch.
+export const preverifyRunName=({pr,commentId})=>pr?`Open research pre-verification PR ${pr}`:`Open research pre-verification comment ${commentId}`;
+// A run older than this no longer holds its claim or the claims signed after it.
+export const PREVERIFY_RUN_MAX_AGE_MS=40*60_000;
+const PREVERIFY_RUN_NAME=/^Open research pre-verification (PR|comment) ([1-9][0-9]{0,15})$/;
+
+/**
+ * Pre-verification runs that are queued or running, from the newest runs of the
+ * workflow. Advisory only: it decides whether the worker waits for a result that is
+ * on its way, never whether a result is accepted. A comment-triggered run counts for
+ * the account that posted the comment, because anyone can comment on a pull request.
+ * A run older than `maxAgeMs` is ignored, so a stuck run stops holding claims.
+ * Never throws; `ok:false` means the list could not be read.
+ */
+export async function listPreverifyInFlight({github,now=Date.now,maxAgeMs=PREVERIFY_RUN_MAX_AGE_MS}){
+ const prs=new Map(),comments=new Set();
+ try{
+  const listed=await github.request(`/actions/workflows/${PREVERIFY_WORKFLOW_FILE}/runs?per_page=100`);
+  if(!Array.isArray(listed?.workflow_runs))return {prs,comments,ok:false};
+  for(const run of listed.workflow_runs){
+   if(!run||typeof run.status!=='string'||run.status==='completed'||typeof run.display_title!=='string')continue;
+   const created=Date.parse(run.created_at);
+   if(!Number.isFinite(created)||now()-created>maxAgeMs)continue;
+   const match=run.display_title.match(PREVERIFY_RUN_NAME);
+   if(!match)continue;
+   const number=Number(match[2]);
+   if(!Number.isSafeInteger(number))continue;
+   if(match[1]==='comment'){if(run.event==='workflow_dispatch')comments.add(number);continue;}
+   if(run.event!=='issue_comment'||!Number.isSafeInteger(run.actor?.id)||run.actor.id<=0)continue;
+   if(!prs.has(number))prs.set(number,new Set());
+   prs.get(number).add(run.actor.id);
+  }
+  return {prs,comments,ok:true};
+ }catch{return {prs:new Map(),comments:new Set(),ok:false};}
+}
+
+/**
+ * candidate -> true while a pre-verification run for it is queued or running, false
+ * when none is, null when that could not be read. Claim and wake comments must come
+ * from the pull request's author, so only that author's runs count. The run list is
+ * read at most once per `ttlMs`; a pull request's author is read once.
+ */
+export function preverifyPendingReader({github,ttlMs=25_000,now=Date.now,list=listPreverifyInFlight}){
+ let readAt=-Infinity,inFlight=null;
+ const authors=new Map();
+ return async function preverifyPending(candidate){
+  try{
+   const pr=candidate?.claim?.pr;
+   if(!Number.isSafeInteger(pr)||pr<=0)return false;
+   if(now()-readAt>=ttlMs){inFlight=await list({github});readAt=now();}
+   if(inFlight?.ok!==true)return null;
+   if(inFlight.comments.has(Number(candidate.commentId)))return true;
+   const actors=inFlight.prs.get(pr);
+   if(!actors?.size)return false;
+   if(!authors.has(pr)){
+    const author=(await github.pr(pr))?.user?.id;
+    if(!Number.isSafeInteger(author))return null;
+    authors.set(pr,author);
+   }
+   return actors.has(authors.get(pr));
+  }catch{return null;}
+ };
+}
+
+/**
+ * Cheap check between polls of a held claim: true while it should stay held (its run
+ * is still going and no result is uploaded, or that could not be read), false when
+ * it has to be judged again. One artifact listing at most.
+ */
+export function preverifyHoldProbe({github,pending,listArtifacts=listPreverifyArtifacts}){
+ return async function stillHeld(candidate){
+  const running=await pending(candidate);
+  if(running===null)return true;
+  if(running!==true)return false;
+  return !(await listArtifacts({github,id:candidate.id})).length;
+ };
+}

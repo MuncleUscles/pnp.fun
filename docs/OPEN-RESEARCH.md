@@ -68,6 +68,16 @@ Receipt recovery reads the operator's Studio history before any call without a s
 
 Known limit of the pipeline: the jury sees credited records only (`_prior_ids`), so a claim reviewed while an earlier accepted claim is still in its window does not see that claim. Each report records those claims in `inFlightAtAdjudication` so the overlap can be audited and challenged. Exact duplicates stay fenced at registration.
 
+**Pre-verification that is still running.** A claim comment starts the pre-verification workflow and the research workflow together, and the Lean check takes longer than the worker needs to reach a claim on a quiet queue. The worker therefore reads which pre-verification runs are queued or running (the run name carries the pull request number; a comment-triggered run counts only for the pull request's author; a run older than 40 minutes is ignored). A claim that needs the verifier image and has such a run is not rebuilt under the lock:
+
+- The select step holds it and takes a queued claim instead. If nothing else can start it polls for the result. After 20 minutes it verifies under the lock as before; the `process` job timeout is 20 minutes longer for that reason. A held claim whose pull request moves or closes is dropped and selection continues with the queue.
+- The batch drain and the pipeline skip it and keep going. The pipeline judges it again when its run ends or its result appears, and with no window open it idles for at most 10 minutes for such claims, so a claim whose result lands during the pass starts in the same pass.
+- A claim passes a held claim only if its claim comment is older, or if it is a release-only claim. Later claims wait behind it, so a faster runner never reorders two claims that may compete.
+
+The run list is advisory: a result is accepted only on the enrolled verifier's signature, exactly as before. A run list that cannot be read holds nothing new and ends no wait. A claim with no pre-verification run (its wallet submission was not final in time, its run failed, or it arrived by schedule or recovery) is still verified under the lock. Setting the repository variable `OPEN_WORKER_PREVERIFY_WAIT=0` turns the behaviour off; like every repository variable it reaches runs created after the change (observed once: a run created before `OPEN_WORKER_PIPELINE` was set did not see it).
+
+Known limits: a pull request's author can keep their own claim held with wake comments, which costs the track the drain's extra claims and up to the waits above per job, never another contributor's credit. A claim passed over by the select step whose pre-verification then fails waits for a later run, like any claim that needs a resume.
+
 ## Studio fees and transport recovery
 
 Studio's November 23 upgrade preserves existing contract addresses and state but requires a fee distribution and deposit on every deployment and write. The exact SDK is `genlayer-js@2.0.0-rc.3`, installed through the lockfile with `npm ci --ignore-scripts`. This is the announced release candidate; do not describe it as stable 2.0.0. Use the GenLayer Studio testnet (Studionet), chain ID 61999, at `https://studio.genlayer.com/api`.
