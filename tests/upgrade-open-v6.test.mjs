@@ -296,3 +296,16 @@ test('KILL J87/J88: the rotate command refuses a plan that also needs a code upg
  const both={upgradeCode:true,rotate:false};
  assert.equal(checkRotateCommandPlan('upgrade',both),both);
 });
+
+test('manage-open rotate reaches the upgrade tool instead of deadlocking on the module cycle',async()=>{
+ const {spawnSync}=await import('node:child_process');
+ const {fileURLToPath}=await import('node:url');
+ const script=fileURLToPath(new URL('../scripts/manage-open.mjs',import.meta.url));
+ // A missing problem directory must fail fast with the tool's own error, not hang (exit 13, no output).
+ const result=spawnSync(process.execPath,[script,'rotate','/nonexistent-problem-dir','/nonexistent-journal.json','--grace-seconds','0'],{encoding:'utf8',timeout:30000});
+ assert.notEqual(result.status,13,'unsettled top-level await: the entry point deadlocked');
+ assert.equal(result.signal,null);
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,/\S/);
+ assert.doesNotMatch(result.stderr,/unsettled top-level await/i);
+});
