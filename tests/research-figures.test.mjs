@@ -194,7 +194,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8').includes('goal-board'));
   // Beside the per-track counts: how many solved goals the maintainers upstream changed their code for, plus open upstream PRs & reports.
   const researchHtml = fs.readFileSync(path.join(out, 'ethpq/research/index.html'), 'utf8');
-  assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>33</b></li>'));
+  assert.ok(researchHtml.includes('<li class="solved-changed"><i class="key-changed"></i><a href="#upstream">Changed upstream</a><b>46</b></li>'));
   assert.ok(researchHtml.includes('<li class="solved-upstream"><a href="#upstream">Submitted upstream</a><b>6</b></li></ul>'));
   // Its own section, second on the page and in the row of links under the title: merged pull requests
   // first. A pull request in the repository that changed reads as merged; a commit alone as the
@@ -204,12 +204,14 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.equal(researchHtml.split('id="upstream"').length - 1, 1);
   assert.ok(upstream.includes('<h2 id="upstream-heading"><i class="key-changed" aria-hidden="true"></i>Changed upstream</h2>'));
   const upstreamRows = upstream.slice(0, upstream.indexOf('<h3')).split('<li>').slice(1);
-  assert.equal(upstreamRows.length, 33);
+  assert.equal(upstreamRows.length, 46);
   assert.ok(upstreamRows[0].startsWith('<span class="upstream-repo">ethereum/EthLib</span><div><p>A signature for one validator duty can’t pass for another.</p><span class="upstream-from"><a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/325">pq-evm-blueprints#325</a></span></div><a class="upstream-state" href="https://github.com/ethereum/EthLib/pull/5733">Merged in pull request 5733</a>'));
-  assert.ok(upstreamRows.slice(0, 32).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
+  assert.ok(upstreamRows.slice(0, 45).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
   // Results merged upstream that settle no named goal are listed with the track pull request they came from.
   assert.ok(upstreamRows.some(row => row.includes('<p>A proof frame whose target is not a verifier fails the transaction.</p><span class="upstream-from"><a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/415">pq-evm-blueprints#415</a></span>') && row.includes('Merged in pull request 5817')));
-  assert.ok(upstreamRows[32].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[32].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[32]));
+  assert.ok(upstreamRows[45].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[45].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[45]));
+  // One upstream pull request that took two results lists both, each with its own track pull request.
+  assert.equal(upstreamRows.filter(row => row.includes('Merged in pull request 5907')).length, 2);
   assert.ok(upstream.includes('<h3 class="research-subhead">Submitted upstream<span>6</span></h3>') && upstream.split('<ul class="upstream-list">')[1].split('<li>').length - 1 === 6);
   for (const url of [
     'https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0',
@@ -228,12 +230,15 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
     'https://github.com/ethereum/EIPs/pull/12787#issuecomment-7507231648',
     'https://github.com/ethereum/EIPs/pull/12803#discussion_r4818902442',
   ]) assert.ok(researchHtml.includes(url), url);
-  // All ten changed-upstream results are lit on the home page's map, once in each layout, and named in the map's key and its hover data.
+  // Every changed-upstream result is lit on the home page's map, once in each layout, and named in the map's key and its hover data:
+  // the solved goals and the results merged upstream without a named goal, so the key's count is the register's.
   const lit = fs.readFileSync(path.join(out, 'ethpq/index.html'), 'utf8');
-  assert.equal(lit.match(/<circle class="lean changed"/g)?.length, 20);
-  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="research/#upstream">Changed upstream</a></b> 10</span>'));
+  assert.equal(lit.match(/<circle class="lean(?: none)? changed"/g)?.length, 92);
+  // One of them names no target: it stays faded with the rest of its group, and is still lit.
+  assert.equal(lit.match(/<circle class="lean none changed"/g)?.length, 2);
+  assert.ok(lit.includes('<span><i class="key-changed"></i><b><a href="research/#upstream">Changed upstream</a></b> 46</span>'));
   const tips = JSON.parse(fs.readFileSync(path.join(out, 'ethereum-pq/results-map.json'), 'utf8'));
-  assert.equal(tips.changed.length, 10);
+  assert.equal(tips.changed.length, 46);
   assert.match(tips.nodes[tips.changed[0]][0], /GoalS1/);
   fs.rmSync(out, {recursive:true, force:true});
 });

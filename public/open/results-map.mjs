@@ -15,7 +15,8 @@ export const mapDate = map => new Date(map.generated + 'T00:00:00Z').toLocaleDat
 const https = value => typeof value === 'string' && /^https:\/\/[^\s"<>]+$/.test(value);
 export const changedNodes = (map, changed = []) => changed.filter(entry => https(entry?.href))
   .map(entry => ({index: map.nodes.findIndex(node => node.track === entry.track && Number(node.pr) === Number(entry.pr)), href: entry.href}))
-  .filter(entry => entry.index >= 0);
+  // One dot per result, however many upstream changes name it.
+  .filter((entry, at, all) => entry.index >= 0 && all.findIndex(other => other.index === entry.index) === at);
 
 function mapSvg(map, layout, name, lit = new Set()) {
   const radius = node => layout.base + layout.grow * Math.sqrt(node.used);

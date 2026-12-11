@@ -267,8 +267,14 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const proofFor = (example, charts = '') => `<section id="record" class="initiative-proof"><h2>Proved so far</h2>${cuts ? `<div class="proof-cuts"><h3>Gas records</h3><p class="fine">${charts ? 'Each step is a record, proved equal to its reference on every input.' : 'Each record is proved equal to its reference on every input.'}</p>${charts || cuts}<a class="text-link" href="/#/problems/pq-ratchets">Live records</a>${charts ? frontier : ''}</div>` : ''}<div class="proof-solved"><h3>${solvedMark}Solved: ${plural(settledGoals, 'problem')}</h3>${solvedWallMarkup(goals, figures)}<a class="text-link" href="/ethereum-pq/research/#solved">Read what each one shows</a></div>${example}</section>`;
  const proof = proofFor(exampleResultMarkup(selectedResults, resultsMap), cutCharts);
  // Every merged result at once: where the work is aimed, and what builds on what.
- // Solved goals whose target the maintainers upstream have since changed: the result, and the commit that did it.
- const changedUpstreamResults = goals.tracks.flatMap(track => track.goals.filter(goal => isSettledGoal(goal) && goal.changed).map(goal => ({track: track.id, pr: goal.pr, href: goal.changed})));
+ const httpsUrl = link => typeof link === 'string' && /^https:\/\/[^\s"<>]+$/.test(link) ? link : '';
+ // Results merged upstream that settle no named goal, with the track pull request each came from.
+ const portedResults = (Array.isArray(goals.ported) ? goals.ported : []).filter(item => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item?.track ?? '') && Number.isSafeInteger(item.pr) && item.pr > 0
+  && typeof item.short === 'string' && item.short && httpsUrl(item.changed) && httpsUrl(item.upstream));
+ // Every result whose target has since changed upstream: solved goals, then the results above. The map lights them all,
+ // so its count matches the research page's register.
+ const changedUpstreamResults = goals.tracks.flatMap(track => track.goals.filter(goal => isSettledGoal(goal) && goal.changed).map(goal => ({track: track.id, pr: goal.pr, href: goal.changed})))
+  .concat(portedResults.map(item => ({track: item.track, pr: item.pr, href: item.changed})));
  const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap, {changed: changedUpstreamResults, href: '/ethereum-pq/research/#upstream'})}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
  // One problem, in plain words, then the way to the rest. The words come from bounties.json; a
  // top problem without them leaves the count and the links.
@@ -298,7 +304,6 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const solvedCounts = goals.tracks.map(track => [plainTracks.find(t => t.id === track.id)?.short ?? track.id, track.goals.filter(isSettledGoal).length]).filter(([, n]) => n);
  // Solved goals whose target the maintainers upstream have since changed, each by the commit that did it,
  // plus open upstream pull requests and specification findings reported from settled results and records.
- const httpsUrl = link => typeof link === 'string' && /^https:\/\/[^\s"<>]+$/.test(link) ? link : '';
  const ghShort = url => {
   const m = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(pull|issues|commit)\/([0-9a-f]+)/i.exec(url);
   if (!m) return url.replace(/^https:\/\//, '');
@@ -336,8 +341,6 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // Under them, what is still open with maintainers.
  const repoOf = url => /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(url)?.[1] ?? url.replace(/^https:\/\//, '').split('/')[0];
  // Results merged upstream that settle no named goal, listed in research-goals.json under `ported`.
- const portedResults = (Array.isArray(goals.ported) ? goals.ported : []).filter(item => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item?.track ?? '') && Number.isSafeInteger(item.pr) && item.pr > 0
-  && typeof item.short === 'string' && item.short && httpsUrl(item.changed) && httpsUrl(item.upstream));
  const upstreamRows = settled.filter(([, goal]) => httpsUrl(goal.changed)).map(([track, goal]) => {
   const commit = httpsUrl(goal.changed), report = httpsUrl(goal.upstream), repo = repoOf(commit);
   const pull = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/.exec(report);
