@@ -14,6 +14,7 @@ import {siteLinks} from '../public/open/initiative-origin.mjs';
 import {feedWhatsNew} from '../src/whats-new.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 import resultsMap from '../public/open/results-map.json' with {type:'json'};
+import {resultAuthors as authorsOf,upstreamBoard,leadingPlaces} from '../public/open/upstream-board.mjs';
 import selectedResults from '../public/open/selected-results.json' with {type:'json'};
 import resultTargets from '../public/open/result-targets.json' with {type:'json'};
 import {resultsMapMarkup, resultsMapTips, exampleResultMarkup, mapDate} from '../public/open/results-map.mjs';
@@ -275,7 +276,15 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // so its count matches the research page's register.
  const changedUpstreamResults = goals.tracks.flatMap(track => track.goals.filter(goal => isSettledGoal(goal) && goal.changed).map(goal => ({track: track.id, pr: goal.pr, href: goal.changed})))
   .concat(portedResults.map(item => ({track: item.track, pr: item.pr, href: item.changed})));
- const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap, {changed: changedUpstreamResults, href: '/ethereum-pq/research/#upstream'})}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
+ // Who wrote a result, from the results map, and the leaderboard of results changed upstream that follows from it.
+ const resultAuthors = authorsOf(resultsMap?.nodes);
+ const authorLink = login => `<a class="upstream-by" href="https://github.com/${escape(login)}">@${escape(login)}</a>`;
+ const upstreamRanks = upstreamBoard(changedUpstreamResults, resultAuthors, {asOf: typeof goals.transcribed === 'string' ? goals.transcribed : '', register: ethpq + 'research/#upstream'});
+ const upstreamBoardHref = '/#/leaderboard?track=ethereum-pq';
+ // Home page: the first places, under the map that lights their results.
+ const upstreamLeaders = leadingPlaces(upstreamRanks);
+ const upstreamTop = upstreamLeaders.length ? `<p class="upstream-top"><span>Most results changed upstream</span>${upstreamLeaders.map(row => `<span class="upstream-top-place">${authorLink(row.github)}<b>${row.results}</b></span>`).join('')}<a class="upstream-top-all" href="${upstreamBoardHref}">Upstream leaderboard</a></p>` : '';
+ const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap, {changed: changedUpstreamResults, href: '/ethereum-pq/research/#upstream'})}${upstreamTop}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
  // One problem, in plain words, then the way to the rest. The words come from bounties.json; a
  // top problem without them leaves the count and the links.
  const wanted = openList.find(({problem}) => problem.priorityRank === 1 && typeof problem.plainTitle === 'string' && typeof problem.plainLine === 'string');
@@ -314,6 +323,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   return m ? m[1] : url;
  };
  const trackPull = (id, pr) => `<a href="https://github.com/MuncleUscles/${escape(id)}/pull/${Number(pr)}">${escape(id)}#${Number(pr)}</a>`;
+ const creditedPull = (id, pr) => { const login = resultAuthors.get(`${id}#${Number(pr)}`); return (login ? authorLink(login) + ' · ' : '') + trackPull(id, pr); };
+ const creditedPulls = sources => { const logins = [...new Set(sources.map(([id, pr]) => resultAuthors.get(`${id}#${Number(pr)}`)).filter(Boolean))]; return (logins.length ? logins.map(authorLink).join(', ') + ' · ' : '') + sources.map(([id, pr]) => trackPull(id, pr)).join(', '); };
  const openUpstreamGroups = new Map();
  const addOpenUpstream = (url, trackId, pr, what) => {
   const clean = httpsUrl(url);
@@ -335,24 +346,29 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   addOpenUpstream(rec.upstream, 'pq-ratchets', rec.pr, desc);
  }
  const submittedRows = [...openUpstreamGroups.values()].map(item =>
-  `<li><i class="key-upstream" aria-hidden="true"></i><a href="${escape(item.url)}">${item.isPr ? 'Open upstream PR' : 'Reported upstream'} · ${escape(ghShort(item.url))}</a> · ${item.sources.map(([t, p]) => trackPull(t, p)).join(', ')} · <span class="upstream-what">${escape(item.what)}</span></li>`);
+  `<li><i class="key-upstream" aria-hidden="true"></i><a href="${escape(item.url)}">${item.isPr ? 'Open upstream PR' : 'Reported upstream'} · ${escape(ghShort(item.url))}</a> · ${creditedPulls(item.sources)} · <span class="upstream-what">${escape(item.what)}</span></li>`);
  // Research page: the results whose target code has changed, named by the repository that changed. A
  // pull request in that repository was merged; anything else is a commit its maintainers made themselves.
  // Under them, what is still open with maintainers.
  const repoOf = url => /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(url)?.[1] ?? url.replace(/^https:\/\//, '').split('/')[0];
  // Results merged upstream that settle no named goal, listed in research-goals.json under `ported`.
- const upstreamRows = settled.filter(([, goal]) => httpsUrl(goal.changed)).map(([track, goal]) => {
+ const upstreamItems = settled.filter(([, goal]) => httpsUrl(goal.changed)).map(([track, goal]) => {
   const commit = httpsUrl(goal.changed), report = httpsUrl(goal.upstream), repo = repoOf(commit);
   const pull = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/.exec(report);
   const merged = Boolean(pull) && repoOf(report) === repo;
-  return {merged, html: `<li><span class="upstream-repo">${escape(repo)}</span><div><p>${escape(typeof goal.short === 'string' ? goal.short : goal.plain)}</p><span class="upstream-from">${trackPull(track.id, goal.pr)}</span></div><a class="upstream-state" href="${escape(merged ? report : commit)}">${merged ? 'Merged in pull request ' + pull[1] : 'Changed by its maintainers'}</a></li>`};
+  return {merged, html: `<li><span class="upstream-repo">${escape(repo)}</span><div><p>${escape(typeof goal.short === 'string' ? goal.short : goal.plain)}</p><span class="upstream-from">${creditedPull(track.id, goal.pr)}</span></div><a class="upstream-state" href="${escape(merged ? report : commit)}">${merged ? 'Merged in pull request ' + pull[1] : 'Changed by its maintainers'}</a></li>`};
  }).concat(portedResults.map(item => {
   const repo = repoOf(item.changed), pull = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)$/.exec(item.upstream);
   const merged = Boolean(pull) && repoOf(item.upstream) === repo;
-  return {merged, html: `<li><span class="upstream-repo">${escape(repo)}</span><div><p>${escape(item.short)}</p><span class="upstream-from">${trackPull(item.track, item.pr)}</span></div><a class="upstream-state" href="${escape(merged ? item.upstream : item.changed)}">${merged ? 'Merged in pull request ' + pull[1] : 'Changed by its maintainers'}</a></li>`};
- })).sort((a, b) => b.merged - a.merged).map(row => row.html);
+  return {merged, html: `<li><span class="upstream-repo">${escape(repo)}</span><div><p>${escape(item.short)}</p><span class="upstream-from">${creditedPull(item.track, item.pr)}</span></div><a class="upstream-state" href="${escape(merged ? item.upstream : item.changed)}">${merged ? 'Merged in pull request ' + pull[1] : 'Changed by its maintainers'}</a></li>`};
+ })).sort((a, b) => b.merged - a.merged);
+ const upstreamRows = upstreamItems.map(row => row.html);
+ // The first rows stay open; the rest fold away so the section does not bury what follows it.
+ const upstreamShown = 8;
+ const upstreamList = upstreamRows.length ? `<ul class="upstream-rows">${upstreamRows.slice(0, upstreamShown).join('')}</ul>`
+  + (upstreamRows.length > upstreamShown ? `<details class="fold upstream-more"><summary>${upstreamRows.length - upstreamShown} more results</summary><ul class="upstream-rows">${upstreamRows.slice(upstreamShown).join('')}</ul></details>` : '') : '';
  const upstreamSection = upstreamRows.length || submittedRows.length ? `<section id="upstream" class="research-section" aria-labelledby="upstream-heading"><h2 id="upstream-heading">${upstreamRows.length ? '<i class="key-changed" aria-hidden="true"></i>' : ''}Changed upstream</h2>`
-  + (upstreamRows.length ? `<p class="section-lead">Results the maintainers of the target code have merged or acted on.</p><ul class="upstream-rows">${upstreamRows.join('')}</ul>` : '')
+  + (upstreamRows.length ? `<p class="section-lead">Results the maintainers of the target code have merged or acted on.</p>${upstreamRanks.rows.length ? `<p class="upstream-people">${upstreamRanks.results} results from ${upstreamRanks.rows.length} contributors. <a href="${upstreamBoardHref}">Upstream leaderboard</a></p>` : ''}${upstreamList}` : '')
   + (submittedRows.length ? `<h3 class="research-subhead">Submitted upstream<span>${submittedRows.length}</span></h3><p class="part-lead">Open pull requests and reports, waiting on maintainers.</p><ul class="upstream-list">${submittedRows.join('')}</ul>` : '') + `</section>` : '';
  const changedUpstream = settled.map(([, goal]) => httpsUrl(goal.changed)).filter(Boolean).concat(portedResults.map(item => item.changed));
  const changedCount = changedUpstream.length ? `<li class="solved-changed"><i class="key-changed"></i><a href="${changedUpstream.length === 1 ? escape(changedUpstream[0]) : '#upstream'}">Changed upstream</a><b>${changedUpstream.length}</b></li>` : '';
@@ -471,4 +487,6 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  fs.mkdirSync(path.join(destination,'ethereum-pq'),{recursive:true});
  fs.writeFileSync(path.join(destination,'ethereum-pq/results-map.json'),JSON.stringify(resultsMapTips(resultsMap,Object.fromEntries(plainTracks.map(t => [t.id,t.short])),changedUpstreamResults))+'\n');
  for (const file of ['changelog.json','ethpq/changelog.json']) fs.writeFileSync(path.join(destination,file),JSON.stringify(updates,null,2)+'\n');
+ // The upstream leaderboard, for the leaderboard page.
+ fs.writeFileSync(path.join(destination,'upstream-board.json'),JSON.stringify(upstreamRanks)+'\n');
 }

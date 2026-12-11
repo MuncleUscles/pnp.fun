@@ -112,14 +112,20 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   // Someone with an agent gets a short page: under 1,200 words (700 before the external rewards and
   // how to claim them, 850 before the common questions, whose answers are folded, 1,050 before ethpq.org's
   // footer listed every link and the small print, 1,150 before each track card gained its count of results,
-  // twelve words in all, 1,165 before the upstream frontier's heading, one-line lead and how-to line)
+  // twelve words in all, 1,165 before the upstream frontier's heading, one-line lead and how-to line, 1,200
+  // before the first places of the upstream leaderboard under the map, sixteen words)
   // outside the prompt they copy, the map,
   // the one worked example's formulas and Lean source, and the upstream frontier's table of figures and links.
   assert.equal(home.split('<table class="frontier-table">').length - 1, 1);
   assert.ok(home.indexOf('<div id="frontier"') > home.indexOf('id="record"') && home.indexOf('<div id="frontier"') < home.indexOf('class="proof-solved"'));
   const words = home.slice(home.indexOf('<main')).replace(/<table class="frontier-table">[\s\S]*?<\/table>/, '').replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 1200, words + ' words on the home page');
+  assert.ok(words < 1215, words + ' words on the home page');
   assert.ok(!home.includes('id="upstream"') && !home.includes('upstream-rows'), 'the home page only flags upstream changes on the map');
+  // Under the map, the first places of the upstream leaderboard: five accounts, each with its count, and the way to the rest.
+  const top = /<p class="upstream-top"><span>Most results changed upstream<\/span>(.*?)<a class="upstream-top-all" href="[^"]*#\/leaderboard\?track=ethereum-pq">Upstream leaderboard<\/a><\/p>/.exec(home);
+  assert.ok(top, 'the home page names the leading upstream contributors');
+  assert.deepEqual([...top[1].matchAll(/<a class="upstream-by" href="https:\/\/github\.com\/([A-Za-z0-9-]+)">@\1<\/a><b>(\d+)<\/b>/g)].map(m => [m[1], Number(m[2])]),
+    [['using-system', 11], ['acastellana', 5], ['zuoji-dev', 5], ['PowerVANO', 4], ['zuotu295', 4]]);
   // The second screen keeps its split: the threat on the left, and beside it what happens next, as
   // three short claims with one sentence each: replacements exist, Ethereum's researchers have a
   // plan, proving it is the work. It states the work; it does not argue with the reader, so the
@@ -205,10 +211,25 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(upstream.includes('<h2 id="upstream-heading"><i class="key-changed" aria-hidden="true"></i>Changed upstream</h2>'));
   const upstreamRows = upstream.slice(0, upstream.indexOf('<h3')).split('<li>').slice(1);
   assert.equal(upstreamRows.length, 46);
-  assert.ok(upstreamRows[0].startsWith('<span class="upstream-repo">ethereum/EthLib</span><div><p>A signature for one validator duty can’t pass for another.</p><span class="upstream-from"><a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/325">pq-evm-blueprints#325</a></span></div><a class="upstream-state" href="https://github.com/ethereum/EthLib/pull/5733">Merged in pull request 5733</a>'));
+  assert.ok(upstreamRows[0].startsWith('<span class="upstream-repo">ethereum/EthLib</span><div><p>A signature for one validator duty can’t pass for another.</p><span class="upstream-from"><a class="upstream-by" href="https://github.com/wallechj">@wallechj</a> · <a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/325">pq-evm-blueprints#325</a></span></div><a class="upstream-state" href="https://github.com/ethereum/EthLib/pull/5733">Merged in pull request 5733</a>'));
   assert.ok(upstreamRows.slice(0, 45).every(row => row.includes('ethereum/EthLib') && row.includes('Merged in pull request ')));
   // Results merged upstream that settle no named goal are listed with the track pull request they came from.
-  assert.ok(upstreamRows.some(row => row.includes('<p>A proof frame whose target is not a verifier fails the transaction.</p><span class="upstream-from"><a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/415">pq-evm-blueprints#415</a></span>') && row.includes('Merged in pull request 5817')));
+  assert.ok(upstreamRows.some(row => row.includes('<p>A proof frame whose target is not a verifier fails the transaction.</p><span class="upstream-from"><a class="upstream-by" href="https://github.com/acastellana">@acastellana</a> · <a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/415">pq-evm-blueprints#415</a></span>') && row.includes('Merged in pull request 5817')));
+  // Every row credits the GitHub account that wrote the result, ahead of its track pull request.
+  assert.ok(upstreamRows.every(row => /<span class="upstream-from"><a class="upstream-by" href="https:\/\/github\.com\/([A-Za-z0-9-]+)">@\1<\/a> · <a href="https:\/\/github\.com\/MuncleUscles\//.test(row)));
+  assert.ok(upstream.split('<ul class="upstream-list">')[1].split('<li>').slice(1).every(row => row.includes('class="upstream-by"')));
+  // The first eight rows stay open and the rest fold away, with nothing dropped. A line above them counts the
+  // results and the people, and leads to the upstream leaderboard.
+  const [openRows, foldedRows] = upstream.slice(0, upstream.indexOf('<h3')).split('<details class="fold upstream-more"><summary>38 more results</summary>');
+  assert.equal(openRows.split('<li>').length - 1, 8);
+  assert.equal(foldedRows.split('<li>').length - 1, 38);
+  assert.ok(foldedRows.startsWith('<ul class="upstream-rows">') && foldedRows.includes('</ul></details>'));
+  assert.match(upstream, /<p class="upstream-people">46 results from 14 contributors\. <a href="[^"]*#\/leaderboard\?track=ethereum-pq">Upstream leaderboard<\/a><\/p>/);
+  // The leaderboard page draws its upstream board from this file.
+  const board = JSON.parse(fs.readFileSync(path.join(out, 'upstream-board.json'), 'utf8'));
+  assert.deepEqual([board.version, board.results, board.credited, board.rows.length, board.register], [1, 46, 46, 14, 'https://ethpq.org/research/#upstream']);
+  assert.deepEqual(board.rows[0], {rank:1, github:'using-system', results:11});
+  assert.match(board.asOf, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(upstreamRows[45].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[45].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[45]));
   // One upstream pull request that took two results lists both, each with its own track pull request.
   assert.equal(upstreamRows.filter(row => row.includes('Merged in pull request 5907')).length, 2);

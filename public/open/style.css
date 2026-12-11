@@ -1395,8 +1395,28 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .upstream-from { font: .8125rem/1.4 var(--sans); color: var(--muted); }
 .upstream-from a { color: inherit; text-decoration-color: var(--rule); text-underline-offset: 3px; }
 .upstream-state { font: 500 .9rem/1.4 var(--sans); color: var(--cream); text-decoration-color: var(--muted); text-underline-offset: 3px; white-space: nowrap; }
+.upstream-from a.upstream-by, .upstream-list a.upstream-by { color: var(--cream); font-weight: 500; }
 .upstream-from a:hover, .upstream-state:hover { color: var(--cream); text-decoration-color: currentColor; }
 #upstream .upstream-list { max-width: 68rem; margin-top: .9rem; }
+/* Home: the first places of the upstream leaderboard, under the map that lights their results. */
+.upstream-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.4rem; margin: 1.1rem 0 .9rem; font: .9rem/1.5 var(--sans); color: var(--muted); }
+.upstream-top-place { white-space: nowrap; }
+.upstream-top a.upstream-by { color: var(--cream); font-weight: 500; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.upstream-top b { margin-left: .45em; font-weight: 600; color: var(--cream); font-variant-numeric: tabular-nums; }
+.upstream-top-all, .upstream-people a { color: var(--cream); text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.upstream-top a:hover, .upstream-people a:hover { text-decoration-color: currentColor; }
+/* Research page: how many results and people the register holds, with the way to the leaderboard. */
+.upstream-people { max-width: 62ch; margin: -.7rem 0 1.4rem; font: .94rem/1.5 var(--sans); color: var(--muted); }
+/* Leaderboard page: the upstream board. */
+.upstream-leaderboard { margin-top: 48px; }
+.upstream-leaderboard h3 { margin-bottom: 0; }
+.upstream-leaderboard > p.fine { max-width: 62ch; margin-top: 10px; }
+.upstream-leaderboard table { min-width: 0; }
+.upstream-leaderboard .contributor a { overflow-wrap: anywhere; }
+.upstream-leaderboard > p:last-child { margin: 18px 0 0; }
+#upstream .upstream-rows { margin-top: 0; }
+#upstream .upstream-more > summary { margin-top: 1rem; }
+#upstream .upstream-more[open] > summary { margin-bottom: 1rem; }
 @media (max-width: 760px) {
   .upstream-rows > li { grid-template-columns: minmax(0,1fr); }
 }
