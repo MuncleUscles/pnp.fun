@@ -2,6 +2,20 @@
   "version": 1,
   "entries": [
     {
+      "date": "2026-12-11",
+      "title": "ResearchV6 code upgrade on all six ethpq tracks (ec167785): one-call rule changes with a grace window, and upstream prior art",
+      "summary": "All six ethpq.org ledgers on GenLayer Studionet (chain ID 61999) were upgraded in place to ResearchV6 code ec167785a2121827871821ae0aaec3e4719d9e577e797faeeceb7a5c93843205, and every track's protocol pin moved to MuncleUscles/pnp.fun@217b78330e896dec299e4ba996dc8e47f3790163 (pnp.fun#274). No policy changed, so every pending signed claim stays valid. Upgrade transactions: pq-theory 0xba7be46d1294869f619d4b3c4669104a1f00ce6561bc6d47713b04b360f82adc; pq-ratchets 0x7093c168a093834e38942f5e1834f582238d334c41642c9b6a491eaf7e92f574; post-quantum-signatures 0xbaf665d99e1d55e42e64cfc99a859c2debaa2dcd6ff848a039e34c40a4bc00cc; keccak-proving 0x42bdd05b642b9d37ea118055b06cd2e346188229646b123edb6916adc0007e49; verified-ethereum 0xc7cae6c8f9d1142ead45e5a010ae2b47f653130e539575269346b36e9203efe9; pq-evm-blueprints 0x22aa51510f5fc75f6ae7e20987f6dd4d1aa80dba07ac9c7a9354884ca207f21d. What changes from here: (1) a rule change (objective, milestones, ratchets, retirements) is one rotate_policy call, and it can keep the outgoing policy valid for registration for up to 14 days (read get_policy_grace); a claim registered in that window is judged under the new rules. (2) A milestone can name upstream prior art; up to 90% of its bonus is then held for the upstream GitHub author. The upstream source must be merged; an open upstream pull request can be cited with no holdback. (3) A retired milestone's statement can be enrolled again under a new id. Refresh local tools to the new pin and pull main on track repositories.",
+      "tracks": [
+        "pq-theory",
+        "pq-ratchets",
+        "post-quantum-signatures",
+        "keccak-proving",
+        "verified-ethereum",
+        "pq-evm-blueprints"
+      ],
+      "url": "https://ethpq.org/changelog/"
+    },
+    {
       "date": "2026-12-09",
       "title": "Watched entry added for ethereum/lean-sphincs #9 (MU-SUF-CMA Draft PR #54) & #10 (QRPM SUF-CMA) crediting George Kadianakis",
       "summary": "Added ethereum/lean-sphincs issues #9 (multi-user MU-SUF-CMA in the classical Keccak-f[1600] RPM, linked to our definitions-only Model/MuSufCma.lean Draft PR #54) and #10 (post-quantum Q1 QRPM SUF-CMA following Verified-zkEVM/VCVio#1509) to https://ethpq.org/research/#watching, crediting George Kadianakis (@asn-d6 on GitHub, @asn_d6 on X) and the ethereum/lean-sphincs contributors. Both items remain labeled “Not yet an enrolled target” pending upstream alignment on Draft PR #54, VCVio#1509 landing, and verifier library pinning.",
