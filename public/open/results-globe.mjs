@@ -11,11 +11,56 @@ const one = value => Math.round(value * 10) / 10;
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = v => { const length = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / length, v[1] / length, v[2] / length]; };
 const reach = 84 * Math.PI / 180;    // how far round the sphere the edge of the flat map goes
+const rim = 80 * Math.PI / 180;      // with a group in front: how far round the outer edge of the ring of other groups may go
+const tightest = 46 * Math.PI / 180; // and the nearest that edge is tried
+const between = .09;                 // the least gap between two groups, in radians
+const popTime = 500;                 // how long a dot takes to pop in, in milliseconds
+const rest = .3;                     // how far the globe is tipped toward the viewer before anyone turns it
 const tilt = 62 * Math.PI / 180;     // how far the globe tips up or down
 const sway = .14;                    // how far it swings each way at rest, in radians
 
+// The target whose results changed the most upstream: its group faces the viewer. None when no named
+// target has such a result, or when two share the lead; the flat map's own middle group stays in front then.
+export function leadingTarget(results) {
+  const counts = new Map();
+  for (const index of Array.isArray(results?.changed) ? results.changed : []) {
+    const target = results.nodes?.[index]?.[2];
+    if (Number.isInteger(target) && target >= 0) counts.set(target, (counts.get(target) ?? 0) + 1);
+  }
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]);
+  return ranked.length && ranked[0][1] > (ranked[1]?.[1] ?? 0) ? ranked[0][0] : null;
+}
+
+// Where the other groups stand round the one in front: for each, how far from it (`turn`) and in which
+// direction (`around`), both in radians. `half` is a group's own angular radius and `bearing` its direction
+// from the middle of the flat map. The ring keeps the flat map's order, gives each group the room its size
+// needs, puts every outer edge on one circle, and is as tight as it can be while every group clears its
+// neighbours and the one in the middle.
+export function ringPlaces(leadHalf, others) {
+  const order = others.map((_, index) => index).sort((a, b) => others[a].bearing - others[b].bearing), count = order.length || 1;
+  const places = others.map(() => ({turn: 0, around: 0, room: 0}));
+  // The circle starts wide enough for the largest group to clear the middle, then widens until all fit side by side.
+  let room = 0;
+  for (let edge = Math.max(tightest, ...others.map(other => leadHalf + 2 * other.half + between)); ; edge += Math.PI / 90) {
+    room = 0;
+    for (const index of order) {
+      const {half} = others[index], place = places[index];
+      place.turn = edge - half;
+      place.room = 2 * Math.asin(Math.min(1, Math.sin(half) / Math.sin(place.turn)));
+      room += place.room;
+    }
+    if (room + count * between <= 2 * Math.PI || edge >= rim) break;
+  }
+  const gap = Math.max(0, (2 * Math.PI - room) / count);
+  let at = 0;
+  for (const index of order) { places[index].around = at + places[index].room / 2; at += places[index].room + gap; }
+  // Turn the whole ring so that each group is as near as it can be to its side of the flat map.
+  const shift = order.reduce((sum, index) => sum + others[index].bearing - places[index].around, 0) / count;
+  return places.map(place => ({turn: place.turn, around: place.around + shift}));
+}
+
 // One of the two drawings (wide, or tall for a phone) and where each of its parts sits on the sphere.
-function globeView(view, results) {
+function globeView(view, results, {still = false, changed} = {}) {
   const {svg, dots, lines, labels} = view;
   const flatBox = svg.getAttribute('viewBox'), [, , width, height] = flatBox.split(' ').map(Number);
   const tall = height > width;
@@ -46,9 +91,24 @@ function globeView(view, results) {
     const group = groups.get(results.nodes[index]?.[2] ?? -1);
     group.spread = Math.max(group.spread, Math.hypot(dot[0] - group.x, dot[1] - group.y) + dot[2]);
   });
+  // Where each group's centre goes. With no leading group, where it sits on the flat map. With one, that
+  // group faces the viewer and the others stand in a ring round it, in the order the flat map has them
+  // round its middle, each with the room its size needs and its outer edge on one circle.
+  // The phone's drawing keeps the flat map's places: its labels are too large beside its small globe for a ring.
+  const lead = tall ? undefined : groups.get(leadingTarget(results));
+  const bearing = group => Math.atan2(group.y - height / 2, group.x - width / 2);
+  if (lead) {
+    const ring = [...groups.values()].filter(group => group !== lead), half = group => Math.atan(group.spread * larger / radius);
+    ringPlaces(half(lead), ring.map(group => ({half: half(group), bearing: bearing(group)}))).forEach((place, index) => Object.assign(ring[index], place));
+    lead.turn = 0; lead.around = 0;
+  } else for (const group of groups.values()) {
+    group.turn = Math.hypot(group.x - width / 2, group.y - height / 2) / far * reach; group.around = bearing(group);
+  }
   for (const group of groups.values()) {
-    const dx = group.x - width / 2, dy = group.y - height / 2, turn = Math.hypot(dx, dy) / far * reach, around = Math.atan2(dy, dx);
-    group.centre = [Math.sin(turn) * Math.cos(around), -Math.sin(turn) * Math.sin(around), Math.cos(turn)];
+    const {turn, around} = group;
+    const [x, y, z] = [Math.sin(turn) * Math.cos(around), -Math.sin(turn) * Math.sin(around), Math.cos(turn)];
+    // The leading group is in the middle of the picture when the globe is at rest, tipped as it is.
+    group.centre = lead ? [x, y * Math.cos(rest) + z * Math.sin(rest), -y * Math.sin(rest) + z * Math.cos(rest)] : [x, y, z];
     group.east = unit(cross([0, 1, 0], group.centre));
     group.north = cross(group.centre, group.east);
   }
@@ -80,16 +140,53 @@ function globeView(view, results) {
   const copy = index => arcPaths[index].setAttribute('class', (lines[index].getAttribute('class') ?? '') + (arcFar[index] ? ' far' : ''));
   const watcher = 'MutationObserver' in window ? new MutationObserver(changes => { for (const change of changes) { const index = lines.indexOf(change.target); if (index >= 0) copy(index); } }) : null;
 
+  // The lit dots move every frame on the globe, and a glow filter on each one is costly to redraw that
+  // often. There the glow comes from one group that holds a copy of each lit dot, and a copy follows its
+  // dot's place and state (off, far, lit, on). The group goes in among the dots before the middle lit dot
+  // in drawing order, so that, as with a glow on each dot, it falls over the larger dots and under the smaller.
+  const glow = document.createElementNS(svgNS, 'g'), halos = [], litOrder = [...svg.querySelectorAll('.map-dots circle.changed')];
+  glow.setAttribute('class', 'map-glow');
+  glow.setAttribute('aria-hidden', 'true');
+  dots.forEach((dot, index) => { if (dot?.classList.contains('changed')) halos[index] = glow.appendChild(document.createElementNS(svgNS, 'circle')); });
+  const copyDot = index => halos[index]?.setAttribute('class', dots[index].getAttribute('class'));
+  const litWatcher = 'MutationObserver' in window ? new MutationObserver(changes => { for (const change of changes) copyDot(Number(change.target.dataset.i)); }) : null;
+
+  // On the globe nothing eases in the style sheet (see style.css), so the pop of a dot coming on in the replay
+  // is drawn here: from the moment it stops being `off` it grows to its size, a little past it and back.
+  const popping = new Map();
+  const pop = (index, now) => {
+    const since = popping.get(index);
+    if (since === undefined) return 1;
+    const t = (now - since) / popTime - 1;
+    if (t >= 0) { popping.delete(index); return 1; }
+    return Math.max(.1, 1 + 2.7 * t * t * t + 1.7 * t * t);
+  };
+  const popWatcher = !still && 'MutationObserver' in window ? new MutationObserver(changes => {
+    const now = performance.now();
+    for (const change of changes) {
+      const index = Number(change.target.dataset.i), was = /(^|\s)off(\s|$)/.test(change.oldValue ?? ''), is = change.target.classList.contains('off');
+      if (was && !is && dots[index] === change.target) {
+        popping.set(index, now);
+        // It starts small at once, so it is never seen at full size before the next frame draws it.
+        const small = one(Number(change.target.getAttribute('r')) * .1);
+        change.target.setAttribute('r', small); halos[index]?.setAttribute('r', small);
+      }
+      else if (is) popping.delete(index);
+    }
+    if (popping.size) changed?.();
+  }) : null;
+
   const draw = (yaw, pitch) => {
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     const turn = point => { const x = point[0] * cy + point[2] * sy, z = -point[0] * sy + point[2] * cy; return [x, point[1] * cp - z * sp, point[1] * sp + z * cp]; };
     const flat = point => one(middle[0] + radius * point[0]) + ' ' + one(middle[1] - radius * point[1]);
+    const now = popping.size ? performance.now() : 0;
     const turned = dotPoints.map((point, index) => {
       if (!point) return null;
-      const at = turn(point), dot = dots[index];
-      dot.setAttribute('cx', one(middle[0] + radius * at[0]));
-      dot.setAttribute('cy', one(middle[1] - radius * at[1]));
-      dot.setAttribute('r', one(flatDots[index][2] * larger * (.78 + .22 * at[2])));
+      const at = turn(point), dot = dots[index], halo = halos[index];
+      const x = one(middle[0] + radius * at[0]), y = one(middle[1] - radius * at[1]), size = one(flatDots[index][2] * larger * (.78 + .22 * at[2]) * (now ? pop(index, now) : 1));
+      dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('r', size);
+      if (halo) { halo.setAttribute('cx', x); halo.setAttribute('cy', y); halo.setAttribute('r', size); }
       dot.classList.toggle('far', at[2] < 0);
       return at;
     });
@@ -133,32 +230,41 @@ function globeView(view, results) {
     svg.setAttribute('viewBox', `0 0 ${box[0]} ${box[1]}`);
     svg.prepend(ground);
     svg.querySelector('.map-links')?.after(arcs);
+    litOrder[litOrder.length >> 1]?.before(glow);
+    halos.forEach((_, index) => { copyDot(index); litWatcher?.observe(dots[index], {attributes:true, attributeFilter:['class']}); });
     lines.forEach((_, index) => copy(index));
     watcher?.observe(svg.querySelector('.map-links') ?? svg, {attributes:true, attributeFilter:['class'], subtree:true});
+    const dotLayer = svg.querySelector('.map-dots');
+    if (dotLayer) popWatcher?.observe(dotLayer, {attributes:true, attributeFilter:['class'], attributeOldValue:true, subtree:true});
   };
   const off = () => {
     watcher?.disconnect();
     svg.setAttribute('viewBox', flatBox);
     ground.remove(); arcs.remove();
+    litWatcher?.disconnect(); glow.remove();
+    popWatcher?.disconnect(); popping.clear();
     dots.forEach((dot, index) => { if (!dot) return; dot.setAttribute('cx', flatDots[index][0]); dot.setAttribute('cy', flatDots[index][1]); dot.setAttribute('r', flatDots[index][2]); dot.classList.remove('far'); });
     labels.forEach((label, index) => { label.setAttribute('transform', flatLabels[index]); label.classList.remove('far'); });
   };
-  return {svg, tall, draw, on, off, radius, shown:() => svg.getClientRects().length > 0, scale:() => (svg.getBoundingClientRect().width || box[0]) / box[0]};
+  return {svg, tall, draw, on, off, radius, popping:() => popping.size > 0, shown:() => svg.getClientRects().length > 0, scale:() => (svg.getBoundingClientRect().width || box[0]) / box[0]};
 }
 
 export function resultsGlobe({figure, views, results, still = false}) {
   const bar = figure.querySelector('.map-bar');
   if (!results?.nodes?.length || !views?.length) return;
-  const globes = views.map(view => globeView(view, results));
-  let yaw = 0, pitch = .3, swing = 0, globe = true, frame = 0, last = 0;
+  const globes = views.map(view => globeView(view, results, {still, changed:() => wake()}));
+  let yaw = 0, pitch = rest, swing = 0, globe = true, frame = 0, last = 0;
   let inView = false, over = false, drag = null, dragged = false, spin = 0, lift = 0, restAt = 0;
 
   const draw = () => { for (const view of globes) if (view.shown()) view.draw(yaw + sway * Math.sin(swing / 3800), pitch); };
   const coasting = () => Math.abs(spin) > .00002 || Math.abs(lift) > .00002;
   const swaying = () => !still && inView && !over && !drag && performance.now() > restAt;
-  const turning = () => globe && (drag || coasting() || swaying());
+  const popping = () => globes.some(view => view.shown() && view.popping());
+  const turning = () => globe && (drag || coasting() || swaying() || popping());
   const step = now => {
     frame = 0;
+    // A frame asked for before the flat map came back draws nothing.
+    if (!globe) return;
     const passed = Math.min(50, now - last || 16);
     last = now;
     if (!drag && coasting()) {
