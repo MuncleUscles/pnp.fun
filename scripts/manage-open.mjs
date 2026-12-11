@@ -55,4 +55,5 @@ export async function run(argv=process.argv.slice(2)){
  assertOpenConfiguration(await read(client,journal.contract,'get_config',[]),config);
  journal.receipt=receipt;journal.status='finalized';saveJSON(selection,journal);output({status:journal.status,contract:journal.contract,hash:journal.hash,codeHash:intent.codeHash,protocolCommit});
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)await run();
+// No top-level await here: `rotate` imports upgrade-open-v6.mjs, which imports this module back, and an awaited entry point deadlocks that cycle.
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)run().catch(error=>{console.error(String(error?.stack||error));process.exitCode=1;});
