@@ -227,6 +227,10 @@ const releaseFailedRecently=(report,now=Date.now())=>{
  return Number.isFinite(failedAt)&&failedAt<=now&&now-failedAt<RELEASE_RETRY_MS;
 };
 
+// A release was started for this claim and has no successful receipt yet.
+export const releaseUnfinished=report=>Boolean((report?.transactions?.expire&&report.transactions.expire.receipt==null)||
+ (Array.isArray(report?.releaseAttempts)&&report.releaseAttempts.length&&!report.completedAt));
+
 // `automatic` marks a selection nobody asked for by comment ID (the sweep, a comment event).
 export async function selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries,automatic=false}){
  const d=problem.deployment;
@@ -349,6 +353,8 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
    const release=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries,automatic:true});
    return release&&release.abandonOnly!==true&&release.id===item.id?release:null;
   }
+  // A release under way on the ordinary path waits out a failure like any other release.
+  if(!explicit&&releaseUnfinished(report)&&releaseFailedRecently(report))return null;
   if(!eligibleOpenClaim({candidate:item,pr,deployment:d,canonicalHead,report,entries,explicit,baseEligible}))return null;
   if(!report){
    // The branch may advance during selection; a fresh claim stays eligible only if

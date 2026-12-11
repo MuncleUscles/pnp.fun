@@ -14,15 +14,15 @@ import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
-import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,listOpenPullRequests,MAX_OPEN_PR_PAGES} from './open-select.mjs';
+import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,listOpenPullRequests,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
-import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
+import {claimFailureOutcome,expireStaleUnmergedClaim,retireUnexecutedRelease,releaseReason} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
-import {clientFor,read,clean,sleep,FinalizedExecutionError} from './runtime.mjs';
+import {clientFor,read,clean,sleep,retry,studioTransactionStatus,FinalizedExecutionError} from './runtime.mjs';
 import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
@@ -259,8 +259,9 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
   report.completedAt=new Date().toISOString();
   delete report.blockedConsensus;
  }else{
-  // A failed release never reopens a fenced claim for automatic processing.
-  report.blockedConsensus=(releaseOnly&&report.blockedConsensus===true)||blockedOpenConsensus(error,failure);
+  // A failed release leaves the fence as it found it: it never reopens a fenced claim for
+  // automatic processing, and a release that timed out in Studio is not a failed review.
+  report.blockedConsensus=releaseOnly?report.blockedConsensus===true:blockedOpenConsensus(error,failure);
  }
  // This marker comes only from this run's verified native decision and check
  // publication, never from a saved report. Stale-claim expiry still revokes it.
@@ -269,7 +270,7 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
  report.temporaryFailure=temporaryResearchFailure(error);
  // The scheduled sweep waits RELEASE_RETRY_MS before it tries this release again.
  // An ambiguous broadcast counts as temporary, yet it may never resolve by itself.
- if(releaseOnly&&(!report.temporaryFailure||/^Ambiguous broadcast for journal stage /.test(String(error?.message))))
+ if((releaseOnly||releaseUnfinished(report))&&(!report.temporaryFailure||/^Ambiguous broadcast for journal stage /.test(String(error?.message))))
   report.releaseFailedAt=new Date().toISOString();
  if(preserveFinalized){
   report.operationalErrors??=[];
@@ -1044,13 +1045,17 @@ async function main(){
   }
  }
  async function expireIfStale(current){
+  // A saved release that Studio never executed is set aside first, so the PR is checked again.
+  await retireUnexecutedRelease({report,save,
+   transactionStatus:async hash=>studioTransactionStatus(await retry(()=>executor.getTransaction({hash}))),
+   recordStatus:async()=>(await recordState()).status});
   const expired=await expireStaleUnmergedClaim({
    pr:current,claim,branchHead:branch=>github.branchHead(branch),
    isValidOpenClaimOnBranch:({pr})=>openClaimLive({github,claim,pr}),
    registered:Object.hasOwn(report.transactions,'register'),expirationStarted:Object.hasOwn(report.transactions,'expire'),
    confirmRegistration:confirmRecoveredRegistration,
    readRecord:async()=>Object.hasOwn(report.transactions,'register')?recordState():{status:'unregistered'},
-   release:reason=>tx('expire',executor,openReleaseMethod(d.protocolVersion,report.transactions),[id,reason]),
+   release:reason=>tx('expire',executor,openReleaseMethod(d.protocolVersion,report.transactions),[id,releaseReason(reason,report.releaseAttempts)]),
   });
   if(expired&&expireUnregisteredOpenReport(report))await save();
   return expired;

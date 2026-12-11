@@ -1074,9 +1074,9 @@ test('only a manual dispatch that names the comment counts as a maintainer dispa
 
 // The whole worker over stubbed GitHub, evidence branch and Studio: a registered
 // claim, the verifier's exact register receipt, and an executor that counts writes.
-const REGISTER='0x'+hash('4'),REVIEW='0x'+hash('a'),RELEASE='0x'+hash('e');
+const REGISTER='0x'+hash('4'),REVIEW='0x'+hash('a'),RELEASES=['e','f','c','d','1','2'].map(x=>'0x'+hash(x));
 async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGone=false,eventName='schedule',inputs={},
- writeFails=null,report:reportChange={},registered:registeredChange}={}){
+ writeFails=null,outcomes=[],report:reportChange={},registered:registeredChange}={}){
  const f=await fixture(),{problem:base,claim,candidate,attestation}=f;
  // The worker checks that it runs from the track's pinned commit of the contract source.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-release-')),root=path.join(temp,'protocol'),eventPath=path.join(temp,'event.json');
@@ -1099,21 +1099,32 @@ async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGon
  const file=`reports/${candidate.id}.json`;
  const files=new Map([[file,report],['index.json',{entries:[{id:candidate.id,contract:d.contract,chainId:d.chainId,
   repository:d.repository,commentId:COMMENT,status:report.status,needsResume:!report.blockedConsensus,updatedAt:CREATED}]}]]);
- const state={native:'submitted',pr:{...f.pr,...prChange},writeFails,writes:[],puts:0,tracker:[]};
+ // `outcomes[n]` is how Studio ends the n-th release it accepts: FINALIZED unless named otherwise.
+ const state={native:'submitted',pr:{...f.pr,...prChange},writeFails,outcomes,writes:[],releases:[],puts:0,tracker:[]};
  const receipt=(hash,from,method,args)=>({hash,from_address:from,to_address:d.contract,statusName:'FINALIZED',result:6,
   result_name:'MAJORITY_AGREE',leader_only:false,data:{calldata:{raw:[...Buffer.from(abi.calldata.encode({method,args}))]}},
   consensus_data:{leader_receipt:[{execution_result:'SUCCESS'}],validators:[{mode:'validator',vote:'agree',execution_result:'SUCCESS'}]}});
- let released;
  const clients={
   verifier:{account:{address:verifier.address},readOperatorHistory:async()=>[],
    getTransaction:async({hash})=>{assert.equal(hash,REGISTER);return receipt(REGISTER,verifier.address,'register',[registered]);},
    writeContract:async call=>{state.writes.push('verifier:'+call.functionName);throw Error('the verifier never writes for a release');}},
   executor:{account:{address:d.executor},readOperatorHistory:async()=>[],getTransactionCount:async()=>5,
-   getTransaction:async({hash})=>{assert.equal(hash,RELEASE);return receipt(RELEASE,d.executor,released.functionName,released.args);},
+   getTransaction:async({hash})=>{
+    const sent=state.releases.find(item=>item.hash===hash);assert(sent,'unknown release '+hash);
+    const result=receipt(hash,d.executor,sent.call.functionName,sent.call.args);
+    if(sent.outcome==='ERROR'){
+     result.consensus_data={leader_receipt:[{execution_result:'ERROR',result:{status:'contract_error',payload:'only unmerged active work can expire'}}],
+      validators:[{mode:'validator',vote:'agree',execution_result:'ERROR'}]};
+    }else if(sent.outcome!=='FINALIZED')result.statusName=sent.outcome;
+    return result;
+   },
    writeContract:async call=>{
     state.writes.push('executor:'+call.functionName);
     if(state.writeFails)throw state.writeFails;
-    released=call;state.native='expired';return RELEASE;
+    const outcome=state.outcomes[state.releases.length]??'FINALIZED',hash=RELEASES[state.releases.length];
+    state.releases.push({hash,call,outcome});
+    if(outcome==='FINALIZED')state.native='expired';
+    return hash;
    }},
   reader:{getChainId:async()=>61999,readContract:async({functionName})=>{
    assert.equal(functionName,'get_config');return openNativeConfiguration(problem);}},
@@ -1141,8 +1152,8 @@ async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGon
  return {state,saved,candidate,
   cleanup:()=>fs.rmSync(temp,{recursive:true,force:true}),
   // One worker run for this comment. Resolves to the error message of a failed run.
-  run:()=>quiet(()=>executeOpenClaim({commentId:String(COMMENT),problem,github,clients,protocolRoot:root,
-   intake:{contract:address('7'),has:async()=>assert.fail('a release never consults the wallet intake')},
+  run:(options={})=>quiet(()=>executeOpenClaim({commentId:String(COMMENT),problem,github,clients,protocolRoot:root,
+   intake:{contract:address('7'),has:async()=>assert.fail('a release never consults the wallet intake')},...options,
    env:{GITHUB_RUN_ID:'1',GITHUB_EVENT_NAME:eventName,GITHUB_EVENT_PATH:eventPath}})).then(()=>null,error=>String(error.message).split('\n')[0]),
   select:(eventName='schedule',event={})=>quiet(()=>selectOpenClaim({problem,eventName,event,github,
    readEvidence:async name=>structuredClone(files.get(name)??null)})),
@@ -1218,19 +1229,126 @@ test('a failed release keeps the fence, waits out the sweep backoff and is then 
  assert.equal(w.saved().status,'expired');
 });
 
-test('a release whose broadcast stays ambiguous does not take every sweep',async t=>{
+test('a release whose broadcast is uncertain does not take every sweep, and is sent again once it is known lost',async t=>{
+ const w=await releaseWorld({pr:CLOSED,writeFails:Object.assign(Error('fetch failed'),{code:'RESEARCH_NETWORK'})});t.after(w.cleanup);
+ // A network failure is retried at once; the journal then cannot tell whether the call went out.
+ assert.match(await w.run(),/fetch failed/);
+ releaseOnly(await w.select(),w.candidate);
+ w.state.writeFails=null;
+ assert.match(await w.run(),/Ambiguous broadcast for journal stage expire/);
+ assert.deepEqual(w.state.writes,ONE_RELEASE);
+ assert.equal(w.saved().blockedConsensus,true);
+ assert.equal(await w.select(),null);
+ w.age(7*3600_000);
+ assert.equal(await w.run(),null);
+ assert.deepEqual(w.state.writes,[...ONE_RELEASE,...ONE_RELEASE]);
+ assert.equal(w.saved().status,'expired');
+});
+
+test('a release that Studio never executed, or whose broadcast was reverted, is sent again as a distinct call',async t=>{
  const reverted=Error('Transaction reverted: EVM tx 0x'+hash('d')+'. deposit too low');
- for(const fenced of [true,false]){
-  const w=await releaseWorld({pr:CLOSED,fenced,retired:!fenced,writeFails:reverted});t.after(w.cleanup);
-  assert.match(await w.run(),/deposit too low/);
-  assert.equal(await w.select(),null);
+ const cases=[
+  ...['LEADER_TIMEOUT','UNDETERMINED','VALIDATORS_TIMEOUT','CANCELED'].map(status=>[status,{outcomes:[status]},RegExp('Transaction '+status)]),
+  ['studio-envelope-reverted',{writeFails:reverted},/deposit too low/],
+ ];
+ for(const fenced of [true,false])for(const [cause,options,error] of cases){
+  const w=await releaseWorld({pr:CLOSED,fenced,retired:!fenced,...options});t.after(w.cleanup);
+  assert.match(await w.run(),error,cause);
+  assert.equal(w.saved().status,'submitted');assert.equal(w.saved().blockedConsensus===true,fenced);
+  // The failed release waits out the backoff like any other.
+  assert.equal(await w.select(),null,cause);
   w.age(7*3600_000);w.state.writeFails=null;
   releaseOnly(await w.select(),w.candidate);
-  // The journal cannot tell whether the first call was broadcast, so it sends no second one.
-  assert.match(await w.run(),/Ambiguous broadcast for journal stage expire/);
-  assert.deepEqual(w.state.writes,ONE_RELEASE);
-  assert.equal(w.saved().blockedConsensus===true,fenced);
-  assert.equal(await w.select(),null);
-  if(!fenced)assert.match(w.state.tracker.at(-1),/this PR was closed without merging.*releases this claim's registered slot/s);
+  assert.equal(await w.run(),null,cause);
+  assert.deepEqual(w.state.writes,[...ONE_RELEASE,...ONE_RELEASE],cause);
+  const report=w.saved(),sent=w.state.releases.map(item=>item.call.args);
+  assert.equal(report.status,'expired');assert(report.completedAt);
+  assert.equal(report.releaseAttempts.length,1);assert.equal(report.releaseAttempts[0].cause,cause);
+  assert.equal(report.transactions.expire.hash,w.state.releases.at(-1).hash);
+  // Same record, a reason no earlier call carried.
+  assert.equal(sent.at(-1)[0],w.candidate.id);assert.match(sent.at(-1)[1],/ Release attempt 2\.$/);
+  if(sent.length===2)assert.notEqual(sent[0][1],sent[1][1]);
+  assert.equal(await w.select(),null,cause);
  }
+});
+
+test('a release is sent at most four times, then left alone',async t=>{
+ const w=await releaseWorld({pr:CLOSED,outcomes:Array(8).fill('LEADER_TIMEOUT')});t.after(w.cleanup);
+ for(let run=0;run<6;run++){
+  assert.match(await w.run(),/Transaction LEADER_TIMEOUT/);
+  assert.equal(await w.select(),null);
+  w.age(7*3600_000);
+ }
+ assert.equal(w.state.writes.length,4);
+ assert.equal(w.saved().releaseAttempts.length,3);
+ assert.equal(w.saved().blockedConsensus,true);assert.equal(w.saved().status,'submitted');
+ assert.deepEqual(w.state.releases.map(item=>item.call.args[1].match(/Release attempt (\d)\.$/)?.[1]),[undefined,'2','3','4']);
+});
+
+test('a release that never ran is not sent again once the PR is current again',async t=>{
+ const w=await releaseWorld({pr:CLOSED,outcomes:['UNDETERMINED']});t.after(w.cleanup);
+ assert.match(await w.run(),/Transaction UNDETERMINED/);
+ w.state.pr={...w.state.pr,state:'open'};w.age(7*3600_000);
+ assert.equal(await w.select(),null);
+ assert.match(await w.run(),/awaits its wallet retry/);
+ assert.deepEqual(w.state.writes,ONE_RELEASE);
+ assert.equal(w.saved().status,'submitted');
+});
+
+test('a second release that lost the race to the first completes without a third',async t=>{
+ // The first call ends UNDETERMINED, is appealed and runs late; the second then fails in the contract.
+ const w=await releaseWorld({pr:CLOSED,outcomes:['UNDETERMINED','ERROR']});t.after(w.cleanup);
+ assert.match(await w.run(),/Transaction UNDETERMINED/);
+ w.age(7*3600_000);
+ assert.match(await w.run(),/Finalized execution failed/);
+ assert.equal(w.saved().status,'submitted');
+ w.state.native='expired';w.age(7*3600_000);
+ releaseOnly(await w.select(),w.candidate);
+ assert.equal(await w.run(),null);
+ assert.deepEqual(w.state.writes,[...ONE_RELEASE,...ONE_RELEASE]);
+ const report=w.saved();
+ assert.equal(report.status,'expired');assert(report.completedAt);
+ assert.deepEqual(report.releaseAttempts.map(item=>item.cause),['UNDETERMINED','record-already-expired']);
+});
+
+test('a failed release on the ordinary path waits out the same backoff',async()=>{
+ const {candidate,report,select,closed}=await registeredClaim();
+ const saved=ms=>({...report,blockedConsensus:false,error:'Transaction LEADER_TIMEOUT: 0x'+hash('e'),
+  transactions:{...report.transactions,expire:{hash:'0x'+hash('e')}},releaseFailedAt:new Date(Date.now()-ms).toISOString()});
+ assert.equal(await select({pr:closed,saved:saved(60_000)}),null);
+ assert.equal((await select({pr:closed,saved:saved(7*3600_000)}))?.id,candidate.id);
+ assert.equal((await select({pr:closed,saved:saved(60_000),...dispatch}))?.id,candidate.id);
+ // A release that succeeded, or a claim with no release, is not held back by an old stamp.
+ const done={...saved(60_000),transactions:{...report.transactions,expire:{hash:'0x'+hash('e'),receipt:{hash:'0x'+hash('e')}}}};
+ assert.equal((await select({pr:closed,saved:done}))?.id,candidate.id);
+ assert.equal((await select({pr:closed,saved:{...saved(60_000),transactions:report.transactions}}))?.id,candidate.id);
+});
+
+test('an unfenced claim with an intact comment gets its second release from the ordinary path\'s own recovery',async t=>{
+ const w=await releaseWorld({pr:CLOSED,fenced:false,outcomes:['LEADER_TIMEOUT']});t.after(w.cleanup);
+ const intake={contract:address('7'),has:async()=>true,canRetry:async()=>false};
+ assert.equal((await w.select())?.recoveryOnly,undefined);
+ // The run reports the first release's failure; its stale-claim recovery has already sent the second.
+ assert.match(await w.run({intake}),/Transaction LEADER_TIMEOUT/);
+ assert.deepEqual(w.state.writes,[...ONE_RELEASE,...ONE_RELEASE]);
+ const report=w.saved();
+ assert.equal(report.status,'expired');assert.equal(report.record.status,'expired');
+ assert.deepEqual(report.releaseAttempts.map(item=>item.cause),['LEADER_TIMEOUT']);
+ assert.equal(await w.select(),null);
+ assert.equal(await w.select('workflow_dispatch',{inputs:{comment_id:String(COMMENT)}}),null);
+});
+
+test('a release that fails on the ordinary path is not selected again by every sweep',async t=>{
+ const w=await releaseWorld({pr:CLOSED,fenced:false,writeFails:Error('execution reverted')});t.after(w.cleanup);
+ const intake={contract:address('7'),has:async()=>true,canRetry:async()=>false};
+ assert.match(await w.run({intake}),/execution reverted/);
+ assert.equal(w.saved().status,'submitted');assert(w.saved().releaseFailedAt);
+ assert.equal(await w.select(),null);
+ assert.equal((await w.select('workflow_dispatch',{inputs:{comment_id:String(COMMENT)}}))?.id,w.candidate.id);
+ w.age(7*3600_000);w.state.writeFails=null;
+ assert.equal((await w.select())?.id,w.candidate.id);
+ // The ordinary path ends a stale claim with this error once the slot is released.
+ assert.match(await w.run({intake}),/PR changed; rebase and sign a new claim/);
+ assert.equal(w.saved().status,'expired');assert.equal(w.saved().record.status,'expired');
+ assert.equal(await w.select(),null);
 });
