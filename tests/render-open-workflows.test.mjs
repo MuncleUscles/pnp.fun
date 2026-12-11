@@ -48,7 +48,7 @@ for(const [name,implementationCommit] of [['matching account pin',protocolCommit
     const queues=[...workflow.matchAll(/^    concurrency:\n((?:      [^\n]+\n)+)/gm)]
      .map(([,settings])=>settings.trim().split(/\n */))
      .filter(settings=>settings.includes('group: research-executor'));
-    assert.equal(queues.length,file==='research.yml'?2:file==='federation.yml'?1:0, file+' research executor count');
+    assert.equal(queues.length,['research.yml','federation.yml'].includes(file)?1:0, file+' research executor count');
     for(const settings of queues){
      assert.ok(settings.includes('queue: max'), file+' must preserve waiting jobs');
      assert.ok(settings.includes('cancel-in-progress: false'), file+' must finish running jobs');

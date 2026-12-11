@@ -164,7 +164,9 @@ test('the platform publishes trusted main and problem workflow generation leaves
     assert.doesNotMatch(pages, /pull_request_target|download-artifact/);
     const research=fs.readFileSync(path.join(dir,'.github/workflows/research.yml'),'utf8');
     assert.match(research,/run: bash github\/build-full-lean.sh/);
-    assert.match(research,/  accounts:\n    needs: process/);
+    // Account sync is the last step of the process job, not a second queued job.
+    assert.doesNotMatch(research,/^  accounts:/m);
+    assert.match(research,/^  process:\n    needs: gate\n/m);
     assert.match(research,/run: node github\/sync-accounts\.mjs \.\.\/problem\n/);
     const federation=fs.readFileSync(path.join(dir,'.github/workflows/federation.yml'),'utf8');
     assert.match(federation,/if: github.ref == 'refs\/heads\/main'/);

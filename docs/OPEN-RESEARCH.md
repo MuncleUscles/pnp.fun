@@ -54,6 +54,20 @@ The migration carries PR #7's existing 400 points exactly once, preserves PR #8'
 
 The public pilot uses five-minute application windows plus native finality. A challenged record needs independent consensus on whether the supplied evidence warrants a correction. An unupheld challenge preserves the previous decision. An upheld challenge can lower accepted initial bands or impact allocations. An initially rejected contribution can be accepted after an upheld factual correction. Failed or uncertain broadcasts stay in the exact-call journal for reconciliation. The required checks are `open-mathematics/evidence` and `open-mathematics/finalized`, bound to the configured publisher app.
 
+### Worker queue and throughput
+
+Each track runs one worker at a time under the `research-executor` concurrency group. Three rules keep that lock for work only:
+
+- A `gate` job runs selection outside the lock. A comment-triggered run that finds no selectable claim stops there and never queues. The gate grants nothing: selection is repeated under the lock, and a failed gate lets the run through.
+- A run that holds the lock always drains the queue. If the claim its trigger names is gone or not ready, it falls back to the schedule's FIFO scan, which also resumes interrupted claims, and the batch drain runs with or without a primary claim. A failed claim step still ends the claim work of that run.
+- Account reconciliation (`sync-accounts.mjs`) is the last step of the same job. It signs with the executor key, so it must hold the lock, but it no longer re-enters the queue as a second job.
+
+Receipt recovery reads the operator's Studio history before any call without a saved hash. Every call of a claim carries the signed comment's evidence or the id derived from it, so none can predate that comment: the scan stops at the first row older than the comment's creation time minus one hour. A saved intent without a hash (an uncertain broadcast) still reads the whole history while it fits the 1,000-row reader limit. Rows that are not ordered newest first cancel the bound.
+
+**Rolling pipeline (ResearchV6, off by default).** Setting the repository variable `OPEN_WORKER_PIPELINE=1` lets a claim's pass end at its verified provisional review while the five-minute challenge window runs. The batch drain then registers and reviews the next claim and merges each claim as its window closes; the contract accepts `confirm_merge` and `finalize` at any time after the deadline. Exactly one claim step runs at a time, at most three windows are open, a closed window always goes before a new start, and open windows are read from the evidence index, so a later job resumes them the same way. A claim is held while an in-flight claim shares its GitHub author, ratchet, statement or bundle, a declared dependency, or its submission or artifact path. A later claim passes a held one only when it competes with neither the open windows nor any held claim, so competing claims keep their queue order. On a branch whose rules require up-to-date pull requests only one window is open at a time. With the variable unset the worker waits out each window before starting the next claim.
+
+Known limit of the pipeline: the jury sees credited records only (`_prior_ids`), so a claim reviewed while an earlier accepted claim is still in its window does not see that claim. Each report records those claims in `inFlightAtAdjudication` so the overlap can be audited and challenged. Exact duplicates stay fenced at registration.
+
 ## Studio fees and transport recovery
 
 Studio's November 23 upgrade preserves existing contract addresses and state but requires a fee distribution and deposit on every deployment and write. The exact SDK is `genlayer-js@2.0.0-rc.3`, installed through the lockfile with `npm ci --ignore-scripts`. This is the announced release candidate; do not describe it as stable 2.0.0. Use the GenLayer Studio testnet (Studionet), chain ID 61999, at `https://studio.genlayer.com/api`.

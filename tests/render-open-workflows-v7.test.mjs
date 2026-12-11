@@ -54,13 +54,43 @@ test('STUDIO_API_KEY reaches select, worker, batch-drain and preverify steps on 
  }
 });
 
+test('the gate job filters runs outside the executor queue and the process job drains and syncs accounts',t=>{
+ for(const policy of [{version:6},{version:7},{version:8},ratchetOnly]){
+  const research=renderPolicy(policy,t).read('research.yml');
+  const jobs=[...research.matchAll(/^  ([a-z]+):\n/gm)].map(m=>m[1]);
+  assert.deepEqual(jobs.filter(name=>['gate','process','accounts'].includes(name)),['gate','process']);
+  const gate=research.slice(research.indexOf('\n  gate:\n'),research.indexOf('\n  process:\n'));
+  const process=research.slice(research.indexOf('\n  process:\n'));
+  // The gate never joins the queue, never signs, and only reports whether there is work.
+  assert.doesNotMatch(gate,/concurrency:|research-executor|SIGNING_KEY/);
+  assert.match(gate,/    outputs:\n      work: \$\{\{ steps\.gate\.outputs\.work \}\}\n/);
+  assert.match(gate,/        id: gate\n        run: node github\/open-select\.mjs --gate\n/);
+  assert.match(gate,/github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'/);
+  // A failed gate lets the run through; only a successful "no work" answer skips the queue.
+  assert.match(process,/^\n  process:\n    needs: gate\n(?:    #[^\n]*\n)?    if: >-\n      \$\{\{ !cancelled\(\) && needs\.gate\.result != 'skipped' &&\n      \(needs\.gate\.result != 'success' \|\| needs\.gate\.outputs\.work != 'false'\) \}\}\n/);
+  assert.equal((research.match(/group: research-executor/g)||[]).length,1);
+  // Selection under the lock does not wait for a wallet submission; the gate already did.
+  assert.match(process,/run: node github\/open-select\.mjs\n        env:\n(?:          [^\n]+\n)*          OPEN_SELECT_INTAKE_POLL: \$\{\{ needs\.gate\.result == 'success' && '0' \|\| '1' \}\}\n/);
+  assert.doesNotMatch(gate,/OPEN_SELECT_INTAKE_POLL/);
+  assert.match(process,/      OPEN_WORKER_PIPELINE: \$\{\{ vars\.OPEN_WORKER_PIPELINE \|\| '' \}\}\n/);
+  const steps=[...process.matchAll(/      - name: ([^\n]+)\n((?:        [^\n]+\n)+)/g)].map(([,name,body])=>({name,body}));
+  const names=steps.map(step=>step.name);
+  assert.deepEqual(names.slice(-3),["Verify and implement GenLayer's final decision",'Batch-drain pre-verified claims','Reconcile native GitHub identity and points']);
+  // A failed claim step still ends the claim work; only the account sync runs regardless.
+  assert.match(steps.at(-2).body,/^        run: node github\/open-batch-drain\.mjs\n/);
+  assert.match(steps.at(-1).body,/^        if: \$\{\{ !cancelled\(\) \}\}\n/);
+  assert.match(steps.at(-1).body,/run: node github\/sync-accounts\.mjs \.\.\/problem\n        env:\n          GITHUB_TOKEN: \$\{\{ github\.token \}\}\n          EXECUTOR_SIGNING_KEY: \$\{\{ secrets\.EXECUTOR_SIGNING_KEY \}\}\n$/);
+ }
+});
+
 test('Policy v7 timeouts are widened; Policy v6 timeouts are unchanged',t=>{
  const v6=renderPolicy({version:6},t).read,v7=renderPolicy({version:7},t).read,v8=renderPolicy({version:8},t).read;
- assert.deepEqual(timeouts(v6('research.yml')),[50,20]);
+ // Gate job, then the process job (which now also runs the account sync).
+ assert.deepEqual(timeouts(v6('research.yml')),[10,55]);
  assert.deepEqual(timeouts(v6('preverify.yml')),[40]);
  assert.deepEqual(timeouts(v6('verify-readiness.yml')),[45]);
  assert.deepEqual(timeouts(v6('federation.yml')),[30]);
- assert.deepEqual(timeouts(v7('research.yml')),[65,20]);
+ assert.deepEqual(timeouts(v7('research.yml')),[10,70]);
  assert.deepEqual(timeouts(v7('preverify.yml')),[55]);
  assert.deepEqual(timeouts(v7('verify-readiness.yml')),[60]);
  assert.deepEqual(timeouts(v8('preflight.yml')),[55]);

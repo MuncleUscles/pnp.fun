@@ -267,7 +267,10 @@ function awaitingFirstVerification(report){
   wallet.wallet===report.claim?.claim?.wallet;
 }
 
-export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay,excludeCommentIds,skipCommentIds}){
+// pollIntake:false never waits for a wallet submission (the gate job already waited
+// outside the executor lock). skipResumableIds remembers saved claims this pass
+// found unselectable, so a repeated scan does not re-read them.
+export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay,excludeCommentIds,skipCommentIds,pollIntake=true,skipResumableIds}){
  const excluded=excludeCommentIds?new Set(Array.from(excludeCommentIds,Number).filter(positiveId)):null;
  const {deployment:d}=problem;
  if(![5,6].includes(d.protocolVersion)||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
@@ -291,7 +294,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   let ready=await intake.has(item,hash);
   // The contributor may broadcast immediately after posting the signed comment.
   // Limit polling to the exact foreground event so background scans stay fast.
-  for(let attempt=0;poll && !ready && attempt<4;attempt++){
+  for(let attempt=0;poll && pollIntake && !ready && attempt<4;attempt++){
    await wait(20000);
    ready=await intake.has(item,hash);
   }
@@ -443,9 +446,10 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,100);
  async function firstResumable(entries){
   for(const entry of entries){
-   if(excluded?.has(entry.commentId))continue;
+   if(excluded?.has(entry.commentId)||skipResumableIds?.has(entry.id))continue;
    const item=await byCommentId(entry.commentId,{requireSaved:true});
    if(item&&item.id===entry.id)return item;
+   skipResumableIds?.add(entry.id);
   }
   return null;
  }
@@ -658,7 +662,7 @@ export async function selectedBuildPlan({github,problem,selected,readEvidence,
  return buildPlan({github,problem,candidate:selected});
 }
 
-export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event,readEvidence,intake,wait=delay}){
+export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event,readEvidence,intake,wait=delay,pollIntake=true}){
  const unfunded=new Set();
  const trackedIntake=intake?{
   ...intake,
@@ -671,7 +675,7 @@ export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event
    return ok;
   },
  }:intake;
- const selected=await selectOpenClaim({github,problem,eventName,event,readEvidence,intake:trackedIntake,wait});
+ const selected=await selectOpenClaim({github,problem,eventName,event,readEvidence,intake:trackedIntake,wait,pollIntake});
  if(!selected){
   const diagnosticIntake=intake?{
    ...intake,
@@ -687,8 +691,41 @@ export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event
  return selected;
 }
 
+const pinnedTrigger=(eventName,event)=>['issue_comment','workflow_run','push'].includes(eventName)||
+ (eventName==='workflow_dispatch'&&Boolean(event?.inputs?.comment_id));
+
+/**
+ * A run that reaches the executor lock always looks for work. When the claim its
+ * trigger names is gone, already processed or not ready, fall back to the same
+ * FIFO scan the schedule uses, which also resumes interrupted claims.
+ */
+export async function selectOpenClaimOrQueue({github,problem,eventName,event,readEvidence,intake,pollIntake=true,
+ select=selectAndDiagnoseOpenClaim,scan=selectOpenClaim}){
+ const selected=await select({github,problem,eventName,event,readEvidence,intake,pollIntake});
+ if(selected||!pinnedTrigger(eventName,event))return {selected,fallback:false};
+ return {selected:await scan({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false}),fallback:true};
+}
+
+/**
+ * Gate decision for a run that has not queued for the executor lock yet. Only a
+ * comment-triggered run can be filtered out; schedule, dispatch and recovery runs
+ * always proceed. The gate grants nothing: selection runs again under the lock.
+ */
+export async function openGateDecision({eventName,selectQueued}){
+ if(eventName!=='issue_comment')return {work:true,reason:'non-comment trigger'};
+ const {selected,fallback}=await selectQueued();
+ return selected?{work:true,reason:fallback?'queued claim':'triggering claim',commentId:selected.commentId}:{work:false,reason:'no eligible claim'};
+}
+
 async function main(){
- if(!process.env.OPEN_WORKER_JOB_START_MS){
+ const gate=process.argv.includes('--gate');
+ if(!process.env.GITHUB_OUTPUT)throw Error('GitHub output file required');
+ if(gate&&process.env.GITHUB_EVENT_NAME!=='issue_comment'){
+  fs.appendFileSync(process.env.GITHUB_OUTPUT,'work=true\n');
+  console.log('Gate: this trigger always queues for the executor.');
+  return;
+ }
+ if(!gate&&!process.env.OPEN_WORKER_JOB_START_MS){
   const started=String(Date.now());
   process.env.OPEN_WORKER_JOB_START_MS=started;
   if(process.env.GITHUB_ENV)fs.appendFileSync(process.env.GITHUB_ENV,`OPEN_WORKER_JOB_START_MS=${started}\n`);
@@ -702,8 +739,16 @@ async function main(){
  const problem=await withChainPolicyGrace(loaded,reader);
  const intake=walletIntake(problem,reader);
  const trigger=await recoverySelectionEvent(github,process.env.GITHUB_EVENT_NAME,event);
- const selected=await selectAndDiagnoseOpenClaim({github,problem,...trigger,readEvidence,intake});
- if(!process.env.GITHUB_OUTPUT)throw Error('GitHub output file required');
+ const selectQueued=()=>selectOpenClaimOrQueue({github,problem,...trigger,readEvidence,intake,
+  pollIntake:gate||process.env.OPEN_SELECT_INTAKE_POLL!=='0'});
+ if(gate){
+  const decision=await openGateDecision({eventName:trigger.eventName,selectQueued});
+  fs.appendFileSync(process.env.GITHUB_OUTPUT,`work=${decision.work?'true':'false'}\n`);
+  console.log(decision.work?`Gate: work found (${decision.reason}); queueing for the executor.`:'Gate: no eligible signed claim; not queueing for the executor.');
+  return;
+ }
+ const {selected,fallback}=await selectQueued();
+ if(fallback&&selected)console.log('The triggering claim is not selectable; continuing with the queue.');
  const plan=await selectedBuildPlan({github,problem,selected,readEvidence});
  fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\nneeds_ratchet=${plan.needs_ratchet===true?'true':'false'}\n`);
  console.log(selected?`Selected public claim comment ${selected.commentId}.`:'No eligible signed claims in the bounded queue.');
