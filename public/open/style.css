@@ -2752,6 +2752,14 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .theme-ethpq .map-arcs path.flow { stroke-opacity: .95; stroke-dasharray: 5 4; animation: map-flow .9s linear infinite; }
 .theme-ethpq .results-map.globe .map-dots circle:not(.note):not(.changed):not(.on) { stroke: var(--p-deep); }
 .theme-ethpq .results-map.globe .map-dots .note { fill: var(--p-deep); }
+/* On the globe the lit dots glow as one group (results-globe.mjs), which is far cheaper to redraw each frame than a glow on each dot. */
+.theme-ethpq .results-map.globe .map-dots circle.changed { filter: none; }
+/* Nothing on the globe eases here. Once a dot or an arc has eased, the browser works out its style the slow way on
+   every later frame it moves, which costs more than drawing the globe. The script draws the replay's pop-in itself.
+   A dot waiting to come on is kept at full size for that, and hidden by its opacity alone. */
+.theme-ethpq .results-map.globe svg, .theme-ethpq .results-map.globe svg * { transition: none; }
+.theme-ethpq .results-map.globe .map-dots circle.off { transform: none; }
+.theme-ethpq .results-map.globe .map-glow { filter: drop-shadow(0 0 2.5px var(--cream)) drop-shadow(0 0 7px var(--cream)); pointer-events: none; }
 .theme-ethpq .results-map.globe .map-dots circle.far:not(.off) { opacity: .26; pointer-events: none; }
 .theme-ethpq .results-map.globe svg.focus .map-dots circle.far.lit { opacity: .5; }
 .theme-ethpq .results-map.globe .map-label.far { opacity: 0; pointer-events: none; }
