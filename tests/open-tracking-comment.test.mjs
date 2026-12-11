@@ -95,7 +95,7 @@ test('generic pre-registration failure on a note says research-note or submissio
 });
 
 test('a fenced claim on a closed PR is told its slot is being released, not to retry',()=>{
- const report=states.blockedConsensus('formal');
+ const report={...states.blockedConsensus('formal'),record:{status:'submitted'}};
  const withPR=pr=>formatOpenTrackingComment({report,problem,candidate,pr});
  const retry=`pnp retry 135 ${reviewHash} --send`;
  // Unknown, open or merged PRs keep the retry instruction.
@@ -108,6 +108,25 @@ test('a fenced claim on a closed PR is told its slot is being released, not to r
  assert(closed.includes(FORMAL_ROW+' Passed |'));
  const note=formatOpenTrackingComment({report:states.blockedConsensus('research-note'),problem,candidate,pr:{state:'closed',merged:false}});
  assert.doesNotMatch(note,/pnp retry/);assert(note.includes(NOTE_ROW));noKernelWording(note);
+ // No native record was ever read for this claim, so no slot release is promised.
+ assert.match(note,/holds no registered slot/);assert.doesNotMatch(note,/releases this claim's registered slot/);
+});
+
+test('a registered claim on a closed PR is never shown as under review while its slot release is pending',()=>{
+ const closed={state:'closed',merged:false};
+ // A release that failed, for a temporary reason or for good, with or without a native decision.
+ for(const change of [{},{temporaryFailure:true,error:'fetch failed'},{error:'execution reverted'},{record:{status:'provisional',award_budget:'10'}},{record:{status:'approved'}}]){
+  const report={...states.attestation('formal'),record:{status:'submitted'},...change};
+  const text=formatOpenTrackingComment({report,problem,candidate,pr:closed});
+  assert.match(text,/this PR was closed without merging/,JSON.stringify(change));
+  assert.match(text,/releases this claim's registered slot/);
+  assert.doesNotMatch(text,/validators are reviewing|resumes automatically|Open-Mathematics-Process|keep this PR open|Approved!|pnp retry/,JSON.stringify(change));
+  // The same report on an open PR keeps its ordinary text.
+  assert.doesNotMatch(formatOpenTrackingComment({report,problem,candidate,pr:{state:'open',merged:false}}),/closed without merging/);
+ }
+ // Finished work keeps its own text whatever the PR state.
+ for(const done of [states.credited('formal'),states.rejected('formal')])
+  assert.equal(formatOpenTrackingComment({report:done,problem,candidate,pr:closed}),body(done));
 });
 
 test('an expired claim on a closed PR says the PR closed and asks for a fresh claim',()=>{

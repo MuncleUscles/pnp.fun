@@ -268,7 +268,9 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
  report.error=failure;
  report.temporaryFailure=temporaryResearchFailure(error);
  // The scheduled sweep waits RELEASE_RETRY_MS before it tries this release again.
- if(releaseOnly&&!report.temporaryFailure)report.releaseFailedAt=new Date().toISOString();
+ // An ambiguous broadcast counts as temporary, yet it may never resolve by itself.
+ if(releaseOnly&&(!report.temporaryFailure||/^Ambiguous broadcast for journal stage /.test(String(error?.message))))
+  report.releaseFailedAt=new Date().toISOString();
  if(preserveFinalized){
   report.operationalErrors??=[];
   report.operationalErrors.push({stage:'post-finalization',message:failure,at:new Date().toISOString(),
@@ -586,13 +588,17 @@ export function formatOpenTrackingComment({report,problem,candidate,pr}){
    whoActsNext=`**Your agent** — fix the error reported below, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) to verify before signing, push a new commit, and submit a fresh signed claim.`;
    stage1='Failed';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
   }
- }else if(report.blockedConsensus&&prClosed){
-  // A retry needs an open PR on the signed head, so never ask for one here.
-  headline=(isResearchNote
-   ?'**Envelope & schema check passed (research note — no Lean stage), but GenLayer Studio consensus finalized UNDETERMINED,'
-   :'**6-checker verification passed, but GenLayer Studio consensus finalized UNDETERMINED,')+' and this PR is now closed.** No further review round can run for a closed PR.';
-  whoActsNext=`**Platform worker (automatic)** — the worker releases this claim's registered slot; nothing for you to do until then. After that you can sign + submit a fresh claim from a new PR against \`${d.branch}\` (or from this one, reopened).`;
-  stage1='Passed';stage2='Undetermined (PR closed, releasing the slot)';stage3='Not started';stage4='Not started';
+ }else if(prClosed&&(report.blockedConsensus||report.record)){
+  // A retry or a review needs an open PR on the signed head, so never ask for either here.
+  const passed=isResearchNote?'Envelope & schema check passed (research note — no Lean stage)':'6-checker verification passed';
+  headline=report.blockedConsensus
+   ?`**${passed}, but GenLayer Studio consensus finalized UNDETERMINED, and this PR is now closed.** No further review round can run for a closed PR.`
+   :`**${passed}, but this PR was closed without merging.** No review can finish for a closed PR, so this claim can no longer be used.`;
+  const fresh=`sign + submit a fresh claim from a new PR against \`${d.branch}\` (or from this one, reopened)`;
+  whoActsNext=report.record
+   ?`**Platform worker (automatic)** — the worker releases this claim's registered slot; nothing for you to do until then. After that you can ${fresh}.`
+   :`**Your agent** — this claim holds no registered slot. To continue, ${fresh}.`;
+  stage1='Passed';stage2=`${report.blockedConsensus?'Undetermined':'Stopped'} (PR closed${report.record?', releasing the slot':''})`;stage3='Not started';stage4='Not started';
  }else if(report.blockedConsensus){
   headline=isResearchNote
    ?'**Envelope & schema check passed (research note — no Lean stage), but GenLayer Studio consensus finalized UNDETERMINED.** Validators did not reach consensus in this round.'

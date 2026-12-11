@@ -4,10 +4,12 @@ import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {privateKeyToAccount} from 'viem/accounts';
+import {abi} from 'genlayer-js';
 import {canonical,digest,message} from '../src/security.mjs';
 import {FULL_LEAN,validateFullLeanBundle} from '../src/full-lean.mjs';
-import {sha256,openMigrationHash,validateOpenClaim} from '../src/open-research.mjs';
+import {sha256,openMigrationHash,validateOpenClaim,openNativeConfiguration} from '../src/open-research.mjs';
 import {verifyFinalizedOutcome} from '../src/studio.mjs';
 import {readOpenClaimComment,requireClaimAuthor,exactOpenReport,eligibleOpenClaim,selectOpenClaim,readOpenRecoveryClaim} from '../github/open-select.mjs';
 import {
@@ -16,7 +18,7 @@ import {
 } from '../github/open-verify.mjs';
 import {FinalizedExecutionError} from "../github/runtime.mjs";
 import {prepareOpenPriorContext,settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration,
- savedRegisteredEvidence,releaseOnlyForFencedClaim,dispatchedCommentId,recordOpenFailure,openIndexEntry} from '../github/open-worker.mjs';
+ savedRegisteredEvidence,releaseOnlyForFencedClaim,dispatchedCommentId,recordOpenFailure,openIndexEntry,executeOpenClaim} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -1008,7 +1010,7 @@ test('release-only cleanup binds the saved registered bytes without the signing-
  assert.equal(savedRegisteredEvidence({report,candidate:release,deployment:rules.deployment}).github_author_id,AUTHOR);
  const saved=JSON.parse(evidenceJSON);
  for(const change of [{id:B},{pr:PR+1},{head:commit('b')},{base:commit('b')},{claim_digest:hash('e')},{wallet:address('f')},
-  {github_author_id:AUTHOR+1},{contract:address('f')},{repository:'Other/problem'},{claim_comment_id:COMMENT+1},{claim_comment_created_at:'2025-11-23T00:00:01Z'}])
+  {github_author_id:AUTHOR+1},{contract:address('f')},{repository:'Other/problem'},{branch:'main'},{claim_comment_id:COMMENT+1},{claim_comment_created_at:'2025-11-23T00:00:01Z'}])
   assert.throws(()=>savedRegisteredEvidence({report:{...report,evidenceJSON:JSON.stringify({...saved,...change})},candidate:release,deployment:problem.deployment}),/Saved registered evidence/,JSON.stringify(change));
  for(const evidenceJSON of ['{','null','[]',undefined])
   assert.throws(()=>savedRegisteredEvidence({report:{...report,evidenceJSON},candidate:release,deployment:problem.deployment}),/Saved registered evidence/);
@@ -1065,4 +1067,167 @@ test('only a manual dispatch that names the comment counts as a maintainer dispa
  assert.equal(dispatchedCommentId(env('schedule',{inputs:{comment_id:String(COMMENT)}})),null);
  assert.equal(dispatchedCommentId(env('workflow_dispatch','{')),null);
  assert.equal(dispatchedCommentId({GITHUB_EVENT_NAME:'workflow_dispatch'}),null);
+});
+
+// The whole worker over stubbed GitHub, evidence branch and Studio: a registered
+// claim, the verifier's exact register receipt, and an executor that counts writes.
+const REGISTER='0x'+hash('4'),REVIEW='0x'+hash('a'),RELEASE='0x'+hash('e');
+async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGone=false,eventName='schedule',inputs={},
+ writeFails=null,report:reportChange={},registered:registeredChange}={}){
+ const f=await fixture(),{problem:base,claim,candidate,attestation}=f;
+ // The worker checks that it runs from the track's pinned commit of the contract source.
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-release-')),root=path.join(temp,'protocol'),eventPath=path.join(temp,'event.json');
+ fs.mkdirSync(path.join(root,'contracts'),{recursive:true});
+ fs.copyFileSync(new URL('../contracts/research_v5.py',import.meta.url),path.join(root,'contracts/research_v5.py'));
+ const git=(...args)=>execFileSync('git',['-c','user.name=t','-c','user.email=t@example.test','-c','commit.gpgsign=false',...args],{cwd:root,encoding:'utf8'}).trim();
+ git('init','-q');git('add','contracts');git('commit','-q','-m','pin');
+ fs.writeFileSync(eventPath,JSON.stringify({inputs}));
+ const d={...base.deployment,appId:1,verifierAppId:2,codeHash:sha256(fs.readFileSync(path.join(root,'contracts/research_v5.py')))};
+ const problem={...base,deployment:d,gracePolicy:null,descriptor:{...base.descriptor,
+  protocol:{commit:git('rev-parse','HEAD'),previousCommits:retired?[]:[claim.protocol_commit]}}};
+ // `registered` is what the verifier put on chain; the report normally saves the same bytes.
+ const signed=await openEvidenceJSON({attestation,problem:base,candidate,authorId:AUTHOR});
+ const registered=registeredChange?JSON.stringify({...JSON.parse(signed),...registeredChange}):signed;
+ const report={id:candidate.id,commentId:COMMENT,commentCreatedAt:CREATED,contract:d.contract,chainId:d.chainId,
+  repository:d.repository,pr:PR,head:claim.head,base:claim.base,claim:candidate.envelope,attestation,evidenceJSON:registered,
+  status:'submitted',...(fenced?{blockedConsensus:true,error:'Transaction UNDETERMINED: '+REVIEW}:{}),
+  record:{status:'submitted',round:0},updatedAt:'2025-11-23T01:00:00Z',
+  transactions:{register:{hash:REGISTER},'begin-adjudicate-r0':{hash:'0x'+hash('b')},'adjudicate-r0':{hash:REVIEW}},...reportChange};
+ const file=`reports/${candidate.id}.json`;
+ const files=new Map([[file,report],['index.json',{entries:[{id:candidate.id,contract:d.contract,chainId:d.chainId,
+  repository:d.repository,commentId:COMMENT,status:report.status,needsResume:!report.blockedConsensus,updatedAt:CREATED}]}]]);
+ const state={native:'submitted',pr:{...f.pr,...prChange},writeFails,writes:[],puts:0,tracker:[]};
+ const receipt=(hash,from,method,args)=>({hash,from_address:from,to_address:d.contract,statusName:'FINALIZED',result:6,
+  result_name:'MAJORITY_AGREE',leader_only:false,data:{calldata:{raw:[...Buffer.from(abi.calldata.encode({method,args}))]}},
+  consensus_data:{leader_receipt:[{execution_result:'SUCCESS'}],validators:[{mode:'validator',vote:'agree',execution_result:'SUCCESS'}]}});
+ let released;
+ const clients={
+  verifier:{account:{address:verifier.address},readOperatorHistory:async()=>[],
+   getTransaction:async({hash})=>{assert.equal(hash,REGISTER);return receipt(REGISTER,verifier.address,'register',[registered]);},
+   writeContract:async call=>{state.writes.push('verifier:'+call.functionName);throw Error('the verifier never writes for a release');}},
+  executor:{account:{address:d.executor},readOperatorHistory:async()=>[],getTransactionCount:async()=>5,
+   getTransaction:async({hash})=>{assert.equal(hash,RELEASE);return receipt(RELEASE,d.executor,released.functionName,released.args);},
+   writeContract:async call=>{
+    state.writes.push('executor:'+call.functionName);
+    if(state.writeFails)throw state.writeFails;
+    released=call;state.native='expired';return RELEASE;
+   }},
+  reader:{getChainId:async()=>61999,readContract:async({functionName})=>{
+   assert.equal(functionName,'get_config');return openNativeConfiguration(problem);}},
+  native:async(method,args)=>{
+   assert.equal(method,'get');assert.deepEqual(args,[candidate.id]);
+   return {status:state.native,round:0,digest:digest(registered),evidence:JSON.parse(registered)};
+  }};
+ const blobOf=data=>{const bytes=Buffer.from(JSON.stringify(data)+'\n');return {...blob(bytes),type:'file'};};
+ const github={repository:d.repository,pr:async()=>state.pr,branchHead:async()=>claim.base,request:async(endpoint,options={})=>{
+  if(endpoint===`/issues/comments/${COMMENT}`){if(commentGone)throw Error('GitHub 404');return f.comment;}
+  const read=endpoint.match(/^\/contents\/(.+?)\?ref=evidence$/),write=options.method==='PUT'&&endpoint.match(/^\/contents\/(.+)$/);
+  if(read){if(!files.has(read[1]))throw Error('GitHub 404');return {...blobOf(files.get(read[1])),path:read[1]};}
+  if(write){files.set(write[1],JSON.parse(Buffer.from(options.body.content,'base64').toString()));state.puts++;return {};}
+  if(endpoint==='/check-runs')return {app:{id:options.body.name==='open-mathematics/evidence'?2:1}};
+  if(endpoint===`/issues/${PR}/comments?per_page=100`||endpoint.startsWith('/pulls?'))return [];
+  if(endpoint===`/issues/${PR}/comments`&&options.method==='POST'){state.tracker.push(options.body.body);return {id:999};}
+  if(endpoint==='/issues/comments/999'&&options.method==='PATCH'){state.tracker.push(options.body.body);return {};}
+  assert.fail(endpoint);
+ }};
+ const quiet=async run=>{
+  const {warn,log}=console;console.warn=console.log=()=>{};
+  try{return await run();}finally{Object.assign(console,{warn,log});}
+ };
+ const saved=()=>files.get(file);
+ return {state,saved,candidate,
+  cleanup:()=>fs.rmSync(temp,{recursive:true,force:true}),
+  // One worker run for this comment. Resolves to the error message of a failed run.
+  run:()=>quiet(()=>executeOpenClaim({commentId:String(COMMENT),problem,github,clients,protocolRoot:root,
+   intake:{contract:address('7'),has:async()=>assert.fail('a release never consults the wallet intake')},
+   env:{GITHUB_RUN_ID:'1',GITHUB_EVENT_NAME:eventName,GITHUB_EVENT_PATH:eventPath}})).then(()=>null,error=>String(error.message).split('\n')[0]),
+  select:(eventName='schedule',event={})=>quiet(()=>selectOpenClaim({problem,eventName,event,github,
+   readEvidence:async name=>structuredClone(files.get(name)??null)})),
+  // Move the last failed release attempt, and the report's last save, into the past.
+  age:ms=>{saved().releaseFailedAt=saved().updatedAt=new Date(Date.now()-ms).toISOString();},
+ };
+}
+const CLOSED={state:'closed'},ONE_RELEASE=['executor:release_unmerged'];
+
+test('the worker releases a registered claim on an unusable PR with one release and nothing else',async t=>{
+ const cases={
+  'fenced, swept':{pr:CLOSED},
+  'fenced, dispatched':{pr:CLOSED,eventName:'workflow_dispatch',inputs:{comment_id:String(COMMENT)}},
+  'fenced, head moved':{pr:{head:{sha:commit('b')}}},
+  'fenced, retired pin':{pr:CLOSED,retired:true},
+  'retired pin':{pr:CLOSED,retired:true,fenced:false},
+  'comment deleted':{pr:CLOSED,fenced:false,commentGone:true},
+ };
+ for(const [name,options] of Object.entries(cases)){
+  const w=await releaseWorld(options);t.after(w.cleanup);
+  assert.equal(await w.run(),null,name);
+  assert.deepEqual(w.state.writes,ONE_RELEASE,name);
+  const report=w.saved();
+  assert.equal(report.status,'expired',name);assert(report.completedAt,name);
+  assert.deepEqual(Object.keys(report.transactions).sort(),['adjudicate-r0','begin-adjudicate-r0','expire','register'],name);
+  if(options.pr===CLOSED)assert.match(w.state.tracker.at(-1),/closed without merging, so this claim can no longer be used and its registered slot is released/,name);
+  // Finished: neither the sweep nor a dispatch selects it again.
+  assert.equal(await w.select(),null,name);
+  assert.equal(await w.select('workflow_dispatch',{inputs:{comment_id:String(COMMENT)}}),null,name);
+ }
+});
+
+test('the worker writes nothing for a fenced claim whose PR is current or merged, or for an unregistered claim on a retired pin',async t=>{
+ const untouched=async(options,error)=>{
+  const w=await releaseWorld(options);t.after(w.cleanup);
+  const before=structuredClone(w.saved());
+  assert.match(await w.run(),error);
+  assert.deepEqual(w.state.writes,[]);assert.equal(w.state.puts,0);assert.deepEqual(w.state.tracker,[]);
+  assert.deepEqual(w.saved(),before);
+ };
+ await untouched({},/awaits its wallet retry/);
+ await untouched({pr:{mergeable:null}},/awaits its wallet retry/);
+ await untouched({pr:{draft:true}},/awaits its wallet retry/);
+ await untouched({pr:{...CLOSED,merged:true}},/awaits its wallet retry/);
+ // A dispatch naming another comment is not a maintainer's request for this one.
+ await untouched({eventName:'workflow_dispatch',inputs:{comment_id:String(COMMENT+1)}},/awaits its wallet retry/);
+ await untouched({pr:CLOSED,retired:true,fenced:false,report:{transactions:{},record:undefined,evidenceJSON:undefined}},/no safely bound stale registration can be cleaned up/);
+});
+
+test('the worker refuses a release when the saved registered bytes are not this signed claim',async t=>{
+ // The receipt and the native digest agree with the saved bytes, so only the claim binding can refuse.
+ for(const registered of [{wallet:address('f')},{head:commit('b')},{pr:PR+1},{branch:'main'}]){
+  const w=await releaseWorld({pr:CLOSED,registered});t.after(w.cleanup);
+  assert.match(await w.run(),/Saved registered evidence does not match this signed claim/,JSON.stringify(registered));
+  assert.deepEqual(w.state.writes,[]);assert.equal(w.saved().status,'submitted');assert.equal(w.saved().blockedConsensus,true);
+ }
+});
+
+test('a failed release keeps the fence, waits out the sweep backoff and is then sent again',async t=>{
+ const w=await releaseWorld({pr:CLOSED,writeFails:Error('execution reverted')});t.after(w.cleanup);
+ assert.match(await w.run(),/execution reverted/);
+ let report=w.saved();
+ assert.equal(report.status,'submitted');assert.equal(report.blockedConsensus,true);assert(report.releaseFailedAt);
+ assert.doesNotMatch(w.state.tracker.at(-1),/pnp retry|validators are reviewing/);
+ assert.equal(await w.select(),null);
+ // A maintainer does not wait.
+ assert.equal((await w.select('workflow_dispatch',{inputs:{comment_id:String(COMMENT)}}))?.id,w.candidate.id);
+ w.age(7*3600_000);
+ releaseOnly(await w.select(),w.candidate);
+ w.state.writeFails=null;
+ assert.equal(await w.run(),null);
+ assert.deepEqual(w.state.writes,[...ONE_RELEASE,...ONE_RELEASE]);
+ assert.equal(w.saved().status,'expired');
+});
+
+test('a release whose broadcast stays ambiguous does not take every sweep',async t=>{
+ const reverted=Error('Transaction reverted: EVM tx 0x'+hash('d')+'. deposit too low');
+ for(const fenced of [true,false]){
+  const w=await releaseWorld({pr:CLOSED,fenced,retired:!fenced,writeFails:reverted});t.after(w.cleanup);
+  assert.match(await w.run(),/deposit too low/);
+  assert.equal(await w.select(),null);
+  w.age(7*3600_000);w.state.writeFails=null;
+  releaseOnly(await w.select(),w.candidate);
+  // The journal cannot tell whether the first call was broadcast, so it sends no second one.
+  assert.match(await w.run(),/Ambiguous broadcast for journal stage expire/);
+  assert.deepEqual(w.state.writes,ONE_RELEASE);
+  assert.equal(w.saved().blockedConsensus===true,fenced);
+  assert.equal(await w.select(),null);
+  if(!fenced)assert.match(w.state.tracker.at(-1),/this PR was closed without merging.*releases this claim's registered slot/s);
+ }
 });
