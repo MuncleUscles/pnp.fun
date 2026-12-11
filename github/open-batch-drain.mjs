@@ -8,7 +8,7 @@ import {verifyOpenCheckout} from '../src/open-research.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
-import {loadWorkflowOpenProblem,positiveId,selectOpenClaim,selectedBuildPlan} from './open-select.mjs';
+import {loadWorkflowOpenProblem,positiveId,selectOpenClaim,selectedBuildPlan,withChainPolicyGrace} from './open-select.mjs';
 import {createOpenOperatorClients,executeOpenClaim,safeError} from './open-worker.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
@@ -190,8 +190,8 @@ export async function drainOpenClaimBatch({
 }
 
 async function main(){
- const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
- verifyOpenCheckout(problem,PROTOCOL_ROOT);
+ const loaded=loadWorkflowOpenProblem(process.env),d=loaded.deployment;
+ verifyOpenCheckout(loaded,PROTOCOL_ROOT);
  const primaryRaw=process.env.PRIMARY_COMMENT_ID??process.env.CLAIM_COMMENT_ID??'';
  const hasPrimary=shouldRunBatchDrain({primaryCommentId:primaryRaw});
  const eventName=process.env.GITHUB_EVENT_NAME||'';
@@ -207,6 +207,7 @@ async function main(){
  }
  const github=new GitHub({repository:d.repository,token:process.env.GITHUB_TOKEN});
  const clients=createOpenOperatorClients(d,process.env);
+ const problem=await withChainPolicyGrace(loaded,clients.reader);
  const intake=walletIntake(problem,clients.reader);
  async function readEvidence(file){return (await readEvidenceFile(github,file))?.data??null;}
 

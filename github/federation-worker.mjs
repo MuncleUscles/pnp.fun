@@ -44,7 +44,10 @@ export async function processAttribution({id,read,tx,collect,save=async()=>{},no
   const sources=[];
   for(const reference of c.request.sources){
    const registered=await read('get_external_result',[reference.id]),e=nativeExternalEvidence(registered.evidence);
-   const fetched=await collect({repository:e.repository,pr:Number(e.pr),commit:e.commit,path:e.path,theorem:e.theorem,statement:e.statement,origin:e.origin,attributionBasis:e.attribution_basis});
+   if(e.association!==undefined&&e.association!=='open-pr-head'&&e.association!=='merged')throw Error('Unknown registered source association');
+   // An open-PR source passes while the PR is still open at the same head, or once merged with an identical blob.
+   const fetched=await collect({repository:e.repository,pr:Number(e.pr),commit:e.commit,path:e.path,theorem:e.theorem,statement:e.statement,origin:e.origin,attributionBasis:e.attribution_basis,
+    ...(e.association==='open-pr-head'?{mode:'open-pr-head',recheck:true}:{})});
    if(fetched.source_hash!==registered.source_hash||canonical(fetched.evidence)!==canonical(e))throw Error('GitHub source changed or registry cannot be independently reproduced');
    sources.push({...registered,evidence:fetched.evidence});
    await save('source-'+reference.id,fetched);

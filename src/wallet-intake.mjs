@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import {isAddress} from 'viem';
 import {abi} from 'genlayer-js';
-import {parseProblemJSON,readProblemFile,sha256,stableJSON} from './open-research.mjs';
+import {openLedgerPolicies,parseProblemJSON,readProblemFile,sha256,stableJSON} from './open-research.mjs';
 import {validateNativeDeploymentReceipt} from './deployment-receipt.mjs';
 import {digest} from './security.mjs';
 import {confirmedUndetermined} from '../github/review-transaction.mjs';
@@ -50,7 +50,12 @@ function verifyStores(client,intakeKey){
 
 export function walletIntake(problem,client=clientFor()){
  const d=parseProblemJSON(readProblemFile(problem.root,'.open-math/wallet-intake.json'));
- const config=intakeConfig(problem);
+ // The intake stores the policy hash of the day it was deployed and cannot change it. It holds only
+ // (wallet, claim digest, PR, comment) requests, so any policy of this ledger's own lineage (current or a
+ // reviewed prior policy) is accepted; a rotation must not orphan requests already sent to it.
+ const deployedPolicy=d.config?.policy;
+ if(!openLedgerPolicies(problem).includes(deployedPolicy))throw Error('Wallet intake deployment does not match the reviewed track');
+ const config={...intakeConfig(problem),policy:deployedPolicy};
  const codeHash=sha256(fs.readFileSync(new URL('../contracts/wallet_intake.py',import.meta.url)));
  const configKey=stableJSON(config);
  if(d.chainId!==61999||!isAddress(d.contract)||!isAddress(d.deployer)||!/^0x[a-f0-9]{64}$/.test(d.deploymentTx)||

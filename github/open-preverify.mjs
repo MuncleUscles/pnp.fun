@@ -13,7 +13,7 @@ import {walletIntake} from '../src/wallet-intake.mjs';
 import {verifyOpenCheckout} from '../src/open-research.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
-import {MAX_COMMENT_PAGES,MAX_OPEN_PR_PAGES,listOpenPullRequests,loadWorkflowOpenProblem,openIndexScope,positiveId,pullRequestComments,readOpenClaimComment,requestPages,requireClaimAuthor} from './open-select.mjs';
+import {MAX_COMMENT_PAGES,MAX_OPEN_PR_PAGES,listOpenPullRequests,loadWorkflowOpenProblem,openIndexScope,positiveId,pullRequestComments,readOpenClaimComment,requestPages,requireClaimAuthor,withChainPolicyGrace} from './open-select.mjs';
 import {fetchVerifiedPreverifyArtifact,listPreverifyArtifacts,signPreverifyRejection,PREVERIFY_FILE} from './preverify-cache.mjs';
 import {redactStudioSecrets,verifierRun} from './open-worker.mjs';
 import {clientFor} from './runtime.mjs';
@@ -174,13 +174,15 @@ export async function verify({env=process.env,github,problem,run=verifierRun}={}
 async function main(){
  const mode=process.argv[2];
  if(!['--prepare','--verify'].includes(mode))throw Error('Usage: open-preverify.mjs --prepare|--verify');
- const problem=loadWorkflowOpenProblem(process.env);
- verifyOpenCheckout(problem,PROTOCOL_ROOT);
- const github=new GitHub({repository:problem.deployment.repository,token:process.env.GITHUB_TOKEN});
+ const loaded=loadWorkflowOpenProblem(process.env);
+ verifyOpenCheckout(loaded,PROTOCOL_ROOT);
+ const github=new GitHub({repository:loaded.deployment.repository,token:process.env.GITHUB_TOKEN});
+ const reader=withStudioBatchPacing(clientFor());
+ const problem=await withChainPolicyGrace(loaded,reader);
  if(mode==='--verify')return verify({github,problem});
  const event=process.env.GITHUB_EVENT_PATH?JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')):{};
  const readEvidence=async file=>(await readEvidenceFile(github,file))?.data??null;
- return prepare({github,problem,event,readEvidence,intake:walletIntake(problem,withStudioBatchPacing(clientFor()))});
+ return prepare({github,problem,event,readEvidence,intake:walletIntake(problem,reader)});
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

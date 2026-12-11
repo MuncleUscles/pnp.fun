@@ -129,7 +129,7 @@ test('scaffold refuses configs that drift from the target pins or miss a launch 
  assert.throws(()=>build(structuredClone(CONFIGS)),/mldsa-ntt64-norm-evm is a live launch target/);
 });
 
-// The objective lives in the live ResearchV6 config; enroll_ratchets moves only policy + ratchets.
+// The objective lives in the live ResearchV6 config; a ratchets-only rotate_policy moves just policy + ratchets.
 test('the policy objective stays byte-identical to the live ledger objective',()=>{
  assert.equal(sha256(Buffer.from(POLICY_OBJECTIVE)),LIVE_OBJECTIVE_SHA256);
 });

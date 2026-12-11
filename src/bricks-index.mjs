@@ -848,8 +848,9 @@ export function buildBricksIndex({
         .map(r => r.evidence.statement_hash.toLowerCase()),
     );
 
+    // Retired policy entries (`retired` marker) are never open targets; one may share its statement hash with its live replacement.
     const rawMilestones = meta.milestones.length
-      ? meta.milestones
+      ? meta.milestones.filter(m => !Object.hasOwn(m ?? {}, 'retired'))
       : (baselineMilestonesByTrack.get(track) ?? []).map(m => ({
           id: m.id,
           title: m.title,

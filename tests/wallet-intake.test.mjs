@@ -282,6 +282,6 @@ test('prepareWalletWork + requireOpenNative via paced clientFor() share cached g
 test('open-select and open-preverify --prepare wrap Studio reads with withStudioBatchPacing',()=>{
  const selectSrc=fs.readFileSync(path.join(ROOT,'github/open-select.mjs'),'utf8');
  const preverifySrc=fs.readFileSync(path.join(ROOT,'github/open-preverify.mjs'),'utf8');
- assert.match(selectSrc,/walletIntake\(problem,withStudioBatchPacing\(clientFor\(\)\)\)/);
- assert.match(preverifySrc,/walletIntake\(problem,withStudioBatchPacing\(clientFor\(\)\)\)/);
+ assert.match(selectSrc,/const reader=withStudioBatchPacing\(clientFor\(\)\);[\s\S]*walletIntake\(problem,reader\)/);
+ assert.match(preverifySrc,/const reader=withStudioBatchPacing\(clientFor\(\)\);[\s\S]*walletIntake\(problem,reader\)/);
 });

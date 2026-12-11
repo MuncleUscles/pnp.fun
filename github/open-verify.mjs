@@ -18,7 +18,7 @@ import {
 import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresUpToDateBranch,verifyCanonicalMergeCommit} from '../src/canonical-ancestor.mjs';
 import {clientFor,read} from './runtime.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
-import {loadWorkflowOpenProblem,positiveId} from './open-select.mjs';
+import {loadWorkflowOpenProblem,positiveId,withChainPolicyGrace} from './open-select.mjs';
 import {FULL_LEAN,fullLeanLimits,isFormalBundleSummary,isReviewedV7Libraries,policyEthlibLint,validateFormalBundleSummary,validateFullLeanBundle,formalBundleSummary,fullLeanTheorem} from '../src/full-lean.mjs';
 import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
 
@@ -171,7 +171,7 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
  const compact=d.protocolVersion===6&&e.proof===undefined,bytesHash=sha256(bytes);
  ensure(bytesHash===e.artifact_hash&&bytesHash===e.bundle_hash&&(compact||proof===e.proof||(formalRecord&&problem.policy.version>=7&&isFormalBundleSummary(e.proof)&&!!validateFormalBundleSummary(e.proof,e))),'Credited dependency bytes differ from its native commitment');
  if(formalRecord){
-  // Records credited on this ledger under an earlier policy (enroll_ratchets) are still this ledger's own.
+  // Records credited on this ledger under an earlier policy (rotate_policy) are still this ledger's own.
   const own=sameAddress(e.contract,d.contract)&&openLedgerPolicies(problem).includes(e.policy);
   const bundle=parseBundle(proof,problem.policy.version);
   const modern=problem.policy.version>=6;
@@ -556,8 +556,10 @@ async function main(){
  const commentId=Number(process.env.CLAIM_COMMENT_ID),createdAt=process.env.CLAIM_CREATED_AT;
  ensure(/^[1-9][0-9]*$/.test(process.env.CLAIM_COMMENT_ID||'')&&positiveId(commentId)&&Number.isFinite(Date.parse(createdAt)),
   'Selected claim comment ID and original creation time required');
- const problem=loadWorkflowOpenProblem(process.env),d=problem.deployment;
- verifyOpenCheckout(problem,PROTOCOL_ROOT);
+ const loaded=loadWorkflowOpenProblem(process.env),d=loaded.deployment;
+ verifyOpenCheckout(loaded,PROTOCOL_ROOT);
+ const client=clientFor();
+ const problem=await withChainPolicyGrace(loaded,client);
  const {claim,signature}=JSON.parse(fs.readFileSync(claimFile,'utf8'));
  validateOpenClaim(claim,problem,{now:Date.parse(createdAt)});
  ensure(typeof signature==='string'&&SIGNATURE.test(signature),'Invalid claim signature');
@@ -571,7 +573,6 @@ async function main(){
  const identity=await fetchGitHubIdentity({
   github,authorId:pr.user.id,login:pr.user.login,at:createdAt,minimumAgeDays:d.minimumGitHubAccountAgeDays,
  });
- const client=clientFor();
  await requireOpenNative(problem,client);
  const {artifactBytes,recordBytes,submission}=await readOpenBlobs(github,claim,problem);
  await requireOpenPathsAbsent({github,claim,canonicalHead,artifactPath:submission.evidence.artifact_path});

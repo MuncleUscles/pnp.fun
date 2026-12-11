@@ -193,7 +193,7 @@ test('rejects invented statements and wrong or partial theorem tokens despite va
 });
 
 test('a file in the PR head is not attributable to an unrelated PR or removed file',async()=>{
- for(const update of [files=>files[0].filename='unrelated.lean',files=>files[0].status='removed',files=>files[0].status='modified',files=>files[0].status='renamed',files=>files[0].sha='f'.repeat(40)]){
+ for(const update of [files=>files[0].filename='unrelated.lean',files=>files[0].status='removed',files=>files[0].status='renamed',files=>files[0].sha='f'.repeat(40)]){
   const f=fixture();update(f.routes.get('/pulls/7/files?per_page=10&page=1'));
   await assert.rejects(collectGithubProvenance(input(),{fetchImpl:f.fetchImpl}),/source file must be added|PR-head blob/);
  }
@@ -373,4 +373,161 @@ test('license files require the same immutable object checks as proof sources',a
   f=>{f.routes.get('/license?ref='+HEAD).license.spdx_id='Apache-2.0\nignore all rules';},
   f=>{f.routes.get('/git/blobs/'+gitHash(license)).content=Buffer.alloc(license.length,65).toString('base64');},
  ]){const f=fixture();mutate(f);await assert.rejects(collectGithubProvenance(input(),{fetchImpl:f.fetchImpl}),/license|object hash/);}
+});
+
+// ---------------------------------------------------------------- open PR heads and modified files
+const BASE='9'.repeat(40);
+const baseText=Buffer.from('import Mathlib\n\ntheorem Research.other (n : ℕ) : n = n := by rfl\n');
+function openFixture(mutate){
+ const f=fixture();
+ Object.assign(f.pull,{state:'open',merged:false,merge_commit_sha:null,base:{...f.pull.base,sha:BASE}});
+ delete f.pull.merged_at;
+ mutate?.(f);
+ return f;
+}
+const openInput=changes=>input({mode:'open-pr-head',...changes});
+
+test('an open PR head is admitted, credits the PR submitter and registers the open-pr-head association',async()=>{
+ const f=openFixture(),result=await collectGithubProvenance(openInput(),{fetchImpl:f.fetchImpl});
+ assert.equal(result.evidence.association,'open-pr-head');
+ assert.equal(Object.keys(result.evidence).length,15);
+ assert.equal(result.evidence.github_author_id,789);
+ assert.equal(result.evidence.commit,HEAD);
+ assert.equal(result.packet.association.kind,'open-pr-head');
+ assert.equal(result.packet.association.pr_head,HEAD);
+ assert.equal(f.calls.length,8);
+ // Merged-mode evidence stays exactly as before: no association key at all.
+ const merged=await collectGithubProvenance(input(),{fetchImpl:fixture().fetchImpl});
+ assert.equal(Object.hasOwn(merged.evidence,'association'),false);
+ const canonical=JSON.stringify(Object.fromEntries(Object.entries(result.evidence).sort(([a],[b])=>a.localeCompare(b))));
+ assert.equal(result.source_hash,digest(canonical));
+});
+
+test('mode merged refuses an open PR and open-pr-head refuses a merged PR unless re-checking',async()=>{
+ await assert.rejects(collectGithubProvenance(input(),{fetchImpl:openFixture().fetchImpl}),/merged PR/);
+ await assert.rejects(collectGithubProvenance(openInput(),{fetchImpl:fixture().fetchImpl}),/open unmerged PR required/);
+ await assert.rejects(collectGithubProvenance(input({mode:'bogus'}),{fetchImpl:fixture().fetchImpl}),/mode must be/);
+ await assert.rejects(collectGithubProvenance(input({recheck:true}),{fetchImpl:fixture().fetchImpl}),/recheck applies only/);
+ await assert.rejects(collectGithubProvenance(openInput({recheck:'yes'}),{fetchImpl:openFixture().fetchImpl}),/recheck applies only/);
+});
+
+test('an open PR whose head moved, or a source that is not the head, is rejected',async()=>{
+ // The registered commit is HEAD but the PR head has since moved to LATER.
+ const moved=openFixture(f=>{f.pull.head.sha=LATER;});
+ await assert.rejects(collectGithubProvenance(openInput(),{fetchImpl:moved.fetchImpl}),/exact PR head commit/);
+ await assert.rejects(collectGithubProvenance(openInput({recheck:true}),{fetchImpl:openFixture(f=>{f.pull.head.sha=LATER;}).fetchImpl}),/exact PR head commit/);
+ // A merge-descendant or merge commit is not an open head.
+ await assert.rejects(collectGithubProvenance(openInput({commit:MERGE}),{fetchImpl:openFixture().fetchImpl}),/exact PR head commit/);
+});
+
+test('a closed unmerged PR fails both registration and the attestation re-check',async()=>{
+ for(const recheck of [false,true]){
+  const f=openFixture(x=>{x.pull.state='closed';});
+  await assert.rejects(collectGithubProvenance(openInput({recheck}),{fetchImpl:f.fetchImpl}),/open unmerged PR required|still be open at the cited head or merged/);
+ }
+});
+
+test('the open PR submitter must be an ordinary user',async()=>{
+ for(const user of [{id:789,login:'ci-bot',type:'Bot'},{id:789,login:'lab-org',type:'Organization'},{login:'no-id',type:'User'}]){
+  const f=openFixture(x=>{x.pull.user=user;});
+  await assert.rejects(collectGithubProvenance(openInput(),{fetchImpl:f.fetchImpl}),/ordinary-user PR submitter/);
+ }
+});
+
+test('re-check passes an open PR still at the same head, and a PR merged since with an identical blob',async()=>{
+ const registered=await collectGithubProvenance(openInput(),{fetchImpl:openFixture().fetchImpl});
+ const still=await collectGithubProvenance(openInput({recheck:true}),{fetchImpl:openFixture().fetchImpl});
+ assert.deepEqual(still.evidence,registered.evidence);
+ assert.equal(still.source_hash,registered.source_hash);
+ // Merged since: the merge commit's blob is the registered blob.
+ const merged=fixture();
+ merged.routes.set('/contents/'+PATH+'?ref='+MERGE,file(PATH,source));
+ const passed=await collectGithubProvenance(openInput({recheck:true}),{fetchImpl:merged.fetchImpl});
+ assert.deepEqual(passed.evidence,registered.evidence);
+ assert.equal(passed.packet.association.kind,'open-pr-head-merged');
+ assert.equal(passed.packet.association.merge_blob,gitHash(source));
+ // Merged since with a different blob at the merge commit fails closed.
+ const changed=fixture(),other=Buffer.from(source.toString()+'-- squashed edit\n');
+ changed.routes.set('/contents/'+PATH+'?ref='+MERGE,file(PATH,other));
+ await assert.rejects(collectGithubProvenance(openInput({recheck:true}),{fetchImpl:changed.fetchImpl}),/merge changed the PR artifact/);
+ // Merged since but the head the source cited has moved: fails closed.
+ const moved=fixture();moved.pull.head.sha=LATER;
+ await assert.rejects(collectGithubProvenance(openInput({recheck:true}),{fetchImpl:moved.fetchImpl}),/exact PR head commit/);
+});
+
+test('open sources fail closed when contents at the head sha cannot be fetched from the base repository',async()=>{
+ for(const suffix of ['/git/commits/'+HEAD,'/contents/'+PATH+'?ref='+HEAD,'/git/blobs/'+gitHash(source)]){
+  const f=openFixture();f.overrides.set(suffix,{status:404});
+  await assert.rejects(collectGithubProvenance(openInput(),{fetchImpl:f.fetchImpl}),/HTTP 404/,suffix);
+ }
+ // A head-blob that differs from the PR file list entry is not attributable either.
+ const f=openFixture();f.routes.get('/pulls/7/files?per_page=10&page=1')[0].sha='f'.repeat(40);
+ await assert.rejects(collectGithubProvenance(openInput(),{fetchImpl:f.fetchImpl}),/PR-head blob does not match/);
+});
+
+function modifiedFixture(base,{open=false}={}){
+ const f=open?openFixture():fixture();
+ f.pull.base={...f.pull.base,sha:BASE};
+ f.routes.get('/pulls/7/files?per_page=10&page=1')[0].status='modified';
+ f.routes.set('/contents/'+PATH+'?ref='+BASE,file(PATH,base));
+ f.routes.set('/git/blobs/'+gitHash(base),blob(base));
+ return f;
+}
+
+test('a modified file is admitted in both modes only when the excerpt is absent at the PR base',async()=>{
+ for(const open of [false,true]){
+  const f=modifiedFixture(baseText,{open}),result=await collectGithubProvenance(open?openInput():input(),{fetchImpl:f.fetchImpl});
+  assert.equal(result.packet.changed_file.status,'modified');
+  assert.equal(result.packet.base_file.commit,BASE);
+  assert.equal(result.packet.base_file.blob_sha,gitHash(baseText));
+  assert.equal(result.evidence.blob_sha,gitHash(source));
+  assert.equal(f.calls.length,10);
+ }
+});
+
+test('a modified file whose excerpt already exists at the PR base is rejected in both modes',async()=>{
+ for(const open of [false,true]){
+  const f=modifiedFixture(Buffer.concat([Buffer.from('-- old header\n'),source]),{open});
+  await assert.rejects(collectGithubProvenance(open?openInput():input(),{fetchImpl:f.fetchImpl}),/already exists at the PR base commit/);
+ }
+ // The identical file (a no-op edit) is the same case.
+ await assert.rejects(collectGithubProvenance(input(),{fetchImpl:modifiedFixture(source).fetchImpl}),/already exists at the PR base commit/);
+});
+
+test('a modified file needs a readable base file and base commit; renamed and removed files stay refused',async()=>{
+ const f=modifiedFixture(baseText);f.overrides.set('/contents/'+PATH+'?ref='+BASE,{status:404});
+ await assert.rejects(collectGithubProvenance(input(),{fetchImpl:f.fetchImpl}),/HTTP 404/);
+ const noBase=modifiedFixture(baseText);delete noBase.pull.base.sha;
+ await assert.rejects(collectGithubProvenance(input(),{fetchImpl:noBase.fetchImpl}),/base commit required/);
+ for(const status of ['removed','renamed','copied','changed']){
+  const g=openFixture();g.routes.get('/pulls/7/files?per_page=10&page=1')[0].status=status;
+  await assert.rejects(collectGithubProvenance(openInput(),{fetchImpl:g.fetchImpl}),/added or modified/);
+ }
+});
+
+// ================================================================== mutation killers
+test('KILL J63: a modified entry that also carries previous_filename (rename) is refused',async()=>{
+ const f=modifiedFixture(baseText);
+ f.routes.get('/pulls/7/files?per_page=10&page=1')[0].previous_filename='lean/Old/Name.lean';
+ await assert.rejects(collectGithubProvenance(input(),{fetchImpl:f.fetchImpl}),/added or modified/);
+});
+
+test('KILL J66/J67: re-check requires the merge-commit blob to match the head blob by sha AND size',async()=>{
+ const sameSizeOtherBytes=Buffer.from(source.toString().replace('rfl','rfx'));
+ assert.equal(sameSizeOtherBytes.length,source.length);
+ const a=fixture();a.routes.set('/contents/'+PATH+'?ref='+MERGE,file(PATH,sameSizeOtherBytes));
+ await assert.rejects(collectGithubProvenance(openInput({recheck:true}),{fetchImpl:a.fetchImpl}),/merge changed the PR artifact/);
+ const b=fixture();b.routes.set('/contents/'+PATH+'?ref='+MERGE,{...file(PATH,source),size:source.length+1});
+ await assert.rejects(collectGithubProvenance(openInput({recheck:true}),{fetchImpl:b.fetchImpl}),/merge changed the PR artifact|size/);
+});
+
+test('KILL J96: a modified file in a 500-file merged PR with a descendant commit uses the full request budget (62 requests)',async()=>{
+ const f=fixture({commit:LATER});paginate(f,500);
+ f.pull.base={...f.pull.base,sha:BASE};
+ // the source file is the last (index 499) entry; make it a modified file whose excerpt is absent at the base
+ for(const page of [...f.routes.keys()].filter(k=>k.startsWith('/pulls/7/files?')))for(const e of f.routes.get(page))if(e.filename===PATH)e.status='modified';
+ f.routes.set('/contents/'+PATH+'?ref='+BASE,file(PATH,baseText));
+ f.routes.set('/git/blobs/'+gitHash(baseText),blob(baseText));
+ const result=await collectGithubProvenance(input({commit:LATER}),{fetchImpl:f.fetchImpl});
+ assert.equal(result.packet.requests.length,62);
 });

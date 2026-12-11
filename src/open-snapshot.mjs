@@ -1,6 +1,6 @@
 // A bounded, dated read model. This module never signs or authorizes a mutation.
 import {sha256, stringToBytes} from 'viem';
-import {MILESTONE_BONUS_MIN, MILESTONE_BONUS_MAX, policyMilestones, validateMilestones} from './open-policy-v7.mjs';
+import {MILESTONE_BONUS_MIN, MILESTONE_BONUS_MAX, policyMilestoneConfigs, policyMilestones, validateMilestones} from './open-policy-v7.mjs';
 export const SNAPSHOT_RECORD_LIMIT = 12;
 // Four page-level reads and at most three reads per inherited record.
 export const SNAPSHOT_READ_LIMIT = 40;
@@ -57,7 +57,7 @@ function validatePagedOrigin(record, problem, inheritance) {
   return inheritance;
 }
 
-// A ResearchV6 ledger can move to a new policy in place (enroll_ratchets). Records it credited
+// A ResearchV6 ledger can move to a new policy in place (rotate_policy). Records it credited
 // earlier keep their original policy hash; deployment.priorPolicyHashes names those reviewed
 // policies. Only history may carry them: claims and registrations use problem.policyHash alone.
 export function openLedgerPolicies(problem) {
@@ -121,7 +121,7 @@ export function validateSnapshotConfig(config, problem) {
     objective: problem.policy.objective, legacy_ledgers: d.legacyLedgers};
   // ResearchV6 constructor (mirrors openNativeConfiguration, kept here because this module also runs in the browser).
   const ratchets = problem.policy?.version === 8 && Array.isArray(problem.policy.ratchets) ? problem.policy.ratchets : [];
-  const milestones = policyMilestones(problem.policy);
+  const milestones = policyMilestoneConfigs(problem.policy);
   const expected = d.protocolVersion === 6
     ? {version: 6, ...shared, upgrader: d.upgrader, ...(ratchets.length ? {ratchets} : {}),
       ...(milestones.length ? {milestones} : {}),
@@ -130,12 +130,17 @@ export function validateSnapshotConfig(config, problem) {
       ...(d.freezeOnDeploy === undefined ? {} : {freeze_on_deploy: d.freezeOnDeploy})}
     : {version: 5, ...shared, ...(d.predecessor === undefined ? {} : {predecessor: validateOpenPredecessor(d.predecessor, d)})};
   // Native address casing is immaterial; live milestone claim markers (claimed_by/merge_commit) are validated then normalized to policy specs.
+  // A retired milestone may share its statement hash with a later live one; ids stay unique.
+  const retiredIds = new Set([
+    ...(Array.isArray(config?.milestones) ? config.milestones.filter(m => object(m) && m.retired === true).map(m => m.id) : []),
+    ...policyMilestones(problem.policy).filter(m => object(m) && Object.hasOwn(m, 'retired')).map(m => m.id)]);
+  const milestoneOptions = {allowString: true, allowClaimState: true, retiredIds};
   if (d.protocolVersion === 6 && object(config) && Object.hasOwn(config, 'milestones')) {
-    validateMilestones(config.milestones, {allowString: true, allowClaimState: true});
+    validateMilestones(config.milestones, milestoneOptions);
   }
   const addresses = value => ({...value, verifier: value?.verifier?.toLowerCase(), executor: value?.executor?.toLowerCase(),
     ...(value?.upgrader === undefined ? {} : {upgrader: value.upgrader.toLowerCase()}),
-    ...(Array.isArray(value?.milestones) ? {milestones: validateMilestones(value.milestones, {allowString: true, allowClaimState: true})} : {}),
+    ...(Array.isArray(value?.milestones) ? {milestones: validateMilestones(value.milestones, milestoneOptions)} : {}),
     ...(value?.paged_predecessor === undefined ? {} : {paged_predecessor: {...value.paged_predecessor, address: value.paged_predecessor.address?.toLowerCase()}}),
     legacy_ledgers: value?.legacy_ledgers?.map(item => ({...item, address: item.address?.toLowerCase()})),
     ...(value?.predecessor === undefined ? {} : {predecessor: {...value.predecessor, address: value.predecessor.address?.toLowerCase()}})});
@@ -192,7 +197,8 @@ export function validateSnapshotRecord(record, impact, contributionId, problem, 
   }
   need(Array.isArray(e.dependencies) && e.dependencies.length <= 8 && e.dependencies.every(id) && new Set(e.dependencies).size === e.dependencies.length, 'invalid dependencies');
   need(Array.isArray(e.verified_dependencies) && e.verified_dependencies.length <= 8 && e.verified_dependencies.every(use => object(use) && e.dependencies.includes(use.id) && use.proof_body_use === true && hash(use.artifact_hash)), 'invalid direct proof use');
-  for (const key of ['award_budget', 'initial_paid', 'impact_reserve', 'reserve_returned']) if (record[key] !== undefined) need(integer(record[key]), 'invalid record points');
+  for (const key of ['award_budget', 'initial_paid', 'impact_reserve', 'reserve_returned', 'prior_art_paid']) if (record[key] !== undefined) need(integer(record[key]), 'invalid record points');
+  need((record.prior_art_subject === undefined) === (record.prior_art_paid === undefined) && (record.prior_art_subject === undefined || typeof record.prior_art_subject === 'string' && /^github:[1-9][0-9]*$/.test(record.prior_art_subject) && record.status === 'credited' && d.protocolVersion === 6), 'prior-art holdback fields must appear together on a credited ResearchV6 record');
   const hasMilestoneId = record.milestone_id !== undefined, hasMilestoneBonus = record.milestone_bonus !== undefined;
   need(hasMilestoneId === hasMilestoneBonus, 'milestone record fields must appear together');
   if (hasMilestoneId) {

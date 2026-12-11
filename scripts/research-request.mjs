@@ -2,7 +2,7 @@
 import {GitHub} from '../src/github.mjs';
 import {walletIntake,walletRequest} from '../src/wallet-intake.mjs';
 import {clientFor,read,finalized} from '../github/runtime.mjs';
-import {exactOpenReport,readOpenClaimComment,requireClaimAuthor} from '../github/open-select.mjs';
+import {exactOpenReport,readOpenClaimComment,requireClaimAuthor,withChainPolicyGrace} from '../github/open-select.mjs';
 import {readEvidenceFile} from '../github/evidence-file.mjs';
 import {resolveContributorGitHubToken} from './contributor-local.mjs';
 import {loadLocalSigner} from './problem-agent.mjs';
@@ -44,8 +44,11 @@ export async function sendResearchRequest(args,{problem,signerRoots}){
     !/^[1-9][0-9]*$/.test(comment)||!Number.isSafeInteger(Number(comment))||
     (command==='retry'&&!/^0x[a-f0-9]{64}$/.test(prior)))throw Error(usage);
  const d=problem.deployment,github=new GitHub({repository:d.repository,token:resolveContributorGitHubToken()});
- const commentId=Number(comment),original=await github.request('/issues/comments/'+commentId);
- const candidate=await readOpenClaimComment({comment:original,commentId,problem});
+ const client=clientFor(),commentId=Number(comment),original=await github.request('/issues/comments/'+commentId);
+ // A claim signed under the previous policy needs the chain's grace window; only then is Studio read this early.
+ let candidate;
+ try{candidate=await readOpenClaimComment({comment:original,commentId,problem});}
+ catch{candidate=await readOpenClaimComment({comment:original,commentId,problem:await withChainPolicyGrace(problem,client)});}
  const {claim,id}=candidate,pr=await github.pr(claim.pr);
  requireClaimAuthor(candidate,original,pr,d);
  if(pr.draft===true)throw Error(`PR #${claim.pr} is marked as Draft; mark it ready for review (gh pr ready ${claim.pr}) before submitting to GenLayer Studio`);
@@ -55,7 +58,7 @@ export async function sendResearchRequest(args,{problem,signerRoots}){
   const live=await openClaimStillMergeable({github,claim,pr,canonicalHead});
   if(!live.ok)throw Error(staleBaseMessage({claim,branch:d.branch,canonicalHead,prBase:pr.base.sha,reason:live.reason}));
  }
- const client=clientFor(),intake=walletIntake(problem,client),previous=prior||'';
+ const intake=walletIntake(problem,client),previous=prior||'';
  const alreadySent=await intake.has(candidate,previous);
  const request=walletRequest(candidate,previous);
  const info={network:'GenLayer Studio',chainId:61999,contract:intake.contract,sender:claim.wallet,...request};

@@ -6,14 +6,14 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {recoverResearchOperation,temporaryStudioHistoryFailure} from './research-recovery.mjs';
 import {recoverMessageAddress} from 'viem';
 import {GitHub} from '../src/github.mjs';
-import {clientFor} from './runtime.mjs';
+import {clientFor,read} from './runtime.mjs';
 import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
 import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
-import {loadOpenProblem,validateOpenClaim,verifyOpenCheckout} from '../src/open-research.mjs';
+import {loadOpenProblem,validateOpenClaim,verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
@@ -131,6 +131,9 @@ export function loadWorkflowOpenProblem(environment){
   throw Error('Reviewed problem configuration branch and repository required');
  return problem;
 }
+
+// Marks the previous policy as acceptable for new claims only while the chain's grace window is open.
+export const withChainPolicyGrace=(problem,client)=>withPolicyGrace(problem,(method,args)=>read(client,problem.deployment.contract,method,args));
 
 export async function readOpenClaimComment({comment,problem,commentId,allowPriorPolicies=false}){
  if(!positiveId(commentId)||comment?.id!==commentId||
@@ -690,12 +693,14 @@ async function main(){
   process.env.OPEN_WORKER_JOB_START_MS=started;
   if(process.env.GITHUB_ENV)fs.appendFileSync(process.env.GITHUB_ENV,`OPEN_WORKER_JOB_START_MS=${started}\n`);
  }
- const problem=loadWorkflowOpenProblem(process.env);
- verifyOpenCheckout(problem,PROTOCOL_ROOT);
- const github=new GitHub({repository:problem.deployment.repository,token:process.env.GITHUB_TOKEN});
+ const loaded=loadWorkflowOpenProblem(process.env);
+ verifyOpenCheckout(loaded,PROTOCOL_ROOT);
+ const github=new GitHub({repository:loaded.deployment.repository,token:process.env.GITHUB_TOKEN});
  const event=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
  async function readEvidence(file){return (await readEvidenceFile(github,file))?.data??null;}
- const intake=walletIntake(problem,withStudioBatchPacing(clientFor()));
+ const reader=withStudioBatchPacing(clientFor());
+ const problem=await withChainPolicyGrace(loaded,reader);
+ const intake=walletIntake(problem,reader);
  const trigger=await recoverySelectionEvent(github,process.env.GITHUB_EVENT_NAME,event);
  const selected=await selectAndDiagnoseOpenClaim({github,problem,...trigger,readEvidence,intake});
  if(!process.env.GITHUB_OUTPUT)throw Error('GitHub output file required');
