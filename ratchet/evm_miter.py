@@ -600,6 +600,7 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
     t0 = time.monotonic()
     shared = S.Shared(S.Calldata())
     ref = S.execute(ref_code, shared, 'reference', limits)
+    shared.share_reference()
     cand = S.execute(cand_code, shared, 'candidate', limits)
     t1 = time.monotonic()
     axioms = shared.axioms()
@@ -711,6 +712,7 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
             'reference_worst_gas': ref_worst['gas'], 'candidate_worst_gas': cand_worst['gas'],
             'reference_worst_case': ref_worst, 'candidate_worst_case': cand_worst,
             'concrete_hashes': len(shared.const_hashes), 'ackermann_axioms': len(axioms), 'pairs': pairs,
+            'shared_hashes': dict(shared.share_stats),
             'exploration_ms': int(1000 * (t1 - t0)), 'z3_ms': int(1000 * (t2 - t1)), 'worst_case_ms': int(1000 * (t3 - t2))}
 
 
