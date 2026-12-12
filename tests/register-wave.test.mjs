@@ -137,7 +137,7 @@ test('a pointer is refused for a report that already registers or points elsewhe
  const other=branch();
  other.files.get(path).wave={register:{file:'reports/wave-register-1111111111111111.json',index:0}};
  await assert.rejects(writeWavePointer({...other,id:ids[0],file:'reports/wave-register-0000000000000000.json',index:0}),/already has/);
- await assert.rejects(writeWavePointer({...branch(),id:ids[0],file:'reports/wave-register-0000000000000000.json',index:0,sha256:'0'.repeat(64)}),/other evidence/);
+ await assert.rejects(writeWavePointer({...branch(),id:ids[0],file:'reports/wave-register-0000000000000000.json',index:0,sha256:'0'.repeat(64)}),/another input/);
  assert.equal(world.writes.length+other.writes.length,0);
 });
 

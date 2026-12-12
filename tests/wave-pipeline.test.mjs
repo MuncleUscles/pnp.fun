@@ -15,7 +15,7 @@ const LIMITS={maxItems:12,maxRegisterBytes:262144};
 function world(specs,{clock=0,inFlight=[]}={}){
  const claims=specs.map((spec,index)=>({commentId:100+index,id:spec.id??`c${index+1}`,author:index+1,reviewMs:2*MIN,mergeMs:MIN,
   prepareMs:MIN,bytes:1000,...spec}));
- const index=[],reports=new Map(),events=[],waves=new Map(),composed=[],calls=[];
+ const index=[],reports=new Map(),events=[],waves=new Map(),composed=[],calls=[],confirmWaves=new Map(),confirmComposed=[];
  let running=false,maxOpen=0,maxAhead=0;
  const iso=ms=>new Date(Date.UTC(2026,11,11)+ms).toISOString();
  const evidenceOf=c=>({github_author_id:c.author,artifact_path:`research/artifacts/${c.id}.json`,submission:{dependencies:[]}});
@@ -40,7 +40,7 @@ function world(specs,{clock=0,inFlight=[]}={}){
   },
   selectClaim:async({excludeCommentIds})=>{
    const settled=c=>index.some(e=>e.id===c.id&&e.needsResume!==true);
-   const next=claims.find(c=>!excludeCommentIds.has(c.commentId)&&!c.done&&!settled(c));
+   const next=claims.find(c=>!excludeCommentIds.has(c.commentId)&&!c.done&&!settled(c)&&!(clock<(c.arrivesAt??0)));
    return next?{commentId:next.commentId,id:next.id,claim:{pr:next.commentId,submission_path:`research/submissions/${next.id}.json`}}:null;
   },
   planBuild:async()=>({needs_lean:false}),
@@ -61,10 +61,24 @@ function world(specs,{clock=0,inFlight=[]}={}){
    events.push(['compose',members.map(member=>member.id).join('+'),clock]);
    return file;
   },
-  executeClaim:async({commentId,candidate,prepareWave})=>{
+  composeConfirmWave:async members=>{
+   assert.equal(running,false);
+   const file=`reports/wave-confirm-${String(confirmComposed.length).padStart(16,'0')}.json`;
+   confirmComposed.push(members.map(member=>member.id));
+   for(const member of members){
+    const c=claims.find(item=>item.id===member.id);
+    assert.deepEqual({head:member.head,mergeCommit:member.mergeCommit,commentId:member.commentId},{head:'h-'+c.id,mergeCommit:'m-'+c.id,commentId:c.commentId});
+    assert.equal(c.deferred,true,'only a deferred claim joins a confirm wave');
+    c.confirmWave=file;
+   }
+   confirmWaves.set(file,{sent:false,members:members.map(member=>member.id)});
+   events.push(['compose-confirm',members.map(member=>member.id).join('+'),clock]);
+   return file;
+  },
+  executeClaim:async({commentId,candidate,prepareWave,deferConfirm})=>{
    assert.equal(running,false,'claim steps must never overlap');
    running=true;
-   calls.push({commentId,prepareWave:prepareWave===true});
+   calls.push({commentId,prepareWave:prepareWave===true,...(deferConfirm!==undefined?{deferConfirm}:{})});
    try{
     const c=claims.find(item=>item.commentId===commentId),entry=index.find(e=>e.id===c.id);
     if(!entry){
@@ -89,6 +103,18 @@ function world(specs,{clock=0,inFlight=[]}={}){
     }
     const deadlineMs=reports.get(c.id).record.deadline*1000;
     assert.ok(clock>=deadlineMs+1500,'a merge pass only starts after the window closed');
+    // The worker defers only a claim with no merge journal and no confirm wave pointer.
+    if(deferConfirm===true&&!c.confirmWave){
+     events.push(['merge-deferred',c.id,clock]);
+     clock+=c.deferMs??30_000;
+     c.deferred=true;
+     return {id:c.id,commentId,status:'provisional',confirmDeferred:true,head:'h-'+c.id,mergeCommit:'m-'+c.id};
+    }
+    if(c.confirmWave&&!confirmWaves.get(c.confirmWave).sent){
+     confirmWaves.get(c.confirmWave).sent=true;
+     events.push(['confirm-batch',c.confirmWave,clock]);
+     clock+=40_000;
+    }
     events.push(['merge',c.id,clock]);
     clock+=c.mergeMs;
     Object.assign(entry,{status:'credited',needsResume:false,updatedAt:iso(clock)});
@@ -97,7 +123,8 @@ function world(specs,{clock=0,inFlight=[]}={}){
    }finally{running=false;}
   },
  };
- return {claims,index,events,options,composed,calls,now:()=>clock,maxOpen:()=>maxOpen,maxAhead:()=>maxAhead,
+ return {claims,index,events,options,composed,calls,confirmComposed,now:()=>clock,
+  confirmBatches:()=>events.filter(([kind])=>kind==='confirm-batch').length,maxOpen:()=>maxOpen,maxAhead:()=>maxAhead,
   order:()=>events.map(([kind,id])=>`${kind} ${id}`),batches:()=>events.filter(([kind])=>kind==='batch').length,
   statuses:()=>Object.fromEntries(index.map(e=>[e.id,e.status]))};
 }
@@ -238,4 +265,156 @@ test('a wave that cannot be composed lets each member start on its own',async()=
  assert.match(warnings.join('\n'),/could not compose a wave of 2 claims/);
  assert.deepEqual(w.order(),['prepare c1','prepare c2','start c1','start c2','merge c1','merge c2']);
  assert.equal(w.batches(),0);
+});
+
+test('register waves: after an end reason the members of a composed wave still start; prepared claims without a wave do not',async()=>{
+ const ending=after=>{let calls=0;return async()=>++calls>=after?'config-changed':null;};
+ const long={longRun:true,endCheckMs:0,idleMs:0};
+ // The reason comes after compose: every member is started, and their windows settled.
+ const composed=world([{},{},{}]);
+ const first=await drainOpenClaimPipeline({...composed.options,...long,endEarly:ending(5)});
+ assert.deepEqual(composed.composed,[['c1','c2','c3']]);
+ assert.deepEqual(composed.order().filter(label=>/^start/.test(label)),['start c1','start c2','start c3']);
+ assert.equal(composed.batches(),1);
+ assert.equal(first.stopReason,'config-changed');
+ assert.deepEqual(composed.statuses(),{c1:'credited',c2:'credited',c3:'credited'});
+ // The reason comes while a wave is gathered: the prepared claim is never composed or started.
+ const gathering=world([{},{},{}]);
+ await drainOpenClaimPipeline({...gathering.options,...long,endEarly:ending(2)});
+ assert.deepEqual(gathering.order(),['prepare c1']);
+ assert.deepEqual(gathering.composed,[]);
+ // A lone prepared claim queued without a wave file is not started after the reason either.
+ const lone=world([{},{author:1}]);
+ await drainOpenClaimPipeline({...lone.options,...long,endEarly:ending(3)});
+ assert.deepEqual(lone.order(),['prepare c1']);
+});
+
+// Confirm waves. Windows are put in flight directly so their closing times are exact; a
+// window is due 1.5 s after its deadline.
+const confirmOn={waveConfirm:true};
+
+test('confirm waves: two windows due together make one compose, one batch call and two merge steps',async()=>{
+ const w=world([{},{}],{inFlight:[[0,MIN],[1,MIN+30_000]]});
+ const result=await drainOpenClaimPipeline({...w.options,...confirmOn});
+ assert.deepEqual(w.order(),['merge-deferred c1','merge-deferred c2','compose-confirm c1+c2',
+  'confirm-batch reports/wave-confirm-0000000000000000.json','merge c1','merge c2']);
+ assert.equal(w.confirmBatches(),1);
+ assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited'});
+ assert.deepEqual(result.outcomes.map(o=>`${o.kind} ${o.id} ${o.status}`),
+  ['merge c1 confirm-deferred','merge c2 confirm-deferred','merge c1 completed','merge c2 completed']);
+ // Flush steps carry no deferral.
+ assert.deepEqual(w.calls.map(call=>call.deferConfirm),[true,true,undefined,undefined]);
+});
+
+test('confirm waves: one window due and none soon runs today\'s merge step',async()=>{
+ const w=world([{},{}],{inFlight:[[0,MIN],[1,MIN+3*MIN]]});
+ await drainOpenClaimPipeline({...w.options,...confirmOn});
+ assert.deepEqual(w.order(),['merge c1','merge c2']);
+ assert.deepEqual(w.calls.map(call=>call.deferConfirm),[undefined,undefined]);
+ assert.deepEqual(w.confirmComposed,[]);
+});
+
+test('confirm waves: with the switch off or no batch limits the steps are exactly today\'s',async()=>{
+ const run=async extra=>{
+  const w=world([{},{},{},{author:1}],{inFlight:[[0,MIN],[1,MIN+10_000],[2,MIN+20_000]]});
+  const result=await drainOpenClaimPipeline({...w.options,...extra});
+  return {order:w.order(),outcomes:result.outcomes,stopReason:result.stopReason,now:w.now(),calls:w.calls,confirm:w.confirmComposed};
+ };
+ const today=await run({});
+ assert.ok(today.calls.every(call=>call.deferConfirm===undefined));
+ assert.deepEqual(await run({waveConfirm:false}),today);
+ assert.deepEqual(await run({waveConfirm:'1'}),today,'only the boolean true turns it on');
+ const plain=await run({wave:0,batchLimits:null});
+ assert.deepEqual(await run({...confirmOn,wave:0,batchLimits:null}),plain);
+ assert.deepEqual(await run({...confirmOn,batchLimits:null}),plain);
+});
+
+test('confirm waves: the cap flushes a full wave; a later window goes on alone',async()=>{
+ const w=world([{},{},{}],{inFlight:[[0,MIN],[1,MIN],[2,MIN]]});
+ const lines=[];
+ await drainOpenClaimPipeline({...w.options,...confirmOn,wave:2,log:{log:line=>lines.push(line),warn(){}}});
+ assert.deepEqual(w.order(),['merge-deferred c1','merge-deferred c2','compose-confirm c1+c2',
+  'confirm-batch reports/wave-confirm-0000000000000000.json','merge c1','merge c2','merge c3']);
+ assert.match(lines.join('\n'),/gathered into reports\/wave-confirm-0000000000000000\.json \(the wave is full\)/);
+});
+
+test('confirm waves: the oldest waiting claim is flushed at the max wait',async()=>{
+ // Each window closes within the gather time of the last, so only the max wait ends the wave.
+ const w=world([{},{},{},{}],{inFlight:[[0,MIN],[1,2*MIN],[2,3*MIN],[3,4*MIN]]});
+ const lines=[];
+ await drainOpenClaimPipeline({...w.options,...confirmOn,wave:6,confirmMaxWaitMs:150_000,log:{log:line=>lines.push(line),warn(){}}});
+ assert.deepEqual(w.confirmComposed,[['c1','c2','c3']]);
+ assert.match(lines.join('\n'),/\(the oldest has waited the longest allowed\)/);
+ const order=w.order();
+ assert.ok(order.indexOf('merge c3')<order.indexOf('merge-deferred c4')||order.indexOf('merge c3')<order.indexOf('merge c4'));
+ assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited',c3:'credited',c4:'credited'});
+});
+
+test('confirm waves: a claim held back by a waiting merged claim flushes it at once',async()=>{
+ // c3 (same author as c1) shows up after c1's confirm was deferred and is held on c1.
+ const w=world([{},{},{author:1,arrivesAt:MIN+20_000}],{inFlight:[[0,MIN],[1,MIN+90_000]]});
+ const lines=[];
+ await drainOpenClaimPipeline({...w.options,...confirmOn,rescanMs:10_000,log:{log:line=>lines.push(line),warn(){}}});
+ const order=w.order();
+ assert.equal(order[0],'merge-deferred c1');
+ assert.match(lines.join('\n'),/only claim 100 \(c1\) waits \(a held claim waits on one of them\)/);
+ assert.ok(order.indexOf('merge c1')<order.indexOf('merge-deferred c2')||order.indexOf('merge c1')<order.indexOf('merge c2'),order.join(', '));
+ assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited',c3:'credited'});
+});
+
+test('confirm waves: a window a held claim waits on is never deferred',async()=>{
+ // c3 is held on c1 from the first scan; c2's window closes right after c1's.
+ const w=world([{},{},{author:1}],{inFlight:[[0,MIN],[1,MIN+10_000]]});
+ await drainOpenClaimPipeline({...w.options,...confirmOn});
+ assert.equal(w.order()[0],'merge c1');
+ assert.equal(w.calls[0].deferConfirm,undefined);
+});
+
+test('confirm waves: an end reason flushes the waiting claims, and nothing is deferred after it',async()=>{
+ const w=world([{},{},{}],{inFlight:[[0,MIN],[1,MIN+60_000],[2,MIN+90_000]]});
+ const lines=[];
+ let ended=false;
+ const result=await drainOpenClaimPipeline({...w.options,...confirmOn,longRun:true,endCheckMs:0,idleMs:0,
+  endEarly:async()=>ended||(ended=w.order().includes('merge-deferred c1'))?'config-changed':null,log:{log:line=>lines.push(line),warn(){}}});
+ assert.deepEqual(w.order().slice(0,2),['merge-deferred c1','merge c1']);
+ assert.match(lines.join('\n'),/only claim 100 \(c1\) waits \(the job is ending\)/);
+ assert.ok(!w.order().includes('merge-deferred c2')&&!w.order().includes('merge-deferred c3'));
+ assert.equal(result.stopReason,'config-changed');
+ assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited',c3:'credited'});
+});
+
+test('confirm waves: no deferral without the budget to flush; the job never ends with claims waiting',async()=>{
+ // 6 minutes left at the first window: a deferral needs two merge passes (5 m) plus the wait.
+ const short=world([{},{}],{inFlight:[[0,MIN],[1,MIN+90_000]]});
+ await drainOpenClaimPipeline({...short.options,...confirmOn,budgetMs:7*MIN+1500});
+ assert.equal(short.calls[0].deferConfirm,undefined);
+ // A deferred claim is flushed while the budget still covers its merge pass, even with another window about to close.
+ const tight=world([{},{mergeMs:90_000},{}],{inFlight:[[0,MIN],[1,2*MIN],[2,2*MIN+100_000]]});
+ const lines=[];
+ await drainOpenClaimPipeline({...tight.options,...confirmOn,budgetMs:7*MIN+1500,log:{log:line=>lines.push(line),warn(){}}});
+ assert.deepEqual(tight.order(),['merge-deferred c1','merge c2','merge c1','merge c3']);
+ assert.match(lines.join('\n'),/only claim 100 \(c1\) waits \(the job budget is running out\)/);
+ // Whatever ends the loop, a deferred claim is confirmed before it ends.
+ for(const spacing of [0,30_000,60_000,119_000]){
+  const w=world([{},{},{}],{inFlight:[[0,MIN],[1,MIN+spacing],[2,MIN+2*spacing]]});
+  await drainOpenClaimPipeline({...w.options,...confirmOn});
+  assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited',c3:'credited'},String(spacing));
+ }
+});
+
+test('confirm waves: a wave that cannot be composed lets each member confirm on its own',async()=>{
+ const w=world([{},{}],{inFlight:[[0,MIN],[1,MIN]]});
+ const warnings=[];
+ await drainOpenClaimPipeline({...w.options,...confirmOn,log:{log(){},warn:line=>warnings.push(line)},composeConfirmWave:async()=>{throw Error('GitHub 502');}});
+ assert.match(warnings.join('\n'),/could not compose a wave of 2 claims; each confirms on its own/);
+ assert.deepEqual(w.order(),['merge-deferred c1','merge-deferred c2','merge c1','merge c2']);
+ assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited'});
+});
+
+test('confirm waves: a long job never takes a waiting merged claim as due again',async()=>{
+ // A long job retries a window that stayed provisional after mergeRetryMs; a deferred one is not retried.
+ const w=world([{},{}],{inFlight:[[0,MIN],[1,MIN+100_000]]});
+ await drainOpenClaimPipeline({...w.options,...confirmOn,longRun:true,idleMs:0,mergeRetryMs:10_000});
+ assert.deepEqual(w.order(),['merge-deferred c1','merge-deferred c2','compose-confirm c1+c2',
+  'confirm-batch reports/wave-confirm-0000000000000000.json','merge c1','merge c2']);
 });

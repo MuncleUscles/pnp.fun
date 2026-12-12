@@ -1,5 +1,6 @@
 // The whole worker (executeOpenClaim) for a claim in a register wave: its prepare-only pass,
-// and its register stage routed through the wave's register_batch call. The world is the
+// and its register stage routed through the wave's register_batch call. Then confirm waves:
+// a deferred confirm_merge, and the merge stage routed through confirm_merge_batch. The world is the
 // one in act-on-accepted-worker.test.mjs, with the batch methods added to its Studio.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -85,7 +86,8 @@ function blob(bytes){
 
 const REGISTER='0x'+hash('4'),REVIEW='0x'+hash('a'),RELEASE='0x'+hash('e');
 const BATCH='0x'+hash('5');
-const HASHES={register:REGISTER,adjudicate:REVIEW,register_batch:BATCH};
+const CONFIRM='0x'+hash('6'),CONFIRM_BATCH='0x'+hash('7'),MERGE=commit('f');
+const HASHES={register:REGISTER,adjudicate:REVIEW,register_batch:BATCH,confirm_merge:CONFIRM,confirm_merge_batch:CONFIRM_BATCH};
 // The reason a register can fail with in a finalized receipt (a known registration error).
 const REJECTION='statement already reserved or credited';
 
@@ -113,7 +115,7 @@ async function waveWorld(){
  // Studio. `script[method]` is the queue of statuses the next transaction of that method moves
  // through, one per read; the last one it reached stays. `fail[method]` makes a FINALIZED
  // receipt of that method a failed execution; `writeFails[method]` makes its broadcast throw.
- const state={pr:{...f.pr},events:[],txs:[],script:{},fail:{},writeFails:{},item:'registered'};
+ const state={pr:{...f.pr},events:[],txs:[],script:{},fail:{},writeFails:{},item:'registered',confirmItem:'credited'};
  const tx=method=>state.txs.find(t=>t.method===method||(method==='release'&&t.method.startsWith('release_')));
  // Move the transaction of `method` along `statuses` on its next reads (or at once with now=true).
  const script=(method,statuses,{now=false}={})=>{
@@ -159,6 +161,10 @@ async function waveWorld(){
   const review=tx('adjudicate');
   if(applied(review))Object.assign(r,{status:'provisional',verdict:{accept:true,award:'400',reason_excerpt:'Useful'},deadline:review.deadline,adjudication_finished_round:0});
   if(applied(tx('release')))r.status='expired';
+  // confirm_merge (single, or this claim's item of a confirm batch) credits it with the merge commit.
+  const confirmed=[tx('confirm_merge'),state.confirmItem==='credited'?tx('confirm_merge_batch'):null].find(applied);
+  if(r.status==='provisional'&&confirmed&&Date.now()/1000>=r.deadline)Object.assign(r,{status:'credited',credited_points:'400',award_budget:'400',initial_paid:'320',
+   impact_reserve:'80',reserve_returned:'80',reserve_settled:true,merge_commit:(confirmed.method==='confirm_merge'?confirmed.args:confirmed.args[0][0])[2]});
   return r;
  };
  const reader=(name,withAccepted)=>async(method,args)=>{
@@ -167,13 +173,17 @@ async function waveWorld(){
    assert.equal(name,'native','batch items are read from finalized state');
    assert.deepEqual(args,[[id]]);
    const r=record(false);
-   state.events.push(`native:get_batch_records:${r?'record':'none'}`);
-   return [{id,record:r,failures:{}}];
+   state.events.push(`native:get_batch_records:${r?.status??'none'}`);
+   return [{id,record:r,failures:typeof state.confirmItem==='object'?{confirm_merge:state.confirmItem}:{}}];
   }
   if(method==='get_batch_failure'){
    assert.deepEqual(args,['register','sha256:'+digest(evidenceJSON)]);
    state.events.push('native:get_batch_failure');
    return typeof state.item==='object'?{method:'register',lookup:args[1],input_hash:digest(evidenceJSON),internal:false,at:1,...state.item}:{};
+  }
+  if(method==='get_impact'){
+   const r=record(false);
+   return {downstream:id,source_digest:r.digest,status:'settled',budget:80,returned_points:'80',eligible:[],round:0};
   }
   const r=record(withAccepted);
   state.events.push(`${name}:get:${r?.status??'missing'}`);
@@ -218,7 +228,7 @@ async function waveWorld(){
  const since=()=>{const events=state.events.slice(mark);mark=state.events.length;return events;};
  return {state,saved,id,tx,script,since,index:()=>files.get('index.json').entries.find(entry=>entry.id===id),
   cleanup:()=>fs.rmSync(temp,{recursive:true,force:true}),
-  files,problem,evidenceJSON,report,
+  files,problem,evidenceJSON,report,claim,
   // One worker pass for this comment. Resolves to the pass's result, or {error} for a failed pass.
   run:(options={})=>{
    since();
@@ -281,8 +291,8 @@ test('a member registers through the batch call, waited for until FINALIZED even
  assert.equal(outcome.windowDeferred,true);
  assert.deepEqual(writes(events),['write:register_batch','write:adjudicate']);
  const at=event=>events.indexOf(event);
- assert.ok(at('read:register_batch:FINALIZED')<at('native:get_batch_records:record'),'the item is read after FINALIZED');
- assert.ok(at('native:get_batch_records:record')<at('native:get:submitted'),'the record is read from finalized state');
+ assert.ok(at('read:register_batch:FINALIZED')<at('native:get_batch_records:submitted'),'the item is read after FINALIZED');
+ assert.ok(at('native:get_batch_records:submitted')<at('native:get:submitted'),'the record is read from finalized state');
  assert.ok(at('native:get:submitted')<at('write:adjudicate'));
  const report=w.saved();
  const register=report.transactions.register;
@@ -364,4 +374,131 @@ test('an unsent wave on a pass that may not send (no wallet submission) is voide
  const report=w.saved();
  assert.match(report.wave.register.single.reason,/wave void/);
  assert.equal(Object.hasOwn(report.transactions,'register'),false);
+});
+
+// Confirm waves. GitHub's merge path is not modelled here, so the pass gets an executeDecision
+// that does what src/github.mjs does once the PR is mergeable: merge, save the merge commit
+// (journal.record), then call chain.confirmMerge last.
+const decide=w=>async({id,chain,journal})=>{
+ if(!w.state.pr.merged){w.state.pr={...w.state.pr,merged:true,state:'closed',merge_commit_sha:MERGE};w.state.events.push('github:merge');}
+ await journal.record(id,MERGE);
+ await chain.confirmMerge(id,w.claim.head,MERGE);
+ return {status:'credited',mergeCommit:MERGE};
+};
+// A registered claim whose challenge window has closed.
+async function windowClosed(){
+ const w=await waveWorld();
+ const first=await w.run({actOnAccepted:false});
+ assert.equal(first.windowDeferred,true,first.failure);
+ w.tx('adjudicate').deadline=Math.floor(Date.now()/1000)-10;
+ w.since();
+ return w;
+}
+// Put this claim at index 0 of a sealed two-claim confirm wave, as composeConfirmWave leaves it.
+function joinConfirmWave(w,{sealed=true}={}){
+ const other=[OTHER,commit('3'),commit('4')];
+ const {file,wave}=composeWave({kind:'confirm',deployment:w.problem.deployment,now:()=>Date.parse('2025-11-23T00:16:00Z'),members:[
+  {id:w.id,commentId:81,input:[w.id,w.claim.head,MERGE]},{id:OTHER,commentId:82,input:other}]});
+ if(sealed)wave.sealedAt=wave.createdAt;
+ w.files.set(file,wave);
+ const report=w.saved();
+ report.wave={...report.wave,merge:{file,index:0}};
+ report.transactions.merge={wave:{file,index:0}};
+ return file;
+}
+
+test('a deferred confirm: the PR is merged, nothing is sent, and the next plain pass confirms singly',async t=>{
+ const w=await windowClosed();t.after(w.cleanup);
+ const outcome=await w.run({actOnAccepted:false,deferConfirm:true,executeDecision:decide(w)});
+ const events=w.since();
+ assert.equal(outcome.error,undefined,outcome.failure);
+ assert.deepEqual({confirmDeferred:outcome.confirmDeferred,head:outcome.head,mergeCommit:outcome.mergeCommit},
+  {confirmDeferred:true,head:w.claim.head,mergeCommit:MERGE});
+ assert.ok(events.includes('github:merge'));
+ assert.deepEqual(writes(events),[]);
+ let report=w.saved();
+ assert.equal(report.status,'provisional');
+ assert.equal(report.mergeCommit,MERGE);
+ assert.deepEqual({head:report.confirmDeferred.head,mergeCommit:report.confirmDeferred.mergeCommit},{head:w.claim.head,mergeCommit:MERGE});
+ assert.equal(report.outcome,undefined,'a deferral is not an outcome');
+ assert.equal(Object.hasOwn(report.transactions,'merge'),false);
+ assert.equal(w.index().needsResume,true,'the claim stays in flight');
+ // A later pass without the option resumes the merged PR and sends today's single confirm_merge.
+ const later=await w.run({actOnAccepted:false,executeDecision:decide(w)});
+ assert.equal(later.error,undefined,later.failure);
+ assert.deepEqual(writes(w.since()),['write:confirm_merge']);
+ report=w.saved();
+ assert.equal(report.status,'credited');
+ assert.equal(report.transactions.merge.hash,CONFIRM);
+ assert.deepEqual(w.tx('confirm_merge').args,[w.id,w.claim.head,MERGE]);
+ assert.equal(report.confirmDeferred,undefined,'the deferral note goes once the merge is confirmed');
+});
+
+test('never deferred with the merge journal started, with a wave pointer, or without the pipeline',async t=>{
+ const w=await windowClosed();t.after(w.cleanup);
+ // A merge stage that exists (here: a confirm wave placeholder) is followed, never deferred.
+ joinConfirmWave(w);
+ const outcome=await w.run({actOnAccepted:false,deferConfirm:true,executeDecision:decide(w)});
+ assert.equal(outcome.error,undefined,outcome.failure);
+ assert.equal(outcome.confirmDeferred,undefined);
+ assert.deepEqual(writes(w.since()),['write:confirm_merge_batch']);
+ // Without the pipeline the option does nothing.
+ const v=await windowClosed();t.after(v.cleanup);
+ const plain=await v.run({actOnAccepted:false,deferConfirm:true,pipeline:false,executeDecision:decide(v)});
+ assert.equal(plain.confirmDeferred,undefined,plain.failure);
+ assert.deepEqual(writes(v.since()),['write:confirm_merge']);
+});
+
+test('the first member sends the confirm batch; a member found credited resolves its placeholder without sending',async t=>{
+ const w=await windowClosed();t.after(w.cleanup);
+ const file=joinConfirmWave(w);
+ const outcome=await w.run({actOnAccepted:false,executeDecision:decide(w)});
+ assert.equal(outcome.error,undefined,outcome.failure);
+ const events=w.since();
+ assert.deepEqual(writes(events),['write:confirm_merge_batch']);
+ const at=event=>events.indexOf(event);
+ assert.ok(at('read:confirm_merge_batch:FINALIZED')<at('native:get_batch_records:credited'));
+ let report=w.saved();
+ assert.equal(report.status,'credited');
+ assert.deepEqual(report.transactions.merge.wave,{file,index:0});
+ assert.equal(report.transactions.merge.hash,CONFIRM_BATCH);
+ assert.deepEqual(w.tx('confirm_merge_batch').args,[[[w.id,w.claim.head,MERGE],[OTHER,commit('3'),commit('4')]]]);
+ // Another member's pass: its record is already credited by the batch. Simulate by resetting
+ // this claim's merge entry to the placeholder, as the second member's report holds it.
+ report.transactions.merge={wave:{file,index:0}};
+ report.confirmDeferred={head:w.claim.head,mergeCommit:MERGE,at:'2025-11-23T00:15:00Z'};
+ report.status='provisional';delete report.completedAt;
+ w.index().needsResume=true;w.index().status='provisional';
+ const second=await w.run({actOnAccepted:false,executeDecision:decide(w)});
+ assert.equal(second.error,undefined,second.failure);
+ assert.deepEqual(writes(w.since()),[]);
+ report=w.saved();
+ assert.equal(report.transactions.merge.hash,CONFIRM_BATCH);
+ assert.equal(report.confirmDeferred,undefined);
+});
+
+test('an item the confirm batch did not apply falls back to today\'s single confirm_merge with the same arguments',async t=>{
+ const w=await windowClosed();t.after(w.cleanup);
+ joinConfirmWave(w);
+ w.state.confirmItem={error:'pull request is not merged at this commit',at:1};
+ const outcome=await w.run({actOnAccepted:false,executeDecision:decide(w)});
+ assert.equal(outcome.error,undefined,outcome.failure);
+ assert.deepEqual(writes(w.since()),['write:confirm_merge_batch','write:confirm_merge']);
+ assert.deepEqual(w.tx('confirm_merge').args,[w.id,w.claim.head,MERGE]);
+ const report=w.saved();
+ assert.equal(report.wave.merge.single.reason,'pull request is not merged at this commit');
+ assert.equal(report.transactions.merge.hash,CONFIRM);
+ assert.equal(report.status,'credited');
+});
+
+test('an internal confirm error stops the member for an operator: no single confirm_merge',async t=>{
+ const w=await windowClosed();t.after(w.cleanup);
+ joinConfirmWave(w);
+ w.state.confirmItem={error:'internal check error: KeyError',internal:true,at:1};
+ const outcome=await w.run({actOnAccepted:false,executeDecision:decide(w)});
+ assert.match(outcome.error,/^Confirm wave .* An operator must look before it is sent again/);
+ assert.deepEqual(writes(w.since()),['write:confirm_merge_batch']);
+ const report=w.saved();
+ assert.equal(report.wave.merge.internal.reason,'internal check error: KeyError');
+ assert.deepEqual(Object.keys(report.transactions.merge),['wave']);
 });

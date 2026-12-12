@@ -1,26 +1,47 @@
-// Register waves: several claims registered by one batch call (ResearchV6 pipeline only).
+// Waves: several claims served by one batch call (ResearchV6 pipeline only). Two kinds:
+// register (register_batch, stage `register`) and confirm (confirm_merge_batch, stage `merge`).
 //
-// A wave is saved once on the evidence branch as reports/wave-register-<16 hex>.json, named
-// by a hash of what it registers, so the same set always means the same file and the same
-// call. The order of writes is what keeps one claim from being registered twice:
+// A wave is saved once on the evidence branch as reports/wave-<kind>-<16 hex>.json, named
+// by a hash of what it sends, so the same set always means the same file and the same call.
+// The order of writes is what keeps one claim from being served twice:
 //   1. the wave file, 2. a pointer and a placeholder in every member's report,
 //   3. `sealedAt` in the wave file. Only a sealed wave may be sent.
-// A member leaves the wave for its own single register call ("single") only once the wave
-// can no longer register it: the wave was never sent and is marked void first, or its call
-// finalized and did not register this claim.
+// A member leaves the wave for its own single call ("single") only once the wave can no
+// longer serve it: the wave was never sent and is marked void first, or its call finalized
+// and did not serve this claim.
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {canonical} from '../src/security.mjs';
 import {readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
 import {clean,FinalizedExecutionError} from './runtime.mjs';
-import {batchCall,batchFailureReason,batchItemHash,compactBatchReceipt,readRegisterItem} from './batch-ledger.mjs';
+import {batchCall,batchFailureReason,batchItemHash,compactBatchReceipt,failureCurrent,readConfirmItem,readRegisterItem} from './batch-ledger.mjs';
 
 export const WAVE_FILE=/^reports\/wave-(register|confirm|finalize)-([0-9a-f]{16})\.json$/;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
 const HASH64=/^[0-9a-f]{64}$/;
 const plain=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const sameRef=(value,{file,index})=>plain(value)&&value.file===file&&value.index===index;
+
+// What differs between the kinds. `stage`: the member's journal stage the placeholder holds;
+// `pointer`: its key under report.wave; `idOf`: the claim id an input names; `inputOf`: the
+// exact input this member's report says it sends, or a reason it cannot join.
+const KINDS={
+ register:{label:'Register',stage:'register',pointer:'register',single:'register',
+  idOf:input=>{try{return JSON.parse(input)?.id;}catch{return undefined;}},
+  inputOf:report=>typeof report.evidenceJSON==='string'?report.evidenceJSON:null},
+ confirm:{label:'Confirm',stage:'merge',pointer:'merge',single:'confirm_merge',
+  idOf:input=>Array.isArray(input)?input[0]:undefined,
+  // A confirm member is a merged claim whose confirm_merge was deferred for exactly this head and merge.
+  inputOf:report=>{
+   const deferred=report.confirmDeferred;
+   if(!plain(deferred)||typeof deferred.head!=='string'||typeof deferred.mergeCommit!=='string'||
+    report.mergeCommit!==deferred.mergeCommit)return null;
+   return [report.id,deferred.head,deferred.mergeCommit];
+  }},
+};
+const kindOf=kind=>{if(!Object.hasOwn(KINDS,kind))throw Error('Unknown wave kind '+kind);return KINDS[kind];};
+
 // Receipt recovery reads operator history back to here; the margin absorbs clock skew
 // between this runner and Studio (as claimHistoryBound does for a claim).
 const HISTORY_MARGIN_MS=60*60_000;
@@ -36,9 +57,12 @@ export function waveFileName({kind,deployment:d,items}){
  return `reports/wave-${kind}-${createHash('sha256').update(identity).digest('hex').slice(0,16)}.json`;
 }
 
-/** A new wave for `members` ([{id, commentId, input}], input = the exact evidence string). */
+/**
+ * A new wave for `members` ([{id, commentId, input}]). input: the exact evidence string
+ * (register) or [id, head, merge commit] (confirm).
+ */
 export function composeWave({kind='register',deployment:d,members,now=Date.now}){
- if(kind!=='register')throw Error('Only register waves exist');
+ kindOf(kind);
  if(!Array.isArray(members)||members.length<2)throw Error('A wave needs at least two members');
  if(new Set(members.map(member=>member.id)).size!==members.length)throw Error('A wave holds each claim once');
  const inputs=members.map(member=>member.input);
@@ -54,6 +78,7 @@ export function composeWave({kind='register',deployment:d,members,now=Date.now})
 /** Throws a plain Error unless `wave` is exactly the wave its file name and deployment say. */
 export function validateWave(wave,{file,kind,deployment:d}){
  const fail=reason=>{throw Error(`Wave ${file} is invalid: ${reason}`);};
+ const spec=kindOf(kind);
  const named=typeof file==='string'&&file.match(WAVE_FILE);
  if(!named||named[1]!==kind)fail('file name');
  if(!plain(wave)||wave.version!==1||wave.kind!==kind)fail('version or kind');
@@ -70,9 +95,7 @@ export function validateWave(wave,{file,kind,deployment:d}){
  if(!isDeepStrictEqual(wave.call,expected))fail('call');
  wave.items.forEach((item,index)=>{
   if(item.sha256!==batchItemHash(kind,inputs[index]))fail(`item ${index} hash`);
-  let parsed;
-  try{parsed=JSON.parse(inputs[index]);}catch{}
-  if(parsed?.id!==item.id)fail(`item ${index} id`);
+  if(spec.idOf(inputs[index])!==item.id)fail(`item ${index} id`);
  });
  if(waveFileName({kind,deployment:d,items:wave.items})!==file)fail('file name does not match its items');
  if(!plain(wave.transactions))fail('journal');
@@ -81,7 +104,7 @@ export function validateWave(wave,{file,kind,deployment:d}){
 }
 
 /** getFile/putFile on the evidence branch, as the worker writes it (read, then PUT with the blob sha). */
-export function evidenceStore(github,{message='Record register wave'}={}){
+export function evidenceStore(github,{message='Record batch wave'}={}){
  const getFile=file=>readEvidenceFile(github,file);
  const putFile=async(file,data)=>{
   const old=await getFile(file);
@@ -92,41 +115,40 @@ export function evidenceStore(github,{message='Record register wave'}={}){
 }
 
 /**
- * Write one member's pointer and placeholder: `wave.register = {file, index}` and
- * `transactions.register = {wave: {file, index}}`. The placeholder keeps every "is this
- * claim registered" check true, and older workers refuse it instead of sending a second
- * register. Refuses a report that already has either, except this same pointer (a compose
- * that stopped half way and runs again). updatedAt is left alone: the index entry does not
- * change, since it holds no transaction fields.
+ * Write one member's pointer and placeholder: `wave.<register|merge> = {file, index}` and
+ * `transactions.<register|merge> = {wave: {file, index}}`. The placeholder keeps every "is
+ * this stage started" check true, and older workers refuse it instead of sending the single
+ * call. Refuses a report that already has either, except this same pointer (a compose that
+ * stopped half way and runs again), and a report whose own input differs from the wave item.
+ * updatedAt is left alone: the index entry does not change, since it holds no transaction fields.
  */
-export async function writeWavePointer({getFile,putFile,id,file,index,sha256}){
- const reportPath=`reports/${id}.json`;
+export async function writeWavePointer({getFile,putFile,kind='register',id,file,index,sha256}){
+ const spec=kindOf(kind),reportPath=`reports/${id}.json`;
  const report=(await getFile(reportPath))?.data;
- if(!plain(report)||report.id!==id||!plain(report.transactions)||typeof report.evidenceJSON!=='string')
-  throw Error(`Report ${reportPath} cannot join a wave`);
- if(sha256!==undefined&&batchItemHash('register',report.evidenceJSON)!==sha256)throw Error(`Report ${reportPath} has other evidence than its wave item`);
- const ref={file,index};
- if(report.wave?.register!==undefined||Object.hasOwn(report.transactions,'register')){
-  if(sameRef(report.wave?.register,ref)&&!report.wave.register.single&&isDeepStrictEqual(report.transactions.register,{wave:ref}))return false;
-  throw Error(`Report ${reportPath} already has a registration or a wave pointer`);
+ const input=plain(report)?spec.inputOf(report):null;
+ if(!plain(report)||report.id!==id||!plain(report.transactions)||input===null)throw Error(`Report ${reportPath} cannot join a ${kind} wave`);
+ if((sha256!==undefined||kind!=='register')&&batchItemHash(kind,input)!==sha256)throw Error(`Report ${reportPath} has another input than its wave item`);
+ const ref={file,index},key=spec.pointer;
+ if(report.wave?.[key]!==undefined||Object.hasOwn(report.transactions,spec.stage)){
+  if(sameRef(report.wave?.[key],ref)&&!report.wave[key].single&&isDeepStrictEqual(report.transactions[spec.stage],{wave:ref}))return false;
+  throw Error(`Report ${reportPath} already has a ${spec.stage} transaction or a wave pointer`);
  }
- report.wave={...(plain(report.wave)?report.wave:{}),register:{...ref}};
- report.transactions.register={wave:{...ref}};
+ report.wave={...(plain(report.wave)?report.wave:{}),[key]:{...ref}};
+ report.transactions[spec.stage]={wave:{...ref}};
  await putFile(reportPath,report);
  return true;
 }
 
 /**
- * Compose a register wave for `members` ([{id, commentId, evidenceJSON}]): the wave file,
- * then every pointer, then the seal. Returns the file name. A file that already exists for
- * the same set (a compose that stopped half way) is reused as it is, never rewritten.
+ * Compose a wave: the wave file, then every pointer, then the seal. Returns the file name.
+ * A file that already exists for the same set (a compose that stopped half way) is reused
+ * as it is, never rewritten.
  */
-export async function composeRegisterWave({getFile,putFile,deployment,members,now=Date.now}){
- const {file,wave}=composeWave({kind:'register',deployment,now,
-  members:members.map(({id,commentId,evidenceJSON})=>({id,commentId,input:evidenceJSON}))});
+async function composeWaveFile({kind,getFile,putFile,deployment,members,now=Date.now}){
+ const {file,wave}=composeWave({kind,deployment,now,members});
  let current=(await getFile(file))?.data;
  if(current){
-  validateWave(current,{file,kind:'register',deployment});
+  validateWave(current,{file,kind,deployment});
   if(current.void)throw Error(`Wave ${file} is void and cannot be used again`);
   if(!isDeepStrictEqual(current.items,wave.items))throw Error(`Wave ${file} holds other members`);
  }else{
@@ -134,7 +156,7 @@ export async function composeRegisterWave({getFile,putFile,deployment,members,no
   current=wave;
  }
  for(const [index,item] of current.items.entries())
-  await writeWavePointer({getFile,putFile,id:item.id,file,index,sha256:item.sha256});
+  await writeWavePointer({getFile,putFile,kind,id:item.id,file,index,sha256:item.sha256});
  if(!current.sealedAt){
   current.sealedAt=current.updatedAt=new Date(now()).toISOString();
   await putFile(file,current);
@@ -142,39 +164,50 @@ export async function composeRegisterWave({getFile,putFile,deployment,members,no
  return file;
 }
 
+/** A register wave for `members` ([{id, commentId, evidenceJSON}]). */
+export function composeRegisterWave({members,...rest}){
+ return composeWaveFile({...rest,kind:'register',members:members.map(({id,commentId,evidenceJSON})=>({id,commentId,input:evidenceJSON}))});
+}
+
+/** A confirm wave for `members` ([{id, commentId, head, mergeCommit}]): merged claims whose confirm was deferred. */
+export function composeConfirmWave({members,...rest}){
+ return composeWaveFile({...rest,kind:'confirm',members:members.map(({id,commentId,head,mergeCommit})=>({id,commentId,input:[id,head,mergeCommit]}))});
+}
+
 /** The error a member keeps while the contract reports an internal check error for it. */
-export function waveInternalError(file,id,reason){
- return Error(`Register wave ${file}: the contract hit an internal check error on claim ${id}. An operator must look before it is sent again. Contract reason: ${reason}`);
+export function waveInternalError(file,id,reason,kind='register'){
+ return Error(`${kindOf(kind).label} wave ${file}: the contract hit an internal check error on claim ${id}. An operator must look before it is sent again. Contract reason: ${reason}`);
 }
 
 /**
- * The register stage of a claim that has a wave pointer. Returns {routed:true, hash} when
- * the wave registered this claim, or {routed:false} once the claim has left the wave
- * ("single": the caller then sends today's single register call). Any other outcome throws
- * and leaves the pointer: nothing is sent on another path while the wave may still register it.
- * A batch call is always waited for until FINALIZED.
+ * The stage of a claim that has a wave pointer. Returns {routed:true, hash} when the wave
+ * served this claim, or {routed:false} once the claim has left the wave ("single": the
+ * caller then sends today's single call). Any other outcome throws and leaves the pointer:
+ * nothing is sent on another path while the wave may still serve it. A batch call is always
+ * waited for until FINALIZED.
  */
-export async function routeWaveRegister({report,id,evidenceJSON,deployment:d,getFile,putFile,save,native,client,sender,
+async function routeWave({kind,report,id,input,deployment:d,getFile,putFile,save,native,client,sender,
  recoverOnly=false,timing,transact=journaledTransaction,now=Date.now,log=console}){
- const pointer=report.wave?.register;
+ const spec=kindOf(kind),stage=spec.stage,label=spec.label;
+ const pointer=report.wave?.[spec.pointer];
  if(!plain(pointer)||pointer.single)return {routed:false};
  const {file,index}=pointer;
- if(!sameRef(report.transactions?.register?.wave,{file,index}))throw Error(`Register wave pointer of ${id} and its placeholder disagree`);
+ if(!sameRef(report.transactions?.[stage]?.wave,{file,index}))throw Error(`${label} wave pointer of ${id} and its placeholder disagree`);
  const wave=(await getFile(file))?.data;
- if(!wave)throw Error(`Register wave ${file} of ${id} is missing`);
- validateWave(wave,{file,kind:'register',deployment:d});
+ if(!wave)throw Error(`${label} wave ${file} of ${id} is missing`);
+ validateWave(wave,{file,kind,deployment:d});
  const member=wave.items[index];
- if(!member||member.id!==id||member.commentId!==report.commentId||member.sha256!==batchItemHash('register',evidenceJSON))
-  throw Error(`Register wave ${file} does not hold this claim at ${index}`);
+ if(!member||member.id!==id||member.commentId!==report.commentId||member.sha256!==batchItemHash(kind,input))
+  throw Error(`${label} wave ${file} does not hold this claim at ${index}`);
  const at=()=>new Date(now()).toISOString();
  const loadedAt=wave.updatedAt;
  async function saveWave(){wave.updatedAt=at();await putFile(file,wave);}
  async function single(reason,hash){
   pointer.single={reason:String(reason).slice(0,500),at:at(),...(hash?{hash}:{})};
   delete pointer.internal;
-  delete report.transactions.register;
+  delete report.transactions[stage];
   await save();
-  log.log(`Claim ${id} leaves register wave ${file} for a single register call: ${pointer.single.reason}`);
+  log.log(`Claim ${id} leaves ${kind} wave ${file} for a single ${spec.single} call: ${pointer.single.reason}`);
   return {routed:false};
  }
  if(wave.void)return single('wave void: '+wave.void.reason);
@@ -194,27 +227,41 @@ export async function routeWaveRegister({report,id,evidenceJSON,deployment:d,get
   if(error instanceof FinalizedExecutionError)return single('batch call failed: '+(error.reason??error.message),error.hash);
   throw error;
  }
- const item=await readRegisterItem(native,id,evidenceJSON);
+ const item=kind==='register'?await readRegisterItem(native,id,input)
+  :await readConfirmItem(native,id,{head:input[1],mergeCommit:input[2]});
  if(item.applied){
-  const registered={wave:{file,index},hash:entry.hash,receipt:entry.receipt};
-  if(!isDeepStrictEqual(report.transactions.register,registered)||pointer.internal){
-   report.transactions.register=registered;
+  const served={wave:{file,index},hash:entry.hash,receipt:entry.receipt};
+  if(!isDeepStrictEqual(report.transactions[stage],served)||pointer.internal){
+   report.transactions[stage]=served;
    delete pointer.internal;
    await save();
   }
   return {routed:true,hash:entry.hash};
  }
+ const reason=batchFailureReason(item,kind);
  if(item.failure?.internal){
   // An operator alert, not a contributor's rejection: the single call would run the same
   // check and turn it into one. Nothing more is sent until the contract stops reporting it.
-  const reason=batchFailureReason(item,'register');
   if(pointer.internal?.reason!==reason||pointer.internal?.hash!==entry.hash){
    pointer.internal={reason,at:at(),hash:entry.hash};
    await save();
   }
-  throw waveInternalError(file,id,reason);
+  throw waveInternalError(file,id,reason,kind);
  }
- return single(batchFailureReason(item,'register')??'not applied by the batch call',entry.hash);
+ // A confirm failure was seen at `at`; a reason tied to the window may have passed since.
+ if(kind==='confirm'&&item.failure)
+  log.log(`Confirm wave ${file}: the held failure for ${id} was ${failureCurrent(item.failure,{deadline:item.record?.deadline})?'current':'seen before the deadline and may be stale'}.`);
+ return single(reason??`not applied by the batch call`,entry.hash);
+}
+
+/** The register stage of a claim with a register wave pointer (see routeWave). */
+export function routeWaveRegister({evidenceJSON,...rest}){
+ return routeWave({...rest,kind:'register',input:evidenceJSON});
+}
+
+/** The merge stage (confirm_merge [id, head, merge]) of a claim with a confirm wave pointer (see routeWave). */
+export function routeWaveConfirm({args,...rest}){
+ return routeWave({...rest,kind:'confirm',input:args});
 }
 
 /**
@@ -226,3 +273,9 @@ export function openWaveSize(env=process.env){
  const text=String(env?.OPEN_WORKER_WAVE??'').trim();
  return /^(?:[2-9]|1[0-2])$/.test(text)?Number(text):0;
 }
+
+/**
+ * OPEN_WORKER_WAVE_CONFIRM: 1, true or on also gathers merged claims into confirm waves
+ * (same size and limits as OPEN_WORKER_WAVE, which it needs). Anything else is off.
+ */
+export const openWaveConfirm=(env=process.env)=>/^(1|true|on)$/i.test(String(env?.OPEN_WORKER_WAVE_CONFIRM??'').trim());

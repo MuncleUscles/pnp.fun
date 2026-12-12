@@ -92,9 +92,28 @@ export async function readRegisterItem(native,id,evidenceJSON){
  return {applied:false,record:item.record,failure};
 }
 
+/**
+ * After a FINALIZED confirm batch: did it confirm this claim's merge (the record is credited
+ * with this merge commit, the field reconcileOpenImpact reads), and if not, the held
+ * confirm_merge failure for this claim, or null. One read. A held confirm failure is keyed by
+ * claim id for a well-formed item and vanishes once the record's status or round moved on.
+ */
+export async function readConfirmItem(native,id,{head,mergeCommit}){
+ const item=await readBatchItem(native,id);
+ const record=item.record;
+ const applied=plain(record)&&record.status==='credited'&&record.merge_commit===mergeCommit&&
+  (record.evidence?.head===undefined||record.evidence.head===head);
+ const held=item.failures.confirm_merge;
+ const failure=applied||held===undefined?null:failureEntry(held,'confirm_merge');
+ // A failure held for other arguments (another head or merge commit) is not this item's.
+ if(failure?.input_hash!==undefined&&failure.input_hash!==batchItemHash('confirm',[id,head,mergeCommit]))return {applied,record,failure:null};
+ return {applied,record,failure};
+}
+
 /** The contract's stored reason for `kind` on this item, or null. */
 export function batchFailureReason(item,kind){
- const entry=kind==='register'?item?.failure:item?.failures?.[kind==='confirm'?'confirm_merge':'finalize'];
+ // A read-back (readRegisterItem, readConfirmItem) carries `failure`; a raw readBatchItem carries `failures`.
+ const entry=item?.failure??(kind==='register'?undefined:item?.failures?.[kind==='confirm'?'confirm_merge':'finalize']);
  return plain(entry)&&typeof entry.error==='string'&&entry.error?entry.error:null;
 }
 
