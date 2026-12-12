@@ -19,6 +19,7 @@ import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCa
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim,retireUnexecutedRelease,releaseReason} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
+import {routeWaveRegister} from './wave.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
@@ -1144,6 +1145,18 @@ async function main(){
     await save();
    }
   }
+  // A claim with a register wave pointer registers through the wave's batch call, always
+  // waited for until FINALIZED. Once it has left the wave it continues below as a single call.
+  // This follows the pointer in the report, never the wave switch.
+  if(stage==='register'&&method==='register'&&client===verifier&&report.wave?.register&&!report.wave.register.single){
+   const timing={},startedAt=Date.now(),known=Boolean(report.transactions.register?.receipt);
+   let routed;
+   try{
+    routed=await routeWaveRegister({report,id,evidenceJSON:args[0],deployment:d,getFile,putFile,save,native,client,
+     sender:d.verifier,recoverOnly,timing});
+   }finally{if(!known)recordStageTiming(report,stage,timing,startedAt);}
+   if(routed.routed)return routed.hash;
+  }
   const transact=method==='adjudicate'?journaledReview:journaledTransaction;
   const saved=report.transactions[stage];
   const timing={},startedAt=Date.now();
@@ -1187,7 +1200,7 @@ async function main(){
   if(!Number.isSafeInteger(deadline))throw Error('Invalid native deadline');
   while(Date.now()<=deadline)await sleep(Math.min(5000,Math.max(500,deadline-Date.now())));
  }
- let evidenceValidated=false,finalizedCheck;
+ let evidenceValidated=false,finalizedCheck,preparedWave=false;
  const completeContribution=(deferredImpact=false)=>completeOpenContribution({report,claim,native,save,github,problem,deferredImpact,readEvidence:async file=>(await getFile(file))?.data});
  async function recordState({settledImpact}={}){
   const acceptedOnly=accepted.pending();
@@ -1290,6 +1303,13 @@ async function main(){
   await check('open-mathematics/evidence','success',summary,JSON.stringify(attestation.evidence,null,2),digest(attestation.evidence));
   if(!Object.hasOwn(report.transactions,'register')){
    await bindOpenRegistration({github,report,candidate,problem,expire:expireIfStale,save});
+  }
+  // A pass that only prepares a register wave stops here, with nothing sent: the drain
+  // gathers several such claims into one batch call, then starts each of them normally.
+  if(options.prepareWave===true&&pipeline&&walletSubmitted===true&&!requestedRetry&&!candidate.recoveryOnly&&
+   !Object.hasOwn(report.transactions,'register')&&report.wave?.register===undefined){
+   preparedWave=true;
+   return;
   }
   await tx('register',verifier,'register',[report.evidenceJSON],!walletSubmitted);
   let record=await recordState();
@@ -1403,6 +1423,8 @@ async function main(){
   if(temporaryResearchFailure(cause))throw cause;
   throw Error(failure);
  }
+ // A prepared claim sent nothing; its start step, later in the same job, runs the drain below.
+ if(preparedWave)return {id,commentId,status:report.status,prepared:true,evidenceJSON:report.evidenceJSON};
  // Settle other merged contributions whose impact window already elapsed.
  // Best effort only: a drain hiccup must never fail the primary claim.
  try{

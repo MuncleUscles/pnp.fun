@@ -14,6 +14,8 @@ import {createOpenOperatorClients,executeOpenClaim,openPipelineEnabled,safeError
 import {pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {PREVERIFY_RUN_MAX_AGE_MS,fetchVerifiedPreverifyArtifact,preverifyArtifactName,preverifyHoldProbe,preverifyPendingReader,preverifyStartedName} from './preverify-cache.mjs';
 import {sleep} from './runtime.mjs';
+import {readBatchLimits} from './batch-ledger.mjs';
+import {composeRegisterWave,evidenceStore,openWaveSize} from './wave.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 
@@ -221,6 +223,8 @@ export async function drainOpenClaimBatch({
 // merges each claim as its window closes. Exactly one claim step runs at a time.
 export const PIPELINE_MAX_DEPTH=3;
 export const PIPELINE_MAX_CLAIMS=12;
+// The most claims in one register wave, and the deepest pipeline waves may open.
+export const PIPELINE_MAX_WAVE=12;
 // Budget kept for a claim started now: its review, its window, and a merge pass for every open window.
 export const PIPELINE_START_ALLOWANCE_MS=4*60_000;
 export const PIPELINE_MERGE_ALLOWANCE_MS=150_000;
@@ -372,6 +376,12 @@ export async function drainOpenClaimPipeline({
  reconcile,
  strictBranch,
  executeClaim,
+ // Register waves (off by default). `wave`: the most claims per batch call. `batchLimits`:
+ // the contract's {maxItems, maxRegisterBytes}, or null when it has no batch methods.
+ // `composeWave(members)` writes the wave file, then every member's pointer; returns the file.
+ wave=0,
+ batchLimits=null,
+ composeWave,
  log=console,
 }){
  if(typeof executeClaim!=='function')throw Error('Batch claim executor callback required');
@@ -384,6 +394,11 @@ export async function drainOpenClaimPipeline({
   maxDepth=1;
   log.log('Pipeline: this branch requires up-to-date pull requests; one window at a time.');
  }
+ // Waves need several windows open at once, so a strict branch (one window) runs without them.
+ const waveSize=Number.isSafeInteger(wave)&&wave>=2&&maxDepth>1&&batchLimits&&typeof composeWave==='function'
+  ?Math.min(wave,PIPELINE_MAX_WAVE,batchLimits.maxItems):0;
+ // Room for one wave's windows plus the next wave gathered beside them.
+ if(waveSize>=2)maxDepth=Math.max(maxDepth,Math.min(PIPELINE_MAX_WAVE,2*waveSize));
  const startReserveMs=windowMs+PIPELINE_START_ALLOWANCE_MS+maxDepth*PIPELINE_MERGE_ALLOWANCE_MS;
  const effectiveBudgetMs=budgetMs??defaultJobBudgetMs(problem,env);
  const envStart=Number(env.OPEN_WORKER_JOB_START_MS);
@@ -408,6 +423,29 @@ export async function drainOpenClaimPipeline({
  const mergePasses=new Map(),reports=new Map();
  // Claims started beside open windows only because their signed result is a rejection.
  const rejectedStarts=new Set();
+ // Register waves. `prepared`: claims checked up to their register call, nothing sent, not yet
+ // in a wave. `queue`: members of a composed wave (or a lone prepared claim) waiting for their
+ // start step. Both count as claims ahead of later ones, for conflicts and for depth.
+ const prepared=[],queue=[];
+ const preparedBytes=()=>prepared.reduce((total,member)=>total+member.bytes,0);
+ async function closeWave(){
+  const members=prepared.splice(0);
+  if(members.length===1){
+   log.log(`Pipeline wave: only claim ${members[0].commentId} (${members[0].id}) was gathered; it starts with a single register call.`);
+   queue.push(members[0]);
+   return;
+  }
+  let file;
+  try{
+   file=await composeWave(members.map(({id,commentId,evidenceJSON})=>({id,commentId,evidenceJSON})));
+   log.log(`Pipeline wave: ${members.length} claims (${members.map(member=>member.commentId).join(', ')}) gathered into ${file}; the first member's start sends the batch call.`);
+  }catch(error){
+   if(isFatalBatchError(error))throw error;
+   // A member whose pointer was written meets an unsealed wave, marks it void and goes single.
+   log.warn(`Pipeline wave: could not compose a wave of ${members.length} claims; each starts on its own: ${safeError(error)}`);
+  }
+  queue.push(...members.map(member=>({...member,file})));
+ }
  let busy=false,starting=true,halted=false,stopReason,lastScanAt=-Infinity,scannedFlight='';
  const preverifyHolds=()=>[...held.values()].filter(keys=>keys.preverifyPending||keys.behindPreverify);
  const waitingOnPreverify=()=>[...held.values()].filter(keys=>keys.preverifyPending).length;
@@ -448,7 +486,8 @@ export async function drainOpenClaimPipeline({
   busy=true;
   try{
    const result=await executeClaim(call);
-   outcomes.push({commentId:item.commentId,id:item.id,kind,status:result?.windowDeferred===true?'window-open':'completed'});
+   outcomes.push({commentId:item.commentId,id:item.id,kind,status:result?.windowDeferred===true?'window-open':result?.prepared===true?'prepared':'completed'});
+   return result;
   }catch(error){
    if(isFatalBatchError(error))throw error;
    const message=safeError(error);
@@ -630,7 +669,58 @@ export async function drainOpenClaimPipeline({
   const canStart=starting&&pending.length<maxDepth;
   // An idle long job looks again less often than a job that waits beside open windows.
   const scanEveryMs=long&&!pending.length?Math.max(rescanMs,idlePollMs):rescanMs;
-  if(canStart&&(signature!==scannedFlight||now()-lastScanAt>=scanEveryMs)){
+  if(waveSize){
+   // Prepared and queued claims go on after the claim limit, never after the job budget.
+   const budgetGo=!halted&&remaining()>startReserveMs;
+   const waveGo=budgetGo&&(starting||stopReason==='batch-limit');
+   // A queued member starts one per turn, in order, so a window that comes due merges in between.
+   // Its start step registers through the wave: the first one sends the batch call for all.
+   // A member of a composed wave already has its pointer, so it is started even after an end
+   // reason, as an open window is settled: a changed pin may be one that cannot read the pointer.
+   if(queue.length&&(waveGo||budgetGo&&queue[0].file)){
+    const member=queue.shift();
+    log.log(`Pipeline wave: starting claim comment ${member.commentId} (${member.id})${member.file?` of ${member.file}`:''}; ${queue.length} more queued, ${pending.length} window(s) open.`);
+    await step('start',member,{commentId:member.commentId,retryHash:member.selected.retryHash,candidate:member.selected,...(batchIntake?{intake:batchIntake}:{})});
+    // Claims held back by this wave's members are judged again.
+    if(!queue.length)held.clear();
+    lastScanAt=-Infinity;
+    idledMs=0;
+    continue;
+   }
+   const room=Math.min(waveSize,maxDepth-pending.length-queue.length)-prepared.length;
+   // Gather: prepare the next startable claim. While a wave is being gathered the scan is not throttled.
+   if(!queue.length&&starting&&room>0&&(prepared.length||signature!==scannedFlight||now()-lastScanAt>=scanEveryMs)){
+    if(long&&now()-skipsSince>=skipRefreshMs)refreshSkips();
+    const selected=await nextStartable([...flight,...prepared.map(({id,commentId,keys})=>({id,commentId,keys}))]);
+    lastScanAt=now();scannedFlight=signature;
+    if(selected){
+     started.add(selected.commentId);startedCount++;
+     log.log(`Pipeline [${startedCount}/${maxClaims}]: preparing claim comment ${selected.commentId} (${selected.id}) for a register wave (${prepared.length} gathered, ${pending.length} window(s) open).`);
+     // A claim that cannot join a wave runs as a normal start inside this same step.
+     const result=await step('prepare',selected,{commentId:selected.commentId,retryHash:selected.retryHash,candidate:selected,prepareWave:true,
+      ...(batchIntake?{intake:batchIntake}:{}),...(rejectedStarts.has(selected.commentId)?{expectPreverifyRejection:true}:{})});
+     if(result?.prepared===true&&typeof result.evidenceJSON==='string'){
+      let keys;
+      // Unknown keys conflict with every later claim, so nothing joins beside it by mistake.
+      try{keys=await claimKeys({github,problem,selected,readEvidence});}catch{keys={id:selected.id,known:false};}
+      const member={id:selected.id,commentId:selected.commentId,selected,keys,evidenceJSON:result.evidenceJSON,bytes:Buffer.byteLength(result.evidenceJSON)};
+      if(prepared.length&&preparedBytes()+member.bytes>batchLimits.maxRegisterBytes){
+       log.log(`Pipeline wave: claim ${member.commentId} would pass the batch byte limit; it waits for the next wave.`);
+       await closeWave();
+      }
+      prepared.push(member);
+     }
+     lastScanAt=-Infinity;
+     idledMs=0;
+     continue;
+    }
+   }
+   // Gathering has ended: the wave is full, nothing more can start now, or the claim limit is reached.
+   if(prepared.length&&waveGo){
+    await closeWave();
+    continue;
+   }
+  }else if(canStart&&(signature!==scannedFlight||now()-lastScanAt>=scanEveryMs)){
    if(long&&now()-skipsSince>=skipRefreshMs)refreshSkips();
    const selected=await nextStartable(flight);
    lastScanAt=now();scannedFlight=signature;
@@ -840,6 +930,14 @@ async function main(){
  };
  const preverifyPending=preverifyWaitEnabled(process.env)?preverifyPendingReader({github}):async()=>false;
  const awaitingPreverify=preverifyHoldProbe({github,pending:preverifyPending});
+ // Register waves: asked of the contract once per job, through the paced reader.
+ const wave=pipeline?openWaveSize(process.env):0;
+ let batchLimits=null;
+ if(wave>=2){
+  batchLimits=await readBatchLimits(clients.native);
+  if(!batchLimits)console.log('Pipeline: contract has no batch methods; single calls for this job.');
+ }
+ const waveStore=evidenceStore(github);
  const result=await (pipeline?drainOpenClaimPipeline:drainOpenClaimBatch)({
   github,
   problem,
@@ -857,10 +955,14 @@ async function main(){
   endEarly:limited(async()=>await trackConfigChanged({github,branch:loaded.descriptor?.configBranch,tree:configTree})?'config-changed':
    await federationWaiting({github,since:jobStart})?'federation-waiting':null),
   reconcile:longJob?limited(()=>reconcileAccounts()):undefined,
-  executeClaim:limited(({commentId,retryHash,intake:runIntake,expectPreverifyRejection})=>recoverResearchOperation(()=>executeOpenClaim({
+  wave,
+  batchLimits,
+  composeWave:limited(members=>recoverResearchOperation(()=>composeRegisterWave({...waveStore,deployment:d,members}))),
+  executeClaim:limited(({commentId,retryHash,intake:runIntake,expectPreverifyRejection,prepareWave})=>recoverResearchOperation(()=>executeOpenClaim({
    commentId,
    retryHash,
    expectPreverifyRejection,
+   prepareWave,
    env:process.env,
    problem,
    github,

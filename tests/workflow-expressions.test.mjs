@@ -259,3 +259,18 @@ test('sweep ticks share one workflow group, so a newer waiting tick replaces an 
   assert.doesNotMatch(workflow,/queue/);
  }
 });
+
+test('OPEN_WORKER_WAVE reaches the worker job once, as the variable or an empty string',t=>{
+ for(const policy of policies){
+  const text=render(policy,t)['research.yml'];
+  const lines=text.split('\n').filter(line=>/OPEN_WORKER_WAVE/.test(line));
+  assert.deepEqual(lines,["      OPEN_WORKER_WAVE: ${{ vars.OPEN_WORKER_WAVE || '' }}"],JSON.stringify(policy));
+  // It sits in the process job's env, beside the other worker switches.
+  const job=text.slice(text.indexOf('\n  process:\n'));
+  assert.match(job,/\n      OPEN_WORKER_ACT_ON_ACCEPTED: [^\n]+\n      OPEN_WORKER_WAVE: /);
+  const [expression]=variableExpressions(text).filter(item=>/OPEN_WORKER_WAVE/.test(item));
+  assert.equal(evaluateExpression(expression,{vars:{}}),'');
+  assert.equal(evaluateExpression(expression,{vars:{OPEN_WORKER_WAVE:''}}),'');
+  assert.equal(evaluateExpression(expression,{vars:{OPEN_WORKER_WAVE:'4'}}),'4');
+ }
+});
