@@ -609,12 +609,20 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
         from ratchet.partition_unpackz import prove_partitioned_outputs
     else:
         prove_partitioned_outputs = None
+    # The Falcon scalar norm is an expensive mixed-theory term. Budget one
+    # independent range query when both programs have a single successful path.
+    factor_ranges = (target_id == 'ethfalcon-normalize512-evm' and not shared.sym_hashes
+                     and sum(row.ok for row in ref) == sum(row.ok for row in cand) == 1)
+    if factor_ranges:
+        from .range_factoring import factor_range_check
     for r in ref:
         for c in cand:
             mm = mismatch(r, c)
             if mm is None:
                 pairs['skipped'] += 1
                 continue
+            if factor_ranges and r.ok and c.ok:
+                mm = factor_range_check(mm, r, c)
             if (prove_partitioned_outputs is not None and r.ok and c.ok
                     and prove_partitioned_outputs(r, c)):
                 pairs['bv'] += 1
