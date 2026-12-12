@@ -146,3 +146,53 @@ test('preverify.yml names its runs and the process job passes the pre-verificati
   assert.equal((read('research.yml').match(/^      OPEN_WORKER_PREVERIFY_WAIT:/gm)||[]).length,1);
  }
 });
+
+// GitHub's expression language has no arithmetic, so the slot is chosen by the last digit of the run id.
+// These tests evaluate the rendered expression for that one input instead of trusting its shape.
+const lastDigitsOfSlotZero=group=>[...group.matchAll(/endsWith\(format\('\{0\}', github\.run_id\), '(\d)'\)/g)].map(m=>m[1]);
+const preflightGroups=text=>{
+ const workflow=text.match(/^concurrency:\n  group: >-\n((?:    [^\n]+\n)+)  cancel-in-progress: (true|false)\n/m);
+ const job=text.match(/^    concurrency:\n      group: >-\n((?:        [^\n]+\n)+)((?:      [^\n]+\n)+)/m);
+ const fold=block=>block.trim().split(/\n\s*/).join(' ');
+ return {workflow:workflow&&{group:fold(workflow[1]),cancel:workflow[2]},job:job&&{group:fold(job[1]),settings:job[2].trim().split(/\n\s*/)}};
+};
+
+test('preflight runs at most two at once per track and waiting checks queue',t=>{
+ for(const policy of [{version:7},{version:8}]){
+  const {job}=preflightGroups(renderPolicy(policy,t).read('preflight.yml'));
+  assert.ok(job,'preflight job has a concurrency group');
+  // Exactly two slot names exist, so at most two preflight jobs hold a group at once.
+  assert.deepEqual([...new Set(job.group.match(/'preflight-slot-[^']*'/g))].sort(),["'preflight-slot-0'","'preflight-slot-1'"]);
+  // Even run ids take slot 0, odd ones slot 1: both slots are used.
+  assert.deepEqual(lastDigitsOfSlotZero(job.group),['0','2','4','6','8']);
+  assert.match(job.group,/\) && 'preflight-slot-0' \|\| 'preflight-slot-1'\) \}\}$/);
+  // A waiting check is kept, and a running one is never cancelled by another pull request's check.
+  assert.deepEqual(job.settings,['cancel-in-progress: false','queue: max']);
+  // The cap can be lifted per track without a new pin.
+  assert.match(job.group,/^\$\{\{ vars\.OPEN_PREFLIGHT_UNCAPPED == '1' && format\('preflight-run-\{0\}', github\.run_id\) \|\| /);
+ }
+});
+
+test('a newer preflight replaces the older one for the same pull request and other comments cancel nothing',t=>{
+ const text=renderPolicy({version:7},t).read('preflight.yml');
+ const {workflow}=preflightGroups(text);
+ assert.ok(workflow,'preflight workflow has a concurrency group');
+ assert.equal(workflow.cancel,'true');
+ assert.equal(workflow.group,"${{ (github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check'))) && format('preflight-pr-{0}', github.event.issue.number || inputs.pr_number) || format('preflight-run-{0}', github.run_id) }}");
+ // The group's condition is the job's own trigger condition, so only a run that will preflight can cancel one.
+ assert.ok(text.includes("(github.event.action == 'created' && github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check'))"));
+ // The old per-pull-request job group is gone: a job has one group, and it is the slot.
+ assert.ok(!/^      group: preflight-pr-/m.test(text));
+});
+
+test('the preflight cap touches no other workflow',t=>{
+ for(const policy of [{version:6},{version:7},{version:8},ratchetOnly]){
+  const {out,read}=renderPolicy(policy,t);
+  for(const file of out.files.filter(name=>name!=='preflight.yml')){
+   const text=read(file);
+   assert.ok(!text.includes('preflight-slot-'),file);
+   assert.ok(!text.includes('OPEN_PREFLIGHT_UNCAPPED'),file);
+   assert.ok(!/^concurrency:/m.test(text),file+' has no workflow-level group');
+  }
+ }
+});

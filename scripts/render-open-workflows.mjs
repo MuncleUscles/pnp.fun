@@ -199,6 +199,8 @@ ${checkouts}      - name: Process exact federation evidence and native decision
 `;
 // Policy v8 also renders the zero-gas preflight from the same protocol pin: formal PRs
 // use the Lean image (needs_lean), ratchet PRs the ratchet image (needs_ratchet).
+const PREFLIGHT_SLOTS=2;
+const PREFLIGHT_EVEN_RUN=`(${['0','2','4','6','8'].map(d=>`endsWith(format('{0}', github.run_id), '${d}')`).join(' || ')})`;
 const preflight=`name: Open research preflight
 run-name: \${{ github.event.issue.title && format('Preflight · {0}', github.event.issue.title) || 'Open research preflight' }}
 on:
@@ -215,15 +217,30 @@ permissions:
   pull-requests: write
   checks: write
   packages: read
+# One live preflight per pull request: a newer check replaces an older one, running or waiting.
+# Any other comment gets a group of its own, so it never cancels a check.
+concurrency:
+  group: >-
+    \${{ (github.event_name == 'workflow_dispatch' ||
+    (github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check'))) &&
+    format('preflight-pr-{0}', github.event.issue.number || inputs.pr_number) ||
+    format('preflight-run-{0}', github.run_id) }}
+  cancel-in-progress: true
 jobs:
   preflight:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'created' && github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check')))
+    # At most ${PREFLIGHT_SLOTS} preflights run at once per track, so the research worker and pre-verification
+    # always find a hosted runner. A group runs one job at a time; the run id's parity picks the slot,
+    # and waiting checks queue. OPEN_PREFLIGHT_UNCAPPED=1 lifts the cap.
     concurrency:
-      group: preflight-pr-\${{ github.event.issue.number || inputs.pr_number }}
-      cancel-in-progress: true
+      group: >-
+        \${{ vars.OPEN_PREFLIGHT_UNCAPPED == '1' && format('preflight-run-{0}', github.run_id) ||
+        (${PREFLIGHT_EVEN_RUN} && 'preflight-slot-0' || 'preflight-slot-1') }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: ${v7?55:35}
     defaults:

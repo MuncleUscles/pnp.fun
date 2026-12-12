@@ -78,6 +78,8 @@ The run list is advisory: a result is accepted only on the enrolled verifier's s
 
 Known limits: a pull request's author can keep their own claim held with wake comments, which costs the track the drain's extra claims and up to the waits above per job, never another contributor's credit. A claim passed over by the select step whose pre-verification then fails waits for a later run, like any claim that needs a resume.
 
+**Preflight runner cap.** Hosted runners are limited per account, and a job takes its lock before it asks for a runner, so a burst of preflight checks used to leave the research worker holding the lock with nothing to run on. At most two preflight jobs now run at once per track (two concurrency slots, picked by the parity of the run id); further checks wait in order and none is dropped. A newer check for the same pull request still replaces an older one, running or waiting. Setting the repository variable `OPEN_PREFLIGHT_UNCAPPED=1` lifts the cap for runs created afterwards.
+
 ## Studio fees and transport recovery
 
 Studio's November 23 upgrade preserves existing contract addresses and state but requires a fee distribution and deposit on every deployment and write. The exact SDK is `genlayer-js@2.0.0-rc.3`, installed through the lockfile with `npm ci --ignore-scripts`. This is the announced release candidate; do not describe it as stable 2.0.0. Use the GenLayer Studio testnet (Studionet), chain ID 61999, at `https://studio.genlayer.com/api`.
