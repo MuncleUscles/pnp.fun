@@ -42,18 +42,18 @@ export async function requestPages(github,url,maxPages){
  return items;
 }
 
-const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$cursor:String){
+const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$cursor:String,$size:Int!){
   repository(owner:$owner,name:$name){
-    pullRequests(states:OPEN,baseRefName:$branch,first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
+    pullRequests(states:OPEN,baseRefName:$branch,first:$size,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
       pageInfo{hasNextPage endCursor}
       nodes{
         databaseId number state isDraft mergeable createdAt baseRefName baseRefOid headRefOid
-        author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on EnterpriseUserAccount{databaseId} ...on Mannequin{databaseId}}
+        author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on Mannequin{databaseId}}
         comments(first:100){
           pageInfo{hasNextPage}
           nodes{
             databaseId body createdAt updatedAt
-            author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on EnterpriseUserAccount{databaseId} ...on Mannequin{databaseId}}
+            author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on Mannequin{databaseId}}
           }
         }
       }
@@ -63,22 +63,46 @@ const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$c
 
 const mapActor=actor=>positiveId(actor?.databaseId)?{id:actor.databaseId,type:actor.__typename==='Bot'?'Bot':'User'}:null;
 
+// Pull requests per GraphQL page. GitHub cuts a query off at about 10 s: a page of 100
+// with every comment body took 9 to 12 s on the largest track (2.3 MB), a page of 50
+// about 5 s. A page that still fails is asked for again at half the size.
+export const GRAPHQL_PR_PAGE=50;
+const GRAPHQL_PR_PAGE_MIN=10;
+// One line of an error for a log or a workflow annotation.
+const oneLine=err=>String(err?.message||err).replace(/[\r\n%]+/g,' ').slice(0,200);
+// Failures a smaller page can cure: a gateway error or a timeout, not a refused query.
+const pageTooHeavy=err=>/^GitHub 50[234]$/.test(err?.message||'')||['TimeoutError','AbortError'].includes(err?.name)||
+ (err?.code==='GITHUB_GRAPHQL_ERROR'&&/time(d)? ?out/i.test(err.message||''));
+
 // Fetch up to maxPages x 100 open PRs targeting `branch`, bundling the first 100
-// comments per non-draft PR in one GraphQL page (~130 REST calls/sweep -> 1-2
-// GraphQL queries) with transparent REST fallback when GraphQL is unavailable.
-export async function listOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PAGES){
+// comments per non-draft PR in a few GraphQL queries instead of one REST request
+// per pull request, with a logged REST fallback when GraphQL is unavailable.
+// Every selection under the executor lock pays for this listing, so the query must
+// stay valid against GitHub's schema: `EnterpriseUserAccount` has no `databaseId`.
+export async function listOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PAGES,{log=console}={}){
  if(typeof github?.graphql==='function'&&github.token&&typeof github.repository==='string'){
   const [owner,name]=github.repository.split('/');
   if(owner&&name){
    try{
-    const items=[];let cursor=null;
-    for(let page=1;page<=maxPages;page++){
-     const data=await github.graphql(OPEN_PR_QUEUE_QUERY,{owner,name,branch,cursor});
+    const items=[],limit=maxPages*PAGE_SIZE;let cursor=null,size=GRAPHQL_PR_PAGE,fetched=0;
+    while(fetched<limit){
+     let data;
+     for(;;){
+      try{data=await github.graphql(OPEN_PR_QUEUE_QUERY,{owner,name,branch,cursor,size:Math.min(size,limit-fetched)});break;}
+      catch(err){
+       if(!pageTooHeavy(err)||size<=GRAPHQL_PR_PAGE_MIN)throw err;
+       size=Math.max(GRAPHQL_PR_PAGE_MIN,Math.ceil(size/2));
+       log.warn(`Open PR queue: a GraphQL page failed (${oneLine(err)}); asking again for ${size} pull requests.`);
+      }
+     }
      const conn=data?.repository?.pullRequests;
      if(!conn||!Array.isArray(conn.nodes))return null;
+     fetched+=Math.max(1,conn.nodes.length);
      for(const node of conn.nodes){
       if(!node||!positiveId(node.number))continue;
-      const inline=!node.isDraft&&node.comments&&node.comments.pageInfo?.hasNextPage===false&&Array.isArray(node.comments.nodes)
+      // A comment without a usable id cannot be selected: read that pull request over REST instead.
+      const inline=!node.isDraft&&node.comments&&node.comments.pageInfo?.hasNextPage===false&&Array.isArray(node.comments.nodes)&&
+       node.comments.nodes.every(c=>!c||positiveId(c.databaseId))
        ?node.comments.nodes.filter(Boolean).map(c=>({
         id:c.databaseId,body:c.body,created_at:c.createdAt,updated_at:c.updatedAt,
         issue_url:`https://api.github.com/repos/${github.repository}/issues/${node.number}`,
@@ -101,7 +125,11 @@ export async function listOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PA
     }
     return items;
    }catch(err){
-    if(err?.code!=='GITHUB_GRAPHQL_ERROR'&&!(err?.message==='GitHub 403'&&err?.code!=='GITHUB_RATE_LIMIT'))throw err;
+    // A rate limit is retried by the caller. Anything else (a rejected query, a timeout,
+    // a 5xx on a large page) falls back to REST, and says so: the fallback costs one
+    // request per pull request on every scan.
+    if(err?.code==='GITHUB_RATE_LIMIT')throw err;
+    log.warn(`::warning::Open PR queue: GraphQL listing failed (${oneLine(err)}); falling back to one REST request per pull request.`);
    }
   }
  }

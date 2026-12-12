@@ -216,6 +216,18 @@ test('candidate keys come from the saved attestation, else the signed pre-verifi
  assert.deepEqual([cached.author,cached.ratchet,cached.known],[42,'r1',true]);
  const unknown=await pipelineCandidateKeys({github,problem,selected,fetchPreverify:async()=>null,readEvidence:async()=>null});
  assert.equal(unknown.known,false);
+ assert.deepEqual([saved.rejected,cached.rejected,unknown.rejected],[false,false,false]);
+});
+
+test('a signed rejection marks a claim with nothing saved as rejected; its evidence stays unknown',async()=>{
+ const selected={id:'pr-1',commentId:5,claim:{pr:1,submission_path:'research/submissions/s.json'}};
+ const github={pr:async()=>({user:{id:42}})};
+ const fetchPreverify=async()=>({ok:false,error:'Proof verifier rejected: invalid import'});
+ const fresh=await pipelineCandidateKeys({github,problem,selected,fetchPreverify,readEvidence:async()=>null});
+ assert.deepEqual([fresh.rejected,fresh.known,fresh.author],[true,false,42]);
+ // A saved report resumes from its own journal, whatever the cache says.
+ const journaled=await pipelineCandidateKeys({github,problem,selected,fetchPreverify,readEvidence:async()=>({status:'registration-pending'})});
+ assert.deepEqual([journaled.rejected,journaled.known,journaled.savedStatus],[false,false,'registration-pending']);
 });
 
 // ---------------------------------------------------------------- scheduler
@@ -224,7 +236,7 @@ test('candidate keys come from the saved attestation, else the signed pre-verifi
 // the merge pass costs mergeMs. The clock moves only through steps and waits.
 function world(specs,{clock=0,inFlight=[]}={}){
  const claims=specs.map((spec,index)=>({commentId:100+index,id:spec.id??`c${index+1}`,author:index+1,reviewMs:2*MIN,mergeMs:MIN,...spec}));
- const index=[],reports=new Map(),events=[],reads={index:0,reports:0};
+ const index=[],reports=new Map(),events=[],reads={index:0,reports:0},expected=[];
  let running=false,maxOpen=0;
  const iso=ms=>new Date(Date.UTC(2026,11,11)+ms).toISOString();
  const evidenceOf=c=>c.unknownEvidence?undefined:{github_author_id:c.author,artifact_path:`research/artifacts/${c.slug??c.id}.json`,
@@ -259,9 +271,10 @@ function world(specs,{clock=0,inFlight=[]}={}){
   planBuild:async({selected})=>claims.find(c=>c.id===selected.id).needsDocker?{needs_lean:true}:{needs_lean:false},
   claimKeys:async({selected})=>{
    const c=claims.find(item=>item.id===selected.id);
-   return {...pipelineClaimKeys({id:c.id,claim:selected.claim,evidence:evidenceOf(c),authorId:c.author}),savedStatus:c.savedStatus};
+   return {...pipelineClaimKeys({id:c.id,claim:selected.claim,evidence:evidenceOf(c),authorId:c.author}),savedStatus:c.savedStatus,rejected:c.signedRejection===true};
   },
-  executeClaim:async({commentId,candidate})=>{
+  executeClaim:async({commentId,candidate,expectPreverifyRejection})=>{
+   if(expectPreverifyRejection!==undefined)expected.push([commentId,expectPreverifyRejection]);
    assert.equal(running,false,'claim steps must never overlap');
    running=true;
    try{
@@ -287,7 +300,7 @@ function world(specs,{clock=0,inFlight=[]}={}){
    }finally{running=false;}
   },
  };
- return {claims,index,events,reads,options,now:()=>clock,maxOpen:()=>maxOpen,
+ return {claims,index,events,reads,expected,options,now:()=>clock,maxOpen:()=>maxOpen,
   order:()=>events.map(([kind,id])=>`${kind} ${id}`),statuses:()=>Object.fromEntries(index.map(e=>[e.id,e.status]))};
 }
 
@@ -339,6 +352,66 @@ test('a claim whose evidence is unknown starts only when no window is open, and 
  const w=world([{},{unknownEvidence:true},{}]);
  await drainOpenClaimPipeline(w.options);
  assert.deepEqual(w.order(),['start c1','merge c1','start c2','merge c2','start c3','merge c3']);
+});
+
+// First run with the pipeline flag (post-quantum-signatures 48894910300, 12 Dec 2026): pr-734
+// carried a signed rejection. It was held as unknown, held pr-737 and pr-778 behind it, was
+// refused in 13 s once the window closed, and the pass then ended with both still waiting.
+test('a claim with a signed rejection starts beside an open window and holds back no later claim',async()=>{
+ const rejected={unknownEvidence:true,signedRejection:true,reviewMs:13_000,failStart:Error('Proof verifier rejected: invalid import')};
+ const w=world([{},rejected,{},{}]);
+ const lines=[];
+ const result=await drainOpenClaimPipeline({...w.options,log:{log:line=>lines.push(line),warn(){}}});
+ assert.deepEqual(w.order(),['start c1','start c2','start c3','start c4','merge c1','merge c3','merge c4']);
+ // c2 was refused with c1's window open, and c3 and c4 overlapped c1 right after it.
+ assert.deepEqual(w.events.slice(1,4).map(event=>event[3]),[1,1,2]);
+ assert.ok(lines.some(line=>/starts claim 101 \(c2\) beside open windows/.test(line)));
+ // Only that start tells the worker to expect the rejection.
+ assert.deepEqual(w.expected,[[101,true]]);
+ assert.ok(!lines.some(line=>/holds claim/.test(line)));
+ assert.deepEqual(w.statuses(),{c1:'credited',c3:'credited',c4:'credited'});
+ assert.deepEqual(result.outcomes.filter(o=>o.status==='claim-error').map(o=>o.id),['c2']);
+ assert.equal(result.stopReason,'queue-empty');
+});
+
+test('a claim with a signed rejection that starts with no window open carries no expectation',async()=>{
+ const w=world([{unknownEvidence:true,signedRejection:true,reviewMs:13_000,failStart:Error('Proof verifier rejected')},{}]);
+ await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2','merge c2']);
+ assert.deepEqual(w.expected,[]);
+});
+
+test('a changed result on a rejection start stops the pass like any temporary failure and leaves the window resumable',async()=>{
+ const changed={unknownEvidence:true,signedRejection:true,reviewMs:5_000,failStart:temporary('Pre-verification result changed after the pipeline judged this claim; retrying')};
+ const w=world([{},changed,{}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2']);
+ assert.equal(result.stopReason,'temporary-failure');
+ assert.equal(w.statuses().c1,'provisional');
+});
+
+test('without a signed rejection an unknown claim still holds back every later claim',async()=>{
+ const w=world([{},{unknownEvidence:true,reviewMs:13_000,failStart:Error('Proof verifier rejected')},{}]);
+ await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','merge c1','start c2','start c3','merge c3']);
+});
+
+test('after a start that opens no window the pass scans again at once instead of ending',async()=>{
+ // Each refusal takes 13 s, less than the scan throttle, and leaves the flight empty.
+ const quick={reviewMs:13_000,failStart:Error('Proof verifier rejected')};
+ const w=world([quick,quick,{}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2','start c3','merge c3']);
+ assert.deepEqual(w.events.slice(0,3).map(event=>event[2]),[0,13_000,26_000]);
+ assert.equal(result.stopReason,'queue-empty');
+ assert.deepEqual(w.statuses(),{c3:'credited'});
+});
+
+test('a quick release-only step is followed by the next claim in the same pass',async()=>{
+ const w=world([{releaseOnly:true,reviewMs:5_000,endsAtStart:'released'},{}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2','merge c2']);
+ assert.equal(result.stopReason,'queue-empty');
 });
 
 test('a later claim never passes a held claim it competes with',async()=>{

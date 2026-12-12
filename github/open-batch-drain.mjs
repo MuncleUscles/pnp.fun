@@ -268,16 +268,22 @@ export function pipelineConflict(candidate,ahead){
  return null;
 }
 
-/** Conflict keys of a claim that has not started: its saved attestation, else its signed pre-verification. */
+/**
+ * Conflict keys of a claim that has not started: its saved attestation, else its signed
+ * pre-verification. `rejected` marks a claim whose only result is the verifier's signed
+ * rejection: the worker refuses it before anything is registered, so it opens no window.
+ */
 export async function pipelineCandidateKeys({github,problem,selected,readEvidence,fetchPreverify=fetchVerifiedPreverifyArtifact}){
  const saved=await readEvidence(`reports/${selected.id}.json`);
- let evidence=saved?.attestation?.evidence,authorId=evidence?.github_author_id;
+ let evidence=saved?.attestation?.evidence,authorId=evidence?.github_author_id,rejected=false;
  if(!evidence){
   authorId=(await github.pr(selected.claim.pr))?.user?.id;
   const cached=await fetchPreverify({github,problem,candidate:selected,authorId});
   if(cached?.ok===true)evidence=cached.attestation?.evidence;
+  // Only for a claim with nothing saved: a saved report has its own journal to resume.
+  else if(cached?.ok===false&&!saved)rejected=true;
  }
- return {...pipelineClaimKeys({id:selected.id,claim:selected.claim,evidence,authorId}),savedStatus:saved?.status};
+ return {...pipelineClaimKeys({id:selected.id,claim:selected.claim,evidence,authorId}),savedStatus:saved?.status,rejected};
 }
 
 function inFlightClaim(entry,report,deployment){
@@ -344,6 +350,8 @@ export async function drainOpenClaimPipeline({
  // held: comment id -> conflict keys of a claim this scan is holding back.
  const skipCommentIds=new Set(),skipResumableIds=new Set(),held=new Map();
  const mergePasses=new Set(),reports=new Map();
+ // Claims started beside open windows only because their signed result is a rejection.
+ const rejectedStarts=new Set();
  let busy=false,starting=true,halted=false,stopReason,lastScanAt=-Infinity,scannedFlight='';
  const preverifyHolds=()=>[...held.values()].filter(keys=>keys.preverifyPending||keys.behindPreverify);
  const waitingOnPreverify=()=>[...held.values()].filter(keys=>keys.preverifyPending).length;
@@ -430,6 +438,13 @@ export async function drainOpenClaimPipeline({
    const ahead=[...held.values()].find(item=>item.preverifyPending&&!signedBefore(selected,item));
    if(!flight.length&&!ahead)return selected;
    const keys=await claimKeys({github,problem,selected,readEvidence});
+   // The verifier already signed a rejection for this claim. Refusing it is one short
+   // step that registers nothing, so it waits for no window and holds back no later claim.
+   if(keys.rejected===true){
+    log.log(`Pipeline starts claim ${selected.commentId} (${selected.id}) beside open windows: its pre-verification is a signed rejection, so it opens no window.`);
+    rejectedStarts.add(selected.commentId);
+    return selected;
+   }
    if(ahead){
     held.set(selected.commentId,{...keys,behindPreverify:true});
     log.log(`Pipeline holds claim ${selected.commentId} (${selected.id}) behind claim ${ahead.commentId}, whose pre-verification is still running.`);
@@ -488,7 +503,11 @@ export async function drainOpenClaimPipeline({
    if(selected){
     started.add(selected.commentId);startedCount++;
     log.log(`Pipeline [${startedCount}/${maxClaims}]: starting claim comment ${selected.commentId} (${selected.id}) with ${pending.length} window(s) open.`);
-    await step('start',selected,{commentId:selected.commentId,retryHash:selected.retryHash,candidate:selected,...(batchIntake?{intake:batchIntake}:{})});
+    await step('start',selected,{commentId:selected.commentId,retryHash:selected.retryHash,candidate:selected,...(batchIntake?{intake:batchIntake}:{}),
+     ...(rejectedStarts.has(selected.commentId)?{expectPreverifyRejection:true}:{})});
+    // A start that opens no window (a rejection, a release) leaves the flight as it was,
+    // so the scan throttle would end the pass with claims still waiting. Look again at once.
+    lastScanAt=-Infinity;
     continue;
    }
   }
@@ -572,9 +591,10 @@ async function main(){
   claimKeys:args=>recoverResearchOperation(()=>pipelineCandidateKeys({...args,fetchPreverify})),
   preverifyPending,
   awaitingPreverify,
-  executeClaim:({commentId,retryHash,intake:runIntake})=>recoverResearchOperation(()=>executeOpenClaim({
+  executeClaim:({commentId,retryHash,intake:runIntake,expectPreverifyRejection})=>recoverResearchOperation(()=>executeOpenClaim({
    commentId,
    retryHash,
+   expectPreverifyRejection,
    env:process.env,
    problem,
    github,

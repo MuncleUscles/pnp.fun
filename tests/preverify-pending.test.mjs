@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PREVERIFY_RUN_MAX_AGE_MS,listPreverifyInFlight,preverifyHoldProbe,preverifyPendingReader,preverifyRunName} from '../github/preverify-cache.mjs';
+import {PREVERIFY_RUN_MAX_AGE_MS,listPreverifyInFlight,preverifyHoldProbe,preverifyPendingReader,preverifyRunName,PREVERIFY_QUEUED_MAX_AGE_MS} from '../github/preverify-cache.mjs';
 import {needsDockerPlan,preverifyWaitEnabled,releaseOnlyClaim,selectReadyClaim,signedBefore} from '../github/open-select.mjs';
 
 const quiet={log(){},warn(){}};
@@ -16,7 +16,7 @@ test('run names render per pull request or per claim comment',()=>{
 // ---------------------------------------------------------------- listPreverifyInFlight
 
 const run=(overrides={})=>({status:'in_progress',created_at:new Date().toISOString(),event:'issue_comment',display_title:preverifyRunName({pr:12}),actor:{id:17},...overrides});
-const listWith=async(runs,{requests,now,maxAgeMs}={})=>listPreverifyInFlight({now,maxAgeMs,github:{request:async url=>{requests?.push(url);return {workflow_runs:runs};}}});
+const listWith=async(runs,{requests,now,maxAgeMs,queuedMaxAgeMs}={})=>listPreverifyInFlight({now,maxAgeMs,queuedMaxAgeMs,github:{request:async url=>{requests?.push(url);return {workflow_runs:runs};}}});
 
 test('the run list is read from the preverify workflow, newest 100 runs',async()=>{
  const requests=[];
@@ -898,4 +898,51 @@ test('after more than two restarts a still-pending claim is returned with its Do
  assert.deepEqual(result.plan,{needs_lean:true});
  assert.equal(result.capped,undefined);
  assert.equal(result.waitedMs,12_000);
+});
+
+test('a queued run stops counting after five minutes without a runner; every other open status counts for forty',async()=>{
+ assert.equal(PREVERIFY_QUEUED_MAX_AGE_MS,5*60_000);
+ const NOW=Date.parse('2026-12-12T03:00:00Z');
+ const at=offsetMs=>new Date(NOW-offsetMs).toISOString();
+ const names=n=>preverifyRunName({pr:n});
+ const late=PREVERIFY_QUEUED_MAX_AGE_MS+1000;
+ const result=await listWith([
+  run({status:'queued',display_title:names(1),created_at:at(0)}),
+  run({status:'queued',display_title:names(2),created_at:at(PREVERIFY_QUEUED_MAX_AGE_MS)}),
+  run({status:'queued',display_title:names(3),created_at:at(late)}),
+  run({status:'in_progress',display_title:names(4),created_at:at(late)}),
+  run({status:'in_progress',display_title:names(5),created_at:at(PREVERIFY_RUN_MAX_AGE_MS)}),
+  run({status:'in_progress',display_title:names(6),created_at:at(PREVERIFY_RUN_MAX_AGE_MS+1000)}),
+  // Behind its pull request's concurrency group, awaiting approval or just created: not a runner queue.
+  ...['pending','waiting','requested'].map((status,index)=>run({status,display_title:names(10+index),created_at:at(late)})),
+  // Left the concurrency group a minute ago: the wait for a runner counts from that update.
+  run({status:'queued',display_title:names(20),created_at:at(30*60_000),updated_at:at(60_000)}),
+  run({status:'queued',display_title:names(21),created_at:at(30*60_000),updated_at:at(late)}),
+  // An update time that is missing, unparseable or before the creation falls back to the creation time.
+  run({status:'queued',display_title:names(22),created_at:at(1000),updated_at:'not a date'}),
+  run({status:'queued',display_title:names(23),created_at:at(1000),updated_at:at(late)}),
+  run({status:'queued',display_title:names(24),created_at:at(late),updated_at:null}),
+  // The forty-minute limit still applies to a queued run that was updated recently.
+  run({status:'queued',display_title:names(25),created_at:at(PREVERIFY_RUN_MAX_AGE_MS+1000),updated_at:at(1000)}),
+  run({status:'queued',event:'workflow_dispatch',display_title:preverifyRunName({commentId:31}),created_at:at(late)}),
+  run({status:'queued',event:'workflow_dispatch',display_title:preverifyRunName({commentId:32}),created_at:at(1000)}),
+ ],{now:()=>NOW});
+ assert.deepEqual([...result.prs.keys()],[1,2,4,5,10,11,12,20,22,23]);
+ assert.deepEqual([...result.comments],[32]);
+ assert.equal(result.ok,true);
+});
+
+test('a claim held on a queued run is released by the reader once the run has waited too long for a runner',async()=>{
+ let clock=Date.parse('2026-12-12T03:00:00Z');
+ const queued=run({status:'queued',created_at:new Date(clock).toISOString()});
+ const github={request:async()=>({workflow_runs:[queued]}),pr:async()=>({user:{id:17}})};
+ const pending=preverifyPendingReader({github,now:()=>clock,list:args=>listPreverifyInFlight({...args,now:()=>clock})});
+ const candidate={commentId:5,claim:{pr:12}};
+ assert.equal(await pending(candidate),true);
+ clock+=PREVERIFY_QUEUED_MAX_AGE_MS+30_000;
+ assert.equal(await pending(candidate),false);
+ // The same run with a runner holds the claim again.
+ queued.status='in_progress';
+ clock+=30_000;
+ assert.equal(await pending(candidate),true);
 });

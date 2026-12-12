@@ -155,6 +155,11 @@ export const PREVERIFY_WORKFLOW_FILE='preverify.yml';
 export const preverifyRunName=({pr,commentId})=>pr?`Open research pre-verification PR ${pr}`:`Open research pre-verification comment ${commentId}`;
 // A run older than this no longer holds its claim or the claims signed after it.
 export const PREVERIFY_RUN_MAX_AGE_MS=40*60_000;
+// A run that has waited this long for a runner holds nothing either: when runners are
+// scarce the worker goes back to building under the lock instead of waiting on a queue.
+// Only `queued` means that. A run behind its pull request's concurrency group is `pending`,
+// and becomes `queued` with an old creation time, so the wait counts from its last update.
+export const PREVERIFY_QUEUED_MAX_AGE_MS=5*60_000;
 const PREVERIFY_RUN_NAME=/^Open research pre-verification (PR|comment) ([1-9][0-9]{0,15})$/;
 
 /**
@@ -162,10 +167,11 @@ const PREVERIFY_RUN_NAME=/^Open research pre-verification (PR|comment) ([1-9][0-
  * workflow. Advisory only: it decides whether the worker waits for a result that is
  * on its way, never whether a result is accepted. A comment-triggered run counts for
  * the account that posted the comment, because anyone can comment on a pull request.
- * A run older than `maxAgeMs` is ignored, so a stuck run stops holding claims.
+ * A run older than `maxAgeMs` is ignored, so a stuck run stops holding claims, and so
+ * is a `queued` run that has waited for a runner longer than `queuedMaxAgeMs`.
  * Never throws; `ok:false` means the list could not be read.
  */
-export async function listPreverifyInFlight({github,now=Date.now,maxAgeMs=PREVERIFY_RUN_MAX_AGE_MS}){
+export async function listPreverifyInFlight({github,now=Date.now,maxAgeMs=PREVERIFY_RUN_MAX_AGE_MS,queuedMaxAgeMs=PREVERIFY_QUEUED_MAX_AGE_MS}){
  const prs=new Map(),comments=new Set();
  try{
   const listed=await github.request(`/actions/workflows/${PREVERIFY_WORKFLOW_FILE}/runs?per_page=100`);
@@ -173,7 +179,12 @@ export async function listPreverifyInFlight({github,now=Date.now,maxAgeMs=PREVER
   for(const run of listed.workflow_runs){
    if(!run||typeof run.status!=='string'||run.status==='completed'||typeof run.display_title!=='string')continue;
    const created=Date.parse(run.created_at);
-   if(!Number.isFinite(created)||now()-created>maxAgeMs)continue;
+   if(!Number.isFinite(created))continue;
+   if(now()-created>maxAgeMs)continue;
+   if(run.status==='queued'){
+    const updated=Date.parse(run.updated_at);
+    if(now()-(Number.isFinite(updated)&&updated>created?updated:created)>queuedMaxAgeMs)continue;
+   }
    const match=run.display_title.match(PREVERIFY_RUN_NAME);
    if(!match)continue;
    const number=Number(match[2]);
