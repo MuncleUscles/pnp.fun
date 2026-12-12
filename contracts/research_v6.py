@@ -47,6 +47,18 @@ def canonical_digest(value) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def batch_hash(value) -> str:
+    """Digest of a batch item that cannot raise on odd text (ASCII-escaped JSON)."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=repr).encode("ascii")).hexdigest()
+
+
+def batch_lookup(value) -> str:
+    """A batch item's failure-store key: the claim id when it is a well-formed id, else a digest."""
+    if matches(value, r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}"):
+        return value
+    return "sha256:" + batch_hash(value)
+
+
 def migration_normalize(value):
     # SDK read normalization represents native ints as decimal strings. Bool
     # remains bool; stored point amounts were already strings in the source.
@@ -156,6 +168,11 @@ AUTHOR_CLAIM_LIVE_PER_SUBJECT = 32
 # accepted record or a reserve. Retries (request_retry) remain possible until then.
 CHALLENGE_REVIEW_TIMEOUT = 7 * 86400
 PAGE_SIZE = 16
+# Batched bookkeeping bounds (register_batch / confirm_merge_batch / finalize_batch).
+BATCH_ITEM_LIMIT = 12
+BATCH_EVIDENCE_BYTES = 262144
+BATCH_FAILURE_LIMIT = 64
+BATCH_ERROR_CHARS = 200
 MIGRATION_RECORD_LIMIT = 4096
 RATCHET_LIMIT = 32
 MILESTONE_LIMIT = 64
@@ -1429,6 +1446,10 @@ class ResearchV6(gl.Contract):
         if gl.message.sender_address != self.verifier:
             fail("trusted verifier required")
         self._require_migrated()
+        return self._register_apply(self._register_check(evidence_json))
+
+    def _register_check(self, evidence_json: str) -> dict:
+        """Every registration check, in order. Raises and writes nothing."""
         e = strict_object(evidence_json, 65536)
         required = EVIDENCE_FIELDS
         if set(e) not in [required, required | {"verified_trunk_dependencies"}, required | {"ratchet"}, required | {"verified_trunk_dependencies", "ratchet"}]:
@@ -1534,7 +1555,11 @@ class ResearchV6(gl.Contract):
             fail("one active contribution per GitHub account; finish or expire the existing claim")
         if e["evidence_kind"] == "research-note" and int(self.author_credited_notes.get(author, u256(0))) >= NOTE_ACCOUNT_LIMIT:
             fail(NOTE_ACCOUNT_LIMIT_ERROR)
-        evidence_hash = text_hash(evidence_json)
+        return {"e": e, "key": key, "author": author, "evidence_hash": text_hash(evidence_json)}
+
+    def _register_apply(self, plan: dict) -> str:
+        """Writes of a checked registration. Cannot raise on a plan from _register_check."""
+        e, key, author, evidence_hash = plan["e"], plan["key"], plan["author"], plan["evidence_hash"]
         # Option B: only the compact header and the exact-bytes digest are stored.
         # The round-0 content fence is committed here, before any nondeterminism,
         # so a failed or unknown adjudicate can never roll it back.
@@ -1753,6 +1778,10 @@ class ResearchV6(gl.Contract):
     def finalize(self, key: str, expected_round: int) -> dict:
         if gl.message.sender_address != self.executor:
             fail("consensus executor required")
+        return self._finalize_apply(self._finalize_check(key, expected_round))
+
+    def _finalize_check(self, key: str, expected_round: int) -> dict:
+        """Every finalize check. Raises and writes nothing."""
         r = self._load(key)
         if type(expected_round) is not int or expected_round != r["round"]:
             fail("stale finalization round")
@@ -1760,11 +1789,24 @@ class ResearchV6(gl.Contract):
             fail("dispute window open or unresolved")
         reason = self._settlement_block(r["evidence"]) if r["verdict"]["accept"] else ""
         if r["verdict"]["accept"] and not reason:
+            return {"key": key, "r": r, "approve": True}
+        return {"key": key, "r": r, "approve": False, "reason": reason, "result": self._rejection_result(key, r, reason)}
+
+    def _finalize_apply(self, plan: dict) -> dict:
+        key, r = plan["key"], plan["r"]
+        if plan["approve"]:
             self._approve(key, r)
             self._save(key, r)
             return {"id": key, "status": "approved"}
-        self._reject(key, r, reason)
-        return {"id": key, "status": "rejected", "reason": r["verdict"].get("settlement_reason", r["verdict"]["reason_excerpt"])}
+        self._reject(key, r, plan["reason"])
+        return plan["result"]
+
+    def _rejection_result(self, key: str, r: dict, reason: str) -> dict:
+        """The result _reject(key, r, reason) reports, computed before it writes.
+
+        The excerpt is read eagerly, exactly like the former post-write expression."""
+        excerpt = r["verdict"]["reason_excerpt"]
+        return {"id": key, "status": "rejected", "reason": reason if reason else r["verdict"].get("settlement_reason", excerpt)}
 
     @gl.public.write
     def release_unmerged(self, key: str, reason: str):
@@ -1896,18 +1938,26 @@ class ResearchV6(gl.Contract):
         rejected cleanly (author slot released) instead of failing the call."""
         if gl.message.sender_address != self.executor:
             fail("merge executor required")
+        return self._confirm_merge_apply(self._confirm_merge_check(key, head, merge_commit))
+
+    def _confirm_merge_check(self, key: str, head: str, merge_commit: str) -> dict:
+        """Every confirm_merge check, plus every read that could fail, before any write.
+
+        Plan kinds: "done" (idempotent replay, writes nothing), "reject" (settlement
+        block), "credit". Raises and writes nothing."""
         r = self._load(key)
         header = r["evidence"]
         if r["status"] == "credited":
             if header["head"] != head or r["merge_commit"] != merge_commit:
                 fail("conflicting replay")
-            return self._merge_result(key, r)
+            return {"kind": "done", "result": self._merge_result(key, r)}
         if r["status"] == "rejected" and r.get("superseded") is True and header["head"] == head and commit(merge_commit):
-            return {"id": key, "status": "rejected", "reason": r["verdict"].get("settlement_reason", r["verdict"]["reason_excerpt"])}
+            return {"kind": "done", "result": self._rejection_result(key, r, "")}
         if r["status"] not in ["approved", "provisional"] or header["head"] != head:
             fail("not approved or stale head")
         if not commit(merge_commit):
             fail("invalid canonical merge commit")
+        approve = False
         if r["status"] == "provisional":
             if now() < r["deadline"]:
                 fail("dispute window open or unresolved")
@@ -1915,43 +1965,71 @@ class ResearchV6(gl.Contract):
                 fail("rejected verdict must be finalized, not merged")
             reason = self._settlement_block(header)
             if reason:
-                self._reject(key, r, reason)
-                return {"id": key, "status": "rejected", "reason": r["verdict"].get("settlement_reason", r["verdict"]["reason_excerpt"])}
-            self._approve(key, r)
+                return {"kind": "reject", "key": key, "r": r, "reason": reason, "result": self._rejection_result(key, r, reason)}
+            approve = True
         elif not self._ratchet_current(header):
             # Parallel rung defense: a rival merged first and moved the frontier.
-            self._reject(key, r, SUPERSEDED_RATCHET_REASON)
-            return {"id": key, "status": "rejected", "reason": r["verdict"].get("settlement_reason", r["verdict"]["reason_excerpt"])}
+            return {"kind": "reject", "key": key, "r": r, "reason": SUPERSEDED_RATCHET_REASON,
+                    "result": self._rejection_result(key, r, SUPERSEDED_RATCHET_REASON)}
         base_budget = int(r["verdict"]["award"])
         base_reserve = base_budget // 5 if header["evidence_kind"] in REUSABLE_KINDS else 0
         budget = base_budget
         reserve = base_reserve
         hold, hold_subject = 0, None
+        milestone = None
         if header["evidence_kind"] == "formal":
             if "config:base" in self.extra_state:
                 ids = json.loads(self.extra_state.get("milestone:order", "[]"))
                 for mid in ids:
                     m = json.loads(self.extra_state["milestone:item:" + mid])
                     if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by") and not m.get("retired"):
-                        m["claimed_by"] = key
-                        m["merge_commit"] = merge_commit
-                        self.extra_state["milestone:item:" + mid] = canonical_json(m)
                         budget, reserve, hold, hold_subject = self._milestone_terms(m, base_budget, base_reserve)
-                        r["milestone_id"] = mid
-                        r["milestone_bonus"] = str(int(m["bonus_points"]))
+                        milestone = {"split": True, "id": mid, "item": m}
                         break
             else:
                 cfg = json.loads(self.config)
-                milestones = cfg.get("milestones", [])
-                for m in milestones:
+                for m in cfg.get("milestones", []):
                     if m["statement_hash"] == header["statement_hash"] and not m.get("claimed_by") and not m.get("retired"):
-                        m["claimed_by"] = key
-                        m["merge_commit"] = merge_commit
-                        self._store_split_config(cfg, touch_legacy_slot=False)
                         budget, reserve, hold, hold_subject = self._milestone_terms(m, base_budget, base_reserve)
-                        r["milestone_id"] = m["id"]
-                        r["milestone_bonus"] = str(int(m["bonus_points"]))
+                        milestone = {"split": False, "id": m["id"], "item": m, "cfg": cfg}
                         break
+        if hold:
+            # _initial_delta reads this after the credit writes; fail here instead, same error.
+            self.get_external_author(hold_subject)
+        auto_settle = reserve and not header["verified_dependencies"] and not header["verified_trunk_dependencies"]
+        if auto_settle:
+            # _impact_routes runs this gate after the credit writes; fail here instead, same error.
+            active = self.attribution_active.get(key, "")
+            if active and self.get_attribution_case(active)["status"] != "expired":
+                fail("active attribution case blocks impact routing")
+        return {"kind": "credit", "key": key, "r": r, "approve": approve, "merge_commit": merge_commit, "milestone": milestone,
+                "budget": budget, "reserve": reserve, "hold": hold, "hold_subject": hold_subject, "auto_settle": bool(auto_settle)}
+
+    def _confirm_merge_apply(self, plan: dict) -> dict:
+        """Writes of a checked confirm_merge, in the original order. Any raise left in
+        here is an internal invariant breach and reverts the whole transaction."""
+        if plan["kind"] == "done":
+            return plan["result"]
+        key, r = plan["key"], plan["r"]
+        header = r["evidence"]
+        if plan["kind"] == "reject":
+            self._reject(key, r, plan["reason"])
+            return plan["result"]
+        merge_commit = plan["merge_commit"]
+        if plan["approve"]:
+            self._approve(key, r)
+        budget, reserve, hold, hold_subject = plan["budget"], plan["reserve"], plan["hold"], plan["hold_subject"]
+        milestone = plan["milestone"]
+        if milestone is not None:
+            m = milestone["item"]
+            m["claimed_by"] = key
+            m["merge_commit"] = merge_commit
+            if milestone["split"]:
+                self.extra_state["milestone:item:" + milestone["id"]] = canonical_json(m)
+            else:
+                self._store_split_config(milestone["cfg"], touch_legacy_slot=False)
+            r["milestone_id"] = milestone["id"]
+            r["milestone_bonus"] = str(int(m["bonus_points"]))
         amount = budget - reserve - hold
         recipient = Address(header["wallet"])
         self.points[recipient] = u256(int(self.points.get(recipient, u256(0))) + amount)
@@ -1989,7 +2067,7 @@ class ResearchV6(gl.Contract):
             del self.pending_cards[key]
         if "ratchet" in header:
             self._advance_ratchet(key, header, merge_commit)
-        if reserve and not header["verified_dependencies"] and not header["verified_trunk_dependencies"]:
+        if plan["auto_settle"]:
             # Deterministic equivalent of review_impact with no eligible dependency.
             imp = {"downstream": key, "source_digest": r["digest"], "eligible": [], "budget": reserve, "band_points": reserve // 3, "round": 0,
                    "challenges": [], "challenge_reviews": [], "status": "reviewing", "allocations": [], "deadline": 0, "paid_points": "0",
@@ -2003,6 +2081,139 @@ class ResearchV6(gl.Contract):
                 fail("auto-settled impact reconstruction mismatch")
             self.impacts[key] = canonical_json(AUTO_SETTLED_MARKER)
         return self._merge_result(key, r)
+
+    # Batched bookkeeping (in-place upgrade, revision after 8030a9f). Each item runs the
+    # single method's own check (raises, writes nothing) and then its own apply, in the
+    # order given, so item n sees item n-1's writes exactly as sequential single calls
+    # would. A failed check is caught per item; the apply phase is not caught, so an
+    # internal invariant breach there reverts the whole batch transaction.
+
+    def _batch_guard(self, items, role: Address, role_error: str):
+        if gl.message.sender_address != role:
+            fail(role_error)
+        if not isinstance(items, (list, tuple)) or not 1 <= len(items) <= BATCH_ITEM_LIMIT:
+            fail("batch of 1..12 items required")
+
+    def _batch_failed(self, method: str, index: int, lookup: str, input_hash: str, error: Exception) -> dict:
+        message = error.message if isinstance(error, gl.vm.UserError) else "internal check error: " + type(error).__name__
+        message = str(message)[:BATCH_ERROR_CHARS]
+        entry = {"method": method, "lookup": lookup, "input_hash": input_hash, "error": message}
+        slot = "batch:failure:" + method + ":" + lookup
+        order = json.loads(self.extra_state.get("batch:failure:order", "[]"))
+        if slot in order:
+            order.remove(slot)
+        order.append(slot)
+        while len(order) > BATCH_FAILURE_LIMIT:
+            oldest = order.pop(0)
+            if oldest in self.extra_state:
+                del self.extra_state[oldest]
+        self.extra_state[slot] = canonical_json(entry)
+        self.extra_state["batch:failure:order"] = canonical_json(order)
+        return {"index": index, "outcome": "failed", **entry}
+
+    def _batch_clear_failure(self, method: str, lookup: str):
+        slot = "batch:failure:" + method + ":" + lookup
+        if slot in self.extra_state:
+            del self.extra_state[slot]
+
+    @gl.public.view
+    def get_batch_failure(self, method: str, lookup: str) -> dict:
+        """Last failed batch check for (method, lookup), or {} if none is held.
+
+        lookup is the claim id (register: the evidence "id" when it is a well-formed
+        id, else "sha256:" + sha256(evidence_json)). A later success or
+        already-done outcome for the same lookup clears it. At most 64 are kept."""
+        if method not in ["register", "confirm_merge", "finalize"] or not isinstance(lookup, str):
+            fail("known batch method and lookup required")
+        slot = "batch:failure:" + method + ":" + lookup
+        return json.loads(self.extra_state[slot]) if slot in self.extra_state else {}
+
+    @gl.public.write
+    def register_batch(self, evidence_jsons: list) -> list:
+        """Several register calls in one transaction (verifier only, 1..12 items, at most
+        262,144 bytes of evidence in total). Per-item outcome: registered, already_registered
+        (same id and same evidence bytes already recorded; nothing written) or failed."""
+        self._batch_guard(evidence_jsons, self.verifier, "trusted verifier required")
+        if sum(len(x.encode("utf-8", "surrogatepass")) for x in evidence_jsons if isinstance(x, str)) > BATCH_EVIDENCE_BYTES:
+            fail("batch evidence exceeds 262144 bytes")
+        self._require_migrated()
+        outcomes = []
+        for index, evidence_json in enumerate(evidence_jsons):
+            lookup, evidence_hash = "", ""
+            try:
+                if not isinstance(evidence_json, str):
+                    fail("evidence JSON string required")
+                evidence_hash = hashlib.sha256(evidence_json.encode("utf-8", "surrogatepass")).hexdigest()
+                lookup = "sha256:" + evidence_hash
+                try:
+                    parsed = json.loads(evidence_json)
+                    if isinstance(parsed, dict) and matches(parsed.get("id"), r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}"):
+                        lookup = parsed["id"]
+                except Exception:
+                    pass
+                if lookup in self.records and json.loads(self.records[lookup])["digest"] == evidence_hash:
+                    self._batch_clear_failure("register", lookup)
+                    outcomes.append({"index": index, "outcome": "already_registered", "id": lookup, "evidence_hash": evidence_hash})
+                    continue
+                plan = self._register_check(evidence_json)
+            except Exception as error:
+                outcomes.append(self._batch_failed("register", index, lookup or batch_lookup(evidence_json), evidence_hash, error))
+                continue
+            self._register_apply(plan)
+            self._batch_clear_failure("register", lookup)
+            outcomes.append({"index": index, "outcome": "registered", "id": plan["key"], "evidence_hash": plan["evidence_hash"]})
+        return outcomes
+
+    @gl.public.write
+    def confirm_merge_batch(self, items: list) -> list:
+        """Several confirm_merge calls (executor only, 1..12 items of [key, head, merge_commit]).
+        Per-item outcome: applied (result = what confirm_merge returns: credited or a clean
+        settlement rejection), already_done (credited or superseded-rejected replay; nothing
+        written) or failed (the check confirm_merge would have raised; nothing written)."""
+        self._batch_guard(items, self.executor, "merge executor required")
+        outcomes = []
+        for index, item in enumerate(items):
+            lookup, input_hash = "", ""
+            try:
+                if not isinstance(item, (list, tuple)) or len(item) != 3 or any(not isinstance(x, str) for x in item):
+                    fail("batch item must be [key, head, merge_commit]")
+                lookup, input_hash = batch_lookup(item[0]), batch_hash(list(item))
+                plan = self._confirm_merge_check(item[0], item[1], item[2])
+            except Exception as error:
+                outcomes.append(self._batch_failed("confirm_merge", index, lookup or batch_lookup(item), input_hash or batch_hash(item), error))
+                continue
+            result = self._confirm_merge_apply(plan)
+            self._batch_clear_failure("confirm_merge", lookup)
+            outcomes.append({"index": index, "outcome": "already_done" if plan["kind"] == "done" else "applied", "id": lookup, "result": result})
+        return outcomes
+
+    @gl.public.write
+    def finalize_batch(self, items: list) -> list:
+        """Several finalize calls (executor only, 1..12 items of [key, expected_round]).
+        Per-item outcome: applied (result = what finalize returns), already_done (record
+        at that round is already approved, rejected or credited; nothing written) or failed."""
+        self._batch_guard(items, self.executor, "consensus executor required")
+        outcomes = []
+        for index, item in enumerate(items):
+            lookup, input_hash = "", ""
+            try:
+                if not isinstance(item, (list, tuple)) or len(item) != 2 or not isinstance(item[0], str) or type(item[1]) is not int:
+                    fail("batch item must be [key, expected_round]")
+                lookup, input_hash = batch_lookup(item[0]), batch_hash(list(item))
+                if item[0] in self.records:
+                    r = json.loads(self.records[item[0]])
+                    if r["round"] == item[1] and r["status"] in ["approved", "rejected", "credited"]:
+                        self._batch_clear_failure("finalize", lookup)
+                        outcomes.append({"index": index, "outcome": "already_done", "id": lookup, "result": {"id": lookup, "status": r["status"]}})
+                        continue
+                plan = self._finalize_check(item[0], item[1])
+            except Exception as error:
+                outcomes.append(self._batch_failed("finalize", index, lookup or batch_lookup(item), input_hash or batch_hash(item), error))
+                continue
+            result = self._finalize_apply(plan)
+            self._batch_clear_failure("finalize", lookup)
+            outcomes.append({"index": index, "outcome": "applied", "id": lookup, "result": result})
+        return outcomes
 
     def _auto_settled_impact(self, key: str, r: dict) -> dict:
         """Deterministic full form of a zero-dependency settled reserve (v5 review_impact shape).
