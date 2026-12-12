@@ -4,6 +4,7 @@ Each batch must equal the single calls in array order, isolate a bad item (no wr
 be safe to resend verbatim, and interoperate with the single methods. Direct mode with
 mocked jury responses; this is not E2E."""
 import json
+from hashlib import sha256
 
 import pytest
 
@@ -166,7 +167,8 @@ def test_register_bad_middle_item_writes_nothing(direct_vm, direct_deploy, direc
     lookup = out[1]["lookup"]
     assert c.get_batch_failure("register", lookup)["error"] == out[1]["error"]
     if kind in ["policy", "prior", "historical"]:
-        assert lookup == "bad" and c.get_batch_records(["bad"])[0] == {"id": "bad", "record": None, "failures": {"register": failure_slots(c)["batch:failure:register:bad"]}}
+        assert lookup == "sha256:" + sha256(bad.encode()).hexdigest() and out[1]["claim_id"] == "bad"
+        assert c.get_batch_records(["bad"])[0] == {"id": "bad", "record": None, "failures": {}}
     # A single call fails with the same error.
     with direct_vm.expect_revert(error):
         c.register(bad)
@@ -301,3 +303,144 @@ def test_failure_store_is_bounded(v6, direct_vm, direct_bob):
     assert len(slots) == 64
     assert v6.get_batch_failure("finalize", "missing-7") == {} and v6.get_batch_failure("finalize", "missing-8")["error"] == "unknown contribution"
     assert len(json.loads(store(v6).extra_state["batch:failure:order"])) == 64
+
+
+# ---------------------------------------------------------------- review follow-ups
+
+
+def test_migration_gate_precedes_shape_checks_like_register(v6, direct_vm, direct_alice):
+    store(v6).migration_complete = False
+    direct_vm.sender = direct_alice
+    for bad in [[], ["x" * 70000] * 4]:
+        with direct_vm.expect_revert("read-only"):
+            v6.register_batch(bad)
+
+
+def test_finalize_already_done_rebuilds_the_finalize_result(ms, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    c = ms()
+    fin, _, _ = drive(c, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie, batch=True)
+    again = [o["result"] for o in c.finalize_batch(FINALIZE)]
+    assert again[0] == fin[0] and "reason" in again[0]
+    assert again[1] == {"id": "a1", "status": "credited", "credited_by": "confirm_merge"}
+
+
+def test_prior_art_milestone_with_auto_settled_reserve_matches_single(direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner):
+    from test_prior_art import BASE, T0, at, pa_ledger
+    from test_federation import provenance, source
+
+    def run(batch):
+        at(direct_vm, T0)
+        c, _ = pa_ledger(direct_vm, direct_deploy, direct_alice, direct_bob)
+        from test_research_v6 import NEW_POLICY
+        data = evidence(direct_vm, direct_owner, "summit-proof", policy=NEW_POLICY, statement_hash=BASE["statement_hash"], provenance=provenance(source()))
+        direct_vm.sender = direct_alice
+        if batch:
+            assert c.register_batch([raw(data)])[0]["outcome"] == "registered"
+        else:
+            c.register(raw(data))
+        at(direct_vm, T0 + 100)
+        judge6(c, direct_vm, direct_bob, data, scores=(2, 2, 2))
+        at(direct_vm, T0 + 1000)
+        direct_vm.sender = direct_bob
+        item = ["summit-proof", data["head"], merge_sha("summit-proof")]
+        result = c.confirm_merge_batch([item])[0]["result"] if batch else c.confirm_merge(*item)
+        return result, snapshot(c), c
+
+    single, single_state, _ = run(False)
+    batched, batched_state, c = run(True)
+    assert batched == single and batched_state == single_state
+    assert int(batched["prior_art_paid"]) > 0 and batched["milestone_id"] == BASE["id"] and batched["reserve_settled"] is True
+    assert c.get_impact("summit-proof")["status"] == "settled"
+
+
+def two_judged(c, vm, verifier, executor, owner, charlie, keys=("k1", "k2")):
+    datas = [evidence(vm, who, key, github_author_id=i + 1) for i, (key, who) in enumerate(zip(keys, [owner, charlie]))]
+    vm.warp(T_REGISTER)
+    vm.sender = verifier
+    c.register_batch([raw(d) for d in datas])
+    vm.warp(T_JUDGE)
+    for d in datas:
+        judge6(c, vm, executor, d)
+    vm.warp(T_SETTLE)
+    vm.sender = executor
+    return datas
+
+
+def test_active_attribution_gate_fails_before_any_write_in_both_paths(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    k1, k2 = two_judged(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie)
+    # Unreachable through public calls (a case needs a credited target); forced to prove the gate writes nothing.
+    store(v6).attribution_active["k1"] = "case-x"
+    store(v6).attribution_cases["case-x"] = json.dumps({"status": "reviewing"})
+    before = v6.get("k1")
+    out = v6.confirm_merge_batch([["k1", k1["head"], merge_sha("k1")], ["k2", k2["head"], merge_sha("k2")]])
+    assert [o["outcome"] for o in out] == ["failed", "applied"]
+    assert out[0]["error"] == "active attribution case blocks impact routing" and out[0]["internal"] is False
+    assert v6.get("k1") == before and list(store(v6).credited_order) == ["k2"]
+    assert k1["statement_hash"] not in store(v6).fingerprints and v6.get_points(address(direct_owner))["points"] == "0"
+    with direct_vm.expect_revert("active attribution case blocks impact routing"):
+        v6.confirm_merge("k1", k1["head"], merge_sha("k1"))
+    assert v6.get("k1") == before
+
+
+def test_internal_check_error_is_isolated_and_marked(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    _, k2 = two_judged(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie)
+    store(v6).records["broken"] = json.dumps({"status": "approved"})
+    before = snapshot(v6)
+    out = v6.confirm_merge_batch([["broken", "a" * 40, "b" * 40], ["k2", k2["head"], merge_sha("k2")]])
+    assert [o["outcome"] for o in out] == ["failed", "applied"]
+    assert out[0]["internal"] is True and out[0]["error"] == "internal check error: KeyError"
+    after = snapshot(v6)
+    assert after["records"]["broken"] == before["records"]["broken"]
+    assert list(store(v6).credited_order) == ["k2"]
+    fin = v6.finalize_batch([["broken", 0], ["k1", 0]])
+    assert fin[0]["internal"] is True and fin[1]["outcome"] == "applied"
+
+
+def test_held_failures_stop_showing_once_the_record_moves_on(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    first = evidence(direct_vm, direct_owner, "first", github_author_id=1)
+    blocked = evidence(direct_vm, direct_charlie, "blocked", github_author_id=1)
+    direct_vm.warp(T_REGISTER)
+    direct_vm.sender = direct_alice
+    out = v6.register_batch([raw(first), raw(blocked)])
+    lookup = out[1]["lookup"]
+    assert v6.get_batch_failure("register", lookup)["error"].startswith("one active contribution")
+    direct_vm.warp(T_JUDGE)
+    judge6(v6, direct_vm, direct_bob, first)
+    direct_vm.sender = direct_bob
+    item = ["first", first["head"], merge_sha("first")]
+    assert v6.confirm_merge_batch([item])[0]["error"] == "dispute window open or unresolved"
+    assert v6.get_batch_records(["first"])[0]["failures"]["confirm_merge"]["record"] == {"status": "provisional", "round": 0}
+    direct_vm.warp(T_SETTLE)
+    assert v6.confirm_merge(*item)["status"] == "credited"                     # single path, no batch write
+    assert "batch:failure:confirm_merge:first" in store(v6).extra_state
+    assert v6.get_batch_failure("confirm_merge", "first") == {}
+    assert v6.get_batch_records(["first"])[0]["failures"] == {}
+    direct_vm.sender = direct_alice
+    v6.register(raw(blocked))                                                  # the author slot is free again
+    assert v6.get_batch_failure("register", lookup) == {}
+
+
+def test_planted_id_leaves_nothing_beside_the_victim(v6, direct_vm, direct_alice, direct_owner, direct_charlie):
+    victim = evidence(direct_vm, direct_owner, "victim", github_author_id=1)
+    planted = evidence(direct_vm, direct_charlie, "victim", github_author_id=2, claim="A different claim reusing the victim's contribution id to plant a failure.")
+    direct_vm.sender = direct_alice
+    v6.register(raw(victim))
+    out = v6.register_batch([raw(planted)])
+    assert out[0]["error"] == "duplicate or invalid contribution id" and out[0]["lookup"] == "sha256:" + sha256(raw(planted).encode()).hexdigest()
+    assert not any(k.endswith(":victim") for k in failure_slots(v6))
+    assert v6.get_batch_records(["victim"])[0]["failures"] == {}
+    assert v6.get_batch_failure("register", "victim") == {}
+    assert v6.get_batch_failure("register", out[0]["lookup"])["error"] == "duplicate or invalid contribution id"
+
+
+def test_ring_holds_live_entries_after_clears(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    k1, _ = two_judged(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie)
+    direct_vm.warp(T_JUDGE)
+    assert v6.finalize_batch([["k1", 0]])[0]["outcome"] == "failed"
+    direct_vm.warp(T_SETTLE)
+    assert v6.finalize_batch([["k1", 0]])[0]["outcome"] == "applied"
+    order = json.loads(store(v6).extra_state["batch:failure:order"])
+    assert order == [] and failure_slots(v6) == {}
+    for start in range(0, 64, 12):
+        v6.finalize_batch([[f"missing-{i}", 0] for i in range(start, min(start + 12, 64))])
+    assert len(failure_slots(v6)) == 64 and v6.get_batch_failure("finalize", "missing-0")["error"] == "unknown contribution"
