@@ -2088,16 +2088,40 @@ class ResearchV6(gl.Contract):
     # would. A failed check is caught per item; the apply phase is not caught, so an
     # internal invariant breach there reverts the whole batch transaction.
 
-    def _batch_guard(self, items, role: Address, role_error: str):
+    def _batch_guard(self, items, role: Address, role_error: str, migrated: bool = False):
         if gl.message.sender_address != role:
             fail(role_error)
+        if migrated:
+            self._require_migrated()
         if not isinstance(items, (list, tuple)) or not 1 <= len(items) <= BATCH_ITEM_LIMIT:
-            fail("batch of 1..12 items required")
+            fail("batch of 1.." + str(BATCH_ITEM_LIMIT) + " items required")
 
-    def _batch_failed(self, method: str, index: int, lookup: str, input_hash: str, error: Exception) -> dict:
-        message = error.message if isinstance(error, gl.vm.UserError) else "internal check error: " + type(error).__name__
-        message = str(message)[:BATCH_ERROR_CHARS]
-        entry = {"method": method, "lookup": lookup, "input_hash": input_hash, "error": message}
+    def _record_state(self, key) -> dict:
+        """Status and round of a record, or "absent"; read-only and never raises."""
+        if not isinstance(key, str) or key not in self.records:
+            return {"status": "absent", "round": None}
+        try:
+            r = json.loads(self.records[key])
+            return {"status": str(r.get("status")), "round": r.get("round") if type(r.get("round")) is int else None}
+        except Exception:
+            return {"status": "unreadable", "round": None}
+
+    def _record_digest(self, key):
+        if not isinstance(key, str) or key not in self.records:
+            return None
+        try:
+            return json.loads(self.records[key]).get("digest")
+        except Exception:
+            return None
+
+    def _batch_failed(self, method: str, index: int, lookup: str, input_hash: str, error: Exception, key=None) -> dict:
+        internal = not isinstance(error, gl.vm.UserError)
+        message = "internal check error: " + type(error).__name__ if internal else str(error.message)
+        entry = {"method": method, "lookup": lookup, "input_hash": input_hash, "error": message[:BATCH_ERROR_CHARS], "internal": internal}
+        if method == "register":
+            entry["claim_id"] = key if matches(key, r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}") else None
+        else:
+            entry["record"] = self._record_state(key)
         slot = "batch:failure:" + method + ":" + lookup
         order = json.loads(self.extra_state.get("batch:failure:order", "[]"))
         if slot in order:
@@ -2115,18 +2139,36 @@ class ResearchV6(gl.Contract):
         slot = "batch:failure:" + method + ":" + lookup
         if slot in self.extra_state:
             del self.extra_state[slot]
+            order = json.loads(self.extra_state.get("batch:failure:order", "[]"))
+            if slot in order:
+                order.remove(slot)
+                self.extra_state["batch:failure:order"] = canonical_json(order)
+
+    def _held_failure(self, method: str, lookup: str, key=None) -> dict:
+        """A held failure only while it still describes the record: a confirm_merge or
+        finalize failure while the record keeps the status and round it had then; a
+        register failure while no record carries that evidence digest."""
+        slot = "batch:failure:" + method + ":" + lookup
+        if slot not in self.extra_state:
+            return {}
+        entry = json.loads(self.extra_state[slot])
+        if method == "register":
+            # The evidence's own id is only a hint: suppress only when that record holds this exact digest.
+            if self._record_digest(entry.get("claim_id")) == entry["input_hash"] != "":
+                return {}
+            return entry
+        return entry if entry["record"] == self._record_state(key if key is not None else lookup) else {}
 
     @gl.public.view
     def get_batch_failure(self, method: str, lookup: str) -> dict:
-        """Last failed batch check for (method, lookup), or {} if none is held.
+        """Held failure of a batch check, or {} when none applies any more.
 
-        lookup is the claim id (register: the evidence "id" when it is a well-formed
-        id, else "sha256:" + sha256(evidence_json)). A later success or
-        already-done outcome for the same lookup clears it. At most 64 are kept."""
+        lookup: register uses "sha256:" + sha256(evidence_json) (the exact bytes sent);
+        confirm_merge and finalize use the claim id. A failure stops showing once the
+        record moves on (any path, single calls included). At most 64 are kept."""
         if method not in ["register", "confirm_merge", "finalize"] or not isinstance(lookup, str):
             fail("known batch method and lookup required")
-        slot = "batch:failure:" + method + ":" + lookup
-        return json.loads(self.extra_state[slot]) if slot in self.extra_state else {}
+        return self._held_failure(method, lookup)
 
     @gl.public.view
     def get_batch_limits(self) -> dict:
@@ -2134,18 +2176,18 @@ class ResearchV6(gl.Contract):
 
     @gl.public.view
     def get_batch_records(self, ids: list) -> list:
-        """Records (the get view) of 1..12 ids in one read, plus any held batch failure per
-        method. An unknown id gives record None, not an error."""
+        """Records (the get view) of 1..12 ids in one read, plus the held confirm_merge and
+        finalize failures for each. An unknown id gives record None, not an error. Register
+        failures are keyed by evidence hash: read them with get_batch_failure."""
         if not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= BATCH_ITEM_LIMIT or any(not isinstance(x, str) for x in ids):
-            fail("batch of 1..12 ids required")
+            fail("batch of 1.." + str(BATCH_ITEM_LIMIT) + " ids required")
         out = []
         for key in ids:
-            lookup = batch_lookup(key)
             failures = {}
-            for method in ["register", "confirm_merge", "finalize"]:
-                slot = "batch:failure:" + method + ":" + lookup
-                if slot in self.extra_state:
-                    failures[method] = json.loads(self.extra_state[slot])
+            for method in ["confirm_merge", "finalize"]:
+                held = self._held_failure(method, batch_lookup(key), key)
+                if held:
+                    failures[method] = held
             out.append({"id": key, "record": self.get(key) if key in self.records else None, "failures": failures})
         return out
 
@@ -2153,32 +2195,35 @@ class ResearchV6(gl.Contract):
     def register_batch(self, evidence_jsons: list) -> list:
         """Several register calls in one transaction (verifier only, 1..12 items, at most
         262,144 bytes of evidence in total). Per-item outcome: registered, already_registered
-        (same id and same evidence bytes already recorded; nothing written) or failed."""
-        self._batch_guard(evidence_jsons, self.verifier, "trusted verifier required")
+        (same id and same evidence bytes already recorded; nothing written) or failed
+        (lookup "sha256:" + sha256(evidence_json); nothing written but the failure slot)."""
+        self._batch_guard(evidence_jsons, self.verifier, "trusted verifier required", migrated=True)
         if sum(len(x.encode("utf-8", "surrogatepass")) for x in evidence_jsons if isinstance(x, str)) > BATCH_EVIDENCE_BYTES:
-            fail("batch evidence exceeds 262144 bytes")
-        self._require_migrated()
+            fail("batch evidence exceeds " + str(BATCH_EVIDENCE_BYTES) + " bytes")
         outcomes = []
         for index, evidence_json in enumerate(evidence_jsons):
-            lookup, evidence_hash = "", ""
+            if isinstance(evidence_json, str):
+                evidence_hash = hashlib.sha256(evidence_json.encode("utf-8", "surrogatepass")).hexdigest()
+                lookup = "sha256:" + evidence_hash
+            else:
+                evidence_hash, lookup = "", batch_lookup(evidence_json)
+            key = None
             try:
                 if not isinstance(evidence_json, str):
                     self._register_check(evidence_json)  # raises exactly what register raises
-                evidence_hash = hashlib.sha256(evidence_json.encode("utf-8", "surrogatepass")).hexdigest()
-                lookup = "sha256:" + evidence_hash
                 try:
                     parsed = json.loads(evidence_json)
-                    if isinstance(parsed, dict) and matches(parsed.get("id"), r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}"):
-                        lookup = parsed["id"]
+                    if isinstance(parsed, dict) and isinstance(parsed.get("id"), str):
+                        key = parsed["id"]
                 except Exception:
                     pass
-                if lookup in self.records and json.loads(self.records[lookup])["digest"] == evidence_hash:
+                if key is not None and key in self.records and json.loads(self.records[key])["digest"] == evidence_hash:
                     self._batch_clear_failure("register", lookup)
-                    outcomes.append({"index": index, "outcome": "already_registered", "id": lookup, "evidence_hash": evidence_hash})
+                    outcomes.append({"index": index, "outcome": "already_registered", "id": key, "evidence_hash": evidence_hash})
                     continue
                 plan = self._register_check(evidence_json)
             except Exception as error:
-                outcomes.append(self._batch_failed("register", index, lookup or batch_lookup(evidence_json), evidence_hash, error))
+                outcomes.append(self._batch_failed("register", index, lookup, evidence_hash, error, key))
                 continue
             self._register_apply(plan)
             self._batch_clear_failure("register", lookup)
@@ -2190,50 +2235,65 @@ class ResearchV6(gl.Contract):
         """Several confirm_merge calls (executor only, 1..12 items of [key, head, merge_commit]).
         Per-item outcome: applied (result = what confirm_merge returns: credited or a clean
         settlement rejection), already_done (credited or superseded-rejected replay; nothing
-        written) or failed (the check confirm_merge would have raised; nothing written)."""
+        written) or failed (the check confirm_merge would have raised; nothing written but
+        the failure slot). A failed item with internal: true hit a non-contract error."""
         self._batch_guard(items, self.executor, "merge executor required")
         outcomes = []
         for index, item in enumerate(items):
-            lookup, input_hash = "", ""
+            lookup, input_hash, key = batch_lookup(item), batch_hash(item), None
             try:
                 if not isinstance(item, (list, tuple)) or len(item) != 3 or any(not isinstance(x, str) for x in item):
                     fail("batch item must be [key, head, merge_commit]")
-                lookup, input_hash = batch_lookup(item[0]), batch_hash(list(item))
+                key, lookup, input_hash = item[0], batch_lookup(item[0]), batch_hash(list(item))
                 plan = self._confirm_merge_check(item[0], item[1], item[2])
             except Exception as error:
-                outcomes.append(self._batch_failed("confirm_merge", index, lookup or batch_lookup(item), input_hash or batch_hash(item), error))
+                outcomes.append(self._batch_failed("confirm_merge", index, lookup, input_hash, error, key))
                 continue
             result = self._confirm_merge_apply(plan)
             self._batch_clear_failure("confirm_merge", lookup)
-            outcomes.append({"index": index, "outcome": "already_done" if plan["kind"] == "done" else "applied", "id": lookup, "result": result})
+            outcomes.append({"index": index, "outcome": "already_done" if plan["kind"] == "done" else "applied", "id": key, "result": result})
         return outcomes
+
+    def _finalized_result(self, key: str, r: dict) -> dict:
+        """finalize's result shape rebuilt read-only from a settled record."""
+        if r["status"] == "rejected":
+            verdict = r.get("verdict") or {}
+            out = {"id": key, "status": "rejected"}
+            reason = verdict.get("settlement_reason", verdict.get("reason_excerpt"))
+            if reason is not None:
+                out["reason"] = reason
+            return out
+        if r["status"] == "credited":
+            return {"id": key, "status": "credited", "credited_by": "confirm_merge"}
+        return {"id": key, "status": r["status"]}
 
     @gl.public.write
     def finalize_batch(self, items: list) -> list:
         """Several finalize calls (executor only, 1..12 items of [key, expected_round]).
         Per-item outcome: applied (result = what finalize returns), already_done (record
-        at that round is already approved, rejected or credited; nothing written) or failed."""
+        at that round is already approved, rejected or credited; result rebuilt from the
+        record, nothing written) or failed (nothing written but the failure slot)."""
         self._batch_guard(items, self.executor, "consensus executor required")
         outcomes = []
         for index, item in enumerate(items):
-            lookup, input_hash = "", ""
+            lookup, input_hash, key = batch_lookup(item), batch_hash(item), None
             try:
                 if not isinstance(item, (list, tuple)) or len(item) != 2 or not isinstance(item[0], str) or type(item[1]) is not int:
                     fail("batch item must be [key, expected_round]")
-                lookup, input_hash = batch_lookup(item[0]), batch_hash(list(item))
-                if item[0] in self.records:
-                    r = json.loads(self.records[item[0]])
+                key, lookup, input_hash = item[0], batch_lookup(item[0]), batch_hash(list(item))
+                if key in self.records:
+                    r = json.loads(self.records[key])
                     if r["round"] == item[1] and r["status"] in ["approved", "rejected", "credited"]:
                         self._batch_clear_failure("finalize", lookup)
-                        outcomes.append({"index": index, "outcome": "already_done", "id": lookup, "result": {"id": lookup, "status": r["status"]}})
+                        outcomes.append({"index": index, "outcome": "already_done", "id": key, "result": self._finalized_result(key, r)})
                         continue
                 plan = self._finalize_check(item[0], item[1])
             except Exception as error:
-                outcomes.append(self._batch_failed("finalize", index, lookup or batch_lookup(item), input_hash or batch_hash(item), error))
+                outcomes.append(self._batch_failed("finalize", index, lookup, input_hash, error, key))
                 continue
             result = self._finalize_apply(plan)
             self._batch_clear_failure("finalize", lookup)
-            outcomes.append({"index": index, "outcome": "applied", "id": lookup, "result": result})
+            outcomes.append({"index": index, "outcome": "applied", "id": key, "result": result})
         return outcomes
 
     def _auto_settled_impact(self, key: str, r: dict) -> dict:
