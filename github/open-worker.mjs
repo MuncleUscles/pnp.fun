@@ -19,7 +19,7 @@ import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCa
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim,retireUnexecutedRelease,releaseReason} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
-import {routeWaveConfirm,routeWaveRegister} from './wave.mjs';
+import {registeredAfterVoid,routeWaveConfirm,routeWaveRegister} from './wave.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
@@ -1173,15 +1173,37 @@ async function main(){
   const transact=method==='adjudicate'?journaledReview:journaledTransaction;
   const saved=report.transactions[stage];
   const timing={},startedAt=Date.now();
+  // A claim that left a void register wave may be registered by that wave after all: it reads
+  // its record before a single register, and again before a duplicate counts as a rejection,
+  // so that register is waited for until FINALIZED.
+  const leftVoid=stage==='register'&&method==='register'&&client===verifier&&report.wave?.register?.single?.void===true;
   // `final` calls decide a release or a recovery: they never return at ACCEPTED.
-  const early=!final&&accepted.early(method);
+  const early=!final&&!leftVoid&&accepted.early(method);
+  const single=(recover=recoverOnly,acceptEarly=early)=>transact({
+   client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
+   independent:['adjudicate','review_impact'].includes(method),recoverOnly:recover,transactions:report.transactions,stage,save:saveTransaction,
+   retryHash:method==='adjudicate'&&!recover?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
+   notBefore:claimHistoryBound(createdAt),timing,...(acceptEarly?{acceptAccepted:true}:{}),
+  });
+  const afterVoid=()=>registeredAfterVoid({report,id,evidenceJSON:args[0],deployment:d,getFile,save,native,client,sender:d.verifier,timing,
+   recoverSingle:async()=>{
+    try{return (await single(true,false)).hash;}
+    catch(error){if(error?.code==='RECOVERY_STAGE_MISSING'&&!Object.hasOwn(report.transactions,'register'))return null;throw error;}
+   }});
   try{
-   const result=await transact({
-    client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
-    independent:['adjudicate','review_impact'].includes(method),recoverOnly,transactions:report.transactions,stage,save:saveTransaction,
-    retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
-    notBefore:claimHistoryBound(createdAt),timing,...(early?{acceptAccepted:true}:{}),
-   });
+   if(leftVoid&&(!Object.hasOwn(report.transactions,'register')||report.transactions.register?.wave)){
+    const hash=await afterVoid();
+    if(hash)return hash;
+   }
+   let result;
+   try{result=await single();}
+   catch(error){
+    if(leftVoid&&error instanceof FinalizedExecutionError&&/duplicate or invalid contribution id/.test(String(error.reason??error.message))){
+     const hash=await afterVoid();
+     if(hash)return hash;
+    }
+    throw error;
+   }
    if(early)accepted.note(stage,{client,method,args},result);
    return result.hash;
   }finally{
@@ -1326,14 +1348,17 @@ async function main(){
   }
   await tx('register',verifier,'register',[report.evidenceJSON],!walletSubmitted);
   let record=await recordState();
-  // Another member's batch call confirmed this claim's merge, so its own pass finds the record
-  // credited and never reaches confirm_merge. Resolve its placeholder from that receipt (reads
-  // only) before impact and completion.
-  if(record.status==='credited'&&report.wave?.merge&&!report.wave.merge.single&&!report.transactions.merge?.hash){
+  // Another member's batch call settled this claim's merge (credited, or a settlement
+  // rejection), so its own pass finds the record settled and never reaches confirm_merge.
+  // Resolve its placeholder from that receipt (reads only) before impact and completion, and
+  // keep the outcome a single confirm_merge pass saves.
+  if(['credited','rejected'].includes(record.status)&&report.wave?.merge&&!report.wave.merge.single&&!report.transactions.merge?.hash){
    const deferred=report.confirmDeferred;
    if(typeof deferred?.head!=='string'||typeof deferred?.mergeCommit!=='string')throw Error('Confirm wave member lost its deferred merge');
-   try{await tx('merge',executor,'confirm_merge',[id,deferred.head,deferred.mergeCommit],true);}
-   catch(error){
+   try{
+    await tx('merge',executor,'confirm_merge',[id,deferred.head,deferred.mergeCommit],true);
+    report.outcome??={status:'credited',mergeCommit:deferred.mergeCommit};
+   }catch(error){
     // It left the wave (never sent): like a credited claim today, it has no merge journal of its own.
     if(error?.code!=='RECOVERY_STAGE_MISSING'||Object.hasOwn(report.transactions,'merge'))throw error;
    }
@@ -1394,7 +1419,7 @@ async function main(){
     await check('open-mathematics/finalized','failure','GenLayer rejected contribution',String(record.verdict?.settlement_reason||record.verdict?.reason_excerpt||record.verdict?.reason||'Rejected'),receipt);
    }
    // The merge is confirmed on the contract (credited or settled): the deferral note is done.
-   if(report.confirmDeferred&&record.status==='credited')delete report.confirmDeferred;
+   if(report.confirmDeferred&&['credited','rejected'].includes(record.status))delete report.confirmDeferred;
    await completeContribution(outcome.deferred===true);
    return;
   }

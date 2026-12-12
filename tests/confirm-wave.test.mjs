@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {abi} from 'genlayer-js';
-import {composeConfirmWave,openWaveConfirm,routeWaveConfirm,validateWave,writeWavePointer} from '../github/wave.mjs';
+import {composeConfirmWave,openWaveConfirm,releaseWaveInternalHold,routeWaveConfirm,validateWave,writeWavePointer} from '../github/wave.mjs';
 import {batchItemHash,compactBatchReceipt,readConfirmItem} from '../github/batch-ledger.mjs';
 import {journaledTransaction} from '../github/journaled-transaction.mjs';
 import {temporaryResearchFailure} from '../github/research-recovery.mjs';
@@ -29,8 +29,9 @@ function branch(){
 }
 
 // Studio: one confirm batch. `credited`: ids whose record the batch credited. `failures`: id -> held entry.
+// `rejected`: ids the batch settled as a rejection (duplicate or superseded ratchet).
 function studio(){
- const state={writes:[],status:'FINALIZED',credited:new Set(),failures:new Map(),call:null,deadline:1000};
+ const state={writes:[],status:'FINALIZED',credited:new Set(),rejected:new Set(),failures:new Map(),call:null,deadline:1000};
  const receipt=()=>{
   const failed=state.status==='failed';
   return {hash:BATCH,from_address:EXECUTOR,to_address:deployment.contract,statusName:failed?'FINALIZED':state.status,result:6,result_name:'MAJORITY_AGREE',
@@ -43,9 +44,12 @@ function studio(){
  const native=async(method,args)=>{
   assert.equal(method,'get_batch_records');
   const [id]=args[0],index=ids.indexOf(id);
-  const credited=state.call&&state.status==='FINALIZED'&&state.credited.has(id);
+  const finished=state.call&&state.status==='FINALIZED';
+  const credited=finished&&state.credited.has(id),rejected=finished&&state.rejected.has(id);
   const failure=state.failures.get(id);
-  return [{id,record:{status:credited?'credited':'provisional',merge_commit:credited?merge(index):null,evidence:{head:head(index)},deadline:state.deadline},
+  // The contract keeps no merge commit for a settlement rejection.
+  return [{id,record:rejected?{status:'rejected',superseded:true,verdict:{accept:false,award:'0',settlement_reason:'superseded'},evidence:{head:head(index)},deadline:state.deadline}
+   :{status:credited?'credited':'provisional',merge_commit:credited?merge(index):null,evidence:{head:head(index)},deadline:state.deadline},
    failures:failure?{confirm_merge:failure}:{}}];
  };
  return {state,client,native};
@@ -174,6 +178,52 @@ test('an internal confirm error keeps the pointer and sends nothing more',async(
  assert.equal(report.wave.merge.internal.reason,'internal check error: KeyError');
  assert.deepEqual(report.transactions.merge,{wave:{file:world.file,index:0}});
  await assert.rejects(route(world,s,0).run(),/operator must look/);
+ assert.deepEqual(s.state.writes,['confirm_merge_batch']);
+});
+
+test('an internal confirm error stays parked after its entry is evicted; only applied or an operator release ends it',async()=>{
+ const world=await composed(),s=studio();
+ s.state.failures.set(ids[0],{error:'internal check error: KeyError',internal:true,at:1001});
+ await assert.rejects(route(world,s,0).run(),/operator must look/);
+ s.state.failures.delete(ids[0]);
+ const writes=world.writes.length;
+ for(let pass=0;pass<3;pass++)await assert.rejects(route(world,s,0,{recoverOnly:pass>0}).run(),/operator must look.*internal check error: KeyError/);
+ const report=world.files.get(`reports/${ids[0]}.json`);
+ assert.equal(report.wave.merge.single,undefined);
+ assert.deepEqual(report.transactions.merge,{wave:{file:world.file,index:0}});
+ assert.equal(world.writes.length,writes);
+ // The operator releases it: the claim leaves the wave as a void wave leaves it.
+ const path=`reports/${ids[0]}.json`,held=structuredClone(world.files.get(path));
+ assert.deepEqual(await releaseWaveInternalHold({kind:'confirm',report:held,id:ids[0],deployment:{...deployment,verifier:'0x'+'a'.repeat(40),executor:EXECUTOR},
+  getFile:world.getFile,putFile:world.putFile,save:async()=>world.putFile(path,held),native:s.native,client:s.client,log:{log(){}}}),{routed:false});
+ const left=world.files.get(path);
+ assert.match(left.wave.merge.single.reason,/^operator released an internal hold/);
+ assert.equal(Object.hasOwn(left.transactions,'merge'),false);
+ assert.deepEqual(left.confirmDeferred,report.confirmDeferred,'the deferred merge stays for the single confirm_merge');
+ // Applied ends the hold too.
+ const other=await composed(),t=studio();
+ t.state.failures.set(ids[1],{error:'internal check error: KeyError',internal:true,at:1001});
+ await assert.rejects(route(other,t,1).run(),/operator must look/);
+ t.state.failures.delete(ids[1]);t.state.credited.add(ids[1]);
+ assert.deepEqual(await route(other,t,1).run(),{routed:true,hash:BATCH});
+ assert.equal(other.files.get(`reports/${ids[1]}.json`).wave.merge.internal,undefined);
+ assert.deepEqual([s.state.writes,t.state.writes],[['confirm_merge_batch'],['confirm_merge_batch']]);
+});
+
+test('a settlement rejection the batch applied reads as applied: the member resolves from the batch receipt, no single call',async()=>{
+ const answer=entry=>async()=>[{id:ids[0],failures:{},...entry}];
+ const read=record=>readConfirmItem(answer({record}),ids[0],{head:head(0),mergeCommit:merge(0)});
+ const rejected={status:'rejected',superseded:true,evidence:{head:head(0)}};
+ assert.equal((await read(rejected)).applied,true);
+ assert.equal((await read({...rejected,evidence:{head:head(1)}})).applied,false,'another head is not this item');
+ assert.equal((await read({...rejected,superseded:undefined})).applied,false,'a merit rejection is not a settled merge');
+ const world=await composed(),s=studio();
+ s.state.credited.add(ids[0]);s.state.rejected.add(ids[1]);
+ assert.deepEqual(await route(world,s,0).run(),{routed:true,hash:BATCH});
+ assert.deepEqual(await route(world,s,1,{recoverOnly:true}).run(),{routed:true,hash:BATCH});
+ const report=world.files.get(`reports/${ids[1]}.json`);
+ assert.equal(report.wave.merge.single,undefined);
+ assert.deepEqual(report.transactions.merge,{wave:{file:world.file,index:1},hash:BATCH,receipt:compactBatchReceipt(report.transactions.merge.receipt)});
  assert.deepEqual(s.state.writes,['confirm_merge_batch']);
 });
 

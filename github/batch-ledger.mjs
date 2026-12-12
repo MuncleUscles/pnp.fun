@@ -3,6 +3,8 @@
 // every other module goes through these functions and never names a batch method itself.
 import {createHash} from 'node:crypto';
 import {digest} from '../src/security.mjs';
+import {normalize,verifyFinalizedOutcome,verifyReceipt} from '../src/studio.mjs';
+import {decodeStudioCalldata} from '../src/studio-client.mjs';
 
 const METHODS={register:'register_batch',confirm:'confirm_merge_batch',finalize:'finalize_batch'};
 const ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
@@ -93,16 +95,21 @@ export async function readRegisterItem(native,id,evidenceJSON){
 }
 
 /**
- * After a FINALIZED confirm batch: did it confirm this claim's merge (the record is credited
- * with this merge commit, the field reconcileOpenImpact reads), and if not, the held
- * confirm_merge failure for this claim, or null. One read. A held confirm failure is keyed by
- * claim id for a well-formed item and vanishes once the record's status or round moved on.
+ * After a FINALIZED confirm batch: did it settle this claim's merge, and if not, the held
+ * confirm_merge failure for this claim, or null. One read. Settled means what a single
+ * confirm_merge with these arguments would answer without failing: the record is credited
+ * with this merge commit (the field reconcileOpenImpact reads), or it is a settlement
+ * rejection of this head (duplicate or superseded ratchet: status rejected and `superseded`;
+ * the contract keeps no merge commit for it and replays it as done). A held confirm failure
+ * is keyed by claim id for a well-formed item and vanishes once the record's status or round moved on.
  */
 export async function readConfirmItem(native,id,{head,mergeCommit}){
  const item=await readBatchItem(native,id);
  const record=item.record;
- const applied=plain(record)&&record.status==='credited'&&record.merge_commit===mergeCommit&&
+ const credited=plain(record)&&record.status==='credited'&&record.merge_commit===mergeCommit&&
   (record.evidence?.head===undefined||record.evidence.head===head);
+ const settled=plain(record)&&record.status==='rejected'&&record.superseded===true&&record.evidence?.head===head;
+ const applied=credited||settled;
  const held=item.failures.confirm_merge;
  const failure=applied||held===undefined?null:failureEntry(held,'confirm_merge');
  // A failure held for other arguments (another head or merge commit) is not this item's.
@@ -126,6 +133,29 @@ export function failureCurrent(entry,{deadline}={}){
  const at=integer(entry?.at),due=integer(deadline);
  if(!Number.isSafeInteger(at)||!Number.isSafeInteger(due))return true;
  return at>=due;
+}
+
+/**
+ * Checks that `receipt` (read again from Studio) is a FINALIZED, successful call that carried
+ * confirm_merge(id, head, mergeCommit): a single confirm_merge call, or, when `wave` is set
+ * ({file, index} as a confirm wave member's report keeps it), the item at wave.index of a
+ * confirm_merge_batch call, which must be exactly [id, head, mergeCommit]. Throws otherwise.
+ * The record's own state shows whether that item was applied; this only binds the transaction.
+ */
+export function verifyConfirmMergeReceipt(receipt,{hash,address,id,head,mergeCommit,wave}){
+ const args=[id,head,mergeCommit];
+ if(wave===undefined||wave===null)return verifyReceipt(receipt,{hash,address,method:'confirm_merge',args});
+ if(!plain(wave)||!Number.isSafeInteger(wave.index)||wave.index<0)throw Error('Malformed confirm wave reference');
+ verifyFinalizedOutcome(receipt);
+ const same=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
+ if(!same(receipt.hash,hash)||!same(receipt.to_address,address))throw Error('Invalid finalized execution receipt');
+ let call;
+ try{call=normalize(decodeStudioCalldata(Uint8Array.from(receipt.data?.calldata?.raw||[])));}catch{throw Error('Invalid calldata');}
+ const items=call?.args?.[0];
+ if((call?.method??call?.[''])!==METHODS.confirm||!Array.isArray(call.args)||call.args.length!==1||!Array.isArray(items)||
+  !Array.isArray(items[wave.index])||items[wave.index].length!==3||items[wave.index].some((value,at)=>value!==args[at]))
+  throw Error('Wrong contract method or contribution');
+ return true;
 }
 
 // Scalar receipt fields worth keeping. A full register receipt is about 1.4 MB for 37 KB of

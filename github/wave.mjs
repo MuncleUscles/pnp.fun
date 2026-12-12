@@ -15,7 +15,7 @@ import {canonical} from '../src/security.mjs';
 import {readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
 import {clean,FinalizedExecutionError} from './runtime.mjs';
-import {batchCall,batchFailureReason,batchItemHash,compactBatchReceipt,failureCurrent,readConfirmItem,readRegisterItem} from './batch-ledger.mjs';
+import {batchCall,batchFailureReason,batchItemHash,compactBatchReceipt,failureCurrent,readBatchItem,readConfirmItem,readRegisterItem,registerApplied} from './batch-ledger.mjs';
 
 export const WAVE_FILE=/^reports\/wave-(register|confirm|finalize)-([0-9a-f]{16})\.json$/;
 const ID=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/;
@@ -174,7 +174,7 @@ export function composeConfirmWave({members,...rest}){
  return composeWaveFile({...rest,kind:'confirm',members:members.map(({id,commentId,head,mergeCommit})=>({id,commentId,input:[id,head,mergeCommit]}))});
 }
 
-/** The error a member keeps while the contract reports an internal check error for it. */
+/** The error a member keeps from the contract's internal check error until it is applied or released. */
 export function waveInternalError(file,id,reason,kind='register'){
  return Error(`${kindOf(kind).label} wave ${file}: the contract hit an internal check error on claim ${id}. An operator must look before it is sent again. Contract reason: ${reason}`);
 }
@@ -185,11 +185,15 @@ export function waveInternalError(file,id,reason,kind='register'){
  * caller then sends today's single call). Any other outcome throws and leaves the pointer:
  * nothing is sent on another path while the wave may still serve it. A batch call is always
  * waited for until FINALIZED.
+ *
+ * `release` is the operator's way out of an internal hold (releaseWaveInternalHold): it only
+ * reads, and leaves the wave through the same `single` step as every other way out.
  */
 async function routeWave({kind,report,id,input,deployment:d,getFile,putFile,save,native,client,sender,
- recoverOnly=false,timing,transact=journaledTransaction,now=Date.now,log=console}){
+ recoverOnly=false,release=false,timing,transact=journaledTransaction,now=Date.now,log=console}){
  const spec=kindOf(kind),stage=spec.stage,label=spec.label;
  const pointer=report.wave?.[spec.pointer];
+ if(release&&!plain(pointer?.internal))throw Error(`Claim ${id} holds no internal ${kind} wave error to release`);
  if(!plain(pointer)||pointer.single)return {routed:false};
  const {file,index}=pointer;
  if(!sameRef(report.transactions?.[stage]?.wave,{file,index}))throw Error(`${label} wave pointer of ${id} and its placeholder disagree`);
@@ -202,33 +206,44 @@ async function routeWave({kind,report,id,input,deployment:d,getFile,putFile,save
  const at=()=>new Date(now()).toISOString();
  const loadedAt=wave.updatedAt;
  async function saveWave(){wave.updatedAt=at();await putFile(file,wave);}
- async function single(reason,hash){
-  pointer.single={reason:String(reason).slice(0,500),at:at(),...(hash?{hash}:{})};
+ // `voided`: the claim leaves because its wave was never sent. A misjudged dropped broadcast
+ // can void a wave that did land after all, so such a claim reads its record before it
+ // takes a failed single register as a rejection (registeredAfterVoid).
+ async function single(reason,hash,{voided=false}={}){
+  pointer.single={reason:String(reason).slice(0,500),at:at(),...(hash?{hash}:{}),...(voided?{void:true}:{})};
   delete pointer.internal;
   delete report.transactions[stage];
   await save();
   log.log(`Claim ${id} leaves ${kind} wave ${file} for a single ${spec.single} call: ${pointer.single.reason}`);
   return {routed:false};
  }
- if(wave.void)return single('wave void: '+wave.void.reason);
+ // Releasing needs the call FINALIZED and its receipt saved: nothing below may send.
+ if(release&&(wave.void||typeof wave.transactions.call?.hash!=='string'||!plain(wave.transactions.call.receipt)))
+  throw Error(`${label} wave ${file} has no finalized batch call to release ${id} from`);
+ if(wave.void)return single('wave void: '+wave.void.reason,undefined,{voided:true});
  // Void only while the wave's own journal is empty: nothing of it can have been sent.
  if(!Object.hasOwn(wave.transactions,'call')&&(recoverOnly||!wave.sealedAt)){
   wave.void={at:at(),reason:recoverOnly?'a recovery-only pass found the wave unsent':'the wave was never sealed'};
   await saveWave();
-  return single('wave void: '+wave.void.reason);
+  return single('wave void: '+wave.void.reason,undefined,{voided:true});
  }
  let entry;
  try{
   entry=await transact({client,address:d.contract,sender,method:wave.call.method,args:wave.call.args,independent:false,
-   transactions:wave.transactions,stage:'call',save:saveWave,recoverOnly,staleIntentAt:loadedAt,
+   // A release only verifies the saved call: the operator's command writes no wave file.
+   transactions:wave.transactions,stage:'call',save:release?async()=>{}:saveWave,recoverOnly:recoverOnly||release,staleIntentAt:loadedAt,
    notBefore:waveHistoryBound(wave.createdAt),timing,receiptForm:compactBatchReceipt});
  }catch(error){
   // The whole batch finalized as failed: it wrote nothing.
-  if(error instanceof FinalizedExecutionError)return single('batch call failed: '+(error.reason??error.message),error.hash);
+  if(error instanceof FinalizedExecutionError&&!release)return single('batch call failed: '+(error.reason??error.message),error.hash);
   throw error;
  }
  const item=kind==='register'?await readRegisterItem(native,id,input)
   :await readConfirmItem(native,id,{head:input[1],mergeCommit:input[2]});
+ if(release){
+  if(item.applied)throw Error(`${label} wave ${file} applied claim ${id}; there is no hold to release, its next pass resolves it`);
+  return single(`operator released an internal hold (${pointer.internal.reason})`,entry.hash);
+ }
  if(item.applied){
   const served={wave:{file,index},hash:entry.hash,receipt:entry.receipt};
   if(!isDeepStrictEqual(report.transactions[stage],served)||pointer.internal){
@@ -241,13 +256,17 @@ async function routeWave({kind,report,id,input,deployment:d,getFile,putFile,save
  const reason=batchFailureReason(item,kind);
  if(item.failure?.internal){
   // An operator alert, not a contributor's rejection: the single call would run the same
-  // check and turn it into one. Nothing more is sent until the contract stops reporting it.
+  // check and turn it into one. Nothing more is sent until the item is applied or an
+  // operator releases the claim.
   if(pointer.internal?.reason!==reason||pointer.internal?.hash!==entry.hash){
    pointer.internal={reason,at:at(),hash:entry.hash};
    await save();
   }
   throw waveInternalError(file,id,reason,kind);
  }
+ // Once held, the claim stays held when the contract's entry is gone: its 64 failure slots
+ // are shared and evict the oldest, and nothing about this item has changed since.
+ if(plain(pointer.internal))throw waveInternalError(file,id,pointer.internal.reason,kind);
  // A confirm failure was seen at `at`; a reason tied to the window may have passed since.
  if(kind==='confirm'&&item.failure)
   log.log(`Confirm wave ${file}: the held failure for ${id} was ${failureCurrent(item.failure,{deadline:item.record?.deadline})?'current':'seen before the deadline and may be stale'}.`);
@@ -262,6 +281,67 @@ export function routeWaveRegister({evidenceJSON,...rest}){
 /** The merge stage (confirm_merge [id, head, merge]) of a claim with a confirm wave pointer (see routeWave). */
 export function routeWaveConfirm({args,...rest}){
  return routeWave({...rest,kind:'confirm',input:args});
+}
+
+/**
+ * Operator command behind scripts/release-wave-hold.mjs. Refuses unless the member's pointer
+ * carries `internal`, its wave's batch call is saved and verifies as FINALIZED, and the item
+ * was not applied; then the claim leaves the wave exactly as a void wave leaves it, and its
+ * next pass sends today's single call. Only reads Studio. kind: 'register' or 'confirm'.
+ */
+export function releaseWaveInternalHold({kind,report,id,deployment:d,...rest}){
+ const spec=kindOf(kind);
+ const input=plain(report)&&report.id===id?spec.inputOf(report):null;
+ if(input===null)throw Error(`Report of ${id} cannot hold a ${kind} wave`);
+ return routeWave({...rest,kind,report,id,input,deployment:d,sender:kind==='register'?d.verifier:d.executor,release:true});
+}
+
+/**
+ * The register stage of a claim that left its register wave because the wave was void.
+ * A void wave may have landed after all (a dropped broadcast misjudged), and then a single
+ * register fails as a duplicate. Returns null when no record holds this claim's evidence
+ * (today's single call goes ahead), else the hash the stage is bound to: the void wave's
+ * batch call found in operator history, or else a single register found there
+ * (`recoverSingle`, the recovered-registration path; only while no single call is saved).
+ * Registered with neither found, it throws for an operator and sends nothing.
+ */
+export async function registeredAfterVoid({report,id,evidenceJSON,deployment:d,getFile,save,native,client,sender,
+ recoverSingle,timing,transact=journaledTransaction}){
+ const pointer=report.wave?.register;
+ if(!plain(pointer?.single)||pointer.single.void!==true)throw Error(`Claim ${id} did not leave a void register wave`);
+ if(!registerApplied(await readBatchItem(native,id),evidenceJSON))return null;
+ const {file,index}=pointer;
+ const wave=(await getFile(file))?.data;
+ if(!wave)throw Error(`Register wave ${file} of ${id} is missing`);
+ validateWave(wave,{file,kind:'register',deployment:d});
+ if(wave.items[index]?.id!==id||wave.items[index].sha256!==batchItemHash('register',evidenceJSON))
+  throw Error(`Register wave ${file} does not hold this claim at ${index}`);
+ const saved=report.transactions.register;
+ // The void wave keeps its empty journal: its call is looked for in a copy, by its exact intent.
+ const scratch=sameRef(saved?.wave,{file,index})&&typeof saved.hash==='string'?{call:{hash:saved.hash}}:{};
+ let entry=null;
+ try{
+  entry=await transact({client,address:d.contract,sender,method:wave.call.method,args:wave.call.args,independent:false,
+   transactions:scratch,stage:'call',save:async()=>{},recoverOnly:true,notBefore:waveHistoryBound(wave.createdAt),timing,
+   receiptForm:compactBatchReceipt});
+ }catch(error){
+  if(error?.code!=='RECOVERY_STAGE_MISSING'&&!(error instanceof FinalizedExecutionError))throw error;
+ }
+ if(entry?.receipt){
+  const served={wave:{file,index},hash:entry.hash,receipt:entry.receipt};
+  if(!isDeepStrictEqual(saved,served)){
+   // A single register that failed as a duplicate is kept as a note, not as the stage.
+   if(typeof saved?.hash==='string'&&!saved.wave)pointer.single.duplicateSingle={hash:saved.hash};
+   report.transactions.register=served;
+   await save();
+  }
+  return entry.hash;
+ }
+ if(!Object.hasOwn(report.transactions,'register')&&typeof recoverSingle==='function'){
+  const hash=await recoverSingle();
+  if(hash)return hash;
+ }
+ throw Error(`Claim ${id} is registered with this evidence, but neither its void register wave ${file} nor a single register call was found in operator history. An operator must look; nothing is sent.`);
 }
 
 /**

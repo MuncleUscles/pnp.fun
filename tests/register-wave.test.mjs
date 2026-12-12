@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {abi} from 'genlayer-js';
-import {composeRegisterWave,composeWave,openWaveSize,routeWaveRegister,validateWave,waveFileName,writeWavePointer} from '../github/wave.mjs';
+import {composeRegisterWave,composeWave,openWaveSize,releaseWaveInternalHold,routeWaveRegister,validateWave,waveFileName,writeWavePointer} from '../github/wave.mjs';
 import {batchItemHash,compactBatchReceipt} from '../github/batch-ledger.mjs';
 import {journaledTransaction} from '../github/journaled-transaction.mjs';
 import {temporaryResearchFailure} from '../github/research-recovery.mjs';
@@ -217,13 +217,105 @@ test('an internal contract check error keeps the pointer, sends nothing more, an
  assert.deepEqual(s.state.writes,['register_batch']);
 });
 
-test('an internal error that clears with no record left leaves the wave for a single call',async()=>{
+test('an internal error that clears with no record left keeps the claim parked: never a single call',async()=>{
  const world=await composed(),s=studio();
  s.state.failures.set(ids[0],'internal check error: KeyError');s.state.internal.add(ids[0]);
  await assert.rejects(route(world,s,ids[0]).run(),/operator must look/);
- s.state.failures.delete(ids[0]);
+ // 64 later failures evicted the entry: the contract now answers {} for it.
+ s.state.failures.delete(ids[0]);s.state.internal.delete(ids[0]);
+ const writes=world.writes.length;
+ for(let pass=0;pass<3;pass++){
+  const error=await route(world,s,ids[0]).run().then(()=>null,caught=>caught);
+  assert.match(error?.message,/An operator must look before it is sent again\. Contract reason: internal check error: KeyError/);
+  assert.equal(temporaryResearchFailure(error),false);
+ }
+ const report=world.files.get(`reports/${ids[0]}.json`);
+ assert.equal(report.wave.register.single,undefined,'it never leaves the wave by itself');
+ assert.equal(report.wave.register.internal.reason,'internal check error: KeyError');
+ assert.deepEqual(report.transactions.register,{wave:{file:world.file,index:0}},'the placeholder still fences the single call');
+ assert.equal(world.writes.length,writes,'parked passes only read');
+ assert.deepEqual(s.state.writes,['register_batch']);
+ // Another held failure that is not internal does not release it either.
+ s.state.failures.set(ids[0],'unknown ratchet');
+ await assert.rejects(route(world,s,ids[0]).run(),/operator must look/);
+ assert.equal(world.files.get(`reports/${ids[0]}.json`).wave.register.single,undefined);
+});
+
+test('after eviction an applied item still ends the hold',async()=>{
+ const world=await composed(),s=studio();
+ s.state.failures.set(ids[0],'internal check error: KeyError');s.state.internal.add(ids[0]);
+ await assert.rejects(route(world,s,ids[0]).run(),/operator must look/);
+ s.state.failures.delete(ids[0]);s.state.internal.delete(ids[0]);
+ await assert.rejects(route(world,s,ids[0]).run(),/operator must look/);
+ s.state.applied.add(ids[0]);
+ assert.deepEqual(await route(world,s,ids[0]).run(),{routed:true,hash:BATCH});
+ const report=world.files.get(`reports/${ids[0]}.json`);
+ assert.equal(report.wave.register.internal,undefined);
+ assert.equal(report.transactions.register.hash,BATCH);
+ assert.deepEqual(s.state.writes,['register_batch']);
+});
+
+function release(world,s,id,extra={}){
+ const reportPath=`reports/${id}.json`,report=structuredClone(world.files.get(reportPath));
+ return {report,run:()=>releaseWaveInternalHold({kind:'register',report,id,deployment:{...deployment,verifier:VERIFIER,executor:'0x'+'e'.repeat(40)},
+  getFile:world.getFile,putFile:world.putFile,save:async()=>world.putFile(reportPath,report),native:s.native,client:s.client,log:{log(){}},...extra})};
+}
+
+test('the operator release leaves the wave exactly as the void path does; the next pass may send a single call',async()=>{
+ const world=await composed(),s=studio();
+ s.state.failures.set(ids[0],'internal check error: KeyError');s.state.internal.add(ids[0]);
+ await assert.rejects(route(world,s,ids[0]).run(),/operator must look/);
+ s.state.failures.delete(ids[0]);s.state.internal.delete(ids[0]);
+ assert.deepEqual(await release(world,s,ids[0]).run(),{routed:false});
+ const report=world.files.get(`reports/${ids[0]}.json`);
+ assert.match(report.wave.register.single.reason,/^operator released an internal hold \(internal check error: KeyError\)$/);
+ assert.equal(report.wave.register.single.hash,BATCH);
+ assert.equal(report.wave.register.internal,undefined);
+ assert.equal(Object.hasOwn(report.transactions,'register'),false,'the placeholder is gone, so the single call may start');
+ // The same shape a void wave leaves (apart from the reason and the void mark).
+ const voided=await composed(),t=studio();
+ await route(voided,t,ids[0],{recoverOnly:true}).run();
+ const left=voided.files.get(`reports/${ids[0]}.json`);
+ assert.deepEqual(Object.keys(left.wave.register).sort(),Object.keys(report.wave.register).sort());
+ assert.deepEqual(Object.keys(left.transactions),Object.keys(report.transactions));
+ // Its next pass is routed nowhere: today's single register goes ahead.
  assert.deepEqual(await route(world,s,ids[0]).run(),{routed:false});
- assert.equal(world.files.get(`reports/${ids[0]}.json`).wave.register.single.reason,'not applied by the batch call');
+ assert.deepEqual(s.state.writes,['register_batch']);
+});
+
+test('the operator release refuses without an internal pointer, without a finalized call, and for an applied item',async()=>{
+ const world=await composed(),s=studio();
+ // No internal pointer: nothing to release, nothing written.
+ await assert.rejects(release(world,s,ids[0]).run(),/holds no internal register wave error/);
+ s.state.failures.set(ids[1],'unknown ratchet');
+ const sent=await composed(),u=studio();
+ u.state.failures.set(ids[1],'unknown ratchet');
+ await route(sent,u,ids[0]).run().catch(()=>{});
+ await assert.rejects(release(sent,u,ids[1]).run(),/holds no internal register wave error/);
+ assert.equal(sent.files.get(`reports/${ids[1]}.json`).wave.register.single,undefined);
+ // An internal pointer, but the wave's call is not saved as FINALIZED: refused before any read of Studio.
+ const unsent=await composed(),v=studio();
+ const path=`reports/${ids[0]}.json`;
+ unsent.files.get(path).wave.register.internal={reason:'internal check error: KeyError',at:'x',hash:BATCH};
+ const before=unsent.writes.length;
+ await assert.rejects(release(unsent,v,ids[0]).run(),/no finalized batch call/);
+ assert.equal(unsent.writes.length,before);
+ assert.equal(unsent.files.get(unsent.file).void,undefined,'a release never voids a wave');
+ // The call is not FINALIZED in Studio (only its hash is saved): refused.
+ const pending=await composed(),p=studio();
+ pending.files.get(pending.file).transactions.call={hash:BATCH,receipt:{hash:BATCH}};
+ pending.files.get(path).wave.register.internal={reason:'internal check error: KeyError',at:'x',hash:BATCH};
+ p.state.call={method:'register_batch',args:pending.files.get(pending.file).call.args};p.state.status='UNDETERMINED';
+ await assert.rejects(release(pending,p,ids[0]).run(),/UNDETERMINED/);
+ assert.equal(pending.files.get(path).wave.register.single,undefined);
+ // Applied after all: refused, and the claim's own pass resolves it.
+ const applied=await composed(),a=studio();
+ a.state.failures.set(ids[0],'internal check error: KeyError');a.state.internal.add(ids[0]);
+ await assert.rejects(route(applied,a,ids[0]).run(),/operator must look/);
+ a.state.failures.delete(ids[0]);a.state.applied.add(ids[0]);
+ await assert.rejects(release(applied,a,ids[0]).run(),/applied claim/);
+ assert.equal(applied.files.get(path).wave.register.single,undefined);
+ assert.deepEqual([s.state.writes,v.state.writes,p.state.writes,a.state.writes],[[],[],[],['register_batch']]);
 });
 
 test('an unsent wave met by a recovery-only pass is voided first, then every member goes single',async()=>{

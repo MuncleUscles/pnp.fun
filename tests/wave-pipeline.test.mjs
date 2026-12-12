@@ -103,6 +103,7 @@ function world(specs,{clock=0,inFlight=[]}={}){
     }
     const deadlineMs=reports.get(c.id).record.deadline*1000;
     assert.ok(clock>=deadlineMs+1500,'a merge pass only starts after the window closed');
+    if(c.failMerge){const error=c.failMerge;delete c.failMerge;events.push(['merge-failed',c.id,clock]);throw error;}
     // The worker defers only a claim with no merge journal and no confirm wave pointer.
     if(deferConfirm===true&&!c.confirmWave){
      events.push(['merge-deferred',c.id,clock]);
@@ -417,4 +418,19 @@ test('confirm waves: a long job never takes a waiting merged claim as due again'
  await drainOpenClaimPipeline({...w.options,...confirmOn,longRun:true,idleMs:0,mergeRetryMs:10_000});
  assert.deepEqual(w.order(),['merge-deferred c1','merge-deferred c2','compose-confirm c1+c2',
   'confirm-batch reports/wave-confirm-0000000000000000.json','merge c1','merge c2']);
+});
+
+test('confirm waves: a temporary failure ends the job at once; waiting claims are left for the next job, not batched into the outage',async()=>{
+ const network=Object.assign(Error('Studio unreachable'),{code:'RESEARCH_NETWORK'});
+ const w=world([{},{failMerge:network}],{inFlight:[[0,MIN],[1,MIN+30_000]]});
+ const first=await drainOpenClaimPipeline({...w.options,...confirmOn});
+ assert.equal(first.stopReason,'temporary-failure');
+ assert.deepEqual(w.order(),['merge-deferred c1','merge-failed c2']);
+ assert.deepEqual(w.confirmComposed,[],'no confirm wave is composed after the failure');
+ assert.equal(w.confirmBatches(),0);
+ assert.deepEqual(w.statuses(),{c1:'provisional',c2:'provisional'},'both stay in flight for the next job');
+ // The next job resumes both: they are due together again and confirmed by one batch call.
+ const second=await drainOpenClaimPipeline({...w.options,...confirmOn,jobStartMs:w.now()});
+ assert.equal(second.stopReason,'queue-empty');
+ assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited'});
 });

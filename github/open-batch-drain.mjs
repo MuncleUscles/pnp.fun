@@ -709,7 +709,9 @@ export async function drainOpenClaimPipeline({
    if(!pending.some(soon))return 'no other window closes within the gather time';
    if(now()-awaiting[0].since>=confirmMaxWaitMs)return 'the oldest has waited the longest allowed';
    if(awaiting.some(item=>heldOn(item.id)))return 'a held claim waits on one of them';
-   if(halted||endedEarly)return 'the job is ending';
+   // A temporary service failure (`halted`) has already ended the loop: no batch call is sent
+   // into the same outage, where it could end unclear and hold every member; the next job confirms them.
+   if(endedEarly)return 'the job is ending';
    if(confirmBudgetShort(0))return 'the job budget is running out';
    return null;
   };

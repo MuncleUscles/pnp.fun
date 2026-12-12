@@ -124,7 +124,7 @@ async function waveWorld(){
   t.queue=[...statuses];
   if(now)t.status=t.queue.pop(),t.queue=[];
  };
- const leader=failed=>failed?[{mode:'leader',execution_result:'ERROR',result:{status:'contract_error',payload:REJECTION}}]
+ const leader=failed=>failed?[{mode:'leader',execution_result:'ERROR',result:{status:'contract_error',payload:state.rejection??REJECTION}}]
   :[{mode:'leader',execution_result:'SUCCESS'}];
  // The receipt shape hosted Studio returns (act-on-accepted.test.mjs), at the transaction's status.
  const receipt=t=>{
@@ -155,7 +155,8 @@ async function waveWorld(){
   const applied=t=>t&&!t.failed&&(t.status==='FINALIZED'||(withAccepted&&t.status==='ACCEPTED'));
   const batch=tx('register_batch');
   if(!applied(tx('register'))&&!(applied(batch)&&state.item==='registered'))return null;
-  const e=JSON.parse(evidenceJSON),dg=digest(evidenceJSON);
+  // `otherDigest`: a record under this id that binds other evidence.
+  const e=JSON.parse(evidenceJSON),dg=state.otherDigest?hash('0'):digest(evidenceJSON);
   const r={evidence:{...Object.fromEntries(V6_HEADER_FIELDS.map(k=>[k,e[k]])),verified_trunk_dependencies:[]},digest:dg,evidence_digest:dg,
    status:'submitted',round:0,verdict:null,deadline:0,adjudication_started_round:0,adjudication_finished_round:-1};
   const review=tx('adjudicate');
@@ -163,7 +164,10 @@ async function waveWorld(){
   if(applied(tx('release')))r.status='expired';
   // confirm_merge (single, or this claim's item of a confirm batch) credits it with the merge commit.
   const confirmed=[tx('confirm_merge'),state.confirmItem==='credited'?tx('confirm_merge_batch'):null].find(applied);
-  if(r.status==='provisional'&&confirmed&&Date.now()/1000>=r.deadline)Object.assign(r,{status:'credited',credited_points:'400',award_budget:'400',initial_paid:'320',
+  // `rejectSettlement`: the confirm (single or batch) settles as a duplicate rejection instead.
+  if(r.status==='provisional'&&confirmed&&Date.now()/1000>=r.deadline&&state.rejectSettlement)Object.assign(r,{status:'rejected',superseded:true,
+   verdict:{...r.verdict,accept:false,award:'0',settlement_reason:'Duplicate of an earlier credited result.'}});
+  else if(r.status==='provisional'&&confirmed&&Date.now()/1000>=r.deadline)Object.assign(r,{status:'credited',credited_points:'400',award_budget:'400',initial_paid:'320',
    impact_reserve:'80',reserve_returned:'80',reserve_settled:true,merge_commit:(confirmed.method==='confirm_merge'?confirmed.args:confirmed.args[0][0])[2]});
   return r;
  };
@@ -172,6 +176,7 @@ async function waveWorld(){
   if(method==='get_batch_records'){
    assert.equal(name,'native','batch items are read from finalized state');
    assert.deepEqual(args,[[id]]);
+   state.beforeBatchRead?.();
    const r=record(false);
    state.events.push(`native:get_batch_records:${r?.status??'none'}`);
    return [{id,record:r,failures:typeof state.confirmItem==='object'?{confirm_merge:state.confirmItem}:{}}];
@@ -191,7 +196,9 @@ async function waveWorld(){
   return r;
  };
  const clients={
-  verifier:{account:{address:verifier.address},readOperatorHistory:async()=>[],getTransaction:getTransaction(verifier.address),writeContract:writeContract(verifier.address)},
+  // `history`: the verifier's own transactions are listed in its Studio history.
+  verifier:{account:{address:verifier.address},readOperatorHistory:async()=>state.history?state.txs.filter(t=>t.from===verifier.address).map(t=>({hash:t.hash,
+   from_address:t.from,to_address:d.contract,type:2,data:{calldata:Buffer.from(abi.calldata.encode({method:t.method,args:t.args})).toString('base64')}})):[],getTransaction:getTransaction(verifier.address),writeContract:writeContract(verifier.address)},
   executor:{account:{address:d.executor},readOperatorHistory:async()=>[],getTransactionCount:async()=>5,getTransaction:getTransaction(d.executor),writeContract:writeContract(d.executor)},
   reader:{getChainId:async()=>61999,readContract:async({functionName})=>{
    if(functionName==='get_config')return openNativeConfiguration(problem);
@@ -207,10 +214,10 @@ async function waveWorld(){
    const read=endpoint.match(/^\/contents\/(.+?)\?ref=evidence$/),write=options.method==='PUT'&&endpoint.match(/^\/contents\/(.+)$/);
    if(read){if(!files.has(read[1]))throw Error('GitHub 404');return {...blobOf(files.get(read[1])),path:read[1]};}
    if(write){files.set(write[1],JSON.parse(Buffer.from(options.body.content,'base64').toString()));return {};}
-   if(endpoint==='/check-runs')return {app:{id:options.body.name==='open-mathematics/evidence'?2:1}};
+   if(endpoint==='/check-runs'){state.checks=[...(state.checks??[]),options.body];return {app:{id:options.body.name==='open-mathematics/evidence'?2:1}};}
    if(endpoint===`/issues/${PR}/comments?per_page=100`||endpoint.startsWith('/pulls?'))return [];
-   if(endpoint===`/issues/${PR}/comments`&&options.method==='POST')return {id:999};
-   if(endpoint==='/issues/comments/999'&&options.method==='PATCH')return {};
+   if(endpoint===`/issues/${PR}/comments`&&options.method==='POST'){state.tracker=options.body.body;return {id:999};}
+   if(endpoint==='/issues/comments/999'&&options.method==='PATCH'){state.tracker=options.body.body;return {};}
    assert.fail(endpoint);
   }};
  // Studio's finality polls sleep 2.5-10 s between reads and executeOpenClaim offers no way
@@ -501,4 +508,152 @@ test('an internal confirm error stops the member for an operator: no single conf
  const report=w.saved();
  assert.equal(report.wave.merge.internal.reason,'internal check error: KeyError');
  assert.deepEqual(Object.keys(report.transactions.merge),['wave']);
+});
+
+// The fields a settled pass leaves in its report: what the tracker and the index read.
+const settledView=report=>({status:report.status,recordStatus:report.record?.status,superseded:report.record?.superseded,
+ confirmDeferred:report.confirmDeferred,outcome:report.outcome,mergeCommit:report.mergeCommit,merge:Boolean(report.transactions.merge?.hash),
+ placeholder:Object.keys(report.transactions.merge??{}).length===1&&Boolean(report.transactions.merge?.wave),error:report.error,
+ completed:Boolean(report.completedAt),registrationRejection:report.registrationRejection});
+
+test('a settlement rejection the confirm batch applied ends each member exactly as a single confirm_merge rejection ends',async t=>{
+ // Today's single path: the confirm_merge itself settles as a duplicate rejection.
+ const single=await windowClosed();t.after(single.cleanup);
+ single.state.rejectSettlement=true;
+ const plain=await single.run({actOnAccepted:false,executeDecision:decide(single)});
+ assert.equal(plain.error,undefined,plain.failure);
+ assert.deepEqual(writes(single.since()),['write:confirm_merge']);
+ const today=single.saved();
+ assert.equal(today.status,'rejected');
+ const todayCheck=single.state.checks.at(-1);
+ assert.deepEqual([todayCheck.name,todayCheck.output.title,todayCheck.external_id],['open-mathematics/finalized','GenLayer rejected contribution',CONFIRM]);
+ // The first member of a confirm wave sends the batch; the batch settles it as a rejection.
+ const w=await windowClosed();t.after(w.cleanup);
+ const file=joinConfirmWave(w);
+ w.saved().confirmDeferred={head:w.claim.head,mergeCommit:MERGE,at:'2025-11-23T00:15:00Z'};
+ w.saved().mergeCommit=MERGE;
+ w.state.rejectSettlement=true;
+ const first=await w.run({actOnAccepted:false,executeDecision:decide(w)});
+ assert.equal(first.error,undefined,first.failure);
+ assert.deepEqual(writes(w.since()),['write:confirm_merge_batch']);
+ let report=w.saved();
+ assert.deepEqual({...settledView(report),merge:undefined},{...settledView(today),merge:undefined});
+ assert.deepEqual(report.transactions.merge.wave,{file,index:0});
+ assert.equal(report.transactions.merge.hash,CONFIRM_BATCH);
+ assert.equal(report.confirmDeferred,undefined,'the deferral note goes once the merge is settled');
+ let check=w.state.checks.at(-1);
+ assert.deepEqual([check.name,check.output.title,check.output.summary,check.external_id],
+  ['open-mathematics/finalized','GenLayer rejected contribution',todayCheck.output.summary,CONFIRM_BATCH]);
+ assert.equal(w.state.tracker,single.state.tracker,'the same tracker text');
+ // Another member: its pass finds the record already rejected by the batch and only resolves its placeholder.
+ report.transactions.merge={wave:{file,index:0}};
+ report.confirmDeferred={head:w.claim.head,mergeCommit:MERGE,at:'2025-11-23T00:15:00Z'};
+ report.status='provisional';delete report.completedAt;delete report.outcome;
+ w.index().needsResume=true;w.index().status='provisional';
+ const second=await w.run({actOnAccepted:false,executeDecision:decide(w)});
+ assert.equal(second.error,undefined,second.failure);
+ const events=w.since();
+ assert.deepEqual(writes(events),[],'no single confirm_merge, no second batch');
+ report=w.saved();
+ assert.deepEqual(settledView(report),settledView(today));
+ assert.equal(report.transactions.merge.hash,CONFIRM_BATCH);
+ assert.equal(report.wave.merge.single,undefined);
+ check=w.state.checks.at(-1);
+ assert.deepEqual([check.output.title,check.external_id],['GenLayer rejected contribution',CONFIRM_BATCH]);
+ assert.equal(w.state.tracker,single.state.tracker);
+});
+
+// Put the register batch of a void wave into Studio, as a broadcast that was judged dropped and landed after all.
+function landedVoidWave(w,{status='FINALIZED'}={}){
+ const file=joinWave(w);
+ const wave=w.files.get(file);
+ wave.void={at:'2025-11-23T00:07:00Z',reason:'a recovery-only pass found the wave unsent'};
+ w.state.txs.push({hash:BATCH,from:verifier.address,method:'register_batch',args:wave.call.args,status,queue:[],failed:false,deadline:0});
+ w.state.history=true;
+ return file;
+}
+
+test('a void wave that landed after all: the claim is registered from the batch receipt, no single register, no rejection',async t=>{
+ const w=await waveWorld();t.after(w.cleanup);
+ const file=landedVoidWave(w);
+ const outcome=await w.run({actOnAccepted:false});
+ assert.equal(outcome.error,undefined,outcome.failure);
+ assert.deepEqual(writes(w.since()),['write:adjudicate']);
+ const report=w.saved();
+ assert.equal(report.wave.register.single.void,true);
+ assert.deepEqual(report.transactions.register.wave,{file,index:0});
+ assert.equal(report.transactions.register.hash,BATCH);
+ assert.equal(report.transactions.register.receipt.data,undefined,'the batch receipt is kept compact');
+ assert.equal(report.registrationRejection,undefined);
+ // The next pass re-verifies the same receipt and sends nothing on any register path.
+ w.script('adjudicate',['FINALIZED'],{now:true});
+ const again=await w.run({actOnAccepted:false});
+ assert.equal(again.error,undefined,again.failure);
+ assert.deepEqual(writes(w.since()),[]);
+ assert.equal(w.saved().transactions.register.hash,BATCH);
+});
+
+test('a void wave that lands while the single register is in flight: the duplicate is not a rejection',async t=>{
+ const w=await waveWorld();t.after(w.cleanup);
+ landedVoidWave(w,{status:'PENDING'});
+ // The batch finalizes between the first record read and the second.
+ let reads=0;
+ w.state.beforeBatchRead=()=>{if(++reads===2)w.tx('register_batch').status='FINALIZED';};
+ w.state.fail.register=true;w.state.rejection='duplicate or invalid contribution id';
+ // Studio would show the single register ACCEPTED before it finalizes as failed.
+ w.script('register',['PENDING','ACCEPTED','FINALIZED']);
+ const outcome=await w.run({actOnAccepted:true});
+ assert.equal(outcome.error,undefined,outcome.failure);
+ assert.deepEqual(writes(w.since()),['write:register','write:adjudicate'],'the single register was waited for until FINALIZED');
+ const report=w.saved();
+ assert.equal(report.status,'provisional');
+ assert.equal(report.registrationRejection,undefined);
+ assert.equal(report.transactions.register.hash,BATCH);
+ assert.deepEqual(report.wave.register.single.duplicateSingle,{hash:REGISTER},'the failed single call is kept as a note');
+});
+
+test('a void wave member whose id holds other evidence keeps today\'s outcome: a registration rejection',async t=>{
+ const w=await waveWorld();t.after(w.cleanup);
+ landedVoidWave(w);
+ w.state.otherDigest=true;
+ w.state.fail.register=true;w.state.rejection='duplicate or invalid contribution id';
+ const outcome=await w.run({actOnAccepted:false});
+ assert.match(outcome.failure,/duplicate or invalid contribution id/);
+ assert.deepEqual(writes(w.since()),['write:register']);
+ const report=w.saved();
+ assert.equal(report.status,'rejected');
+ assert.equal(report.registrationRejection.hash,REGISTER);
+});
+
+test('a void wave member registered with no batch call in history is parked for an operator, nothing sent',async t=>{
+ const w=await waveWorld();t.after(w.cleanup);
+ landedVoidWave(w);
+ w.state.history=false;
+ const outcome=await w.run({actOnAccepted:false});
+ assert.match(outcome.error,/registered with this evidence, but neither its void register wave .* nor a single register call was found/);
+ assert.deepEqual(writes(w.since()),[]);
+ const report=w.saved();
+ assert.equal(report.registrationRejection,undefined);
+ assert.notEqual(report.status,'rejected');
+ assert.equal(Object.hasOwn(report.transactions,'register'),false);
+});
+
+test('an internal hold survives the eviction of its contract entry: passes stay parked, no single register, no rejection',async t=>{
+ const w=await waveWorld();t.after(w.cleanup);
+ joinWave(w);
+ w.state.item={error:'internal check error: KeyError',internal:true};
+ await w.run({actOnAccepted:false});
+ w.since();
+ // 64 later failures pushed it out of the contract's failure slots.
+ w.state.item='none';
+ for(let pass=0;pass<3;pass++){
+  const outcome=await w.run({actOnAccepted:false});
+  assert.match(outcome.error,/operator must look.*Contract reason: internal check error: KeyError/);
+  assert.deepEqual(writes(w.since()),[]);
+ }
+ const report=w.saved();
+ assert.equal(report.status,'registration-pending');
+ assert.equal(report.registrationRejection,undefined);
+ assert.equal(report.wave.register.single,undefined);
+ assert.deepEqual(Object.keys(report.transactions.register),['wave']);
 });
