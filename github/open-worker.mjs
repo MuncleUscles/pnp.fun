@@ -19,6 +19,7 @@ import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCa
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim,retireUnexecutedRelease,releaseReason} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
+import {registeredAfterVoid,routeWaveConfirm,routeWaveRegister} from './wave.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
@@ -336,6 +337,8 @@ export function openReleaseMethod(protocolVersion,transactions){
 
 // A window with less than this left is simply waited out.
 export const WINDOW_DEFER_MIN_MS=15_000;
+// Thrown by a deferred confirm_merge and caught in mergeAccepted: never seen outside a pass.
+const CONFIRM_DEFERRED=Object.freeze({confirmDeferred:true});
 /** Rolling pipeline switch (ResearchV6 only): a claim's pass ends while its challenge window runs. */
 export const openPipelineEnabled=(env=process.env)=>/^(1|true|on)$/i.test(String(env?.OPEN_WORKER_PIPELINE??'').trim());
 /**
@@ -480,11 +483,15 @@ export async function runOpenV6Decision({id,report,claim,native,tx,recordState,w
    record=await recordState();
    if(superseded)report.superseded=true;
   }else{
-   report.outcome=await mergeAccepted(record);
+   const merged=await mergeAccepted(record);
+   if(merged?.status==='confirm-deferred')return {record,rejected:false,deferred:false,confirmDeferred:true};
+   report.outcome=merged;
    record=await recordState();
   }
  }else if(record.status==='approved'){
-  report.outcome=await mergeAccepted(record);
+  const merged=await mergeAccepted(record);
+  if(merged?.status==='confirm-deferred')return {record,rejected:false,deferred:false,confirmDeferred:true};
+  report.outcome=merged;
   record=await recordState();
  }
  if(record.status==='rejected')return {record,rejected:true};
@@ -728,6 +735,11 @@ export function formatOpenTrackingComment({report,problem,candidate,pr}){
   headline='**Temporary network/RPC hiccup.** Progress is journaled and **resumes automatically** on the scheduled recovery worker (~15 min).';
   whoActsNext=`**Platform worker (automatic)** — keep your original signed claim comment unedited. To wake recovery immediately, comment \`Open-Mathematics-Process: ${commentId}\`.`;
   stage1=report.attestation?'Passed':'Resuming';stage2=report.record?'In progress':'Queued';stage3='Pending';stage4='Pending';
+ }else if(report.record?.status==='provisional'&&report.confirmDeferred&&report.mergeCommit===report.confirmDeferred.mergeCommit){
+  // Merged on GitHub; the worker confirms it on GenLayer together with other merged claims.
+  headline=`**Merged into \`${d.branch}\`.** The challenge window has closed and this PR is merged. The worker confirms the merge on GenLayer Studionet with its next batch (within a few minutes), which credits the research points.`;
+  whoActsNext='**Platform worker (automatic)** — confirming the merge on GenLayer; nothing for you to do.';
+  stage1='Passed';stage2=`Accepted (${report.record.award_budget||'?'} pts budget)`;stage3='Cleared';stage4='Merged (credit confirmation queued)';
  }else if(report.record?.status==='provisional'){
   const until=Number.isFinite(Number(report.record.deadline))?new Date(Number(report.record.deadline)*1000).toISOString():'shortly';
   headline=`**Accepted provisionally (${report.record.award_budget||'?'} pts budget).** Waiting out the **5-minute** challenge window (until \`${until}\`) before merging to \`${d.branch}\` and settling points.`;
@@ -1144,18 +1156,54 @@ async function main(){
     await save();
    }
   }
+  // A claim with a wave pointer (register, or confirm_merge in stage `merge`) sends that call
+  // through the wave's batch call, always waited for until FINALIZED. Once it has left the
+  // wave it continues below as a single call. This follows the pointer in the report, never a switch.
+  const waveRoute=stage==='register'&&method==='register'&&client===verifier&&report.wave?.register&&!report.wave.register.single?routeWaveRegister:
+   stage==='merge'&&method==='confirm_merge'&&client===executor&&report.wave?.merge&&!report.wave.merge.single?routeWaveConfirm:null;
+  if(waveRoute){
+   const timing={},startedAt=Date.now(),known=Boolean(report.transactions[stage]?.receipt);
+   let routed;
+   try{
+    routed=await waveRoute({report,id,evidenceJSON:args[0],args,deployment:d,getFile,putFile,save,native,client,
+     sender:client===verifier?d.verifier:d.executor,recoverOnly,timing});
+   }finally{if(!known)recordStageTiming(report,stage,timing,startedAt);}
+   if(routed.routed)return routed.hash;
+  }
   const transact=method==='adjudicate'?journaledReview:journaledTransaction;
   const saved=report.transactions[stage];
   const timing={},startedAt=Date.now();
+  // A claim that left a void register wave may be registered by that wave after all: it reads
+  // its record before a single register, and again before a duplicate counts as a rejection,
+  // so that register is waited for until FINALIZED.
+  const leftVoid=stage==='register'&&method==='register'&&client===verifier&&report.wave?.register?.single?.void===true;
   // `final` calls decide a release or a recovery: they never return at ACCEPTED.
-  const early=!final&&accepted.early(method);
+  const early=!final&&!leftVoid&&accepted.early(method);
+  const single=(recover=recoverOnly,acceptEarly=early)=>transact({
+   client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
+   independent:['adjudicate','review_impact'].includes(method),recoverOnly:recover,transactions:report.transactions,stage,save:saveTransaction,
+   retryHash:method==='adjudicate'&&!recover?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
+   notBefore:claimHistoryBound(createdAt),timing,...(acceptEarly?{acceptAccepted:true}:{}),
+  });
+  const afterVoid=()=>registeredAfterVoid({report,id,evidenceJSON:args[0],deployment:d,getFile,save,native,client,sender:d.verifier,timing,
+   recoverSingle:async()=>{
+    try{return (await single(true,false)).hash;}
+    catch(error){if(error?.code==='RECOVERY_STAGE_MISSING'&&!Object.hasOwn(report.transactions,'register'))return null;throw error;}
+   }});
   try{
-   const result=await transact({
-    client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
-    independent:['adjudicate','review_impact'].includes(method),recoverOnly,transactions:report.transactions,stage,save:saveTransaction,
-    retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
-    notBefore:claimHistoryBound(createdAt),timing,...(early?{acceptAccepted:true}:{}),
-   });
+   if(leftVoid&&(!Object.hasOwn(report.transactions,'register')||report.transactions.register?.wave)){
+    const hash=await afterVoid();
+    if(hash)return hash;
+   }
+   let result;
+   try{result=await single();}
+   catch(error){
+    if(leftVoid&&error instanceof FinalizedExecutionError&&/duplicate or invalid contribution id/.test(String(error.reason??error.message))){
+     const hash=await afterVoid();
+     if(hash)return hash;
+    }
+    throw error;
+   }
    if(early)accepted.note(stage,{client,method,args},result);
    return result.hash;
   }finally{
@@ -1187,7 +1235,7 @@ async function main(){
   if(!Number.isSafeInteger(deadline))throw Error('Invalid native deadline');
   while(Date.now()<=deadline)await sleep(Math.min(5000,Math.max(500,deadline-Date.now())));
  }
- let evidenceValidated=false,finalizedCheck;
+ let evidenceValidated=false,finalizedCheck,preparedWave=false,confirmDeferred;
  const completeContribution=(deferredImpact=false)=>completeOpenContribution({report,claim,native,save,github,problem,deferredImpact,readEvidence:async file=>(await getFile(file))?.data});
  async function recordState({settledImpact}={}){
   const acceptedOnly=accepted.pending();
@@ -1291,8 +1339,30 @@ async function main(){
   if(!Object.hasOwn(report.transactions,'register')){
    await bindOpenRegistration({github,report,candidate,problem,expire:expireIfStale,save});
   }
+  // A pass that only prepares a register wave stops here, with nothing sent: the drain
+  // gathers several such claims into one batch call, then starts each of them normally.
+  if(options.prepareWave===true&&pipeline&&walletSubmitted===true&&!requestedRetry&&!candidate.recoveryOnly&&
+   !Object.hasOwn(report.transactions,'register')&&report.wave?.register===undefined){
+   preparedWave=true;
+   return;
+  }
   await tx('register',verifier,'register',[report.evidenceJSON],!walletSubmitted);
   let record=await recordState();
+  // Another member's batch call settled this claim's merge (credited, or a settlement
+  // rejection), so its own pass finds the record settled and never reaches confirm_merge.
+  // Resolve its placeholder from that receipt (reads only) before impact and completion, and
+  // keep the outcome a single confirm_merge pass saves.
+  if(['credited','rejected'].includes(record.status)&&report.wave?.merge&&!report.wave.merge.single&&!report.transactions.merge?.hash){
+   const deferred=report.confirmDeferred;
+   if(typeof deferred?.head!=='string'||typeof deferred?.mergeCommit!=='string')throw Error('Confirm wave member lost its deferred merge');
+   try{
+    await tx('merge',executor,'confirm_merge',[id,deferred.head,deferred.mergeCommit],true);
+    report.outcome??={status:'credited',mergeCommit:deferred.mergeCommit};
+   }catch(error){
+    // It left the wave (never sent): like a credited claim today, it has no merge journal of its own.
+    if(error?.code!=='RECOVERY_STAGE_MISSING'||Object.hasOwn(report.transactions,'merge'))throw error;
+   }
+  }
   if(requestedRetry&&(!['submitted','challenged'].includes(record.status)||
    Number(record.adjudication_started_round)!==Number(record.round)||
    Number(record.adjudication_finished_round)===Number(record.round)||
@@ -1306,16 +1376,39 @@ async function main(){
      adjudicationTx:adjudicated.hash,round:current.round}]]);
     const chain=new StudioAuthorityV6({client:executor,contract:d.contract,chainId:d.chainId,
      policy:problem.policyHash,priorPolicies:d.priorPolicyHashes??[],registry,github,appId:d.appId,verifierAppId:d.verifierAppId,branch:d.branch});
-    chain.confirmMerge=async(_,head,merge)=>tx('merge',executor,'confirm_merge',[id,head,merge],current.status==='credited');
-    return executeDecision({id,chain,github,evidenceCheck:'open-mathematics/evidence',journal:{
-     finalizedCheck:async check=>{finalizedCheck=check;report.finalizedCheck=check;await save();},
-     record:async(_,sha)=>{report.mergeCommit=sha;await save();},
-    }});
+    chain.confirmMerge=async(_,head,merge)=>{
+     // A pass asked to defer stops here, after the GitHub merge, with nothing sent: the drain
+     // confirms several merged claims with one batch call. This is the state a crash between
+     // merge and confirm leaves, and any later pass resumes it (ownMerge).
+     if(options.deferConfirm===true&&pipeline&&current.status!=='credited'&&
+      !Object.hasOwn(report.transactions,'merge')&&report.wave?.merge===undefined){
+      report.confirmDeferred={head,mergeCommit:merge,at:new Date().toISOString()};
+      delete report.error;delete report.temporaryFailure;delete report.blockedConsensus;
+      await save();
+      throw CONFIRM_DEFERRED;
+     }
+     return tx('merge',executor,'confirm_merge',[id,head,merge],current.status==='credited');
+    };
+    try{
+     // options.executeDecision: a test seam only; production always uses src/github.mjs.
+     return await (options.executeDecision??executeDecision)({id,chain,github,evidenceCheck:'open-mathematics/evidence',journal:{
+      finalizedCheck:async check=>{finalizedCheck=check;report.finalizedCheck=check;await save();},
+      record:async(_,sha)=>{report.mergeCommit=sha;await save();},
+     }});
+    }catch(error){
+     if(error===CONFIRM_DEFERRED)return {status:'confirm-deferred',mergeCommit:report.confirmDeferred.mergeCommit};
+     throw error;
+    }
    };
    const outcome=await runOpenV6Decision({id,report,claim,native,tx:executorTx,recordState,waitWindow,github,expireIfStale,mergeAccepted,
     deferWindow:pipeline,beforeAdjudicate:noteInFlightAtAdjudication,settle:()=>accepted.settle(),
     reconcileImpact:current=>reconcileOpenImpact({id,record:current,report,native,waitWindow,recordState,save,tx:executorTx,witness:report.evidenceJSON,deferWindow:!impactResumeOnly})});
    record=outcome.record;
+   if(outcome.confirmDeferred){
+    confirmDeferred=report.confirmDeferred;
+    console.log('Merged',confirmDeferred.mergeCommit+'; confirm_merge deferred to a confirm wave under this lock.');
+    return;
+   }
    if(outcome.windowDeferred){
     windowDeferred=await deferOpenChallengeWindow({report,record,save});
     console.log('Challenge window open until',new Date(Number(record.deadline)*1000).toISOString()+'; merge deferred to a later pass under this lock.');
@@ -1325,6 +1418,8 @@ async function main(){
     const receipt=report.transactions[`finalize-r${record.round}`]?.hash||report.transactions.merge?.hash||id;
     await check('open-mathematics/finalized','failure','GenLayer rejected contribution',String(record.verdict?.settlement_reason||record.verdict?.reason_excerpt||record.verdict?.reason||'Rejected'),receipt);
    }
+   // The merge is confirmed on the contract (credited or settled): the deferral note is done.
+   if(report.confirmDeferred&&['credited','rejected'].includes(record.status))delete report.confirmDeferred;
    await completeContribution(outcome.deferred===true);
    return;
   }
@@ -1403,6 +1498,10 @@ async function main(){
   if(temporaryResearchFailure(cause))throw cause;
   throw Error(failure);
  }
+ // A prepared claim sent nothing; its start step, later in the same job, runs the drain below.
+ if(preparedWave)return {id,commentId,status:report.status,prepared:true,evidenceJSON:report.evidenceJSON};
+ // A deferred confirm returns at once: the drain sends the confirm wave next, and its members' passes run the drain below.
+ if(confirmDeferred)return {id,commentId,status:report.status,confirmDeferred:true,head:confirmDeferred.head,mergeCommit:confirmDeferred.mergeCommit};
  // Settle other merged contributions whose impact window already elapsed.
  // Best effort only: a drain hiccup must never fail the primary claim.
  try{

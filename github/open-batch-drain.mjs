@@ -14,6 +14,8 @@ import {createOpenOperatorClients,executeOpenClaim,openPipelineEnabled,safeError
 import {pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {PREVERIFY_RUN_MAX_AGE_MS,fetchVerifiedPreverifyArtifact,preverifyArtifactName,preverifyHoldProbe,preverifyPendingReader,preverifyStartedName} from './preverify-cache.mjs';
 import {sleep} from './runtime.mjs';
+import {readBatchLimits} from './batch-ledger.mjs';
+import {composeConfirmWave,composeRegisterWave,evidenceStore,openWaveConfirm,openWaveSize} from './wave.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
 
@@ -221,6 +223,12 @@ export async function drainOpenClaimBatch({
 // merges each claim as its window closes. Exactly one claim step runs at a time.
 export const PIPELINE_MAX_DEPTH=3;
 export const PIPELINE_MAX_CLAIMS=12;
+// The most claims in one register wave, and the deepest pipeline waves may open.
+export const PIPELINE_MAX_WAVE=12;
+// Confirm waves: a merged claim's confirm_merge waits for another window that closes within
+// the gather time, and never longer than the max wait in all.
+export const PIPELINE_CONFIRM_GATHER_MS=120_000;
+export const PIPELINE_CONFIRM_MAX_WAIT_MS=240_000;
 // Budget kept for a claim started now: its review, its window, and a merge pass for every open window.
 export const PIPELINE_START_ALLOWANCE_MS=4*60_000;
 export const PIPELINE_MERGE_ALLOWANCE_MS=150_000;
@@ -372,6 +380,18 @@ export async function drainOpenClaimPipeline({
  reconcile,
  strictBranch,
  executeClaim,
+ // Register waves (off by default). `wave`: the most claims per batch call. `batchLimits`:
+ // the contract's {maxItems, maxRegisterBytes}, or null when it has no batch methods.
+ // `composeWave(members)` writes the wave file, then every member's pointer; returns the file.
+ wave=0,
+ batchLimits=null,
+ composeWave,
+ // Confirm waves (off by default; they need register waves on). `composeConfirmWave(members)`
+ // writes a confirm wave for merged claims ([{id, commentId, head, mergeCommit}]); returns the file.
+ waveConfirm=false,
+ composeConfirmWave,
+ confirmGatherMs=PIPELINE_CONFIRM_GATHER_MS,
+ confirmMaxWaitMs=PIPELINE_CONFIRM_MAX_WAIT_MS,
  log=console,
 }){
  if(typeof executeClaim!=='function')throw Error('Batch claim executor callback required');
@@ -384,6 +404,13 @@ export async function drainOpenClaimPipeline({
   maxDepth=1;
   log.log('Pipeline: this branch requires up-to-date pull requests; one window at a time.');
  }
+ // Waves need several windows open at once, so a strict branch (one window) runs without them.
+ const waveSize=Number.isSafeInteger(wave)&&wave>=2&&maxDepth>1&&batchLimits&&typeof composeWave==='function'
+  ?Math.min(wave,PIPELINE_MAX_WAVE,batchLimits.maxItems):0;
+ // Room for one wave's windows plus the next wave gathered beside them.
+ if(waveSize>=2)maxDepth=Math.max(maxDepth,Math.min(PIPELINE_MAX_WAVE,2*waveSize));
+ // The most merged claims one confirm batch call may hold; 0 is off.
+ const confirmCap=waveSize>=2&&waveConfirm===true&&typeof composeConfirmWave==='function'?waveSize:0;
  const startReserveMs=windowMs+PIPELINE_START_ALLOWANCE_MS+maxDepth*PIPELINE_MERGE_ALLOWANCE_MS;
  const effectiveBudgetMs=budgetMs??defaultJobBudgetMs(problem,env);
  const envStart=Number(env.OPEN_WORKER_JOB_START_MS);
@@ -408,7 +435,54 @@ export async function drainOpenClaimPipeline({
  const mergePasses=new Map(),reports=new Map();
  // Claims started beside open windows only because their signed result is a rejection.
  const rejectedStarts=new Set();
- let busy=false,starting=true,halted=false,stopReason,lastScanAt=-Infinity,scannedFlight='';
+ // Register waves. `prepared`: claims checked up to their register call, nothing sent, not yet
+ // in a wave. `queue`: members of a composed wave (or a lone prepared claim) waiting for their
+ // start step. Both count as claims ahead of later ones, for conflicts and for depth.
+ const prepared=[],queue=[];
+ const preparedBytes=()=>prepared.reduce((total,member)=>total+member.bytes,0);
+ async function closeWave(){
+  const members=prepared.splice(0);
+  if(members.length===1){
+   log.log(`Pipeline wave: only claim ${members[0].commentId} (${members[0].id}) was gathered; it starts with a single register call.`);
+   queue.push(members[0]);
+   return;
+  }
+  let file;
+  try{
+   file=await composeWave(members.map(({id,commentId,evidenceJSON})=>({id,commentId,evidenceJSON})));
+   log.log(`Pipeline wave: ${members.length} claims (${members.map(member=>member.commentId).join(', ')}) gathered into ${file}; the first member's start sends the batch call.`);
+  }catch(error){
+   if(isFatalBatchError(error))throw error;
+   // A member whose pointer was written meets an unsealed wave, marks it void and goes single.
+   log.warn(`Pipeline wave: could not compose a wave of ${members.length} claims; each starts on its own: ${safeError(error)}`);
+  }
+  queue.push(...members.map(member=>({...member,file})));
+ }
+ // Confirm waves. `awaiting`: merged claims whose confirm_merge was deferred, as {id,
+ // commentId, head, mergeCommit, since}. They stay in the flight with their conflict keys and
+ // count toward depth. `confirming`: members of a flushed wave (or a lone awaiting claim)
+ // waiting for their merge step, which runs ahead of everything else.
+ const awaiting=[],confirming=[];
+ const awaitingIds=()=>new Set([...awaiting,...confirming].map(item=>item.id));
+ async function flushConfirms(reason){
+  const members=awaiting.splice(0);
+  if(members.length===1){
+   log.log(`Pipeline confirm wave: only claim ${members[0].commentId} (${members[0].id}) waits (${reason}); it confirms with a single call.`);
+   confirming.push(members[0]);
+   return;
+  }
+  let file;
+  try{
+   file=await composeConfirmWave(members.map(({id,commentId,head,mergeCommit})=>({id,commentId,head,mergeCommit})));
+   log.log(`Pipeline confirm wave: ${members.length} merged claims (${members.map(member=>member.commentId).join(', ')}) gathered into ${file} (${reason}); the first member's merge step sends the batch call.`);
+  }catch(error){
+   if(isFatalBatchError(error))throw error;
+   // A member whose pointer was written meets an unsealed wave, marks it void and goes single.
+   log.warn(`Pipeline confirm wave: could not compose a wave of ${members.length} claims; each confirms on its own: ${safeError(error)}`);
+  }
+  confirming.push(...members.map(member=>({...member,file})));
+ }
+ let busy=false,starting=true,halted=false,stopReason,lastScanAt=-Infinity,scannedFlight='',endedEarly=false;
  const preverifyHolds=()=>[...held.values()].filter(keys=>keys.preverifyPending||keys.behindPreverify);
  const waitingOnPreverify=()=>[...held.values()].filter(keys=>keys.preverifyPending).length;
  let preverifyIdledMs=0,idledMs=0,lastEndCheckAt=-Infinity,skipsSince=now(),allSkipsSince=now(),lastReconcileAt=now();
@@ -448,7 +522,9 @@ export async function drainOpenClaimPipeline({
   busy=true;
   try{
    const result=await executeClaim(call);
-   outcomes.push({commentId:item.commentId,id:item.id,kind,status:result?.windowDeferred===true?'window-open':'completed'});
+   outcomes.push({commentId:item.commentId,id:item.id,kind,status:result?.windowDeferred===true?'window-open':result?.prepared===true?'prepared':
+    result?.confirmDeferred===true?'confirm-deferred':'completed'});
+   return result;
   }catch(error){
    if(isFatalBatchError(error))throw error;
    const message=safeError(error);
@@ -557,7 +633,10 @@ export async function drainOpenClaimPipeline({
     pipelineConflict(keys,[...flightKeys,...[...held.values()].filter(item=>!item.preverifyPending)]);
    if(!reason)return selected;
    conflictHolds++;
-   held.set(selected.commentId,keys);
+   // The in-flight claims it waits on: a merged claim whose confirm waits for a wave is then
+   // confirmed at once (see confirmFlushReason) rather than holding it back.
+   const blockedBy=flight.filter(item=>pipelineConflict(keys,[item.keys])).map(item=>item.id);
+   held.set(selected.commentId,{...keys,blockedBy});
    log.log(`Pipeline holds claim ${selected.commentId} (${selected.id}) while windows are open: ${reason}.`);
   }
   return null;
@@ -576,7 +655,7 @@ export async function drainOpenClaimPipeline({
    lastEndCheckAt=now();
    const reason=await endReason();
    if(reason){
-    starting=false;stopReason=reason;
+    starting=false;stopReason=reason;endedEarly=true;
     log.log(`Pipeline stops starting claims (${reason}); open windows are settled, then the job ends.`);
    }
   }
@@ -598,7 +677,49 @@ export async function drainOpenClaimPipeline({
    const pass=mergePasses.get(passKey(item));
    return Boolean(pass)&&!(long&&pass.count<PIPELINE_MERGE_PASSES&&now()-pass.at>=mergeRetryMs);
   };
-  const pending=flight.filter(item=>!passed(item));
+  // A claim waiting for a confirm wave is never due again: the flush gives it its merge step.
+  const waitingIds=awaitingIds();
+  const pending=flight.filter(item=>!passed(item)&&!waitingIds.has(item.id));
+  // Open windows and merged claims waiting for a confirm wave, for depth.
+  const open=pending.length+awaiting.length+confirming.length;
+
+  // 0. Confirm waves: a flushed wave's members take their merge steps first, one per turn.
+  // The first one sends the batch call; the others find their records credited by it.
+  if(confirming.length){
+   if(remaining()<PIPELINE_MERGE_ALLOWANCE_MS){
+    stopReason='time-budget';
+    log.log(`Stopping pipeline with ${confirming.length} merged claim(s) to confirm: not enough job budget for a merge pass; the next worker job resumes them.`);
+    break;
+   }
+   const member=confirming.shift();
+   log.log(`Pipeline confirm wave: merge step for claim ${member.commentId} (${member.id})${member.file?` of ${member.file}`:''}; ${confirming.length} more queued.`);
+   await step('merge',member,{commentId:member.commentId,...(batchIntake?{intake:batchIntake}:{})});
+   idledMs=0;
+   continue;
+  }
+  const soon=item=>item.dueAt<=now()+confirmGatherMs;
+  const heldOn=id=>[...held.values()].some(keys=>keys.blockedBy?.includes(id));
+  // Room for a merge pass per waiting claim plus one, and for the wait until the next window closes.
+  const confirmBudgetShort=(extra,windows=pending)=>remaining()<(awaiting.length+1+extra)*PIPELINE_MERGE_ALLOWANCE_MS+
+   (windows.length?Math.max(0,Math.min(...windows.map(item=>item.dueAt))-now()):0);
+  // Why the waiting merged claims are confirmed now, or null while they wait for more.
+  const confirmFlushReason=()=>{
+   if(!awaiting.length)return null;
+   if(awaiting.length>=confirmCap)return 'the wave is full';
+   if(!pending.some(soon))return 'no other window closes within the gather time';
+   if(now()-awaiting[0].since>=confirmMaxWaitMs)return 'the oldest has waited the longest allowed';
+   if(awaiting.some(item=>heldOn(item.id)))return 'a held claim waits on one of them';
+   // A temporary service failure (`halted`) has already ended the loop: no batch call is sent
+   // into the same outage, where it could end unclear and hold every member; the next job confirms them.
+   if(endedEarly)return 'the job is ending';
+   if(confirmBudgetShort(0))return 'the job budget is running out';
+   return null;
+  };
+  const flushReason=confirmFlushReason();
+  if(flushReason){
+   await flushConfirms(flushReason);
+   continue;
+  }
 
   // 1. A closed window goes first: merge or finalize the oldest one.
   const due=pending.filter(item=>item.dueAt<=now()).sort((a,b)=>a.dueAt-b.dueAt||a.commentId-b.commentId)[0];
@@ -612,8 +733,17 @@ export async function drainOpenClaimPipeline({
    }
    // A claim that stays provisional keeps its conflict keys.
    mergePasses.set(passKey(due),{count:(mergePasses.get(passKey(due))?.count||0)+1,at:now()});
+   // Its confirm_merge waits for a confirm wave when another window closes now or soon, or
+   // others already wait; never past the cap, while a held claim waits on it, at a job's end,
+   // or without budget to flush.
+   const deferConfirm=confirmCap>0&&awaiting.length<confirmCap&&(awaiting.length>0||pending.some(item=>item!==due&&soon(item)))&&
+    !heldOn(due.id)&&!halted&&!endedEarly&&!confirmBudgetShort(1,pending.filter(item=>item!==due));
    log.log(`Pipeline: window closed for claim ${due.commentId} (${due.id}); merging or finalizing.`);
-   await step('merge',due,{commentId:due.commentId,...(batchIntake?{intake:batchIntake}:{})});
+   const result=await step('merge',due,{commentId:due.commentId,...(batchIntake?{intake:batchIntake}:{}),...(deferConfirm?{deferConfirm:true}:{})});
+   if(deferConfirm&&result?.confirmDeferred===true){
+    awaiting.push({id:due.id,commentId:due.commentId,head:result.head,mergeCommit:result.mergeCommit,since:now()});
+    log.log(`Pipeline: claim ${due.commentId} (${due.id}) is merged; its confirm waits for a confirm wave (${awaiting.length} waiting).`);
+   }
    // Defensive: no idle time is counted while a window is open, so this is already zero.
    idledMs=0;
    continue;
@@ -627,10 +757,61 @@ export async function drainOpenClaimPipeline({
   }
   const signature=flight.map(item=>item.id).sort().join(',');
   if(signature!==scannedFlight)held.clear();
-  const canStart=starting&&pending.length<maxDepth;
+  const canStart=starting&&open<maxDepth;
   // An idle long job looks again less often than a job that waits beside open windows.
   const scanEveryMs=long&&!pending.length?Math.max(rescanMs,idlePollMs):rescanMs;
-  if(canStart&&(signature!==scannedFlight||now()-lastScanAt>=scanEveryMs)){
+  if(waveSize){
+   // Prepared and queued claims go on after the claim limit, never after the job budget.
+   const budgetGo=!halted&&remaining()>startReserveMs;
+   const waveGo=budgetGo&&(starting||stopReason==='batch-limit');
+   // A queued member starts one per turn, in order, so a window that comes due merges in between.
+   // Its start step registers through the wave: the first one sends the batch call for all.
+   // A member of a composed wave already has its pointer, so it is started even after an end
+   // reason, as an open window is settled: a changed pin may be one that cannot read the pointer.
+   if(queue.length&&(waveGo||budgetGo&&queue[0].file)){
+    const member=queue.shift();
+    log.log(`Pipeline wave: starting claim comment ${member.commentId} (${member.id})${member.file?` of ${member.file}`:''}; ${queue.length} more queued, ${pending.length} window(s) open.`);
+    await step('start',member,{commentId:member.commentId,retryHash:member.selected.retryHash,candidate:member.selected,...(batchIntake?{intake:batchIntake}:{})});
+    // Claims held back by this wave's members are judged again.
+    if(!queue.length)held.clear();
+    lastScanAt=-Infinity;
+    idledMs=0;
+    continue;
+   }
+   const room=Math.min(waveSize,maxDepth-open-queue.length)-prepared.length;
+   // Gather: prepare the next startable claim. While a wave is being gathered the scan is not throttled.
+   if(!queue.length&&starting&&room>0&&(prepared.length||signature!==scannedFlight||now()-lastScanAt>=scanEveryMs)){
+    if(long&&now()-skipsSince>=skipRefreshMs)refreshSkips();
+    const selected=await nextStartable([...flight,...prepared.map(({id,commentId,keys})=>({id,commentId,keys}))]);
+    lastScanAt=now();scannedFlight=signature;
+    if(selected){
+     started.add(selected.commentId);startedCount++;
+     log.log(`Pipeline [${startedCount}/${maxClaims}]: preparing claim comment ${selected.commentId} (${selected.id}) for a register wave (${prepared.length} gathered, ${pending.length} window(s) open).`);
+     // A claim that cannot join a wave runs as a normal start inside this same step.
+     const result=await step('prepare',selected,{commentId:selected.commentId,retryHash:selected.retryHash,candidate:selected,prepareWave:true,
+      ...(batchIntake?{intake:batchIntake}:{}),...(rejectedStarts.has(selected.commentId)?{expectPreverifyRejection:true}:{})});
+     if(result?.prepared===true&&typeof result.evidenceJSON==='string'){
+      let keys;
+      // Unknown keys conflict with every later claim, so nothing joins beside it by mistake.
+      try{keys=await claimKeys({github,problem,selected,readEvidence});}catch{keys={id:selected.id,known:false};}
+      const member={id:selected.id,commentId:selected.commentId,selected,keys,evidenceJSON:result.evidenceJSON,bytes:Buffer.byteLength(result.evidenceJSON)};
+      if(prepared.length&&preparedBytes()+member.bytes>batchLimits.maxRegisterBytes){
+       log.log(`Pipeline wave: claim ${member.commentId} would pass the batch byte limit; it waits for the next wave.`);
+       await closeWave();
+      }
+      prepared.push(member);
+     }
+     lastScanAt=-Infinity;
+     idledMs=0;
+     continue;
+    }
+   }
+   // Gathering has ended: the wave is full, nothing more can start now, or the claim limit is reached.
+   if(prepared.length&&waveGo){
+    await closeWave();
+    continue;
+   }
+  }else if(canStart&&(signature!==scannedFlight||now()-lastScanAt>=scanEveryMs)){
    if(long&&now()-skipsSince>=skipRefreshMs)refreshSkips();
    const selected=await nextStartable(flight);
    lastScanAt=now();scannedFlight=signature;
@@ -682,7 +863,9 @@ export async function drainOpenClaimPipeline({
    log.log(`Stopping pipeline with ${pending.length} window(s) open: not enough job budget to wait and merge; the next worker job resumes them.`);
    break;
   }
-  const until=starting&&pending.length<maxDepth?Math.min(earliest,lastScanAt+rescanMs):earliest;
+  let until=starting&&open<maxDepth?Math.min(earliest,lastScanAt+rescanMs):earliest;
+  // Wake for the longest a merged claim may wait for its confirm wave.
+  if(awaiting.length)until=Math.min(until,awaiting[0].since+confirmMaxWaitMs);
   await wait(Math.max(250,Math.min(until-now(),60_000)));
  }
  return {outcomes,processedIds:[...started],stopReason:stopReason??'queue-empty'};
@@ -840,6 +1023,14 @@ async function main(){
  };
  const preverifyPending=preverifyWaitEnabled(process.env)?preverifyPendingReader({github}):async()=>false;
  const awaitingPreverify=preverifyHoldProbe({github,pending:preverifyPending});
+ // Register waves: asked of the contract once per job, through the paced reader.
+ const wave=pipeline?openWaveSize(process.env):0;
+ let batchLimits=null;
+ if(wave>=2){
+  batchLimits=await readBatchLimits(clients.native);
+  if(!batchLimits)console.log('Pipeline: contract has no batch methods; single calls for this job.');
+ }
+ const waveStore=evidenceStore(github);
  const result=await (pipeline?drainOpenClaimPipeline:drainOpenClaimBatch)({
   github,
   problem,
@@ -857,10 +1048,17 @@ async function main(){
   endEarly:limited(async()=>await trackConfigChanged({github,branch:loaded.descriptor?.configBranch,tree:configTree})?'config-changed':
    await federationWaiting({github,since:jobStart})?'federation-waiting':null),
   reconcile:longJob?limited(()=>reconcileAccounts()):undefined,
-  executeClaim:limited(({commentId,retryHash,intake:runIntake,expectPreverifyRejection})=>recoverResearchOperation(()=>executeOpenClaim({
+  wave,
+  batchLimits,
+  composeWave:limited(members=>recoverResearchOperation(()=>composeRegisterWave({...waveStore,deployment:d,members}))),
+  waveConfirm:openWaveConfirm(process.env),
+  composeConfirmWave:limited(members=>recoverResearchOperation(()=>composeConfirmWave({...waveStore,deployment:d,members}))),
+  executeClaim:limited(({commentId,retryHash,intake:runIntake,expectPreverifyRejection,prepareWave,deferConfirm})=>recoverResearchOperation(()=>executeOpenClaim({
    commentId,
    retryHash,
    expectPreverifyRejection,
+   prepareWave,
+   deferConfirm,
    env:process.env,
    problem,
    github,

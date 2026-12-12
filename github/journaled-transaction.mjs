@@ -33,9 +33,12 @@ function sameIntent(saved, expected) {
 // (successful, by majority, not under appeal) instead of waiting for FINALIZED. The stage
 // then holds its hash and `acceptedAt` and no receipt: every later call for this stage,
 // with or without the option, waits for and verifies the FINALIZED receipt as before.
+//
+// receiptForm is applied to every receipt (and failed receipt) before the entry stores it or
+// compares it with the stored one. Verification always uses the full receipt read from Studio.
 export async function journaledTransaction({
   client, address, sender, method, args, independent = false, transactions, stage, save, recoverOnly = false,
-  staleIntentAt, now = Date.now, notBefore, timing, acceptAccepted = false,
+  staleIntentAt, now = Date.now, notBefore, timing, acceptAccepted = false, receiptForm = receipt => receipt,
 }) {
   if (typeof address !== 'string' || !ADDRESS.test(address) ||
       typeof sender !== 'string' || !ADDRESS.test(sender) ||
@@ -43,6 +46,7 @@ export async function journaledTransaction({
       typeof independent !== 'boolean' || typeof recoverOnly !== 'boolean' || typeof acceptAccepted !== 'boolean' ||
       !transactions || typeof transactions !== 'object' || Array.isArray(transactions) ||
       typeof stage !== 'string' || !stage || typeof save !== 'function' || typeof now !== 'function' ||
+      typeof receiptForm !== 'function' ||
       (notBefore !== undefined && !(Number.isSafeInteger(notBefore) && notBefore > 0))) {
     throw Error('An exact transaction and persistent journal stage are required');
   }
@@ -90,9 +94,10 @@ export async function journaledTransaction({
     }
 
     async function rememberFailure(error) {
+      const failedReceipt = receiptForm(error.receipt);
       if (!entry?.intent || entry.hash !== error.hash || entry.receipt != null ||
-          !isDeepStrictEqual(entry.failedReceipt, error.receipt)) {
-        remember({ intent, hash: error.hash, failedReceipt: error.receipt });
+          !isDeepStrictEqual(entry.failedReceipt, failedReceipt)) {
+        remember({ intent, hash: error.hash, failedReceipt });
         delete entry.receipt;
         await save();
       }
@@ -125,7 +130,7 @@ export async function journaledTransaction({
 
       mark('scanEndedAt');
       if (recovered) {
-        remember({ hash: recovered.hash, receipt: clean(recovered.receipt) });
+        remember({ hash: recovered.hash, receipt: receiptForm(clean(recovered.receipt)) });
         await save();
         return entry;
       }
@@ -148,7 +153,7 @@ export async function journaledTransaction({
           if (nonceSettled && (nonceConsumed || ageConfirmed)) {
             const rechecked = await lookup();
             if (rechecked) {
-              remember({ hash: rechecked.hash, receipt: clean(rechecked.receipt) });
+              remember({ hash: rechecked.hash, receipt: receiptForm(clean(rechecked.receipt)) });
               await save();
               return entry;
             }
@@ -234,8 +239,9 @@ export async function journaledTransaction({
       }
       return entry;
     }
-    if (!entry.intent || entry.failedReceipt != null || !isDeepStrictEqual(entry.receipt, receipt)) {
-      remember({ intent, receipt });
+    const stored = receiptForm(receipt);
+    if (!entry.intent || entry.failedReceipt != null || !isDeepStrictEqual(entry.receipt, stored)) {
+      remember({ intent, receipt: stored });
       delete entry.failedReceipt;
       await save();
     }
