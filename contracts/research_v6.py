@@ -1998,7 +1998,8 @@ class ResearchV6(gl.Contract):
             self.get_external_author(hold_subject)
         auto_settle = reserve and not header["verified_dependencies"] and not header["verified_trunk_dependencies"]
         if auto_settle:
-            # _impact_routes runs this gate after the credit writes; fail here instead, same error.
+            # Defensive: no public path reaches this today (attribution needs a credited target);
+            # it mirrors the gate _impact_routes runs after the credit writes, same error.
             active = self.attribution_active.get(key, "")
             if active and self.get_attribution_case(active)["status"] != "expired":
                 fail("active attribution case blocks impact routing")
@@ -2117,7 +2118,7 @@ class ResearchV6(gl.Contract):
     def _batch_failed(self, method: str, index: int, lookup: str, input_hash: str, error: Exception, key=None) -> dict:
         internal = not isinstance(error, gl.vm.UserError)
         message = "internal check error: " + type(error).__name__ if internal else str(error.message)
-        entry = {"method": method, "lookup": lookup, "input_hash": input_hash, "error": message[:BATCH_ERROR_CHARS], "internal": internal}
+        entry = {"method": method, "lookup": lookup, "input_hash": input_hash, "error": message[:BATCH_ERROR_CHARS], "internal": internal, "at": now()}
         if method == "register":
             entry["claim_id"] = key if matches(key, r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}") else None
         else:
@@ -2147,15 +2148,24 @@ class ResearchV6(gl.Contract):
     def _held_failure(self, method: str, lookup: str, key=None) -> dict:
         """A held failure only while it still describes the record: a confirm_merge or
         finalize failure while the record keeps the status and round it had then; a
-        register failure while no record carries that evidence digest."""
+        register failure while no record carries that evidence digest. Never raises."""
         slot = "batch:failure:" + method + ":" + lookup
         if slot not in self.extra_state:
             return {}
-        entry = json.loads(self.extra_state[slot])
+        try:
+            entry = json.loads(self.extra_state[slot])
+        except Exception:
+            return {}
+        if not isinstance(entry, dict):
+            return {}
+        # A missing or malformed field shows the entry as stored; a view never raises here.
         if method == "register":
             # The evidence's own id is only a hint: suppress only when that record holds this exact digest.
-            if self._record_digest(entry.get("claim_id")) == entry["input_hash"] != "":
+            digest_held = entry.get("input_hash")
+            if isinstance(digest_held, str) and digest_held != "" and self._record_digest(entry.get("claim_id")) == digest_held:
                 return {}
+            return entry
+        if "record" not in entry:
             return entry
         return entry if entry["record"] == self._record_state(key if key is not None else lookup) else {}
 
@@ -2164,8 +2174,11 @@ class ResearchV6(gl.Contract):
         """Held failure of a batch check, or {} when none applies any more.
 
         lookup: register uses "sha256:" + sha256(evidence_json) (the exact bytes sent);
-        confirm_merge and finalize use the claim id. A failure stops showing once the
-        record moves on (any path, single calls included). At most 64 are kept."""
+        confirm_merge and finalize use the claim id for a well-shaped item, and
+        "sha256:" + a hash of the item's JSON form for a malformed one. A held failure is
+        what was last observed at `at` (contract time): it stops showing once the record
+        moves on (any path, single calls included), but a time-based reason such as an
+        open dispute window can be stale after `at`. At most 64 are kept."""
         if method not in ["register", "confirm_merge", "finalize"] or not isinstance(lookup, str):
             fail("known batch method and lookup required")
         return self._held_failure(method, lookup)
@@ -2177,8 +2190,9 @@ class ResearchV6(gl.Contract):
     @gl.public.view
     def get_batch_records(self, ids: list) -> list:
         """Records (the get view) of 1..12 ids in one read, plus the held confirm_merge and
-        finalize failures for each. An unknown id gives record None, not an error. Register
-        failures are keyed by evidence hash: read them with get_batch_failure."""
+        finalize failures for each, each last observed at its `at` (contract time). An unknown
+        id gives record None, not an error. Register failures are keyed by evidence hash:
+        read them with get_batch_failure."""
         if not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= BATCH_ITEM_LIMIT or any(not isinstance(x, str) for x in ids):
             fail("batch of 1.." + str(BATCH_ITEM_LIMIT) + " ids required")
         out = []
@@ -2240,7 +2254,7 @@ class ResearchV6(gl.Contract):
         self._batch_guard(items, self.executor, "merge executor required")
         outcomes = []
         for index, item in enumerate(items):
-            lookup, input_hash, key = batch_lookup(item), batch_hash(item), None
+            lookup, input_hash, key = "sha256:" + batch_hash(item), batch_hash(item), None
             try:
                 if not isinstance(item, (list, tuple)) or len(item) != 3 or any(not isinstance(x, str) for x in item):
                     fail("batch item must be [key, head, merge_commit]")
@@ -2276,7 +2290,7 @@ class ResearchV6(gl.Contract):
         self._batch_guard(items, self.executor, "consensus executor required")
         outcomes = []
         for index, item in enumerate(items):
-            lookup, input_hash, key = batch_lookup(item), batch_hash(item), None
+            lookup, input_hash, key = "sha256:" + batch_hash(item), batch_hash(item), None
             try:
                 if not isinstance(item, (list, tuple)) or len(item) != 2 or not isinstance(item[0], str) or type(item[1]) is not int:
                     fail("batch item must be [key, expected_round]")

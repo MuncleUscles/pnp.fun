@@ -4,6 +4,7 @@ Each batch must equal the single calls in array order, isolate a bad item (no wr
 be safe to resend verbatim, and interoperate with the single methods. Direct mode with
 mocked jury responses; this is not E2E."""
 import json
+from datetime import datetime
 from hashlib import sha256
 
 import pytest
@@ -444,3 +445,35 @@ def test_ring_holds_live_entries_after_clears(v6, direct_vm, direct_alice, direc
     for start in range(0, 64, 12):
         v6.finalize_batch([[f"missing-{i}", 0] for i in range(start, min(start + 12, 64))])
     assert len(failure_slots(v6)) == 64 and v6.get_batch_failure("finalize", "missing-0")["error"] == "unknown contribution"
+
+
+def test_failures_carry_contract_time(v6, direct_vm, direct_bob):
+    direct_vm.warp(T_SETTLE)
+    direct_vm.sender = direct_bob
+    out = v6.finalize_batch([["missing", 0]])
+    stamp = int(datetime.fromisoformat(T_SETTLE).timestamp())
+    assert out[0]["at"] == stamp and v6.get_batch_failure("finalize", "missing")["at"] == stamp
+
+
+def test_views_tolerate_planted_entries_missing_fields(v6, direct_vm, direct_bob):
+    extra = store(v6).extra_state
+    extra["batch:failure:confirm_merge:k"] = json.dumps({"error": "x"})
+    extra["batch:failure:register:sha256:abc"] = json.dumps({"error": "y"})
+    extra["batch:failure:finalize:k"] = "not json"
+    assert v6.get_batch_failure("confirm_merge", "k") == {"error": "x"}
+    assert v6.get_batch_failure("register", "sha256:abc") == {"error": "y"}
+    assert v6.get_batch_failure("finalize", "k") == {}
+    assert v6.get_batch_records(["k"])[0]["failures"] == {"confirm_merge": {"error": "x"}}
+
+
+def test_malformed_items_never_share_a_claim_slot(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie):
+    late, _ = two_judged(v6, direct_vm, direct_alice, direct_bob, direct_owner, direct_charlie, keys=("late", "other"))
+    direct_vm.warp(T_JUDGE)
+    item = ["late", late["head"], merge_sha("late")]
+    assert v6.confirm_merge_batch([item])[0]["error"] == "dispute window open or unresolved"
+    assert v6.finalize_batch([["late", 0]])[0]["error"] == "dispute window open or unresolved"
+    bad = v6.confirm_merge_batch(["late", ["late"]])
+    bad += v6.finalize_batch(["late", ["late", "0"]])
+    assert all(o["lookup"].startswith("sha256:") for o in bad)
+    held = v6.get_batch_records(["late"])[0]["failures"]
+    assert held["confirm_merge"]["error"] == held["finalize"]["error"] == "dispute window open or unresolved"
