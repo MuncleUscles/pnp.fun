@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {preverifyRunName} from '../github/preverify-cache.mjs';
+import {PREVERIFY_WAIT_CAP_MS} from '../github/open-select.mjs';
 
 const protocolCommit='6'.repeat(40);
 const allFiles=['research.yml','federation.yml','preverify.yml','verify-readiness.yml'];
@@ -86,11 +88,18 @@ test('the gate job filters runs outside the executor queue and the process job d
 test('Policy v7 timeouts are widened; Policy v6 timeouts are unchanged',t=>{
  const v6=renderPolicy({version:6},t).read,v7=renderPolicy({version:7},t).read,v8=renderPolicy({version:8},t).read;
  // Gate job, then the process job (which now also runs the account sync).
- assert.deepEqual(timeouts(v6('research.yml')),[10,55]);
+ assert.deepEqual(timeouts(v6('research.yml')),[10,75]);
  assert.deepEqual(timeouts(v6('preverify.yml')),[40]);
  assert.deepEqual(timeouts(v6('verify-readiness.yml')),[45]);
  assert.deepEqual(timeouts(v6('federation.yml')),[30]);
- assert.deepEqual(timeouts(v7('research.yml')),[10,70]);
+ assert.deepEqual(timeouts(v7('research.yml')),[10,90]);
+ // The select step may wait up to PREVERIFY_WAIT_CAP_MS for a running pre-verification
+ // before it builds Lean, so the process job gets exactly that much more than its old
+ // 55 (v6) or 70 (v7) minutes.
+ const waitCapMinutes=PREVERIFY_WAIT_CAP_MS/60_000;
+ assert.equal(timeouts(v6('research.yml'))[1]-55,waitCapMinutes);
+ assert.equal(timeouts(v7('research.yml'))[1]-70,waitCapMinutes);
+ assert.equal(timeouts(v8('research.yml'))[1]-70,waitCapMinutes);
  assert.deepEqual(timeouts(v7('preverify.yml')),[55]);
  assert.deepEqual(timeouts(v7('verify-readiness.yml')),[60]);
  assert.deepEqual(timeouts(v8('preflight.yml')),[55]);
@@ -117,4 +126,73 @@ test('free-disk step precedes every Lean v7 build and is absent on v6 and ratche
  assert.ok(!out.files.includes('verify-readiness.yml'));
  assert.doesNotMatch(read('preverify.yml'),/build-full-lean/);
  assert.match(read('preverify.yml'),/build-ratchet-v1\.sh/);
+});
+
+test('preverify.yml names its runs and the process job passes the pre-verification wait flag on every policy',t=>{
+ for(const policy of [{version:6},{version:7},{version:8},ratchetOnly]){
+  const {read}=renderPolicy(policy,t);
+  const preverify=read('preverify.yml');
+  const line=preverify.split('\n').find(row=>row.startsWith('run-name:'));
+  assert.ok(line,JSON.stringify(policy)+' run-name line');
+  assert.ok(preverify.indexOf(line)<preverify.indexOf('\non:'),'run-name precedes the triggers');
+  const expression=line.slice('run-name: '.length);
+  const pr=expression.match(/github\.event\.issue\.number && format\('([^']*)\{0\}', github\.event\.issue\.number\)/);
+  const comment=expression.match(/inputs\.comment_id && format\('([^']*)\{0\}', inputs\.comment_id\)/);
+  assert.ok(pr&&comment,expression);
+  assert.equal(pr[1]+'12',preverifyRunName({pr:12}));
+  assert.equal(comment[1]+'34',preverifyRunName({commentId:34}));
+  const process=read('research.yml').slice(read('research.yml').indexOf('\n  process:\n'));
+  assert.match(process,/      OPEN_WORKER_PREVERIFY_WAIT: \$\{\{ vars\.OPEN_WORKER_PREVERIFY_WAIT \|\| '' \}\}\n/);
+  assert.equal((read('research.yml').match(/^      OPEN_WORKER_PREVERIFY_WAIT:/gm)||[]).length,1);
+ }
+});
+
+// GitHub's expression language has no arithmetic, so the slot is chosen by the last digit of the run id.
+// These tests evaluate the rendered expression for that one input instead of trusting its shape.
+const lastDigitsOfSlotZero=group=>[...group.matchAll(/endsWith\(format\('\{0\}', github\.run_id\), '(\d)'\)/g)].map(m=>m[1]);
+const preflightGroups=text=>{
+ const workflow=text.match(/^concurrency:\n  group: >-\n((?:    [^\n]+\n)+)  cancel-in-progress: (true|false)\n/m);
+ const job=text.match(/^    concurrency:\n      group: >-\n((?:        [^\n]+\n)+)((?:      [^\n]+\n)+)/m);
+ const fold=block=>block.trim().split(/\n\s*/).join(' ');
+ return {workflow:workflow&&{group:fold(workflow[1]),cancel:workflow[2]},job:job&&{group:fold(job[1]),settings:job[2].trim().split(/\n\s*/)}};
+};
+
+test('preflight runs at most two at once per track and waiting checks queue',t=>{
+ for(const policy of [{version:7},{version:8}]){
+  const {job}=preflightGroups(renderPolicy(policy,t).read('preflight.yml'));
+  assert.ok(job,'preflight job has a concurrency group');
+  // Exactly two slot names exist, so at most two preflight jobs hold a group at once.
+  assert.deepEqual([...new Set(job.group.match(/'preflight-slot-[^']*'/g))].sort(),["'preflight-slot-0'","'preflight-slot-1'"]);
+  // Even run ids take slot 0, odd ones slot 1: both slots are used.
+  assert.deepEqual(lastDigitsOfSlotZero(job.group),['0','2','4','6','8']);
+  assert.match(job.group,/\) && 'preflight-slot-0' \|\| 'preflight-slot-1'\) \}\}$/);
+  // A waiting check is kept, and a running one is never cancelled by another pull request's check.
+  assert.deepEqual(job.settings,['cancel-in-progress: false','queue: max']);
+  // The cap can be lifted per track without a new pin.
+  assert.match(job.group,/^\$\{\{ vars\.OPEN_PREFLIGHT_UNCAPPED == '1' && format\('preflight-run-\{0\}', github\.run_id\) \|\| /);
+ }
+});
+
+test('a newer preflight replaces the older one for the same pull request and other comments cancel nothing',t=>{
+ const text=renderPolicy({version:7},t).read('preflight.yml');
+ const {workflow}=preflightGroups(text);
+ assert.ok(workflow,'preflight workflow has a concurrency group');
+ assert.equal(workflow.cancel,'true');
+ assert.equal(workflow.group,"${{ (github.event_name == 'workflow_dispatch' || (github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check'))) && format('preflight-pr-{0}', github.event.issue.number || inputs.pr_number) || format('preflight-run-{0}', github.run_id) }}");
+ // The group's condition is the job's own trigger condition, so only a run that will preflight can cancel one.
+ assert.ok(text.includes("(github.event.action == 'created' && github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check'))"));
+ // The old per-pull-request job group is gone: a job has one group, and it is the slot.
+ assert.ok(!/^      group: preflight-pr-/m.test(text));
+});
+
+test('the preflight cap touches no other workflow',t=>{
+ for(const policy of [{version:6},{version:7},{version:8},ratchetOnly]){
+  const {out,read}=renderPolicy(policy,t);
+  for(const file of out.files.filter(name=>name!=='preflight.yml')){
+   const text=read(file);
+   assert.ok(!text.includes('preflight-slot-'),file);
+   assert.ok(!text.includes('OPEN_PREFLIGHT_UNCAPPED'),file);
+   assert.ok(!/^concurrency:/m.test(text),file+' has no workflow-level group');
+  }
+ }
 });

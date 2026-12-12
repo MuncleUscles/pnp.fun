@@ -11,7 +11,7 @@ import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
-import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
+import {fetchVerifiedPreverifyArtifact,preverifyHoldProbe,preverifyPendingReader} from './preverify-cache.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
 import {loadOpenProblem,validateOpenClaim,verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
@@ -42,18 +42,18 @@ export async function requestPages(github,url,maxPages){
  return items;
 }
 
-const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$cursor:String){
+const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$cursor:String,$size:Int!){
   repository(owner:$owner,name:$name){
-    pullRequests(states:OPEN,baseRefName:$branch,first:100,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
+    pullRequests(states:OPEN,baseRefName:$branch,first:$size,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
       pageInfo{hasNextPage endCursor}
       nodes{
         databaseId number state isDraft mergeable createdAt baseRefName baseRefOid headRefOid
-        author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on EnterpriseUserAccount{databaseId} ...on Mannequin{databaseId}}
+        author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on Mannequin{databaseId}}
         comments(first:100){
           pageInfo{hasNextPage}
           nodes{
             databaseId body createdAt updatedAt
-            author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on EnterpriseUserAccount{databaseId} ...on Mannequin{databaseId}}
+            author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on Mannequin{databaseId}}
           }
         }
       }
@@ -63,22 +63,46 @@ const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$c
 
 const mapActor=actor=>positiveId(actor?.databaseId)?{id:actor.databaseId,type:actor.__typename==='Bot'?'Bot':'User'}:null;
 
+// Pull requests per GraphQL page. GitHub cuts a query off at about 10 s: a page of 100
+// with every comment body took 9 to 12 s on the largest track (2.3 MB), a page of 50
+// about 5 s. A page that still fails is asked for again at half the size.
+export const GRAPHQL_PR_PAGE=50;
+const GRAPHQL_PR_PAGE_MIN=10;
+// One line of an error for a log or a workflow annotation.
+const oneLine=err=>String(err?.message||err).replace(/[\r\n%]+/g,' ').slice(0,200);
+// Failures a smaller page can cure: a gateway error or a timeout, not a refused query.
+const pageTooHeavy=err=>/^GitHub 50[234]$/.test(err?.message||'')||['TimeoutError','AbortError'].includes(err?.name)||
+ (err?.code==='GITHUB_GRAPHQL_ERROR'&&/time(d)? ?out/i.test(err.message||''));
+
 // Fetch up to maxPages x 100 open PRs targeting `branch`, bundling the first 100
-// comments per non-draft PR in one GraphQL page (~130 REST calls/sweep -> 1-2
-// GraphQL queries) with transparent REST fallback when GraphQL is unavailable.
-export async function listOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PAGES){
+// comments per non-draft PR in a few GraphQL queries instead of one REST request
+// per pull request, with a logged REST fallback when GraphQL is unavailable.
+// Every selection under the executor lock pays for this listing, so the query must
+// stay valid against GitHub's schema: `EnterpriseUserAccount` has no `databaseId`.
+export async function listOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PAGES,{log=console}={}){
  if(typeof github?.graphql==='function'&&github.token&&typeof github.repository==='string'){
   const [owner,name]=github.repository.split('/');
   if(owner&&name){
    try{
-    const items=[];let cursor=null;
-    for(let page=1;page<=maxPages;page++){
-     const data=await github.graphql(OPEN_PR_QUEUE_QUERY,{owner,name,branch,cursor});
+    const items=[],limit=maxPages*PAGE_SIZE;let cursor=null,size=GRAPHQL_PR_PAGE,fetched=0;
+    while(fetched<limit){
+     let data;
+     for(;;){
+      try{data=await github.graphql(OPEN_PR_QUEUE_QUERY,{owner,name,branch,cursor,size:Math.min(size,limit-fetched)});break;}
+      catch(err){
+       if(!pageTooHeavy(err)||size<=GRAPHQL_PR_PAGE_MIN)throw err;
+       size=Math.max(GRAPHQL_PR_PAGE_MIN,Math.ceil(size/2));
+       log.warn(`Open PR queue: a GraphQL page failed (${oneLine(err)}); asking again for ${size} pull requests.`);
+      }
+     }
      const conn=data?.repository?.pullRequests;
      if(!conn||!Array.isArray(conn.nodes))return null;
+     fetched+=Math.max(1,conn.nodes.length);
      for(const node of conn.nodes){
       if(!node||!positiveId(node.number))continue;
-      const inline=!node.isDraft&&node.comments&&node.comments.pageInfo?.hasNextPage===false&&Array.isArray(node.comments.nodes)
+      // A comment without a usable id cannot be selected: read that pull request over REST instead.
+      const inline=!node.isDraft&&node.comments&&node.comments.pageInfo?.hasNextPage===false&&Array.isArray(node.comments.nodes)&&
+       node.comments.nodes.every(c=>!c||positiveId(c.databaseId))
        ?node.comments.nodes.filter(Boolean).map(c=>({
         id:c.databaseId,body:c.body,created_at:c.createdAt,updated_at:c.updatedAt,
         issue_url:`https://api.github.com/repos/${github.repository}/issues/${node.number}`,
@@ -101,7 +125,11 @@ export async function listOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PA
     }
     return items;
    }catch(err){
-    if(err?.code!=='GITHUB_GRAPHQL_ERROR'&&!(err?.message==='GitHub 403'&&err?.code!=='GITHUB_RATE_LIMIT'))throw err;
+    // A rate limit is retried by the caller. Anything else (a rejected query, a timeout,
+    // a 5xx on a large page) falls back to REST, and says so: the fallback costs one
+    // request per pull request on every scan.
+    if(err?.code==='GITHUB_RATE_LIMIT')throw err;
+    log.warn(`::warning::Open PR queue: GraphQL listing failed (${oneLine(err)}); falling back to one REST request per pull request.`);
    }
   }
  }
@@ -733,6 +761,105 @@ export async function selectOpenClaimOrQueue({github,problem,eventName,event,rea
  return {selected:await scan({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false}),fallback:true};
 }
 
+// The research job's timeout is rendered with this wait on top, so a claim that the
+// wait gives up on can still be verified under the lock within the job.
+export const PREVERIFY_WAIT_CAP_MS=20*60_000;
+export const PREVERIFY_POLL_MS=30_000;
+const MAX_PREVERIFY_HOLDS=8;
+// A held claim is checked for a moved head on every fourth poll.
+const STALE_CHECK_EVERY=4;
+const MAX_STALE_RESTARTS=2;
+export const needsDockerPlan=plan=>plan?.needs_lean!==false||plan?.needs_ratchet===true;
+/** A release-only claim is one action that frees a slot: it competes for nothing. */
+export const releaseOnlyClaim=item=>item?.recoveryOnly===true&&item.abandonOnly!==true;
+/** True only when both claim comments carry a time and `a` was posted before `b`. */
+export function signedBefore(a,b){
+ const x=Date.parse(a?.createdAt),y=Date.parse(b?.createdAt);
+ return Number.isFinite(x)&&Number.isFinite(y)&&(x<y||(x===y&&Number(a?.commentId)<Number(b?.commentId)));
+}
+export const preverifyWaitEnabled=(env=process.env)=>!/^(0|false|off)$/i.test(String(env?.OPEN_WORKER_PREVERIFY_WAIT??'').trim());
+
+/**
+ * Selection under the executor lock that does not rebuild Lean for a claim whose
+ * pre-verification run is still going. Such a claim is held. A queued claim signed
+ * before every held claim may go first, and so may a release-only claim; later
+ * claims wait behind it, so a faster runner never reorders two claims that may
+ * compete. When nothing else can start the job waits for a held claim to resolve,
+ * and after `capMs` it builds under the lock as before. Without a pending claim the
+ * result is exactly the first selection.
+ *
+ * `pending(claim)` is true, false or null (unreadable). `awaiting(claim)` is the cheap
+ * poll: true while the claim should stay held. `stale(claim)` is true once the claim
+ * can no longer be processed (its pull request moved or closed).
+ */
+export async function selectReadyClaim({selectFirst,scan,plan,pending,awaiting=async()=>false,stale=async()=>false,
+ wait=delay,now=Date.now,capMs=PREVERIFY_WAIT_CAP_MS,pollMs=PREVERIFY_POLL_MS,log=console}){
+ const started=now();
+ // The run list is read before the plan: a run that ends in between has already
+ // uploaded its result, so "not running" followed by "no result" is never a race.
+ const state=async item=>{
+  const running=await pending(item),itemPlan=await plan(item),docker=needsDockerPlan(itemPlan);
+  return {plan:itemPlan,held:running===true&&docker,unknown:running===null&&docker};
+ };
+ const done=(item,extra={})=>({...item,waitedMs:now()-started,...extra});
+ const dropped=new Set();
+ let round=await selectFirst();
+ for(let restart=0;;restart++){
+  const {selected,fallback}=round;
+  if(!selected)return done({selected,fallback,plan:await plan(selected)});
+  const first=await state(selected);
+  let firstPlan=first.plan;
+  if(!first.held||restart>MAX_STALE_RESTARTS)return done({selected,fallback,plan:firstPlan});
+  log.log(`Claim comment ${selected.commentId} (${selected.id}): pre-verification is still running; not rebuilding it under the lock.`);
+  // One scan of the queue behind the held claim. Only earlier-signed claims can pass it,
+  // and new comments are later by definition, so the wait below needs no rescan.
+  const held=[selected],watch=[];
+  for(let attempt=0;attempt<MAX_PREVERIFY_HOLDS;attempt++){
+   const next=await scan(new Set([...dropped,...held.map(item=>item.commentId)]));
+   if(!next||!positiveId(next.commentId)||held.some(item=>item.commentId===next.commentId))break;
+   if(releaseOnlyClaim(next)){
+    log.log(`Selected release-only claim comment ${next.commentId} (${next.id}) meanwhile.`);
+    return done({selected:next,fallback:true,plan:await plan(next)},{passed:selected.commentId});
+   }
+   if(held.every(item=>signedBefore(next,item))){
+    const nextState=await state(next);
+    if(!nextState.held){
+     log.log(`Selected earlier-signed claim comment ${next.commentId} (${next.id}) instead.`);
+     return done({selected:next,fallback:true,plan:nextState.plan},{passed:selected.commentId});
+    }
+    watch.push(next);
+   }
+   held.push(next);
+  }
+  watch.sort((a,b)=>signedBefore(a,b)?-1:1).push(selected);
+  let moved=false;
+  for(let poll=1;!moved;poll++){
+   if(now()-started>=capMs){
+    log.log(`Pre-verification of claim comment ${selected.commentId} did not finish in ${Math.round(capMs/60_000)} minutes; verifying under the lock.`);
+    return done({selected,fallback,plan:firstPlan},{capped:true});
+   }
+   await wait(pollMs);
+   if(poll%STALE_CHECK_EVERY===0&&await stale(selected)){moved=true;break;}
+   for(const item of watch){
+    if(await awaiting(item))continue;
+    const itemState=await state(item);
+    if(item===selected)firstPlan=itemState.plan;
+    // Still held, or the run list could not be read: keep waiting.
+    if(itemState.held||itemState.unknown)continue;
+    log.log(needsDockerPlan(itemState.plan)
+     ?`Pre-verification of claim comment ${item.commentId} ended without a result; verifying under the lock.`
+     :`Pre-verification of claim comment ${item.commentId} finished; selected without a Lean build.`);
+    return item===selected?done({selected,fallback,plan:itemState.plan})
+     :done({selected:item,fallback:true,plan:itemState.plan},{passed:selected.commentId});
+   }
+  }
+  // The held claim can no longer be processed: start again from the queue without it.
+  log.log(`Claim comment ${selected.commentId} changed while its pre-verification ran; continuing with the queue.`);
+  dropped.add(selected.commentId);
+  round={selected:await scan(new Set(dropped)),fallback:true};
+ }
+}
+
 /**
  * Gate decision for a run that has not queued for the executor lock yet. Only a
  * comment-triggered run can be filtered out; schedule, dispatch and recovery runs
@@ -774,9 +901,22 @@ async function main(){
   console.log(decision.work?`Gate: work found (${decision.reason}); queueing for the executor.`:'Gate: no eligible signed claim; not queueing for the executor.');
   return;
  }
- const {selected,fallback}=await selectQueued();
- if(fallback&&selected)console.log('The triggering claim is not selectable; continuing with the queue.');
- const plan=await selectedBuildPlan({github,problem,selected,readEvidence});
+ const pending=preverifyWaitEnabled(process.env)?preverifyPendingReader({github}):async()=>false;
+ // Scans behind a held claim share what earlier scans ruled out.
+ const skipCommentIds=new Set(),skipResumableIds=new Set();
+ const {selected,fallback,plan,passed}=await selectReadyClaim({
+  selectFirst:selectQueued,
+  scan:excludeCommentIds=>selectOpenClaim({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false,
+   excludeCommentIds,skipCommentIds,skipResumableIds}),
+  plan:candidate=>selectedBuildPlan({github,problem,selected:candidate,readEvidence}),
+  pending,
+  awaiting:preverifyHoldProbe({github,pending}),
+  stale:async candidate=>{
+   try{const pr=await github.pr(candidate.claim.pr);return pr?.state!=='open'||pr.head?.sha!==candidate.claim.head;}
+   catch{return false;}
+  },
+ });
+ if(fallback&&selected&&!passed)console.log('The triggering claim is not selectable; continuing with the queue.');
  fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\nneeds_ratchet=${plan.needs_ratchet===true?'true':'false'}\n`);
  console.log(selected?`Selected public claim comment ${selected.commentId}.`:'No eligible signed claims in the bounded queue.');
 }

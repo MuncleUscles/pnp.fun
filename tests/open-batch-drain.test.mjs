@@ -747,3 +747,122 @@ test('a repeated queue scan skips saved claims it already found unselectable, on
  assert.equal((await scan({skipResumableIds})).commentId,item.commentId);
  assert.equal(lookups,3,'the remembered claim is not read again');
 });
+
+// ---------------------------------------------------------------- pre-verification pending
+
+const PREVERIFY_T0=Date.parse('2026-12-07T12:00:00Z');
+const waitingClaim=(commentId,minutes)=>({id:`pr-${commentId}-a-b`,commentId,createdAt:new Date(PREVERIFY_T0+minutes*60_000).toISOString(),claim:{pr:commentId}});
+
+// Queue order is selection order; ids in `docker` need Docker, ids in `pending` have a run in flight.
+function preverifyDrainHarness({queue,docker=[],pending=[]}){
+ const state={docker:new Set(docker),pending:new Set(pending)};
+ const calls={executed:[],order:[],selectExcludes:[]};
+ const options={
+  github:{},problem:makeProblem(8),readEvidence:async()=>null,primaryCommentId:'',jobStartMs:0,now:()=>60_000,
+  budgetMs:60*60_000,
+  selectClaim:async({excludeCommentIds})=>{
+   calls.selectExcludes.push([...excludeCommentIds].sort((a,b)=>a-b));
+   return queue.find(item=>!excludeCommentIds.has(item.commentId))??null;
+  },
+  planBuild:async({selected})=>{calls.order.push(`plan:${selected.commentId}`);return state.docker.has(selected.commentId)?{needs_lean:true}:{needs_lean:false};},
+  preverifyPending:async selected=>{calls.order.push(`pending:${selected.commentId}`);return state.pending.has(selected.commentId);},
+  executeClaim:async({commentId})=>{calls.executed.push(commentId);},
+  log:{log(){},warn(){}},
+ };
+ return {options,state,calls};
+}
+
+test('a Docker claim with a pre-verification run in flight is skipped, not a stop; an earlier-signed ready claim still runs and later-signed claims stay behind it',async()=>{
+ const pendingClaim=waitingClaim(100,5),earlier=waitingClaim(101,0),later=waitingClaim(102,9),latest=waitingClaim(103,10);
+ const h=preverifyDrainHarness({queue:[pendingClaim,earlier,later,latest],docker:[100],pending:[100]});
+ const result=await drainOpenClaimBatch(h.options);
+ assert.deepEqual(h.calls.executed,[101]);
+ assert.equal(result.stopReason,'preverify-pending');
+ assert.deepEqual(result.outcomes.map(o=>[o.commentId,o.status]),[[101,'completed']]);
+ assert.deepEqual(result.processedIds,[101]);
+ assert.ok(!h.calls.order.includes('plan:102'),'a later-signed claim is not even planned behind a waiting claim');
+});
+
+test('when only waiting claims remain the drain ends with preverify-pending and executes nothing',async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,0),waitingClaim(101,1)],docker:[100],pending:[100]});
+ const result=await drainOpenClaimBatch(h.options);
+ assert.equal(result.stopReason,'preverify-pending');
+ assert.deepEqual(h.calls.executed,[]);
+ assert.deepEqual(result.outcomes,[]);
+ assert.deepEqual(result.processedIds,[]);
+});
+
+test('a Docker claim that is not pending still stops with needs-docker', async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,0),waitingClaim(101,1)],docker:[100],pending:[]});
+ const result=await drainOpenClaimBatch(h.options);
+ assert.equal(result.stopReason,'needs-docker');
+ assert.deepEqual(h.calls.executed,[]);
+ // A pending claim elsewhere in the queue does not turn a later needs-docker stop into a skip.
+ const mixed=preverifyDrainHarness({queue:[waitingClaim(100,0),waitingClaim(101,1)],docker:[100,101],pending:[101]});
+ assert.equal((await drainOpenClaimBatch(mixed.options)).stopReason,'needs-docker');
+});
+
+test('without a preverifyPending callback a Docker claim stops the drain as before',async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,0)],docker:[100],pending:[100]});
+ const {preverifyPending,...options}=h.options;
+ assert.equal((await drainOpenClaimBatch(options)).stopReason,'needs-docker');
+});
+
+test('the run list is read before the plan for each claim the batch drain judges',async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,5),waitingClaim(101,0)],docker:[100],pending:[100]});
+ await drainOpenClaimBatch(h.options);
+ assert.deepEqual(h.calls.order,['pending:100','plan:100','pending:101','plan:101']);
+});
+
+test('a claim that is not pending and has a no-Docker plan runs without a Lean build',async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,0)],docker:[],pending:[]});
+ const result=await drainOpenClaimBatch(h.options);
+ assert.deepEqual(h.calls.executed,[100]);
+ assert.equal(result.stopReason,'queue-empty');
+ assert.deepEqual(h.calls.order,['pending:100','plan:100']);
+});
+
+test('waiting claims are excluded from later selections in the same drain',async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,5),waitingClaim(101,0)],docker:[100],pending:[100]});
+ await drainOpenClaimBatch(h.options);
+ assert.deepEqual(h.calls.selectExcludes[0],[]);
+ assert.ok(h.calls.selectExcludes.slice(1).every(excluded=>excluded.includes(100)));
+});
+
+test('the batch limit still ends the drain after executed claims when a pending claim waits',async()=>{
+ const queue=[waitingClaim(100,50),...Array.from({length:6},(_,i)=>waitingClaim(101+i,i))];
+ const h=preverifyDrainHarness({queue,docker:[100],pending:[100]});
+ const result=await drainOpenClaimBatch({...h.options,maxBatchClaims:3});
+ assert.equal(h.calls.executed.length,3);
+ assert.equal(result.stopReason,'batch-limit');
+});
+
+test('a selection that returns an id already waiting stops with already-processed instead of spinning',async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,0)],docker:[100],pending:[100]});
+ let selections=0;
+ const result=await drainOpenClaimBatch({...h.options,selectClaim:async()=>{selections++;return waitingClaim(100,0);}});
+ assert.equal(result.stopReason,'already-processed');
+ assert.equal(selections,2);
+ assert.deepEqual(h.calls.executed,[]);
+});
+
+test('a release-only claim runs even when signed after a waiting pending claim; an abandon-only recovery claim does not',async()=>{
+ const pendingClaim=waitingClaim(100,0);
+ const release={...waitingClaim(101,9),recoveryOnly:true};
+ const h=preverifyDrainHarness({queue:[pendingClaim,release],docker:[100],pending:[100]});
+ const result=await drainOpenClaimBatch(h.options);
+ assert.deepEqual(h.calls.executed,[101]);
+ assert.equal(result.stopReason,'preverify-pending');
+ const abandon={...waitingClaim(101,9),recoveryOnly:true,abandonOnly:true};
+ const g=preverifyDrainHarness({queue:[pendingClaim,abandon],docker:[100],pending:[100]});
+ const second=await drainOpenClaimBatch(g.options);
+ assert.deepEqual(g.calls.executed,[]);
+ assert.equal(second.stopReason,'preverify-pending');
+});
+
+test('an unreadable run list (null) behaves like not pending in the batch drain',async()=>{
+ const h=preverifyDrainHarness({queue:[waitingClaim(100,0)],docker:[100]});
+ const result=await drainOpenClaimBatch({...h.options,preverifyPending:async()=>null});
+ assert.equal(result.stopReason,'needs-docker');
+ assert.deepEqual(h.calls.executed,[]);
+});

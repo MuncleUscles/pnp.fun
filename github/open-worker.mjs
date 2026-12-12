@@ -14,7 +14,7 @@ import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
-import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,listOpenPullRequests,MAX_OPEN_PR_PAGES} from './open-select.mjs';
+import {exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim,retireUnexecutedRelease,releaseReason} from './claim-recovery.mjs';
@@ -496,8 +496,13 @@ const execVerifier=promisify(execFile);
  * otherwise run the pinned verifier. A cached ratchet attestation is re-checked
  * against the live frontier because another rung may have merged meanwhile.
  */
-export async function preverifiedOrRun({problem,candidate,authorId,github,native,evidenceKind,run,fetchPreverify=fetchVerifiedPreverifyArtifact,env=process.env}){
+export async function preverifiedOrRun({problem,candidate,authorId,github,native,evidenceKind,run,fetchPreverify=fetchVerifiedPreverifyArtifact,env=process.env,expectRejection=false}){
  const cached=await fetchPreverify({github,problem,candidate,authorId});
+ // The pipeline started this claim beside open windows, without a conflict check, because
+ // its signed result was a rejection. If that is no longer what the cache says, leave the
+ // claim for a later pass instead of verifying or registering it now.
+ if(expectRejection&&cached?.ok!==false)
+  throw Object.assign(Error('Pre-verification result changed after the pipeline judged this claim; retrying'),{code:'RESEARCH_NETWORK'});
  if(cached?.ok===true){
   const e=cached.attestation.evidence;
   if(e?.evidence_kind==='ratchet'){
@@ -745,11 +750,10 @@ export async function notifySupersededOpenClaims({github,problem,mergedPrNumber,
  const d=problem.deployment;
  const headSha=newCanonicalHead||await github.branchHead(d.branch);
  const merged=mergedPaths.filter(p=>typeof p==='string'&&p.length>0);
- const useGraphql=typeof github?.graphql==='function'&&Boolean(github.token);
- const rawPRs=useGraphql?await listOpenPullRequests(github,d.branch,MAX_OPEN_PR_PAGES)
-  :await requestPages(github,'/pulls?state=open&base='+encodeURIComponent(d.branch),MAX_OPEN_PR_PAGES);
- if(!rawPRs)return [];
- const openPRs=useGraphql?[...rawPRs].sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.number-a.number):rawPRs;
+ // Over REST, which lists newest first: only the newest few pull requests are read, so the
+ // full GraphQL listing with every comment would cost more here than it saves.
+ const openPRs=await requestPages(github,'/pulls?state=open&base='+encodeURIComponent(d.branch),MAX_OPEN_PR_PAGES);
+ if(!openPRs)return [];
  const siblings=openPRs.filter(item=>item?.number!==mergedPrNumber&&item?.base?.sha&&item.base.sha!==headSha).slice(0,MAX_SUPERSEDED_NOTIFICATIONS);
  const notified=[];let strict;
  const strictBranch=()=>strict??=requiresUpToDateBranch(github,d.branch);
@@ -1142,7 +1146,7 @@ async function main(){
   if(Object.hasOwn(report.transactions,'register')||report.evidenceJSON!==undefined)throw Error('Saved claim lost its verifier attestation');
   // expireIfStale verifies ancestry and path uniqueness; GitHub's PR base may already show a newer canonical head.
   if(await expireIfStale(pr)||pr.merged!==false)throw Error('PR changed; rebase and sign a new claim');
-  return preverifiedOrRun({problem,candidate,authorId:pr.user.id,github,native,env,
+  return preverifiedOrRun({problem,candidate,authorId:pr.user.id,github,native,env,expectRejection:options.expectPreverifyRejection===true,
    evidenceKind:report.evidenceKind,run:()=>verifierRun(problem,candidate,protocolRoot,env)});
  }
  async function processPrimary(){

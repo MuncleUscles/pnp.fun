@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
- PIPELINE_MAX_DEPTH,PIPELINE_MERGE_ALLOWANCE_MS,PIPELINE_START_ALLOWANCE_MS,
+ PIPELINE_MAX_DEPTH,PIPELINE_MERGE_ALLOWANCE_MS,PIPELINE_PREVERIFY_IDLE_MS,PIPELINE_START_ALLOWANCE_MS,
  drainOpenClaimPipeline,pipelineCandidateKeys,pipelineClaimKeys,pipelineConflict,
 } from '../github/open-batch-drain.mjs';
 import {HISTORY_BOUND_MARGIN_MS,WINDOW_DEFER_MIN_MS,claimHistoryBound,deferOpenChallengeWindow,formatOpenTrackingComment,inFlightAcceptedIds,noteOpenInFlightAtAdjudication,
@@ -216,6 +216,18 @@ test('candidate keys come from the saved attestation, else the signed pre-verifi
  assert.deepEqual([cached.author,cached.ratchet,cached.known],[42,'r1',true]);
  const unknown=await pipelineCandidateKeys({github,problem,selected,fetchPreverify:async()=>null,readEvidence:async()=>null});
  assert.equal(unknown.known,false);
+ assert.deepEqual([saved.rejected,cached.rejected,unknown.rejected],[false,false,false]);
+});
+
+test('a signed rejection marks a claim with nothing saved as rejected; its evidence stays unknown',async()=>{
+ const selected={id:'pr-1',commentId:5,claim:{pr:1,submission_path:'research/submissions/s.json'}};
+ const github={pr:async()=>({user:{id:42}})};
+ const fetchPreverify=async()=>({ok:false,error:'Proof verifier rejected: invalid import'});
+ const fresh=await pipelineCandidateKeys({github,problem,selected,fetchPreverify,readEvidence:async()=>null});
+ assert.deepEqual([fresh.rejected,fresh.known,fresh.author],[true,false,42]);
+ // A saved report resumes from its own journal, whatever the cache says.
+ const journaled=await pipelineCandidateKeys({github,problem,selected,fetchPreverify,readEvidence:async()=>({status:'registration-pending'})});
+ assert.deepEqual([journaled.rejected,journaled.known,journaled.savedStatus],[false,false,'registration-pending']);
 });
 
 // ---------------------------------------------------------------- scheduler
@@ -224,7 +236,7 @@ test('candidate keys come from the saved attestation, else the signed pre-verifi
 // the merge pass costs mergeMs. The clock moves only through steps and waits.
 function world(specs,{clock=0,inFlight=[]}={}){
  const claims=specs.map((spec,index)=>({commentId:100+index,id:spec.id??`c${index+1}`,author:index+1,reviewMs:2*MIN,mergeMs:MIN,...spec}));
- const index=[],reports=new Map(),events=[],reads={index:0,reports:0};
+ const index=[],reports=new Map(),events=[],reads={index:0,reports:0},expected=[];
  let running=false,maxOpen=0;
  const iso=ms=>new Date(Date.UTC(2026,11,11)+ms).toISOString();
  const evidenceOf=c=>c.unknownEvidence?undefined:{github_author_id:c.author,artifact_path:`research/artifacts/${c.slug??c.id}.json`,
@@ -259,9 +271,10 @@ function world(specs,{clock=0,inFlight=[]}={}){
   planBuild:async({selected})=>claims.find(c=>c.id===selected.id).needsDocker?{needs_lean:true}:{needs_lean:false},
   claimKeys:async({selected})=>{
    const c=claims.find(item=>item.id===selected.id);
-   return {...pipelineClaimKeys({id:c.id,claim:selected.claim,evidence:evidenceOf(c),authorId:c.author}),savedStatus:c.savedStatus};
+   return {...pipelineClaimKeys({id:c.id,claim:selected.claim,evidence:evidenceOf(c),authorId:c.author}),savedStatus:c.savedStatus,rejected:c.signedRejection===true};
   },
-  executeClaim:async({commentId,candidate})=>{
+  executeClaim:async({commentId,candidate,expectPreverifyRejection})=>{
+   if(expectPreverifyRejection!==undefined)expected.push([commentId,expectPreverifyRejection]);
    assert.equal(running,false,'claim steps must never overlap');
    running=true;
    try{
@@ -287,7 +300,7 @@ function world(specs,{clock=0,inFlight=[]}={}){
    }finally{running=false;}
   },
  };
- return {claims,index,events,reads,options,now:()=>clock,maxOpen:()=>maxOpen,
+ return {claims,index,events,reads,expected,options,now:()=>clock,maxOpen:()=>maxOpen,
   order:()=>events.map(([kind,id])=>`${kind} ${id}`),statuses:()=>Object.fromEntries(index.map(e=>[e.id,e.status]))};
 }
 
@@ -339,6 +352,66 @@ test('a claim whose evidence is unknown starts only when no window is open, and 
  const w=world([{},{unknownEvidence:true},{}]);
  await drainOpenClaimPipeline(w.options);
  assert.deepEqual(w.order(),['start c1','merge c1','start c2','merge c2','start c3','merge c3']);
+});
+
+// First run with the pipeline flag (post-quantum-signatures 48894910300, 12 Dec 2026): pr-734
+// carried a signed rejection. It was held as unknown, held pr-737 and pr-778 behind it, was
+// refused in 13 s once the window closed, and the pass then ended with both still waiting.
+test('a claim with a signed rejection starts beside an open window and holds back no later claim',async()=>{
+ const rejected={unknownEvidence:true,signedRejection:true,reviewMs:13_000,failStart:Error('Proof verifier rejected: invalid import')};
+ const w=world([{},rejected,{},{}]);
+ const lines=[];
+ const result=await drainOpenClaimPipeline({...w.options,log:{log:line=>lines.push(line),warn(){}}});
+ assert.deepEqual(w.order(),['start c1','start c2','start c3','start c4','merge c1','merge c3','merge c4']);
+ // c2 was refused with c1's window open, and c3 and c4 overlapped c1 right after it.
+ assert.deepEqual(w.events.slice(1,4).map(event=>event[3]),[1,1,2]);
+ assert.ok(lines.some(line=>/starts claim 101 \(c2\) beside open windows/.test(line)));
+ // Only that start tells the worker to expect the rejection.
+ assert.deepEqual(w.expected,[[101,true]]);
+ assert.ok(!lines.some(line=>/holds claim/.test(line)));
+ assert.deepEqual(w.statuses(),{c1:'credited',c3:'credited',c4:'credited'});
+ assert.deepEqual(result.outcomes.filter(o=>o.status==='claim-error').map(o=>o.id),['c2']);
+ assert.equal(result.stopReason,'queue-empty');
+});
+
+test('a claim with a signed rejection that starts with no window open carries no expectation',async()=>{
+ const w=world([{unknownEvidence:true,signedRejection:true,reviewMs:13_000,failStart:Error('Proof verifier rejected')},{}]);
+ await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2','merge c2']);
+ assert.deepEqual(w.expected,[]);
+});
+
+test('a changed result on a rejection start stops the pass like any temporary failure and leaves the window resumable',async()=>{
+ const changed={unknownEvidence:true,signedRejection:true,reviewMs:5_000,failStart:temporary('Pre-verification result changed after the pipeline judged this claim; retrying')};
+ const w=world([{},changed,{}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2']);
+ assert.equal(result.stopReason,'temporary-failure');
+ assert.equal(w.statuses().c1,'provisional');
+});
+
+test('without a signed rejection an unknown claim still holds back every later claim',async()=>{
+ const w=world([{},{unknownEvidence:true,reviewMs:13_000,failStart:Error('Proof verifier rejected')},{}]);
+ await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','merge c1','start c2','start c3','merge c3']);
+});
+
+test('after a start that opens no window the pass scans again at once instead of ending',async()=>{
+ // Each refusal takes 13 s, less than the scan throttle, and leaves the flight empty.
+ const quick={reviewMs:13_000,failStart:Error('Proof verifier rejected')};
+ const w=world([quick,quick,{}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2','start c3','merge c3']);
+ assert.deepEqual(w.events.slice(0,3).map(event=>event[2]),[0,13_000,26_000]);
+ assert.equal(result.stopReason,'queue-empty');
+ assert.deepEqual(w.statuses(),{c3:'credited'});
+});
+
+test('a quick release-only step is followed by the next claim in the same pass',async()=>{
+ const w=world([{releaseOnly:true,reviewMs:5_000,endsAtStart:'released'},{}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2','merge c2']);
+ assert.equal(result.stopReason,'queue-empty');
 });
 
 test('a later claim never passes a held claim it competes with',async()=>{
@@ -525,4 +598,221 @@ test('waiting reads the evidence index sparingly and each open report once per c
  // One window: the report is read when the window opens, never again while waiting.
  assert.equal(w.reads.reports,1);
  assert.ok(w.reads.index<=10,`index reads: ${w.reads.index}`);
+});
+
+// ---------------------------------------------------------------- pre-verification pending
+
+// Adds a signing time (claim minutes after a fixed origin) and a mutable Docker/pending state to a world.
+function preverifyWorld(specs,{signed,docker=[],pending=[],clock}={}){
+ const w=world(specs,{clock});
+ const state={docker:new Set(docker),pending:new Set(pending)};
+ const log=[];
+ const select=w.options.selectClaim;
+ const createdAt=id=>new Date(Date.UTC(2026,11,7)+(signed?.[id]??Number(id.slice(1)))*MIN).toISOString();
+ Object.assign(w.options,{
+  selectClaim:async args=>{const next=await select(args);return next&&{...next,createdAt:createdAt(next.id)};},
+  planBuild:async({selected})=>{log.push(`plan:${selected.id}`);return state.docker.has(selected.id)?{needs_lean:true}:{needs_lean:false};},
+  preverifyPending:async selected=>{log.push(`pending:${selected.id}`);return state.pending.has(selected.id);},
+ });
+ return {...w,state,log};
+}
+
+test('a pending Docker claim is skipped, an earlier-signed ready claim starts, and a later-signed ready claim is held behind it',async()=>{
+ const w=preverifyWorld([{},{},{}],{signed:{c1:5,c2:0,c3:9},docker:['c1'],pending:['c1']});
+ const held=[];
+ const result=await drainOpenClaimPipeline({...w.options,log:{log:line=>{if(/holds claim|skips claim/.test(line))held.push(line);},warn(){}}});
+ assert.deepEqual(w.order(),['start c2','merge c2']);
+ assert.equal(result.stopReason,'preverify-pending');
+ assert.ok(held.some(line=>/skips claim 100 \(c1\)/.test(line)));
+ assert.ok(held.some(line=>/holds claim 102 \(c3\) behind claim 100/.test(line)));
+ assert.deepEqual(w.statuses(),{c2:'credited'});
+ // After c2's merge nothing is open, so the pass idles for its whole allowance before ending.
+ assert.ok(w.now()>=PIPELINE_PREVERIFY_IDLE_MS);
+});
+
+test('a later-signed ready claim is held behind a pending claim even when no window is open',async()=>{
+ const w=preverifyWorld([{},{}],{signed:{c1:0,c2:5},docker:['c1'],pending:['c1']});
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),[]);
+ assert.equal(result.stopReason,'preverify-pending');
+ assert.deepEqual(result.processedIds,[]);
+ // With no window open the pass idled for exactly its allowance before giving up.
+ assert.equal(PIPELINE_PREVERIFY_IDLE_MS,10*MIN);
+ assert.equal(w.now(),PIPELINE_PREVERIFY_IDLE_MS);
+});
+
+test('a pending claim is re-judged on every scan: once its plan needs no Docker it starts in the same pass',async()=>{
+ const w=preverifyWorld([{},{}],{signed:{c1:5,c2:0},docker:['c1'],pending:['c1']});
+ const execute=w.options.executeClaim;
+ w.options.executeClaim=async args=>{
+  const result=await execute(args);
+  // c1's artifact arrives while c2 reviews.
+  if(args.commentId===101&&args.candidate)w.state.docker.delete('c1');
+  return result;
+ };
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c2','start c1','merge c2','merge c1']);
+ assert.equal(result.stopReason,'queue-empty');
+ assert.deepEqual(w.statuses(),{c1:'credited',c2:'credited'});
+});
+
+test('a pending claim whose run ended without a result stops new starts with needs-docker on the next scan',async()=>{
+ const w=preverifyWorld([{},{}],{signed:{c1:5,c2:0},docker:['c1'],pending:['c1']});
+ const execute=w.options.executeClaim;
+ w.options.executeClaim=async args=>{
+  const result=await execute(args);
+  if(args.commentId===101&&args.candidate)w.state.pending.delete('c1');
+  return result;
+ };
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c2','merge c2']);
+ assert.equal(result.stopReason,'needs-docker');
+});
+
+test('a Docker claim that is not pending still ends starting with needs-docker',async()=>{
+ const w=preverifyWorld([{},{needsDocker:true},{}],{docker:['c2']});
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','merge c1']);
+ assert.equal(result.stopReason,'needs-docker');
+});
+
+test('without a preverifyPending callback a Docker claim ends starting as before',async()=>{
+ const w=world([{},{needsDocker:true}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.equal(result.stopReason,'needs-docker');
+});
+
+test('the pipeline reads the run list before the plan for each claim it judges',async()=>{
+ const w=preverifyWorld([{},{}],{signed:{c1:5,c2:0},docker:['c1'],pending:['c1']});
+ await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.log.slice(0,4),['pending:c1','plan:c1','pending:c2','plan:c2']);
+ for(let index=0;index<w.log.length;index+=2){
+  assert.match(w.log[index],/^pending:/);
+  assert.equal(w.log[index+1],w.log[index].replace('pending:','plan:'));
+ }
+});
+
+test('a not-pending claim with a no-Docker plan starts as usual',async()=>{
+ const w=preverifyWorld([{},{}]);
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','start c2','merge c1','merge c2']);
+ assert.equal(result.stopReason,'queue-empty');
+});
+
+// ---------------------------------------------------------------- pre-verification: holds, bounds, idle
+
+const countLog=(log,entry)=>log.filter(line=>line===entry).length;
+
+test('with awaitingPreverify true the pre-verification holds are kept between scans and their claims are not planned again',async()=>{
+ const run=async awaiting=>{
+  const w=preverifyWorld([{},{},{}],{signed:{c1:5,c2:0,c3:9},docker:['c1'],pending:['c1']});
+  const result=await drainOpenClaimPipeline({...w.options,preverifyIdleMs:0,...(awaiting?{awaitingPreverify:async()=>true}:{})});
+  return {w,result};
+ };
+ const kept=await run(true),rejudged=await run(false);
+ assert.deepEqual(kept.w.order(),['start c2','merge c2']);
+ assert.deepEqual(rejudged.w.order(),['start c2','merge c2']);
+assert.ok(countLog(kept.w.log,'plan:c3')<=countLog(rejudged.w.log,'plan:c3'));
+ assert.ok(countLog(kept.w.log,'plan:c1')<countLog(rejudged.w.log,'plan:c1'),'c1 is not planned on every rescan while awaiting');
+ assert.equal(kept.result.stopReason,'preverify-pending');
+});
+
+test('when awaitingPreverify turns false all pre-verification holds are dropped and judged again, so an arrived claim starts beside an open window',async()=>{
+ const w=preverifyWorld([{},{}],{signed:{c1:5,c2:0},docker:['c1'],pending:['c1']});
+ let waits=0,arrived=false;
+ const wait=w.options.wait;
+ w.options.wait=async ms=>{await wait(ms);waits++;if(waits===2){arrived=true;w.state.docker.delete('c1');}};
+ const result=await drainOpenClaimPipeline({...w.options,awaitingPreverify:async()=>!arrived});
+ assert.deepEqual(w.order(),['start c2','start c1','merge c2','merge c1']);
+ assert.equal(result.stopReason,'queue-empty');
+});
+
+test('conflict holds are bounded at six per scan when no claim waits on pre-verification',async()=>{
+ const w=preverifyWorld(Array.from({length:12},()=>({author:1})),{});
+ let selects=0,atStart,atFirstWait;
+ const select=w.options.selectClaim,execute=w.options.executeClaim,wait=w.options.wait;
+ w.options.selectClaim=async args=>{selects++;return select(args);};
+ w.options.executeClaim=async args=>{if(atStart===undefined&&args.candidate)atStart=selects;return execute(args);};
+ w.options.wait=async ms=>{if(atFirstWait===undefined)atFirstWait=selects;return wait(ms);};
+ await drainOpenClaimPipeline({...w.options,preverifyIdleMs:0});
+ // One select started c1; the scan that followed held six conflicting claims and no more.
+ assert.equal(atFirstWait-atStart,6);
+});
+
+test('eight pre-verification holds end the scan without needs-docker',async()=>{
+ const ids=Array.from({length:10},(_,i)=>'c'+(i+1));
+ const w=preverifyWorld(ids.map(()=>({})),{docker:ids,pending:ids});
+ let selects=0;
+ const select=w.options.selectClaim;
+ w.options.selectClaim=async args=>{selects++;return select(args);};
+ const result=await drainOpenClaimPipeline({...w.options,preverifyIdleMs:0});
+ assert.equal(result.stopReason,'preverify-pending');
+ assert.equal(selects,8);
+ assert.deepEqual(w.order(),[]);
+});
+
+test('an unreadable run list behaves like not pending in the pipeline',async()=>{
+ const w=preverifyWorld([{},{}],{signed:{c1:5,c2:0},docker:['c1']});
+ w.options.preverifyPending=async()=>null;
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.equal(result.stopReason,'needs-docker');
+ assert.deepEqual(w.order(),[],'c1 is first in the queue and nothing passes it');
+ assert.equal(w.now(),0,'an unreadable list never idles');
+});
+
+test('idle: a claim whose artifact arrives while the pass idles is started in the same pass',async()=>{
+ const w=preverifyWorld([{}],{docker:['c1'],pending:['c1']});
+ let waits=0;
+ const wait=w.options.wait;
+ w.options.wait=async ms=>{await wait(ms);if(++waits===3)w.state.docker.delete('c1');};
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.deepEqual(w.order(),['start c1','merge c1']);
+ assert.ok(waits>=3);
+ assert.equal(result.stopReason,'queue-empty');
+ assert.deepEqual(w.statuses(),{c1:'credited'});
+});
+
+test('idle: the allowance runs out and the pass ends preverify-pending, never idling longer than the allowance',async()=>{
+ const w=preverifyWorld([{}],{docker:['c1'],pending:['c1']});
+ const waited=[];
+ const wait=w.options.wait;
+ w.options.wait=async ms=>{waited.push(ms);return wait(ms);};
+ const result=await drainOpenClaimPipeline({...w.options,preverifyIdleMs:5*MIN});
+ assert.equal(result.stopReason,'preverify-pending');
+ assert.deepEqual(w.order(),[]);
+ assert.ok(waited.length>1,'it rescanned while idling');
+ assert.ok(waited.every(ms=>ms>=250&&ms<=60_000));
+ const total=waited.reduce((sum,ms)=>sum+ms,0);
+ assert.ok(total<=5*MIN,`idled ${total}`);
+ assert.ok(total>=5*MIN-250,`idled ${total}`);
+});
+
+test('idle: a zero allowance ends the pass at once without waiting',async()=>{
+ const w=preverifyWorld([{}],{docker:['c1'],pending:['c1']});
+ let waits=0;
+ const wait=w.options.wait;
+ w.options.wait=async ms=>{waits++;return wait(ms);};
+ const result=await drainOpenClaimPipeline({...w.options,preverifyIdleMs:0});
+ assert.equal(result.stopReason,'preverify-pending');
+ assert.equal(waits,0);
+ assert.equal(w.now(),0);
+});
+
+test('idle: the pass stops idling when the job budget no longer allows starting a claim',async()=>{
+ const reserve=WINDOW+PIPELINE_START_ALLOWANCE_MS+PIPELINE_MAX_DEPTH*PIPELINE_MERGE_ALLOWANCE_MS;
+ const w=preverifyWorld([{}],{docker:['c1'],pending:['c1']});
+ const result=await drainOpenClaimPipeline({...w.options,budgetMs:reserve+3*MIN});
+ assert.equal(result.stopReason,'time-budget');
+ assert.deepEqual(w.order(),[]);
+ assert.ok(w.now()>=3*MIN&&w.now()<PIPELINE_PREVERIFY_IDLE_MS,`stopped at ${w.now()/MIN} minutes`);
+});
+
+test('idle: nothing idles when no claim waits on pre-verification',async()=>{
+ const w=preverifyWorld([{needsDocker:true}],{docker:['c1']});
+ const result=await drainOpenClaimPipeline(w.options);
+ assert.equal(result.stopReason,'needs-docker');
+ assert.equal(w.now(),0);
+ const empty=preverifyWorld([]);
+ assert.equal((await drainOpenClaimPipeline(empty.options)).stopReason,'queue-empty');
+ assert.equal(empty.now(),0);
 });

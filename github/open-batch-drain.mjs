@@ -8,10 +8,10 @@ import {verifyOpenCheckout} from '../src/open-research.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
-import {loadWorkflowOpenProblem,openIndexScope,positiveId,selectOpenClaim,selectedBuildPlan,withChainPolicyGrace} from './open-select.mjs';
+import {loadWorkflowOpenProblem,needsDockerPlan,openIndexScope,positiveId,preverifyWaitEnabled,releaseOnlyClaim,selectOpenClaim,selectedBuildPlan,signedBefore,withChainPolicyGrace} from './open-select.mjs';
 import {createOpenOperatorClients,executeOpenClaim,openPipelineEnabled,safeError} from './open-worker.mjs';
 import {pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
-import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
+import {fetchVerifiedPreverifyArtifact,preverifyHoldProbe,preverifyPendingReader} from './preverify-cache.mjs';
 import {sleep} from './runtime.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
@@ -105,6 +105,7 @@ export async function drainOpenClaimBatch({
  env=process.env,
  selectClaim=selectOpenClaim,
  planBuild=selectedBuildPlan,
+ preverifyPending=async()=>false,
  executeClaim,
  log=console,
 }){
@@ -126,9 +127,11 @@ export async function drainOpenClaimBatch({
  const outcomes=[];
  const batchIntake=intakeRunCache(intake);
  const skippedCommentIds=new Set();
+ // Claims left for a later pass: pre-verification still running, or signed after such a claim.
+ const waiting=new Map();
  let stopReason='batch-limit';
 
- for(let iteration=0;iteration<maxAdditional;iteration++){
+ while(outcomes.length<maxAdditional){
   const elapsedMs=Math.max(0,now()-startMs);
   const remainingMs=effectiveBudgetMs-elapsedMs;
   if(remainingMs<=minRemainingMs){
@@ -144,22 +147,40 @@ export async function drainOpenClaimBatch({
    event:{},
    readEvidence,
    intake:batchIntake,
-   excludeCommentIds:processedIds,
+   excludeCommentIds:waiting.size?new Set([...processedIds,...waiting.keys()]):processedIds,
    skipCommentIds:skippedCommentIds,
   });
   if(!selected){
-   stopReason='queue-empty';
-   log.log('Batch drain complete: no more eligible signed claims in FIFO queue.');
+   stopReason=waiting.size?'preverify-pending':'queue-empty';
+   log.log(waiting.size
+    ?`Batch drain complete: ${waiting.size} claim(s) wait for a pre-verification run that is still going.`
+    :'Batch drain complete: no more eligible signed claims in FIFO queue.');
    break;
   }
-  if(!positiveId(selected.commentId)||processedIds.has(selected.commentId)){
+  if(!positiveId(selected.commentId)||processedIds.has(selected.commentId)||waiting.has(selected.commentId)){
    stopReason='already-processed';
    log.log(`Stopping batch drain: selected comment ${selected.commentId} was already attempted in this batch.`);
    break;
   }
 
+  // A claim never passes an earlier-signed claim whose pre-verification is still running.
+  // A release-only claim competes for nothing and is exempt.
+  const ahead=releaseOnlyClaim(selected)?undefined:[...waiting.values()].find(item=>!signedBefore(selected,item));
+  if(ahead){
+   if(waiting.size>=MAX_PREVERIFY_WAITING){stopReason='preverify-pending';break;}
+   waiting.set(selected.commentId,selected);
+   log.log(`Batch drain leaves claim ${selected.commentId} (${selected.id}) behind claim ${ahead.commentId}, whose pre-verification is still running.`);
+   continue;
+  }
+  // Run list before the plan: a run that ends in between has already uploaded its result.
+  const running=await preverifyPending(selected);
   const plan=await planBuild({github,problem,selected,readEvidence});
-  if(plan?.needs_lean!==false||plan?.needs_ratchet===true){
+  if(needsDockerPlan(plan)){
+   if(waiting.size<MAX_PREVERIFY_WAITING&&running===true){
+    waiting.set(selected.commentId,selected);
+    log.log(`Batch drain skips claim ${selected.commentId} (${selected.id}): its pre-verification is still running.`);
+    continue;
+   }
    stopReason='needs-docker';
    log.log(`Stopping batch drain at FIFO claim ${selected.commentId} (${selected.id}): requires Docker verification (needs_lean=${plan?.needs_lean}, needs_ratchet=${Boolean(plan?.needs_ratchet)}); deferring to next worker job.`);
    break;
@@ -201,8 +222,12 @@ export const PIPELINE_MAX_CLAIMS=12;
 export const PIPELINE_START_ALLOWANCE_MS=4*60_000;
 export const PIPELINE_MERGE_ALLOWANCE_MS=150_000;
 export const PIPELINE_RESCAN_MS=60_000;
+// With no window open, how long one pass idles for claims whose pre-verification is still running.
+export const PIPELINE_PREVERIFY_IDLE_MS=10*60_000;
 const WINDOW_MARGIN_MS=1500;
 const MAX_HOLDS_PER_SCAN=6;
+// How many claims one pass leaves waiting on pre-verification before it stops scanning.
+const MAX_PREVERIFY_WAITING=8;
 
 const idList=value=>(Array.isArray(value)?value:[]).map(item=>typeof item==='string'?item:item?.id).filter(id=>typeof id==='string'&&id);
 
@@ -243,16 +268,22 @@ export function pipelineConflict(candidate,ahead){
  return null;
 }
 
-/** Conflict keys of a claim that has not started: its saved attestation, else its signed pre-verification. */
+/**
+ * Conflict keys of a claim that has not started: its saved attestation, else its signed
+ * pre-verification. `rejected` marks a claim whose only result is the verifier's signed
+ * rejection: the worker refuses it before anything is registered, so it opens no window.
+ */
 export async function pipelineCandidateKeys({github,problem,selected,readEvidence,fetchPreverify=fetchVerifiedPreverifyArtifact}){
  const saved=await readEvidence(`reports/${selected.id}.json`);
- let evidence=saved?.attestation?.evidence,authorId=evidence?.github_author_id;
+ let evidence=saved?.attestation?.evidence,authorId=evidence?.github_author_id,rejected=false;
  if(!evidence){
   authorId=(await github.pr(selected.claim.pr))?.user?.id;
   const cached=await fetchPreverify({github,problem,candidate:selected,authorId});
   if(cached?.ok===true)evidence=cached.attestation?.evidence;
+  // Only for a claim with nothing saved: a saved report has its own journal to resume.
+  else if(cached?.ok===false&&!saved)rejected=true;
  }
- return {...pipelineClaimKeys({id:selected.id,claim:selected.claim,evidence,authorId}),savedStatus:saved?.status};
+ return {...pipelineClaimKeys({id:selected.id,claim:selected.claim,evidence,authorId}),savedStatus:saved?.status,rejected};
 }
 
 function inFlightClaim(entry,report,deployment){
@@ -283,6 +314,10 @@ export async function drainOpenClaimPipeline({
  selectClaim=selectOpenClaim,
  planBuild=selectedBuildPlan,
  claimKeys=pipelineCandidateKeys,
+ preverifyPending=async()=>false,
+ // Cheap poll of a held claim: true while it should stay held. Default: judge it again on every scan.
+ awaitingPreverify=async()=>false,
+ preverifyIdleMs=PIPELINE_PREVERIFY_IDLE_MS,
  strictBranch,
  executeClaim,
  log=console,
@@ -315,7 +350,12 @@ export async function drainOpenClaimPipeline({
  // held: comment id -> conflict keys of a claim this scan is holding back.
  const skipCommentIds=new Set(),skipResumableIds=new Set(),held=new Map();
  const mergePasses=new Set(),reports=new Map();
+ // Claims started beside open windows only because their signed result is a rejection.
+ const rejectedStarts=new Set();
  let busy=false,starting=true,halted=false,stopReason,lastScanAt=-Infinity,scannedFlight='';
+ const preverifyHolds=()=>[...held.values()].filter(keys=>keys.preverifyPending||keys.behindPreverify);
+ const waitingOnPreverify=()=>[...held.values()].filter(keys=>keys.preverifyPending).length;
+ let preverifyIdledMs=0;
 
  // The journal's dropped-broadcast check and the evidence branch both assume a single
  // writer, so two claim steps must never overlap.
@@ -363,7 +403,13 @@ export async function drainOpenClaimPipeline({
  // neither the flight nor any held claim, so claims that compete keep their queue order.
  async function nextStartable(flight){
   const flightKeys=flight.map(item=>item.keys);
-  for(let attempt=0;attempt<MAX_HOLDS_PER_SCAN;attempt++){
+  // Holds that depend on a pre-verification run stay while every such run is still going.
+  // Once one resolves they are all judged again; new comments are later-signed and wait anyway.
+  let resolved=false;
+  for(const keys of held.values())if(keys.preverifyPending&&!await awaitingPreverify(keys.candidate)){resolved=true;break;}
+  if(resolved)for(const [commentId,keys] of held)if(keys.preverifyPending||keys.behindPreverify)held.delete(commentId);
+  // Conflict holds and pre-verification holds are bounded separately.
+  for(let conflictHolds=0;conflictHolds<MAX_HOLDS_PER_SCAN&&preverifyHolds().length<MAX_PREVERIFY_WAITING;){
    const selected=await selectClaim({github,problem,eventName:'schedule',event:{},readEvidence,intake:batchIntake,
     excludeCommentIds:new Set([...started,...flight.map(item=>item.commentId),...held.keys()]),skipCommentIds,skipResumableIds});
    if(!selected)return null;
@@ -372,18 +418,43 @@ export async function drainOpenClaimPipeline({
     log.log(`Pipeline stops starting claims: comment ${selected.commentId} was already attempted in this pass.`);
     return null;
    }
+   // Run list before the plan: a run that ends in between has already uploaded its result.
+   const running=await preverifyPending(selected);
    const plan=await planBuild({github,problem,selected,readEvidence});
-   if(plan?.needs_lean!==false||plan?.needs_ratchet===true){
+   if(needsDockerPlan(plan)){
+    // Its Lean check is already running outside the lock: leave it and keep going.
+    if(running===true){
+     held.set(selected.commentId,{id:selected.id,commentId:selected.commentId,createdAt:selected.createdAt,candidate:selected,preverifyPending:true});
+     log.log(`Pipeline skips claim ${selected.commentId} (${selected.id}): its pre-verification is still running.`);
+     continue;
+    }
     starting=false;stopReason='needs-docker';
     log.log(`Pipeline stops starting claims at FIFO claim ${selected.commentId} (${selected.id}): requires Docker verification; deferring to the next worker job.`);
     return null;
    }
    // A release-only claim is one action that frees a slot: it opens no window and competes for nothing.
-   if(!flight.length||(selected.recoveryOnly===true&&selected.abandonOnly!==true))return selected;
+   if(releaseOnlyClaim(selected))return selected;
+   // A claim never passes an earlier-signed claim whose pre-verification is still running.
+   const ahead=[...held.values()].find(item=>item.preverifyPending&&!signedBefore(selected,item));
+   if(!flight.length&&!ahead)return selected;
    const keys=await claimKeys({github,problem,selected,readEvidence});
+   // The verifier already signed a rejection for this claim. Refusing it is one short
+   // step that registers nothing, so it waits for no window and holds back no later claim.
+   if(keys.rejected===true){
+    log.log(`Pipeline starts claim ${selected.commentId} (${selected.id}) beside open windows: its pre-verification is a signed rejection, so it opens no window.`);
+    rejectedStarts.add(selected.commentId);
+    return selected;
+   }
+   if(ahead){
+    held.set(selected.commentId,{...keys,behindPreverify:true});
+    log.log(`Pipeline holds claim ${selected.commentId} (${selected.id}) behind claim ${ahead.commentId}, whose pre-verification is still running.`);
+    continue;
+   }
    // A merged claim whose impact window is still open would be slept on; leave it for an idle pass.
-   const reason=keys.savedStatus==='credited'?'its impact window is settled by an idle pass':pipelineConflict(keys,[...flightKeys,...held.values()]);
+   const reason=keys.savedStatus==='credited'?'its impact window is settled by an idle pass':
+    pipelineConflict(keys,[...flightKeys,...[...held.values()].filter(item=>!item.preverifyPending)]);
    if(!reason)return selected;
+   conflictHolds++;
    held.set(selected.commentId,keys);
    log.log(`Pipeline holds claim ${selected.commentId} (${selected.id}) while windows are open: ${reason}.`);
   }
@@ -432,15 +503,30 @@ export async function drainOpenClaimPipeline({
    if(selected){
     started.add(selected.commentId);startedCount++;
     log.log(`Pipeline [${startedCount}/${maxClaims}]: starting claim comment ${selected.commentId} (${selected.id}) with ${pending.length} window(s) open.`);
-    await step('start',selected,{commentId:selected.commentId,retryHash:selected.retryHash,candidate:selected,...(batchIntake?{intake:batchIntake}:{})});
+    await step('start',selected,{commentId:selected.commentId,retryHash:selected.retryHash,candidate:selected,...(batchIntake?{intake:batchIntake}:{}),
+     ...(rejectedStarts.has(selected.commentId)?{expectPreverifyRejection:true}:{})});
+    // A start that opens no window (a rejection, a release) leaves the flight as it was,
+    // so the scan throttle would end the pass with claims still waiting. Look again at once.
+    lastScanAt=-Infinity;
     continue;
    }
   }
 
   // 3. Nothing to do now: wait for the earliest window, or finish.
   if(!pending.length){
-   stopReason??='queue-empty';
-   log.log('Pipeline complete: no open window and no startable claim.');
+   const waitingClaims=waitingOnPreverify();
+   // A claim whose Lean check is still running outside the lock is waited for while the
+   // budget allows a new claim, so the run that would have verified it does not leave it behind.
+   if(waitingClaims&&starting&&preverifyIdledMs<preverifyIdleMs){
+    const pause=Math.max(250,Math.min(lastScanAt+rescanMs-now(),60_000,preverifyIdleMs-preverifyIdledMs));
+    preverifyIdledMs+=pause;
+    await wait(pause);
+    continue;
+   }
+   stopReason??=waitingClaims?'preverify-pending':'queue-empty';
+   log.log(waitingClaims
+    ?`Pipeline complete: no open window; ${waitingClaims} claim(s) wait for a pre-verification run that is still going.`
+    :'Pipeline complete: no open window and no startable claim.');
    break;
   }
   const earliest=Math.min(...pending.map(item=>item.dueAt));
@@ -483,9 +569,16 @@ async function main(){
  const preverified=new Map();
  const fetchPreverify=args=>{
   const key=`${args?.candidate?.id}:${args?.authorId}`;
-  if(!preverified.has(key))preverified.set(key,fetchVerifiedPreverifyArtifact(args));
+  if(!preverified.has(key)){
+   // Only a result is kept: a claim whose pre-verification lands during the pass must be seen.
+   const fetched=fetchVerifiedPreverifyArtifact(args);
+   preverified.set(key,fetched);
+   fetched.then(result=>{if(!result&&preverified.get(key)===fetched)preverified.delete(key);},()=>preverified.delete(key));
+  }
   return preverified.get(key);
  };
+ const preverifyPending=preverifyWaitEnabled(process.env)?preverifyPendingReader({github}):async()=>false;
+ const awaitingPreverify=preverifyHoldProbe({github,pending:preverifyPending});
  const result=await (pipeline?drainOpenClaimPipeline:drainOpenClaimBatch)({
   github,
   problem,
@@ -496,9 +589,12 @@ async function main(){
   selectClaim:args=>recoverResearchOperation(()=>selectOpenClaim(args)),
   planBuild:args=>recoverResearchOperation(()=>selectedBuildPlan({...args,fetchPreverify})),
   claimKeys:args=>recoverResearchOperation(()=>pipelineCandidateKeys({...args,fetchPreverify})),
-  executeClaim:({commentId,retryHash,intake:runIntake})=>recoverResearchOperation(()=>executeOpenClaim({
+  preverifyPending,
+  awaitingPreverify,
+  executeClaim:({commentId,retryHash,intake:runIntake,expectPreverifyRejection})=>recoverResearchOperation(()=>executeOpenClaim({
    commentId,
    retryHash,
+   expectPreverifyRejection,
    env:process.env,
    problem,
    github,

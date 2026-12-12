@@ -198,6 +198,22 @@ test('a verifier-signed rejection is honoured; tampered, wrong-signer or wrong-p
   ...opts,fetchImpl:redirectingFetch(badZip).fetchImpl}),null);
 });
 
+test('a claim the pipeline started as a signed rejection is refused only while the cache still says so',async()=>{
+ const f=await fixture();
+ let ran=0;const run=async()=>{ran++;return 'fresh';};
+ const base={problem:f.problem,candidate:f.candidate,authorId:AUTHOR,github:{},native:async()=>assert.fail('no native read'),run,
+  env:{TRUSTED_LEAN_IMAGE:'sha256:'+'3'.repeat(64)},expectRejection:true};
+ await assert.rejects(preverifiedOrRun({...base,fetchPreverify:async()=>({ok:false,error:'Proof verifier rejected: bad'})}),
+  error=>error.message==='Proof verifier rejected: bad'&&error.code===undefined);
+ // An acceptance that appeared meanwhile is not registered beside open windows without a
+ // conflict check, and a vanished result is not verified there even with the image at hand.
+ for(const cached of [{ok:true,attestation:f.attestation},null,undefined]){
+  await assert.rejects(preverifiedOrRun({...base,fetchPreverify:async()=>cached}),
+   error=>error.code==='RESEARCH_NETWORK'&&/result changed/.test(error.message));
+ }
+ assert.equal(ran,0);
+});
+
 test('worker preverifiedOrRun: cached attestation, cached rejection, superseded ratchet and cache miss',async()=>{
  const f=await fixture();
  let ran=0;const run=async()=>{ran++;return 'fresh';};
