@@ -213,6 +213,44 @@ class Evaluator:
         self.memo[key] = result
         return result
 
+    def _lane_slots(self, poly):
+        """Normalised 16-bit lane slots of a packed polynomial, or None.
+
+        Every lane must normalise (via _slot_form) to a biased lane Y,
+        its complement 12288-Y, or a constant in [0, 65536).  Anything
+        else fails closed.  Raw biased-lane slots register their reduce
+        bits for the per-group bounded query, exactly as in packed_slot;
+        the normalised polynomial is only used after that query proves
+        them (see _group_with_packed).
+        """
+        for signed_const in (False, True):
+            slots = self.proof._decompose_slots(
+                poly, width=16, count=16, signed_const=signed_const)
+            if slots is None:
+                continue
+            out = []
+            for slot in slots:
+                if not slot:
+                    out.append({})
+                    continue
+                normalised = self.proof._slot_form(slot)
+                if normalised is None:
+                    break
+                interval = pinterval(normalised)
+                if interval is None or interval[0] < 0 or interval[1] >= 2 ** 16:
+                    break
+                out.append(normalised)
+            else:
+                return out
+        return None
+
+    @staticmethod
+    def _pack_lane_slots(slots):
+        out = {}
+        for i, slot in enumerate(slots):
+            out = padd(out, pscale(slot, 2 ** (16 * i)))
+        return out
+
     def _expand(self, term):
         if z3.is_bv_value(term):
             value = term.as_long()
@@ -250,7 +288,10 @@ class Evaluator:
                     # conditional subtract) whose box interval straddles
                     # zero may still normalise to a biased lane in range.
                     if child.size() in (16, 32):
-                        poly = self.proof._slot_form(poly)
+                        normalised = self.proof._slot_form(poly)
+                        if normalised is None and child.size() == 32:
+                            normalised = self.proof._slot32_form(poly)
+                        poly = normalised
                         interval = None if poly is None else pinterval(poly)
                     if interval is None or interval[0] < 0 or interval[1] >= 2 ** child.size():
                         return None
@@ -266,6 +307,12 @@ class Evaluator:
                     return packed
             child = self.expand(term.arg(0))
             if child is not None and width == 16 and lo % 16 == 0:
+                # Validated lane decomposition (unsigned or balanced
+                # constant digits): every lane normalises in range, so
+                # no inter-lane carry can reach the extracted lane.
+                lane_slots = self._lane_slots(child)
+                if lane_slots is not None:
+                    return lane_slots[lo // 16]
                 slots = self.proof._decompose_slots(child, width=16, count=16)
                 if slots is not None:
                     slot = slots[lo // 16]
@@ -306,6 +353,40 @@ class Evaluator:
                 else_v = self._signed(else_word)
                 return padd(pconst(else_v), pscale(indicator, then_v - else_v))
             return None
+        if kind == z3.Z3_OP_BAND and len(children) == 2:
+            # Whole-lane mask over normalised lane slots: selecting a
+            # lane keeps its exact Y/complement/constant value, clearing
+            # it gives zero.  Partial-lane masks fail closed.
+            mask_child = next((c for c in children if z3.is_bv_value(c)), None)
+            if mask_child is None or term.size() != 256:
+                return None
+            mask = mask_child.as_long()
+            lanes = [(mask >> (16 * i)) & 0xFFFF for i in range(16)]
+            if any(lane not in (0, 0xFFFF) for lane in lanes):
+                return None
+            other = children[1] if children[0] is mask_child else children[0]
+            poly = self.expand(other)
+            slots = None if poly is None else self._lane_slots(poly)
+            if slots is None:
+                return None
+            return self._pack_lane_slots(
+                [slot if lanes[i] else {} for i, slot in enumerate(slots)])
+        if kind == z3.Z3_OP_BOR and len(children) == 2 and term.size() == 256:
+            # Lane-disjoint OR over normalised lane slots is exact lane
+            # addition: at most one side may occupy each lane.
+            slot_lists = []
+            for child in children:
+                poly = self.expand(child)
+                slots = None if poly is None else self._lane_slots(poly)
+                if slots is None:
+                    return None
+                slot_lists.append(slots)
+            merged = []
+            for left, right in zip(*slot_lists):
+                if left and right:
+                    return None
+                merged.append(left or right)
+            return self._pack_lane_slots(merged)
         if kind in (z3.Z3_OP_BADD, z3.Z3_OP_BSUB, z3.Z3_OP_BMUL):
             polys = [self.expand(child) for child in children]
             if any(p is None for p in polys):
@@ -351,6 +432,11 @@ class Evaluator:
             if poly is None:
                 return None
             shift = children[1].as_long()
+            if shift % 16 == 0 and term.size() == 256:
+                slots = self._lane_slots(poly)
+                if slots is not None:
+                    k = shift // 16
+                    return self._pack_lane_slots(slots[k:] + [{}] * k)
             return self._lane_split(poly, shift, term.size() - shift)
         return None
 
@@ -612,7 +698,7 @@ class NormProof:
         return None
 
     @staticmethod
-    def _decompose_slots(poly, width=32, count=8):
+    def _decompose_slots(poly, width=32, count=8, signed_const=False):
         """Split a packed polynomial into slot polynomials.
 
         Sound when every slot polynomial provably lies in
@@ -621,11 +707,31 @@ class NormProof:
         check the slot ranges (directly, or via _slot_form).
         """
         slots = [dict() for _ in range(count)]
-        const = poly.get((), 0) % 2 ** (width * count)
-        for i in range(count):
-            digit = (const >> (width * i)) & (2 ** width - 1)
-            if digit:
-                slots[i][()] = digit
+        if signed_const:
+            # Balanced constant digits: a whole-word complement such as
+            # 12288*ONE - x (x a difference word with lane constant
+            # 18433) has lane constant -6145, whose unsigned digits are
+            # borrow digits 59391/59390.  Balanced digits recover the
+            # exact lane constants; their sum is congruent to the
+            # polynomial constant modulo 2**(width*count), which is the
+            # evaluator's congruence invariant.  Callers still check
+            # every normalised slot lies in range, so the reconstructed
+            # packed value (in [0, 2**(width*count))) equals the term.
+            base = 2 ** width
+            const = poly.get((), 0)
+            for i in range(count):
+                digit = ((const + base // 2) % base) - base // 2
+                if digit:
+                    slots[i][()] = digit
+                const = (const - digit) // base
+            if const not in (-1, 0):
+                return None
+        else:
+            const = poly.get((), 0) % 2 ** (width * count)
+            for i in range(count):
+                digit = (const >> (width * i)) & (2 ** width - 1)
+                if digit:
+                    slots[i][()] = digit
         for monomial, coeff in poly.items():
             if not monomial:
                 continue
@@ -642,6 +748,42 @@ class NormProof:
                 return None
         return [_clean(slot) for slot in slots]
 
+    def _slot32_form(self, slot):
+        """Normalise a 32-bit slot polynomial.
+
+        Either a single biased lane Y / complement (via _slot_form), or
+        a pair of 16-bit lanes each normalising to Y / complement /
+        constant in [0, 65536), reconstructed as low + (high << 16).
+        The pair form arises when a whole-word permutation is extracted
+        in 32-bit fields before its 16-bit lanes are separated.
+        Fail-closed otherwise; reduce bits register as in _slot_form.
+        """
+        single = self._slot_form(slot)
+        if single is not None:
+            interval = pinterval(single)
+            if interval is not None and 0 <= interval[0] and interval[1] < 2 ** 32:
+                return single
+            return None
+        for signed_const in (False, True):
+            lanes = self._decompose_slots(
+                slot, width=16, count=2, signed_const=signed_const)
+            if lanes is None:
+                continue
+            out = {}
+            for i, lane in enumerate(lanes):
+                if not lane:
+                    continue
+                normalised = self._slot_form(lane)
+                if normalised is None:
+                    break
+                interval = pinterval(normalised)
+                if interval is None or interval[0] < 0 or interval[1] >= 2 ** 16:
+                    break
+                out = padd(out, pscale(normalised, 2 ** (16 * i)))
+            else:
+                return out
+        return None
+
     def packed_slot(self, term, index):
         """Extract(32*index+31, 32*index, term) as a Y polynomial.
 
@@ -657,7 +799,7 @@ class NormProof:
             slots = None if poly is None else self._decompose_slots(poly)
             normalised = None
             if slots is not None:
-                normalised = [self._slot_form(slot) for slot in slots]
+                normalised = [self._slot32_form(slot) for slot in slots]
                 if any(slot is None for slot in normalised):
                     normalised = None
             self.packed_memo[key] = normalised
@@ -793,14 +935,15 @@ class NormProof:
         """Middle coefficient polynomial and lane keys for one group.
 
         A summand extracts the middle coefficient of one packed
-        product (eight lanes) or of a sum of two or three packed
+        product (eight lanes) or of a sum of two to four packed
         products (the shared-reversal shape: even and odd lanes of a
         16-lane word under one extraction).  Every factor slot lies
         in [0, 12288] (checked in _group_with_packed), so each
         product's coefficient at any 32-bit position is at most
-        8 * 12288**2 and a sum of at most three products has every
-        coefficient below 3 * 8 * 12288**2 < 2**32.  No coefficient
-        therefore carries into the next 32-bit field, and the
+        8 * 12288**2 and a sum of at most four products has position-6
+        coefficient below 4 * 7 * 12288**2 < 2**32 (see
+        MAX_PRODUCTS_PER_SUMMAND).  No coefficient therefore carries
+        into the extracted field, and the
         extracted field is exactly the sum of the products' middle
         coefficients, each recognised separately below.
         """
@@ -993,11 +1136,18 @@ def _flatten_add(term):
 
 
 # A summand may sum at most this many packed products under one
-# extraction: each product coefficient is at most 8 * 12288**2, and
-# 3 * 8 * 12288**2 < 2**32 <= 4 * 8 * 12288**2, so three is the
-# largest count whose coefficients provably never carry between
-# 32-bit fields.
-MAX_PRODUCTS_PER_SUMMAND = 3
+# extraction.  The coefficient at 32-bit position k of one packed
+# product has at most min(k+1, 15-k, 8) terms, each at most
+# 12288**2; in particular the position-6 coefficient (the only one
+# that can carry into the extracted position-7 field, lower positions
+# contributing a factor 2**-32 each) has at most 7 terms.  Four
+# products therefore carry at most
+#   sum_{k<7} 4*(k+1)*12288**2 * 2**(32*k)  <  2**224
+# into the extracted field (the k=6 term alone is
+# 4*7*12288**2 = 4227858432 < 2**32), so the extracted field is
+# exactly the sum of the middle coefficients.  Five products could
+# carry (5*7*12288**2 >= 2**32) and are rejected.
+MAX_PRODUCTS_PER_SUMMAND = 4
 
 
 def _convolution_products(summand):
