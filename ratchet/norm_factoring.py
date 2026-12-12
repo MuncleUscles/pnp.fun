@@ -43,6 +43,13 @@ LANES_PER_ARRAY = 512
 QUERY_TIMEOUT_MS = 30_000
 QUERY_RLIMIT = 5_000_000
 MAX_MONOMIALS = 20_000
+# Biased-lane variant: factors are Y+BIAS_K and (12288-Y)+BIAS_K.
+BIAS_K = 20479
+M64_MASK = sum(0xFFFFFFFFFFFFFFFF << (128 * i) for i in range(2))
+NM64_MASK = (1 << 256) - 1 - M64_MASK
+PERM_K1 = (1 << 96) + (1 << 32)
+PERM_K2 = (1 << 224) + (1 << 160)
+MOD_2_256_1 = (1 << 256) - 1
 
 
 # ---------------------------------------------------------------- polynomials
@@ -213,6 +220,29 @@ class Evaluator:
         self.memo[key] = result
         return result
 
+    def _slot_form_representative(self, poly, size):
+        """Slot form of a polynomial congruent to a size-bit slot.
+
+        The evaluator's polynomial is congruent to the term modulo
+        2**size, so shifting the constant by a multiple of 2**size
+        gives another representative of the same slot; the
+        simplifier's arithmetic chunks can land one representative
+        below the biased-lane form (e.g. F - 65536 for a 16-bit
+        lane).  Try the neighbouring representatives and accept
+        only a normalisation that lies in [0, 2**size).
+        """
+        for offset in (0, 2 ** size, -(2 ** size)):
+            candidate = padd(poly, pconst(offset)) if offset else poly
+            normalised = self.proof._slot_form(candidate)
+            if normalised is None and size == 32:
+                normalised = self.proof._slot32_form(candidate)
+            if normalised is not None:
+                interval = pinterval(normalised)
+                if interval is not None and 0 <= interval[0] \
+                        and interval[1] < 2 ** size:
+                    return normalised
+        return None
+
     def _lane_slots(self, poly):
         """Normalised 16-bit lane slots of a packed polynomial, or None.
 
@@ -270,6 +300,9 @@ class Evaluator:
         kind = term.decl().kind()
         children = term.children()
         if kind == z3.Z3_OP_CONCAT:
+            mulmod_piece = self._expand_mulmod_concat(term)
+            if mulmod_piece is not None:
+                return mulmod_piece
             lane = self._lane_concat(term)
             if lane is not None:
                 return lane
@@ -288,9 +321,42 @@ class Evaluator:
                     # conditional subtract) whose box interval straddles
                     # zero may still normalise to a biased lane in range.
                     if child.size() in (16, 32):
-                        normalised = self.proof._slot_form(poly)
-                        if normalised is None and child.size() == 32:
-                            normalised = self.proof._slot32_form(poly)
+                        poly = self._slot_form_representative(
+                            poly, child.size())
+                        interval = None if poly is None else pinterval(poly)
+                    if interval is None and child.size() % 16 == 0 and child.size() > 32:
+                        # A wider packed chunk (the symbolic simplifier
+                        # rewrites whole-lane masks into concatenations
+                        # of 64/128-bit chunks): normalise lane by lane.
+                        # Exact when every lane normalises into
+                        # [0, 65536), so no inter-lane carry exists.
+                        count = child.size() // 16
+                        normalised = None
+                        for signed_const in (False, True):
+                            slots = self.proof._decompose_slots(
+                                poly, width=16, count=count,
+                                signed_const=signed_const)
+                            if slots is None:
+                                continue
+                            out_slots = []
+                            for slot in slots:
+                                if not slot:
+                                    out_slots.append({})
+                                    continue
+                                form = self.proof._slot_form(slot)
+                                if form is None:
+                                    break
+                                slot_interval = pinterval(form)
+                                if (slot_interval is None or slot_interval[0] < 0
+                                        or slot_interval[1] >= 2 ** 16):
+                                    break
+                                out_slots.append(form)
+                            else:
+                                normalised = {}
+                                for i, form in enumerate(out_slots):
+                                    normalised = padd(
+                                        normalised, pscale(form, 2 ** (16 * i)))
+                                break
                         poly = normalised
                         interval = None if poly is None else pinterval(poly)
                     if interval is None or interval[0] < 0 or interval[1] >= 2 ** child.size():
@@ -326,11 +392,18 @@ class Evaluator:
                     # but the extracted field is the biased lane Y in
                     # [0, 12288] once the pending reduce bit is proved,
                     # exactly as for 32-bit slots in the concat case).
-                    normalised = self.proof._slot_form(slot)
+                    normalised = self._slot_form_representative(slot, 16)
                     if normalised is not None:
-                        interval = pinterval(normalised)
-                        if interval is not None and 0 <= interval[0] and interval[1] < 2 ** 16:
-                            return normalised
+                        return normalised
+            if child is not None and width % 16 == 0 and lo % 16 == 0 \
+                    and lo + width <= 256:
+                # Lane-aligned extraction over normalised lane slots:
+                # the extracted field is exactly those lanes, packed
+                # from lane 0, with no inter-lane carry.
+                lane_slots = self._lane_slots(child)
+                if lane_slots is not None:
+                    return self._pack_lane_slots(
+                        lane_slots[lo // 16:(lo + width) // 16])
             if child is not None and lo == 0:
                 interval = pinterval(child)
                 if interval is not None and 0 <= interval[0] and interval[1] < 2 ** width:
@@ -365,6 +438,14 @@ class Evaluator:
             if any(lane not in (0, 0xFFFF) for lane in lanes):
                 return None
             other = children[1] if children[0] is mask_child else children[0]
+            if mask in (M64_MASK, NM64_MASK):
+                piece = self._expand_mulmod_band(other, mask)
+                if piece is not None:
+                    return piece
+            if mask == NM64_MASK:
+                piece = self._expand_mul_perm_piece(other)
+                if piece is not None:
+                    return piece
             poly = self.expand(other)
             slots = None if poly is None else self._lane_slots(poly)
             if slots is None:
@@ -446,6 +527,322 @@ class Evaluator:
         if result >= 2 ** (value.size() - 1):
             result -= 2 ** value.size()
         return result
+
+    @staticmethod
+    def _const_value(term):
+        """Constant value of a bit-vector term or its zero-extension."""
+        if z3.is_bv_value(term):
+            return term.as_long()
+        if z3.is_app_of(term, z3.Z3_OP_ZERO_EXT) and term.num_args() == 1:
+            child = term.children()[0]
+            if z3.is_bv_value(child):
+                return child.as_long()
+        return None
+
+    def _mulmod_perm_slots(self, slots, support, multiplier, dest_pairs):
+        """Masked MULMOD rotation-sum as permuted lane slots, or None.
+
+        slots are the normalised 16-bit lane slots of the masked
+        source word (zero outside support), dest_pairs lists
+        (output lane, lane of the modulo result) pairs to extract.
+        The multiplier must be K = 2**a + 2**b with a, b multiples
+        of 16, the two rotation supports
+        {(i + a/16) mod 16 : i in support} and
+        {(i + b/16) mod 16 : i in support} must be disjoint and
+        cover every requested result lane, and every support slot
+        must lie in [0, 32767].
+
+        Soundness: the masked source is the sum of its support slots
+        at their lane positions.  For any shift a, source * 2**a
+        equals rot_a(source) plus a multiple of 2**256 - 1, so
+        source * K is rot_a + rot_b modulo 2**256 - 1.  The rotation
+        supports are disjoint, so at each lane at most one rotation
+        is nonzero and that lane of the sum is exactly one source
+        slot, at most 32767: no inter-lane carry, and the sum is
+        below 2**256 - 1, so the modulo does not wrap.  Each
+        requested result lane therefore holds the unique source slot
+        the covering condition identifies.  Anything else fails
+        closed.
+        """
+        if multiplier <= 0 or multiplier >= 2 ** 256:
+            return None
+        shifts = [i for i in range(256) if (multiplier >> i) & 1]
+        if len(shifts) != 2 or any(shift % 16 for shift in shifts):
+            return None
+        rotations = []
+        for shift in shifts:
+            rotations.append({(i + shift // 16) % 16: i for i in support})
+        if set(rotations[0]) & set(rotations[1]):
+            return None
+        source_of = {}
+        for rotation in rotations:
+            source_of.update(rotation)
+        if any(result_lane not in source_of for _, result_lane in dest_pairs):
+            return None
+        if len({out_lane for out_lane, _ in dest_pairs}) != len(dest_pairs):
+            return None
+        for i in support:
+            interval = pinterval(slots[i]) if slots[i] else (0, 0)
+            if interval is None or interval[0] < 0 or interval[1] > 32767:
+                return None
+        out = [{} for _ in range(16)]
+        for out_lane, result_lane in dest_pairs:
+            out[out_lane] = slots[source_of[result_lane]]
+        return self._pack_lane_slots(out)
+
+    @staticmethod
+    def _concat_chunks(term):
+        """[(hi, lo, child)] covering term's bits top-down, or None."""
+        if not z3.is_app_of(term, z3.Z3_OP_CONCAT):
+            return None
+        chunks = []
+        hi = term.size() - 1
+        for child in term.children():
+            lo = hi - child.size() + 1
+            if lo < 0:
+                return None
+            chunks.append((hi, lo, child))
+            hi = lo - 1
+        return chunks if hi == -1 else None
+
+    def _masked_source_slots(self, masked, support, x=None):
+        """Normalised lane slots of a masked source term, or None.
+
+        The term's exact polynomial expansion must decompose into
+        16-bit lane slots that normalise (biased lane, complement,
+        or constant) and vanish outside support.  When the masked
+        term is syntactically x & mask for a known x, expanding x
+        and clearing the non-support slots is equivalent and avoids
+        chunk-wise expansion of the masked term.
+        """
+        if x is not None:
+            poly = self.expand(x)
+            slots = None if poly is None else self._lane_slots(poly)
+            if slots is not None:
+                return [slot if i in support else {}
+                        for i, slot in enumerate(slots)]
+        poly = self.expand(masked)
+        if poly is None:
+            return None
+        slots = self._lane_slots(poly)
+        if slots is None:
+            return None
+        if any(slots[i] for i in range(16) if i not in support):
+            return None
+        return slots
+
+    def _mulmod_urem(self, term):
+        """(slots, support, K) for URem(masked * K, 2**256 - 1).
+
+        Accepts the symbolic executor's encoding: a 512-bit URem of
+        a product of a constant K with the zero-extension of a
+        masked 256-bit word, where the simplifier may have rewritten
+        the zero-extension and mask into a concatenation of zero
+        chunks and lane-aligned chunks of the source word (extracts
+        of it, or arithmetic expressions for individual chunks).
+        The support is read off the chunk positions and then
+        verified against the exact polynomial expansion of the
+        masked term.  Exact shapes only; anything else is None.
+        """
+        if term.size() != 512 or term.decl().kind() not in (
+                z3.Z3_OP_BUREM, z3.Z3_OP_BUREM_I) or term.num_args() != 2:
+            return None
+        product, modulus = term.children()
+        if self._const_value(modulus) != MOD_2_256_1:
+            return None
+        if not z3.is_app_of(product, z3.Z3_OP_BMUL) or product.num_args() != 2:
+            return None
+        multiplier = None
+        masked = None
+        for factor in product.children():
+            value = self._const_value(factor)
+            if value is not None and multiplier is None:
+                multiplier = value
+            elif masked is None:
+                masked = factor
+            else:
+                return None
+        if multiplier is None or masked is None or masked.size() != 512:
+            return None
+        # Direct form: ZeroExt(256, x & mask_in).
+        if z3.is_app_of(masked, z3.Z3_OP_ZERO_EXT):
+            inner = masked.children()[0]
+            if inner.size() != 256 or not z3.is_app_of(inner, z3.Z3_OP_BAND) \
+                    or inner.num_args() != 2:
+                return None
+            operands = inner.children()
+            mask_child = next((c for c in operands
+                               if z3.is_bv_value(c)), None)
+            if mask_child is None:
+                return None
+            mask_in = mask_child.as_long()
+            lanes = [(mask_in >> (16 * i)) & 0xFFFF for i in range(16)]
+            if any(lane not in (0, 0xFFFF) for lane in lanes):
+                return None
+            support = [i for i in range(16) if lanes[i]]
+            x = (operands[1]
+                 if operands[0].get_id() == mask_child.get_id()
+                 else operands[0])
+            slots = self._masked_source_slots(inner, support, x)
+            if slots is None:
+                return None
+            return slots, support, multiplier
+        # Simplified form: concat of zero chunks (bits >= 256 and
+        # the masked-out lanes) and lane-aligned source chunks.
+        chunks = self._concat_chunks(masked)
+        if chunks is None:
+            return None
+        support = []
+        x = None
+        syntactic = True
+        for hi, lo, child in chunks:
+            if z3.is_bv_value(child) and child.as_long() == 0:
+                continue
+            if hi >= 256 or lo % 16 or (hi + 1) % 16:
+                return None
+            support.extend(range(lo // 16, hi // 16 + 1))
+            if z3.is_app_of(child, z3.Z3_OP_EXTRACT) \
+                    and child.params() == [hi, lo]:
+                base = child.children()[0]
+                if base.size() != 256:
+                    syntactic = False
+                elif x is None:
+                    x = base
+                elif base.get_id() != x.get_id():
+                    syntactic = False
+            else:
+                syntactic = False
+        if not support:
+            return None
+        slots = self._masked_source_slots(
+            masked, support, x if syntactic else None)
+        if slots is None:
+            return None
+        return slots, support, multiplier
+
+    def _expand_mulmod_band(self, term, mask_out):
+        """((x & mask_in) * K mod (2**256 - 1)) & mask_out, direct form."""
+        # Strip the executor's If(modulus == 0, 0, Extract(255, 0, URem)).
+        if z3.is_app_of(term, z3.Z3_OP_ITE) and term.num_args() == 3:
+            cond, then_word, else_word = term.children()
+            if not (z3.is_bv_value(then_word) and then_word.as_long() == 0):
+                return None
+            # The condition must be a provably false equality with 0
+            # (the executor's modulus == 0 test with a nonzero modulus).
+            if not z3.is_app_of(cond, z3.Z3_OP_EQ) or cond.num_args() != 2:
+                return None
+            values = [self._const_value(c) for c in cond.children()]
+            if sorted(v for v in values if v is not None) != [0, MOD_2_256_1]:
+                return None
+            term = else_word
+        if not z3.is_app_of(term, z3.Z3_OP_EXTRACT) \
+                or term.params() != [255, 0]:
+            return None
+        parsed = self._mulmod_urem(term.children()[0])
+        if parsed is None:
+            return None
+        slots, support, multiplier = parsed
+        dest_pairs = [(i, i) for i in range(16)
+                      if (mask_out >> (16 * i)) & 0xFFFF]
+        return self._mulmod_perm_slots(slots, support, multiplier, dest_pairs)
+
+    def _expand_mulmod_concat(self, term):
+        """Masked MULMOD pieces after simplifier chunk rewriting.
+
+        The simplifier rewrites (U & mask_out), for a whole-lane
+        mask, into a concatenation of zero chunks and
+        Extract(hi, lo, U) chunks at their own positions, U the
+        512-bit URem term; a preceding shift (the odd-lane
+        extraction) offsets the extract positions by a multiple of
+        16 bits, and the OR of the two permutation pieces merges
+        their chunks into one concatenation with chunks from both
+        URem terms.  Group chunks by their URem term, reconstruct
+        each piece's requested result lanes from its chunk
+        positions and offsets, and recognise each piece exactly as
+        in the direct form.  Chunk positions are disjoint, so the
+        piece polynomials occupy disjoint lanes and add exactly.
+        """
+        if term.size() != 256:
+            return None
+        chunks = self._concat_chunks(term)
+        if chunks is None:
+            return None
+        groups = {}
+        for hi, lo, child in chunks:
+            if z3.is_bv_value(child) and child.as_long() == 0:
+                continue
+            if lo % 16 or (hi + 1) % 16:
+                return None
+            if not z3.is_app_of(child, z3.Z3_OP_EXTRACT):
+                return None
+            extract_hi, extract_lo = child.params()
+            offset = extract_lo - lo
+            if offset < 0 or offset % 16 or extract_hi - hi != offset \
+                    or extract_hi >= 512:
+                return None
+            base = child.children()[0]
+            group = groups.setdefault(base.get_id(), [base, []])
+            for lane in range(lo // 16, hi // 16 + 1):
+                group[1].append((lane, lane + offset // 16))
+        if not groups:
+            return None
+        out = {}
+        for urem, dest_pairs in groups.values():
+            if any(result_lane >= 16 for _, result_lane in dest_pairs):
+                return None
+            parsed = self._mulmod_urem(urem)
+            if parsed is None:
+                return None
+            slots, support, multiplier = parsed
+            piece = self._mulmod_perm_slots(
+                slots, support, multiplier, dest_pairs)
+            if piece is None:
+                return None
+            out = padd(out, piece)
+        return out
+
+    def _expand_mul_perm_piece(self, term):
+        """((x & M64) * (2**96 + 2**32)) & ~M64 as permuted lane slots.
+
+        The source mask keeps 32-bit blocks 0, 1, 4, 5.  Multiplying by
+        2**32 + 2**96 shifts them to blocks 1, 2, 5, 6 and 3, 4, 7, 8
+        (the last overflowing out of the word); masking with ~M64 keeps
+        blocks 2, 3, 6, 7, which are exactly source blocks 1, 0, 5, 4:
+        every other contribution to those blocks comes from a masked-out
+        source block.  This is exact only if no product coefficient
+        carries between 32-bit blocks: each coefficient is a sum of at
+        most two source block values, and we require every source lane
+        to lie in [0, 32767], so each block is at most
+        32767 * 65537 = 2147450879 and two of them sum to at most
+        4294901758 < 2**32.  Anything else fails closed.
+        """
+        if not z3.is_app_of(term, z3.Z3_OP_BMUL) or term.num_args() != 2:
+            return None
+        const_child = next((c for c in term.children()
+                            if z3.is_bv_value(c) and c.as_long() == PERM_K1), None)
+        if const_child is None:
+            return None
+        masked = term.children()[1] if term.children()[0] is const_child else term.children()[0]
+        if not z3.is_app_of(masked, z3.Z3_OP_BAND) or masked.num_args() != 2:
+            return None
+        mask_child = next((c for c in masked.children()
+                           if z3.is_bv_value(c) and c.as_long() == M64_MASK), None)
+        if mask_child is None:
+            return None
+        x = masked.children()[1] if masked.children()[0] is mask_child else masked.children()[0]
+        poly = self.expand(x)
+        slots = None if poly is None else self._lane_slots(poly)
+        if slots is None:
+            return None
+        for slot in slots:
+            interval = pinterval(slot) if slot else (0, 0)
+            if interval is None or interval[0] < 0 or interval[1] > 32767:
+                return None
+        out = [{} for _ in range(16)]
+        for dst_block, src_block in ((2, 1), (3, 0), (6, 5), (7, 4)):
+            for lane in range(2):
+                out[2 * dst_block + lane] = slots[2 * src_block + lane]
+        return self._pack_lane_slots(out)
 
     def _lane_concat(self, term):
         """Concat(cd_a, cd_b) / Concat(0, cd_a, cd_b) as a lane atom."""
@@ -665,6 +1062,14 @@ class NormProof:
             if lane_coeff == -1 and const == HALF and bit_coeff == Q:
                 self._register_bit(('s2', bit_id, offset))
                 return padd(pconst(LANE_MAX), pscale(y, -1))
+            # Biased variant: x + 26623 - 12289*bit == Y + BIAS_K, and
+            # its complement 26623 - x + 12289*bit == (12288-Y) + BIAS_K.
+            if lane_coeff == 1 and const == HALF + BIAS_K and bit_coeff == -Q:
+                self._register_bit(('s2', bit_id, offset))
+                return padd(y, pconst(BIAS_K))
+            if lane_coeff == -1 and const == HALF + BIAS_K and bit_coeff == Q:
+                self._register_bit(('s2', bit_id, offset))
+                return padd(pconst(LANE_MAX + BIAS_K), pscale(y, -1))
             return None
         # Difference slot: 18433 + h - s - 12289*(u+v), or complement.
         if len(lanes) == 2 and len(bits) == 2:
@@ -694,6 +1099,18 @@ class NormProof:
                     and all(coeff == Q for _, coeff in bits)):
                 self._register_bit(('diff', bit_ids, s_offset, h_offset))
                 return padd(pconst(LANE_MAX), pscale(y, -1))
+            # Biased variant: 38912 + h - s - 12289*(u+v) == Y + BIAS_K,
+            # complement 14334 - h + s + 12289*(u+v) == (12288-Y) + BIAS_K.
+            if (lanes[h_offset] == 1 and lanes[s_offset] == -1
+                    and const == HALF + Q + BIAS_K
+                    and all(coeff == -Q for _, coeff in bits)):
+                self._register_bit(('diff', bit_ids, s_offset, h_offset))
+                return padd(y, pconst(BIAS_K))
+            if (lanes[h_offset] == -1 and lanes[s_offset] == 1
+                    and const == -HALF - 1 + BIAS_K
+                    and all(coeff == Q for _, coeff in bits)):
+                self._register_bit(('diff', bit_ids, s_offset, h_offset))
+                return padd(pconst(LANE_MAX + BIAS_K), pscale(y, -1))
             return None
         return None
 
@@ -950,7 +1367,7 @@ class NormProof:
         products = _convolution_products(summand)
         if products is None:
             return None
-        middle, keys = {}, []
+        middle, keys, biases = {}, [], []
         for product in products:
             result = None
             for packed, complement in (product, product[::-1]):
@@ -961,6 +1378,37 @@ class NormProof:
                 return None
             middle = padd(middle, result[0])
             keys.extend(result[1])
+            biases.append(result[2])
+        if any(bias != biases[0] for bias in biases):
+            return None
+        if biases[0]:
+            # Biased extraction, exactly two products (even+odd) under
+            # one shr(224).  Each factor lane is Y+K or (12288-Y)+K with
+            # K = 20479, so a lane product lies in
+            # [20479*32767, 26623**2] = [671035393, 708784129] and the
+            # middle coefficient sum of the two products lies in
+            # [16*671035393, 16*708784129] = [10736566288, 11340546064],
+            # strictly between 2*2**32 and 3*2**32: the extracted field
+            # wraps by exactly 2*2**32.  The carry into the field is
+            # constantly 2: the position-6 coefficient of one product is
+            # sum_i f(a_i, a_{i+1}) with f(a, b) = (a+K)(12288-b+K) and
+            # a_i in [0, 12288]; the identity
+            #   f(a, b) = K**2 + K*(a-b+12288) + a*(12288-b)
+            # gives f >= K**2 + K*(a-b+12288), telescoping to
+            # c6 >= 7*K**2 + 73728*K = 4445601799, and
+            # f(a, b) <= 32767**2 - 32767*(12288-a+b) + (12288-a)*b
+            # with (12288-a)*b <= 12288**2 gives
+            # c6 <= 7*32767**2 - 73728*32767 + 7*12288**2 = 6156853255,
+            # so the two-product c6 sum lies in [8891203598, 12313706510],
+            # and lower positions contribute < 3 in total (position 5
+            # sum <= 12*32767**2 < 3*2**32, lower positions a factor
+            # 2**-32 each), hence floor((c6_sum + lower) / 2**32) == 2.
+            # The extracted field is therefore exactly
+            # middle + 2 - 2*2**32.  Any other product count with the
+            # biased shape fails closed.
+            if biases[0] != BIAS_K or len(products) != 2:
+                return None
+            middle = padd(middle, pconst(2 - 2 * 2 ** 32))
         return middle, keys
 
     def _group_with_packed(self, packed, complement):
@@ -976,14 +1424,30 @@ class NormProof:
         # Slots are biased lanes Y, except possibly a constant slot
         # (the shifted even-lane groups carry a constant 6144 slot).
         keys = []
+        bias = None
         for y in y_polys:
             atoms = [atom for monomial in y for atom, _ in monomial if atom[0] == 'Y']
             if atoms:
-                if len(atoms) != 1 or y != patom(atoms[0]):
+                if len(atoms) != 1:
+                    return None
+                slot_bias = y.get((), 0)
+                if y != padd(patom(atoms[0]), pconst(slot_bias)):
+                    return None
+                if slot_bias not in (0, BIAS_K):
+                    return None
+                if bias is None:
+                    bias = slot_bias
+                elif bias != slot_bias:
                     return None
                 keys.append(atoms[0][1])
             elif set(y) - {()} or not (0 <= y.get((), 0) <= LANE_MAX):
                 return None
+        if bias is None:
+            return None
+        if bias and len(keys) != 8:
+            # The constant-carry bound needs all eight lanes biased;
+            # a constant slot in a biased group fails closed.
+            return None
         complement_poly = self.evaluator.expand(complement)
         if complement_poly is None:
             return None
@@ -999,7 +1463,7 @@ class NormProof:
         # the extracted middle coefficient is exactly the sum over i
         # of packed slot i times complement slot 7-i.
         for i, slot in enumerate(normalised):
-            expected = padd(pconst(LANE_MAX), pscale(y_polys[7 - i], -1))
+            expected = padd(pconst(LANE_MAX + 2 * bias), pscale(y_polys[7 - i], -1))
             if slot != expected:
                 return None
         if not self._prove_pending_bits():
@@ -1010,7 +1474,7 @@ class NormProof:
             if term is None:
                 return None
             middle = padd(middle, term)
-        return middle, keys
+        return middle, keys, bias
 
     # -- main ------------------------------------------------------------------
     def prove(self):
@@ -1105,20 +1569,45 @@ def _return_word(outcome):
 
 
 def _threshold(flag):
-    """If(bvule(total, bound), -2, -1) or If(bvule(bound, total), -2, -1)."""
+    """Threshold flag as (total, bound, is_upper), or None.
+
+    The flag word is -2 when the threshold condition holds and -1
+    otherwise.  is_upper means the condition is total <= bound;
+    otherwise it is total >= bound.  Both orientations of the
+    comparison and of the If branches are accepted (the simplifier
+    rewrites e.g. total > bound - 1 to If(total <= bound - 1, -1, -2));
+    the returned bound is adjusted by one where the strictness
+    requires it, so the stated condition is exact.
+    """
     if not z3.is_app_of(flag, z3.Z3_OP_ITE):
         return None
     cond, then_word, else_word = flag.children()
-    if not (z3.is_bv_value(then_word) and z3.is_bv_value(else_word)
-            and then_word.as_long() == 2 ** 256 - 2
-            and else_word.as_long() == 2 ** 256 - 1):
+    if not (z3.is_bv_value(then_word) and z3.is_bv_value(else_word)):
         return None
-    if not z3.is_app_of(cond, z3.Z3_OP_ULEQ):
+    then_v, else_v = then_word.as_long(), else_word.as_long()
+    if (then_v, else_v) == (2 ** 256 - 2, 2 ** 256 - 1):
+        negated = False
+    elif (then_v, else_v) == (2 ** 256 - 1, 2 ** 256 - 2):
+        negated = True
+    else:
         return None
+    kind = cond.decl().kind()
+    if kind not in (z3.Z3_OP_ULEQ, z3.Z3_OP_UGT) or cond.num_args() != 2:
+        return None
+    # Normalise to "condition is left <= right" (possibly negated):
+    # left > right is the negation of left <= right.
+    if kind == z3.Z3_OP_UGT:
+        negated = not negated
     left, right = cond.children()
-    if z3.is_bv_value(right):
+    if z3.is_bv_value(right) and not z3.is_bv_value(left):
+        # total <= bound, or its negation total >= bound + 1.
+        if negated:
+            return left, right.as_long() + 1, False
         return left, right.as_long(), True
-    if z3.is_bv_value(left):
+    if z3.is_bv_value(left) and not z3.is_bv_value(right):
+        # bound <= total, or its negation total <= bound - 1.
+        if negated:
+            return right, left.as_long() - 1, True
         return right, left.as_long(), False
     return None
 

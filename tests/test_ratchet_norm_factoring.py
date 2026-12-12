@@ -5,7 +5,13 @@ from types import SimpleNamespace
 import z3
 
 from ratchet.norm_factoring import (
+    BIAS_K,
     HALF,
+    M64_MASK,
+    NM64_MASK,
+    PERM_K1,
+    PERM_K2,
+    MOD_2_256_1,
     LANE_MAX,
     MAX_PRODUCTS_PER_SUMMAND,
     Q,
@@ -17,8 +23,10 @@ from ratchet.norm_factoring import (
     pconst,
     pmul,
     prove_norm_identity,
+    _threshold,
     pscale,
 )
+from ratchet import symbolic_evm as S
 from ratchet.range_factoring import _flag_pair, _range_candidates
 
 
@@ -182,6 +190,152 @@ def test_slot32_pair_and_signed_digits():
     assert unsigned != signed
 
 
+def test_biased_extraction_constant_carry_and_wrap():
+    k = BIAS_K
+    assert k == 20479
+    # Lane product range and middle-coefficient wrap (two products).
+    assert k * (LANE_MAX + k) == 671035393
+    assert (HALF + k) ** 2 == 708784129
+    assert 2 * 2 ** 32 < 16 * 671035393
+    assert 16 * 708784129 < 3 * 2 ** 32
+    # Position-6 coefficient bounds via the exact identities in
+    # _candidate_group: c6 in [4445601799, 6156853255] per product.
+    assert 7 * k ** 2 + 73728 * k == 4445601799
+    assert 7 * 32767 ** 2 - 73728 * 32767 + 7 * LANE_MAX ** 2 == 6156853255
+    assert 2 * 4445601799 > 2 * 2 ** 32
+    assert 2 * 6156853255 + 2 < 3 * 2 ** 32
+    # Lower positions contribute a carry of at most 2.
+    assert 12 * 32767 ** 2 < 3 * 2 ** 32
+    # The f(a, b) lower-bound identity is exact and nonnegative.
+    for a in (0, 1, HALF, LANE_MAX):
+        for b in (0, 1, HALF, LANE_MAX):
+            f = (a + k) * (LANE_MAX - b + k)
+            assert f - (k ** 2 + k * (a - b + LANE_MAX)) == a * (LANE_MAX - b)
+
+
+def test_mul_perm_piece_expansion():
+    proof = NormProof(None, None)
+    ev = proof.evaluator
+    # x lanes are biased complements (12288-Y)+K in [20479, 32767].
+    poly = {}
+    for i in range(16):
+        slot = padd(pconst(LANE_MAX + BIAS_K),
+                    pscale(patom(('Y', ('t', i))), -1))
+        poly = padd(poly, pscale(slot, 2 ** (16 * i)))
+    x = z3.BitVec('biased_complement', 256)
+    ev.memo[x.get_id()] = poly
+    term = ((x & z3.BitVecVal(M64_MASK, 256))
+            * z3.BitVecVal(PERM_K1, 256)) & z3.BitVecVal(NM64_MASK, 256)
+    expanded = ev.expand(term)
+    expected = {}
+    for dst_block, src_block in ((2, 1), (3, 0), (6, 5), (7, 4)):
+        for lane in range(2):
+            src = 2 * src_block + lane
+            slot = padd(pconst(LANE_MAX + BIAS_K),
+                        pscale(patom(('Y', ('t', src))), -1))
+            expected = padd(expected, pscale(
+                slot, 2 ** (16 * (2 * dst_block + lane))))
+    assert expanded == expected
+    # Wrong multiplier fails closed (generic expansion cannot prove it).
+    bad = ((x & z3.BitVecVal(M64_MASK, 256))
+           * z3.BitVecVal(PERM_K1 + 1, 256)) & z3.BitVecVal(NM64_MASK, 256)
+    assert ev.expand(bad) is None
+
+
+def test_mulmod_perm_piece_expansion():
+    proof = NormProof(None, None)
+    ev = proof.evaluator
+    # x lanes are biased complements (12288-Y)+K in [20479, 32767].
+    def slot(i):
+        return padd(pconst(LANE_MAX + BIAS_K),
+                    pscale(patom(('Y', ('t', i))), -1))
+    poly = {}
+    for i in range(16):
+        poly = padd(poly, pscale(slot(i), 2 ** (16 * i)))
+    x = z3.BitVec('biased_complement_mulmod', 256)
+    ev.memo[x.get_id()] = poly
+
+    def expected(dest_lanes):
+        out = {}
+        for d in dest_lanes:
+            out = padd(out, pscale(slot(d ^ 14), 2 ** (16 * d)))
+        return out
+
+    # Both rotation-sum pieces, in the symbolic executor's encoding
+    # (s_mulmod + simp, which rewrites masks into concat chunks).
+    piece_a = S.simp(S.s_mulmod(
+        x & z3.BitVecVal(M64_MASK, 256), z3.BitVecVal(PERM_K2, 256),
+        z3.BitVecVal(MOD_2_256_1, 256)) & z3.BitVecVal(NM64_MASK, 256))
+    assert ev.expand(piece_a) == expected([4, 5, 6, 7, 12, 13, 14, 15])
+    piece_b = S.simp(S.s_mulmod(
+        x & z3.BitVecVal(NM64_MASK, 256), z3.BitVecVal(PERM_K1, 256),
+        z3.BitVecVal(MOD_2_256_1, 256)) & z3.BitVecVal(M64_MASK, 256))
+    assert ev.expand(piece_b) == expected([0, 1, 2, 3, 8, 9, 10, 11])
+    # The two pieces OR together to the full lane permutation.
+    whole = ev.expand(S.simp(piece_a | piece_b))
+    assert whole == expected(list(range(16)))
+    # Direct (unsimplified) encoding also expands.
+    direct = (S.s_mulmod(x & z3.BitVecVal(M64_MASK, 256),
+                         z3.BitVecVal(PERM_K2, 256),
+                         z3.BitVecVal(MOD_2_256_1, 256))
+              & z3.BitVecVal(NM64_MASK, 256))
+    assert ev.expand(direct) == expected([4, 5, 6, 7, 12, 13, 14, 15])
+    # Wrong multiplier, overlapping rotations, and wrong modulus all
+    # fail closed.
+    for multiplier, modulus in (
+            (PERM_K2 + 1, MOD_2_256_1),
+            ((1 << 224) + (1 << 96), MOD_2_256_1),
+            (PERM_K2, MOD_2_256_1 - 1)):
+        bad = S.simp(S.s_mulmod(
+            x & z3.BitVecVal(M64_MASK, 256), z3.BitVecVal(multiplier, 256),
+            z3.BitVecVal(modulus, 256)) & z3.BitVecVal(NM64_MASK, 256))
+        # Recognition does not fire; generic expansion can only give
+        # extract atoms, never the permuted lane polynomial.
+        assert ev._expand_mulmod_concat(bad) is None
+        assert ev.expand(bad) != expected([4, 5, 6, 7, 12, 13, 14, 15])
+
+
+def test_threshold_flag_orientations():
+    total = z3.BitVec('total', 256)
+    bound = 176005099610
+    neg2, neg1 = z3.BitVecVal(2 ** 256 - 2, 256), z3.BitVecVal(2 ** 256 - 1, 256)
+    cases = [
+        # total >= bound, both encodings
+        (z3.If(z3.ULE(bound, total), neg2, neg1), (bound, False)),
+        (z3.If(z3.ULE(total, bound - 1), neg1, neg2), (bound, False)),
+        (z3.If(z3.UGT(total, bound - 1), neg2, neg1), (bound, False)),
+        # total <= bound, both encodings
+        (z3.If(z3.ULE(total, bound), neg2, neg1), (bound, True)),
+        (z3.If(z3.ULE(bound + 1, total), neg1, neg2), (bound, True)),
+        (z3.If(z3.UGT(bound + 1, total), neg2, neg1), (bound, True)),
+    ]
+    for flag, expected in cases:
+        result = _threshold(flag)
+        assert result is not None
+        assert result[0].get_id() == total.get_id()
+        assert result[1:] == expected
+    # Non-threshold flags fail closed.
+    assert _threshold(z3.If(total == bound, neg2, neg1)) is None
+    assert _threshold(z3.If(z3.ULE(total, bound), neg2, neg2)) is None
+
+
+def test_biased_slot_forms():
+    proof, _ = _packed_y()
+    # s2 biased slot x + 26623 - 12289*bit normalises to Y + BIAS_K.
+    off = 1028
+    proof.evaluator.byte_terms[off] = z3.BitVec(f'cd_{off}', 8)
+    proof.evaluator.byte_terms[off + 1] = z3.BitVec(f'cd_{off+1}', 8)
+    slot = padd(pconst(HALF + BIAS_K), padd(
+        patom(('lane', off)), pscale(patom(('bit', 201)), -Q)))
+    normalised = proof._slot_form(slot)
+    assert normalised is not None
+    assert normalised.get((), 0) == BIAS_K
+    # Wrong bias constant fails closed.
+    bad = padd(pconst(HALF + BIAS_K + 1), padd(
+        patom(('lane', off)), pscale(patom(('bit', 202)), -Q)))
+    assert proof._slot_form(bad) is None
+
+
 def test_norm_proof_fails_closed_on_unrecognised_outcomes():
     word = z3.BitVecVal(1, 256)
     outcome = SimpleNamespace(ret=[(word, i) for i in range(32)], path=[])
@@ -194,5 +348,10 @@ if __name__ == '__main__':
     test_shared_reversal_summand_shape()
     test_lane_slot_recognition_gates()
     test_slot32_pair_and_signed_digits()
+    test_biased_extraction_constant_carry_and_wrap()
+    test_mul_perm_piece_expansion()
+    test_mulmod_perm_piece_expansion()
+    test_threshold_flag_orientations()
+    test_biased_slot_forms()
     test_norm_proof_fails_closed_on_unrecognised_outcomes()
-    print('6 norm factoring regression tests passed')
+    print('11 norm factoring regression tests passed')
