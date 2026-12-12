@@ -2128,6 +2128,27 @@ class ResearchV6(gl.Contract):
         slot = "batch:failure:" + method + ":" + lookup
         return json.loads(self.extra_state[slot]) if slot in self.extra_state else {}
 
+    @gl.public.view
+    def get_batch_limits(self) -> dict:
+        return {"max_items": BATCH_ITEM_LIMIT, "max_register_bytes": BATCH_EVIDENCE_BYTES, "failure_slots": BATCH_FAILURE_LIMIT}
+
+    @gl.public.view
+    def get_batch_records(self, ids: list) -> list:
+        """Records (the get view) of 1..12 ids in one read, plus any held batch failure per
+        method. An unknown id gives record None, not an error."""
+        if not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= BATCH_ITEM_LIMIT or any(not isinstance(x, str) for x in ids):
+            fail("batch of 1..12 ids required")
+        out = []
+        for key in ids:
+            lookup = batch_lookup(key)
+            failures = {}
+            for method in ["register", "confirm_merge", "finalize"]:
+                slot = "batch:failure:" + method + ":" + lookup
+                if slot in self.extra_state:
+                    failures[method] = json.loads(self.extra_state[slot])
+            out.append({"id": key, "record": self.get(key) if key in self.records else None, "failures": failures})
+        return out
+
     @gl.public.write
     def register_batch(self, evidence_jsons: list) -> list:
         """Several register calls in one transaction (verifier only, 1..12 items, at most
@@ -2142,7 +2163,7 @@ class ResearchV6(gl.Contract):
             lookup, evidence_hash = "", ""
             try:
                 if not isinstance(evidence_json, str):
-                    fail("evidence JSON string required")
+                    self._register_check(evidence_json)  # raises exactly what register raises
                 evidence_hash = hashlib.sha256(evidence_json.encode("utf-8", "surrogatepass")).hexdigest()
                 lookup = "sha256:" + evidence_hash
                 try:
