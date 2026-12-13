@@ -38,4 +38,12 @@ jobs:
       - run: GENVM_VERSION=v0.2.16 .venv/bin/genvm-lint check contracts/research_v6.py
       - run: GENVM_VERSION=v0.2.16 .venv/bin/genvm-lint check contracts/github_accounts.py
       - run: GENVM_VERSION=v0.2.16 .venv/bin/genvm-lint check contracts/wallet_intake.py
+      - name: Build and lint the isolated jury pilot
+        env:
+          GENVM_VERSION: v0.2.16
+        run: |
+          .venv/bin/python -I scripts/build_jury_pilot.py
+          .venv/bin/genvm-lint check contracts/jury_pool.py
+          .venv/bin/genvm-lint check .data/jury-pilot/ledger.py
+          .venv/bin/genvm-lint check .data/jury-pilot/jury.py
       - run: .venv/bin/pytest tests/direct -q
