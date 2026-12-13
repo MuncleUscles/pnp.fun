@@ -155,14 +155,22 @@ def docker_command(directory, image, name, command, writable=False, trusted_code
     return result + [image] + command
 
 
-DIAG_HEADER = re.compile(r'^(?:/|\S).*?:\d+:\d+:\s+(error|warning|info):', re.MULTILINE)
+DIAG_HEADER = re.compile(r'^(?:/|\S).*?:\d+:\d+:\s+(error|warning|info)(?:\([^)]*\))?:', re.MULTILINE)
 
 
 def format_stderr(raw_bytes, limit=2400):
-    """Surface real compiler `: error:` blocks even after KB of dependency warnings (#208)."""
+    """Surface real compiler error blocks even after KB of dependency warnings (#208).
+
+    Lean also reports diagnostics as `error(<kind>):` (e.g.
+    `error(lean.unknownIdentifier):`); DIAG_HEADER recognises that form so
+    such errors are preserved instead of being dropped. When no error
+    diagnostic is present (e.g. the process is killed mid-elaboration),
+    keep both the head and the tail of stderr within the same bound, so
+    the earliest context and the kill point both survive.
+    """
     text = raw_bytes.decode('utf-8', 'replace')
     matches = list(DIAG_HEADER.finditer(text))
-    if any(m.group(1) == 'error' for m in matches) and any(m.group(1) != 'error' for m in matches):
+    if any(m.group(1) == 'error' for m in matches):
         spans = [(matches[i].start(), matches[i + 1].start() if i + 1 < len(matches) else len(text), matches[i].group(1))
                  for i in range(len(matches))]
         err_parts = [text[s:e].rstrip() for s, e, kind in spans if kind == 'error']
@@ -173,7 +181,10 @@ def format_stderr(raw_bytes, limit=2400):
         return summary[:limit]
     if len(text) <= limit:
         return text
-    return '...[earlier stderr omitted]...\n' + text[-(limit - 31):]
+    marker = '\n...[middle of stderr omitted]...\n'
+    head_len = (limit - len(marker)) // 2
+    tail_len = limit - len(marker) - head_len
+    return text[:head_len] + marker + text[-tail_len:]
 
 
 def process(command, output, deadline, maximum=MAX_LOG):
