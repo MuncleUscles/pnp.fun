@@ -7,8 +7,9 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 
 const {values} = parseArgs({options: {check: {type: 'boolean'}, run: {type: 'boolean'}, serial: {type: 'boolean'},
-  port: {type: 'string', default: '14108'}}});
+  paired: {type: 'boolean'}, port: {type: 'string', default: '14108'}}});
 assert.ok(Boolean(values.check) !== Boolean(values.run), 'Specify --check or --run');
+assert.ok(!(values.serial && values.paired), '--serial and --paired cannot be combined');
 assert.ok(/^[1-9][0-9]{3,4}$/.test(values.port) && Number(values.port) <= 65535, 'Invalid loopback port');
 const endpoint = 'http://127.0.0.1:' + values.port + '/api';
 const transport = globalThis.fetch;
@@ -26,6 +27,7 @@ const {createStudioClient} = await import('../../src/studio-client.mjs');
 const {digest, validateClaim} = await import('../../src/security.mjs');
 const {verifyFinalizedOutcome, verifyReceipt, verifyReceiptCall} = await import('../../src/studio.mjs');
 const {dispatchParallelJuries} = await import('../../github/parallel-jury.mjs');
+const {requireOpenRecord} = await import('../../github/open-worker.mjs');
 const {studioTransactionStatus} = await import('../../github/runtime.mjs');
 const {shortReceipt} = await import('../../github/receipt-form.mjs');
 const root = path.resolve(import.meta.dirname, '../..');
@@ -98,7 +100,7 @@ if (values.check) {
   assert.throws(() => checkValidators(mocks), /Unexpected validator configuration/);
   assert.equal(deadlineSeconds('1800000000'), deadlineSeconds(1800000000));
   assert.throws(() => deadlineSeconds('1800000000.1'), /Invalid finalized deadline/);
-  console.log(JSON.stringify({offline: true, hashes, claims: sample.map(c => c.id), rpcRequests: 0}));
+  console.log(JSON.stringify({offline: true, paired: Boolean(values.paired), hashes, claims: sample.map(c => c.id), rpcRequests: 0}));
   process.exit(0);
 }
 
@@ -130,9 +132,9 @@ function target(address) {
 const view = (address, functionName, ...args) =>
   reader.readContract({address: target(address), functionName, args, transactionHashVariant: 'latest-final'});
 
-async function wait(hash, role, label) {
+async function wait(hash, role, label, details = {}) {
   assert.match(hash, /^0x[0-9a-f]{64}$/i);
-  log('sent', {hash, role, label});
+  log('sent', {hash, role, label, ...details});
   const stop = Date.now() + 600000;
   do {
     const tx = await reader.getTransaction({hash});
@@ -140,7 +142,7 @@ async function wait(hash, role, label) {
     if (status === 'FINALIZED') {
       assert.equal(tx.hash.toLowerCase(), hash.toLowerCase());
       assert.equal(tx.from_address.toLowerCase(), addressOf(role));
-      log('finalized', {label, receipt: shortReceipt(tx)});
+      log('finalized', {label, receipt: shortReceipt(tx), ...details});
       return tx;
     }
     assert.ok(!['CANCELED', 'UNDETERMINED', 'LEADER_TIMEOUT', 'VALIDATORS_TIMEOUT'].includes(status), label + ' ' + status);
@@ -220,8 +222,52 @@ async function review(ledger, pool, juries, claims) {
   assert.ok(overlap && pending.size === 0, 'Did not observe two outstanding jury transactions');
 }
 
+// Cost comparison only. Batch deterministic transitions, keep independent votes.
+async function pairedReview(ledger, pool, juries, claims) {
+  const keys = claims.map(c => c.id), evidence = claims.map(c => c.evidenceJSON);
+  assert.deepEqual(keys, ['s1', 's2']);
+  await write('verifier', ledger, 'register_pair', [evidence]);
+  await write('executor', pool, 'reserve_pair', [ledger, keys]);
+  await write('executor', ledger, 'assign_pair', [keys, evidence]);
+  const assignments = await Promise.all(claims.map(async ({id, evidenceJSON}, index) => {
+    const binding = {ledger, pool, key: id, digest: digest(evidenceJSON)};
+    const {statement_hash, bundle_hash, artifact_hash} = JSON.parse(evidenceJSON);
+    assert.deepEqual(await view(pool, 'reservation', ledger, id), {...binding, statement_hash, bundle_hash, artifact_hash});
+    const {status, context, round, ...route} = await view(ledger, 'jury_assignment', id);
+    assert.deepEqual(route, {...binding, jury: juries[index]});
+    assert.equal(status, 'assigned');
+    assert.match(context, /^[a-f0-9]{64}$/);
+    assert.ok(round === 0 || round === '0');
+    return {...route, context, round};
+  }));
+  // Only signing and broadcasting are serialized. Start polling each hash
+  // immediately, so the second broadcast must finish before the first wait ends.
+  let broadcast = Promise.resolve(), waiting = 0, overlap = false;
+  const rows = await Promise.all(claims.map(async ({id, evidenceJSON}, i) => {
+    const address = assignments[i].jury, args = [id, evidenceJSON];
+    broadcast = broadcast.then(() => reader.writeContract({
+      address: target(address), functionName: 'judge', args, leaderOnly: false,
+    }));
+    const hash = await broadcast;
+    if (++waiting === 2) overlap = true;
+    const tx = await wait(hash, 'executor', 'judge', {id, address, hash}).finally(() => waiting--);
+    verifyReceipt(tx, {hash, address, method: 'judge', args, independent: true});
+    const {verdict, ...route} = await view(address, 'result', id);
+    assert.deepEqual(route, assignments[i]);
+    assert.equal(verdict.accept, true);
+    assert.deepEqual(verdict.evidence_refs, [id]);
+    return {id, jury: address, hash};
+  }));
+  assert.ok(overlap, 'Did not observe two outstanding jury transactions');
+  await write('executor', ledger, 'accept_pair', [keys, evidence]);
+  for (const [i, row] of rows.entries()) {
+    assert.deepEqual(await view(ledger, 'jury_assignment', row.id), {...assignments[i], status: 'consumed'});
+  }
+  log('reviews', {rows, overlappingWaits: overlap});
+}
+
 async function run() {
-  log('local-only', {endpoint, hashes, dir, serial: Boolean(values.serial)});
+  log('local-only', {endpoint, hashes, dir, serial: Boolean(values.serial), paired: Boolean(values.paired)});
   assert.equal(Number(await rpc('eth_chainId')), 61999);
   assert.equal(await reader.getChainId(), 61999);
   const existing = await rpc('sim_getAllValidators');
@@ -243,6 +289,10 @@ async function run() {
   const juries = [await deploy('jury', [ledger, sender]), await deploy('jury', [ledger, sender])];
   await write('upgrader', ledger, 'configure_juries', [pool, juries]);
   assert.deepEqual(await view(ledger, 'jury_config'), {pool, juries});
+  if (values.paired) {
+    await pairedReview(ledger, pool, juries, claims);
+    return settle(ledger, claims, pool, juries);
+  }
   for (const {evidenceJSON} of claims) await write('verifier', ledger, 'register', [evidenceJSON]);
   for (const {id, evidenceJSON} of claims) {
     await write('executor', pool, 'reserve', [ledger, id]);
@@ -261,7 +311,8 @@ async function run() {
 
 async function settle(ledger, claims, pool, juries) {
   const records = await Promise.all(claims.map(({id}) => view(ledger, 'get', id)));
-  for (const r of records) {
+  for (const [i, r] of records.entries()) {
+    if (values.paired) requireOpenRecord(r, claims[i].evidenceJSON, {protocolVersion: 6});
     assert.equal(r.status, 'provisional');
     assert.equal(r.verdict.accept, true);
     assert.equal(r.verdict.award, '225');
@@ -271,8 +322,27 @@ async function settle(ledger, claims, pool, juries) {
   assert.ok(waitMs < 120000, 'Unexpected local dispute window or clock skew');
   if (waitMs > 0) await sleep(waitMs);
   const merges = claims.map(({id, claim}) => [id, claim.head, digest('merge:' + id).slice(0, 40)]);
-  for (const args of merges) await write('executor', ledger, 'confirm_merge', args);
+  const confirm = values.paired ? 'confirm_pair' : 'confirm_merge';
+  const batches = values.paired ? [[0, 1, 2].map(field => merges.map(row => row[field]))] : merges;
   const balances = () => Promise.all(claims.map(({claim}) => view(ledger, 'get_points', claim.wallet)));
+  if (values.paired) {
+    // The second item fails after the first would have paid. Verify atomic rollback.
+    const [keys, heads, commits] = batches[0];
+    const stale = digest('stale:' + keys[1]).slice(0, 40);
+    assert.notEqual(stale, heads[1]);
+    await write('executor', ledger, confirm, [keys, [heads[0], stale], commits], 'not approved or stale head');
+    for (const points of await balances()) {
+      assert.equal(points.points, '0');
+      assert.equal(points.total_awarded, '0');
+    }
+    for (const key of keys) {
+      const record = await view(ledger, 'get', key);
+      assert.equal(record.status, 'provisional');
+      assert.equal(record.credited_points, '0');
+    }
+    log('rollback-verified', {keys, credited: '0'});
+  }
+  for (const args of batches) await write('executor', ledger, confirm, args);
   const paid = await balances();
   for (const [i, points] of paid.entries()) {
     const record = await view(ledger, 'get', claims[i].id);
@@ -285,7 +355,7 @@ async function settle(ledger, claims, pool, juries) {
     assert.equal(points.total_awarded, '450');
     assert.equal(points.total_reserved_points, '0');
   }
-  await write('executor', ledger, 'confirm_merge', merges[0]);
+  await write('executor', ledger, confirm, batches[0]);
   assert.deepEqual(await balances(), paid);
   log('passed', {ledger, pool, juries, points: paid.map(p => p.points), replayChangedBalances: false});
 }

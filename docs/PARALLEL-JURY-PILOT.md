@@ -58,7 +58,20 @@ PYTHON=.venv/bin/python node tests/jury-integration/run.mjs --run --serial --por
 node tests/jury-integration/compare.mjs "$SERIAL_DIR" "$PARALLEL_DIR"
 ```
 
-The comparison reports wall-clock time from the first jury submission to the last observed jury finality, the full review including coordination, and registration through both credits. It excludes deployment, the deliberate rejection test and the final duplicate merge. The pilot fixture reserves and assigns claims one by one to test transaction recovery at the handoff. Its timings include this setup and recovery overhead. A running dispatcher can overlap more of the preparation. Neither test represents live model latency or measures sustained queue capacity.
+### Paired transactions
+
+The optional third run groups exactly two distinct records from the same ledger in each deterministic transaction. The verifier still signs registration. The executor reserves both sets of hashes, assigns both juries, imports both votes and confirms both merges in separate stages. Each operation calls the original single-item checks in input order. The two jury transactions remain independent. Including registration and settlement, this takes seven successful writes in six sequential waits, compared with twelve writes in eleven waits in the original pilot and six writes in six waits in the serial control.
+
+```sh
+PYTHON=.venv/bin/python node tests/jury-integration/run.mjs --run --paired --port 14108
+node tests/jury-integration/compare.mjs "$SERIAL_DIR" "$PARALLEL_DIR" "$PAIRED_DIR"
+```
+
+The paired run deliberately supplies a stale second head after the first would have paid. On rollback it checks both records and balances before trying the correct pair and replaying it. A normal negative verdict is a valid result. Only eligible, merged submissions should be grouped for confirmation. A superseded record can still return a normal rejection from V6. Never treat a successful transaction as evidence that both records received credit.
+
+The comparison reports wall-clock time from the first jury submission to the last observed jury finality, the full review including coordination, and registration through both credits. It excludes deployment, the deliberate rejection probes and the final duplicate merge. The original pilot reserves and assigns claims one by one to test recovery at the handoff. Its timings include this setup and recovery overhead. The paired run measures transaction cost directly and bypasses dispatcher recovery. A running dispatcher could overlap some preparation. None of these tests represents live model latency or measures sustained queue capacity.
+
+The paired interface is for this local experiment only. A durable worker would need a single journal entry covering the full ordered pair, reconciliation of both records before retry, bounded payloads and a time limit on waiting for a partner. A failed batch must not delay an unrelated claim indefinitely.
 
 ## Before live use
 

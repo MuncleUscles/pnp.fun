@@ -73,6 +73,36 @@ def test_only_executor_can_request_a_member_claim(pool, direct_vm, direct_alice,
     assert contract.reserve(FIRST, "result") == contract.reservation(FIRST, "result")
 
 
+def test_reserve_pair_requires_two_distinct_claims_and_preserves_input_order(pool, direct_vm, direct_alice):
+    contract, finalized = pool
+    keys = ["two", "one"]
+    for key in keys:
+        finalized[FIRST, key] = candidate(FIRST, key)
+    with direct_vm.prank(direct_alice), direct_vm.expect_revert("consensus executor"):
+        contract.reserve_pair(FIRST, keys)
+    for bad in ([], keys[:1], keys + ["three"], ["one", "one"]):
+        with direct_vm.expect_revert("pair"):
+            contract.reserve_pair(FIRST, bad)
+    with direct_vm.expect_revert("unknown jury ledger"):
+        contract.reserve_pair(OUTSIDE, keys)
+    assert [contract.reservation(FIRST, key) for key in keys] == [{}, {}]
+    reserved = contract.reserve_pair(FIRST, keys)
+    assert reserved == [finalized[FIRST, key] for key in keys]
+    assert contract.reserve_pair(FIRST, keys[::-1]) == reserved[::-1]
+    assert [contract.reservation(FIRST, key) for key in keys] == reserved
+
+
+def test_reserve_pair_checks_the_second_claim_against_other_ledgers(pool, direct_vm):
+    contract, finalized = pool
+    winner = finalized[SECOND, "prior"] = candidate(SECOND, "prior")
+    contract.reserve(SECOND, "prior")
+    finalized[FIRST, "one"] = candidate(FIRST, "one")
+    finalized[FIRST, "two"] = {**candidate(FIRST, "two"), "artifact_hash": winner["artifact_hash"]}
+    # Native batch rollback is outside the direct VM's guarantees.
+    with direct_vm.expect_revert("exact content already reserved"):
+        contract.reserve_pair(FIRST, ["one", "two"])
+
+
 @pytest.mark.parametrize("ledger", [FIRST, SECOND])
 @pytest.mark.parametrize("field", CONTENT)
 def test_single_collision_blocks_claim_without_partially_locking_other_hashes(pool, direct_vm, ledger, field):

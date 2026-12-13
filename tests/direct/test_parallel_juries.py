@@ -120,6 +120,128 @@ def chain(sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_ch
     return network
 
 
+@pytest.fixture
+def pair(chain):
+    # Deliberately reverse lexical order. The first free jury follows input order.
+    return [evidence(chain.vm, chain.contributor, "zeta", github_author_id=1),
+            evidence(chain.vm, chain.contributor, "alpha", github_author_id=2, wallet="0x" + "7" * 40)]
+
+
+def test_pair_preserves_each_guard_and_credits_exactly_once(chain, pair):
+    c = chain
+    keys, witnesses = [e["id"] for e in pair], [raw(e) for e in pair]
+    with c.vm.expect_revert("trusted verifier"):
+        c.main.register_pair(witnesses)
+    with c.vm.prank(c.verifier):
+        assert c.main.register_pair(witnesses) == [digest(w) for w in witnesses]
+        with c.vm.expect_revert("duplicate or invalid contribution id"):
+            c.main.register_pair(witnesses)
+
+    with c.vm.expect_revert("exact finalized pool reservation"):
+        c.main.assign_pair(keys, witnesses)
+    candidates = [c.main.jury_candidate(k) for k in keys]
+    assert c.use(c.pool).reserve_pair(c.ledger, keys) == candidates
+    with c.vm.prank(c.verifier), c.vm.expect_revert("consensus executor"):
+        c.main.assign_pair(keys, witnesses)
+    tasks = c.main.assign_pair(keys, witnesses)
+    assert [t["jury"] for t in tasks] == c.juries
+    assert [t["key"] for t in tasks] == keys
+    assert [c.main.jury_assignment(k) for k in keys] == tasks
+    with c.vm.expect_revert("already assigned"):
+        c.main.assign_pair(keys, witnesses)
+
+    c.vote(pair[1])
+    with c.vm.expect_revert("finalized jury result"):
+        c.main.accept_pair(keys, witnesses)
+    c.vote(pair[0])
+    with c.vm.prank(c.verifier), c.vm.expect_revert("consensus executor"):
+        c.main.accept_pair(keys, witnesses)
+    decisions = c.main.accept_pair(keys, witnesses)
+    assert [v["evidence_refs"] for v in decisions] == [[k] for k in keys]
+    assert all(v["award"] == "225" for v in decisions)
+    for key in keys:
+        assert c.main.jury_assignment(key)["status"] == "consumed"
+        assert c.main.get(key)["status"] == "provisional"
+    with c.vm.expect_revert("active assignment"):
+        c.main.accept_pair(keys, witnesses)
+
+    heads = [e["head"] for e in pair]
+    merges = [digest("merge:" + k)[:40] for k in keys]
+    with c.vm.expect_revert("dispute window"):
+        c.main.confirm_pair(keys, heads, merges)
+    assert c.main.get_points(pair[0]["wallet"])["total_awarded"] == "0"
+    after_deadline(c.main, c.vm, *keys)
+    with c.vm.prank(c.verifier), c.vm.expect_revert("merge executor"):
+        c.main.confirm_pair(keys, heads, merges)
+    credits = c.main.confirm_pair(keys, heads, merges)
+    assert [(r["id"], r["merge_commit"]) for r in credits] == list(zip(keys, merges))
+    assert c.main.confirm_pair(keys, heads, merges) == credits
+    with c.vm.expect_revert("conflicting replay"):
+        c.main.confirm_pair(keys, heads, merges[::-1])
+    for e, credit in zip(pair, credits):
+        assert credit["status"] == "credited"
+        assert (credit["initial_paid"], credit["reserve_returned"]) == ("180", "45")
+        assert merge6(c.main, c.vm, c.executor, e) == credit
+        balance = c.main.get_points(e["wallet"])
+        assert (balance["points"], balance["total_awarded"], balance["total_reserved_points"]) == ("225", "450", "0")
+
+
+def test_pair_rejects_nonpairs_in_every_column_before_processing(chain, pair):
+    c = chain
+    keys, witnesses = [e["id"] for e in pair], [raw(e) for e in pair]
+    heads, merges = [e["head"] for e in pair], [digest("merge:" + k)[:40] for k in keys]
+
+    def check(method, *columns):
+        for i, column in enumerate(columns):
+            for bad in ([], column[:1], column + [column[0]]):
+                args = list(columns)
+                args[i] = bad
+                with c.vm.expect_revert("pair"):
+                    method(*args)
+        with c.vm.expect_revert("pair"):
+            method([columns[0][0]] * 2, *columns[1:])
+
+    with c.vm.prank(c.verifier):
+        check(c.main.register_pair, witnesses)
+        with c.vm.expect_revert("pair"):
+            c.main.register_pair([witnesses[0], witnesses[0] + " "])
+    check(c.main.assign_pair, keys, witnesses)
+    check(c.main.accept_pair, keys, witnesses)
+    check(c.main.confirm_pair, keys, heads, merges)
+
+
+@pytest.mark.parametrize("stage", ["register", "assign", "accept", "confirm"])
+def test_pair_enforces_single_claim_rules_on_the_second_item(chain, pair, stage):
+    # Each failure ends its own test. Direct mode can detect the second failure
+    # but cannot prove native transaction rollback of the first item.
+    c = chain
+    keys, witnesses = [e["id"] for e in pair], [raw(e) for e in pair]
+    with c.vm.prank(c.verifier):
+        if stage == "register":
+            other = {**pair[1], "github_author_id": pair[0]["github_author_id"]}
+            with c.vm.expect_revert("one active contribution"):
+                c.main.register_pair([witnesses[0], raw(other)])
+            return
+        c.main.register_pair(witnesses)
+    c.use(c.pool).reserve_pair(c.ledger, keys)
+    if stage == "assign":
+        with c.vm.expect_revert("evidence witness"):
+            c.main.assign_pair(keys, [witnesses[0], witnesses[1] + " "])
+        return
+    c.main.assign_pair(keys, witnesses)
+    c.vote(pair[0])
+    if stage == "accept":
+        with c.vm.expect_revert("finalized jury result"):
+            c.main.accept_pair(keys, witnesses)
+        return
+    c.vote(pair[1], accept=False)
+    accepted, rejected = c.main.accept_pair(keys, witnesses)
+    assert (accepted["award"], rejected["award"]) == ("225", "0")
+    after_deadline(c.main, c.vm, *keys)
+    with c.vm.expect_revert("rejected verdict must be finalized"):
+        c.main.confirm_pair(keys, [e["head"] for e in pair], [digest("merge:" + k)[:40] for k in keys])
+
+
 def test_independent_juries_finish_out_of_order_one_credit_each(chain):
     c = chain
     a, b = c.register("alpha", 1), c.register("beta", 2)

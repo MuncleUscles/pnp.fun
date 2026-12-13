@@ -183,3 +183,48 @@ def accept_jury(self, key: str, evidence_json: str) -> dict:
     self._finish_assignment(key, "consumed")
     self._save(key, r)
     return {**verdict, "round_reason": v["reason"]}
+
+
+# Exactly two independent claims for the two fixed juries. A failed operation
+# aborts the transaction. Never catch a failed second item or retry a vote.
+def _check_pair(self, keys: list[str], values: list[str]):
+    for items in (keys, values):
+        if not isinstance(items, list) or len(items) != 2 or not all(isinstance(s, str) and s for s in items):
+            fail("pair requires two values")
+    if keys[0] == keys[1]:
+        fail("pair requires distinct claims")
+
+
+@gl.public.write
+def register_pair(self, evidence: list[str]) -> list[str]:
+    if gl.message.sender_address != self.verifier:
+        fail("trusted verifier required")
+    if not isinstance(evidence, list) or len(evidence) != 2:
+        fail("pair requires two evidence records")
+    self._check_pair([strict_object(item, 65536).get("id") for item in evidence], evidence)
+    return [self.register(item) for item in evidence]
+
+
+@gl.public.write
+def assign_pair(self, keys: list[str], evidence: list[str]) -> list[dict]:
+    if gl.message.sender_address != self.executor:
+        fail("consensus executor required")
+    self._check_pair(keys, evidence)
+    return [self.assign_jury(keys[i], evidence[i]) for i in range(2)]
+
+
+@gl.public.write
+def accept_pair(self, keys: list[str], evidence: list[str]) -> list[dict]:
+    if gl.message.sender_address != self.executor:
+        fail("consensus executor required")
+    self._check_pair(keys, evidence)
+    return [self.accept_jury(keys[i], evidence[i]) for i in range(2)]
+
+
+@gl.public.write
+def confirm_pair(self, keys: list[str], heads: list[str], merges: list[str]) -> list[dict]:
+    if gl.message.sender_address != self.executor:
+        fail("merge executor required")
+    self._check_pair(keys, heads)
+    self._check_pair(keys, merges)
+    return [self.confirm_merge(keys[i], heads[i], merges[i]) for i in range(2)]

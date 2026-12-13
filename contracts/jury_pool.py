@@ -89,6 +89,14 @@ class JuryPool(gl.Contract):
         return candidate
 
     @gl.public.write
+    def reserve_pair(self, ledger: str, keys: list[str]) -> list[dict]:
+        if gl.message.sender_address != self.executor:
+            raise gl.vm.UserError("consensus executor required")
+        if not isinstance(keys, list) or len(keys) != 2 or keys[0] == keys[1]:
+            raise gl.vm.UserError("pair requires two distinct claims")
+        return [self.reserve(ledger, key) for key in keys]
+
+    @gl.public.write
     def release_unassigned(self, ledger: str, key: str):
         """Only a permanently expired claim that never received a draw can release its hashes."""
         if gl.message.sender_address != self.executor:
