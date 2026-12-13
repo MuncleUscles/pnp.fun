@@ -6,7 +6,8 @@ import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 
-const {values} = parseArgs({options: {check: {type: 'boolean'}, run: {type: 'boolean'}, port: {type: 'string', default: '14108'}}});
+const {values} = parseArgs({options: {check: {type: 'boolean'}, run: {type: 'boolean'}, serial: {type: 'boolean'},
+  port: {type: 'string', default: '14108'}}});
 assert.ok(Boolean(values.check) !== Boolean(values.run), 'Specify --check or --run');
 assert.ok(/^[1-9][0-9]{3,4}$/.test(values.port) && Number(values.port) <= 65535, 'Invalid loopback port');
 const endpoint = 'http://127.0.0.1:' + values.port + '/api';
@@ -30,7 +31,7 @@ const {shortReceipt} = await import('../../github/receipt-form.mjs');
 const root = path.resolve(import.meta.dirname, '../..');
 const pilot = path.join(root, '.data/jury-pilot');
 const code = {
-  ledger: fs.readFileSync(path.join(pilot, 'ledger.py'), 'utf8'),
+  ledger: fs.readFileSync(values.serial ? path.join(root, 'contracts/research_v6.py') : path.join(pilot, 'ledger.py'), 'utf8'),
   pool: fs.readFileSync(path.join(root, 'contracts/jury_pool.py'), 'utf8'),
   jury: fs.readFileSync(path.join(pilot, 'jury.py'), 'utf8'),
 };
@@ -168,7 +169,7 @@ async function write(role, address, method, args, expectedError) {
     assert.ok(['rollback', 'contract_error'].includes(result.status));
     assert.equal(result.payload.replace(/^UserError: /, ''), expectedError);
     log('expected-rejection', {hash, method, expectedError});
-  } else verifyReceipt(tx, expected);
+  } else verifyReceipt(tx, {...expected, independent: method === 'adjudicate'});
   if (role === 'executor') history.push({hash, type: 2, from_address: sender, to_address: address,
     data: {calldata: Buffer.from(tx.data.calldata.raw).toString('base64')}});
 }
@@ -220,7 +221,7 @@ async function review(ledger, pool, juries, claims) {
 }
 
 async function run() {
-  log('local-only', {endpoint, hashes, dir});
+  log('local-only', {endpoint, hashes, dir, serial: Boolean(values.serial)});
   assert.equal(Number(await rpc('eth_chainId')), 61999);
   assert.equal(await reader.getChainId(), 61999);
   const existing = await rpc('sim_getAllValidators');
@@ -232,11 +233,16 @@ async function run() {
   for (const role of Object.keys(clients)) await rpc('sim_fundAccount', [addressOf(role), 1e20]);
 
   const ledger = await deploy('ledger', [JSON.stringify(config)]);
+  const {claims} = fixtures(ledger);
+  if (values.serial) {
+    for (const {evidenceJSON} of claims) await write('verifier', ledger, 'register', [evidenceJSON]);
+    for (const {id, evidenceJSON} of claims) await write('executor', ledger, 'adjudicate', [id, 0, evidenceJSON]);
+    return settle(ledger, claims, null, []);
+  }
   const pool = await deploy('pool', [sender, [ledger]]);
   const juries = [await deploy('jury', [ledger, sender]), await deploy('jury', [ledger, sender])];
   await write('upgrader', ledger, 'configure_juries', [pool, juries]);
   assert.deepEqual(await view(ledger, 'jury_config'), {pool, juries});
-  const {claims} = fixtures(ledger);
   for (const {evidenceJSON} of claims) await write('verifier', ledger, 'register', [evidenceJSON]);
   for (const {id, evidenceJSON} of claims) {
     await write('executor', pool, 'reserve', [ledger, id]);
@@ -250,6 +256,10 @@ async function run() {
   assert.deepEqual(await view(ledger, 'jury_assignment', 's1'), first);
 
   await review(ledger, pool, juries, claims);
+  await settle(ledger, claims, pool, juries);
+}
+
+async function settle(ledger, claims, pool, juries) {
   const records = await Promise.all(claims.map(({id}) => view(ledger, 'get', id)));
   for (const r of records) {
     assert.equal(r.status, 'provisional');

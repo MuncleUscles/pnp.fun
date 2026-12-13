@@ -51,6 +51,15 @@ PYTHON=.venv/bin/python node tests/jury-integration/run.mjs --run --port 14108
 
 The runner records transaction hashes and receipts in `.data/jury-pilot/run-*/events.jsonl`. A successful run requires a rejected wrong-jury call, both jury transactions outstanding together, two provisional decisions, no credit before settlement, and unchanged balances after replay. Outstanding transactions establish overlapping waits. Only a separate comparison against the serial path under the same real workload can establish a throughput gain.
 
+Run the same two synthetic submissions against unchanged V6 for a local control. The first run may install its five validators. A second run accepts only the identical test configuration and uses new accounts and contracts. Use the result directories reported by each run.
+
+```sh
+PYTHON=.venv/bin/python node tests/jury-integration/run.mjs --run --serial --port 14108
+node tests/jury-integration/compare.mjs "$SERIAL_DIR" "$PARALLEL_DIR"
+```
+
+The comparison reports wall-clock time from the first jury submission to the last observed jury finality, the full review including coordination, and registration through both credits. It excludes deployment, the deliberate rejection test and the final duplicate merge. The pilot fixture reserves and assigns claims one by one to test transaction recovery at the handoff. Its timings include this setup and recovery overhead. A running dispatcher can overlap more of the preparation. Neither test represents live model latency or measures sustained queue capacity.
+
 ## Before live use
 
 1. Replay the full ordering of a busy track against the dispatcher, with reorgs, updated claims, existing challenges, failed reads, recovery, competing branches and previously credited work.
