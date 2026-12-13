@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from test_open_research import address, digest, evidence, initial_review
-from test_research_v6 import UPGRADER, after_deadline, config6, merge6, raw
+from test_research_v6 import UPGRADER, after_deadline, config6, merge6, raw, warp_to
 
 
 @pytest.fixture(scope="module")
@@ -240,6 +240,176 @@ def test_pair_enforces_single_claim_rules_on_the_second_item(chain, pair, stage)
     after_deadline(c.main, c.vm, *keys)
     with c.vm.expect_revert("rejected verdict must be finalized"):
         c.main.confirm_pair(keys, [e["head"] for e in pair], [digest("merge:" + k)[:40] for k in keys])
+
+
+def cycle_args(finished, fresh=(), settlements=()):
+    return [
+        [e["id"] for e in finished], [raw(e) for e in finished],
+        [e["id"] for e in fresh], [raw(e) for e in fresh],
+        [e["id"] for e in settlements], [e["head"] for e in settlements],
+        [digest("merge:" + e["id"])[:40] for e in settlements],
+    ]
+
+
+def test_three_jury_waves_keep_full_windows_and_only_credit_previous_work(chain):
+    c = chain
+    records = [c.register(k, i, wallet=f"0x{i:040x}") for i, k in enumerate(
+        ("zeta", "alpha", "gamma", "beta", "omega", "delta"), 1)]
+    for e in records:
+        c.use(c.pool).reserve(c.ledger, e["id"])
+    first, second, third = records[:2], records[2:4], records[4:]
+    for e in first:
+        c.main.assign_jury(e["id"], raw(e))
+
+    start, window = 1_900_000_000, c.main.get_config()["window"]
+    for i, groups in enumerate(((first, second, []), (second, third, first), (third, [], second))):
+        finished, fresh, settlements = groups
+        args = cycle_args(*groups)
+        for e in reversed(finished):
+            c.vote(e)
+        now = start + i * window
+        if settlements:
+            warp_to(c.vm, now - 1)
+            with c.vm.expect_revert("dispute window"):
+                c.main.advance_juries(*args)
+        warp_to(c.vm, now)
+        result = c.main.advance_juries(*args)
+        assert [r["id"] for r in result["settled"]] == [e["id"] for e in settlements]
+        assert [r["merge_commit"] for r in result["settled"]] == [digest("merge:" + e["id"])[:40] for e in settlements]
+        assert [v["evidence_refs"] for v in result["accepted"]] == [[e["id"]] for e in finished]
+        assert [a["key"] for a in result["assigned"]] == [e["id"] for e in fresh]
+        assert [a["jury"] for a in result["assigned"]] == c.juries[:len(fresh)]
+        for e in finished:
+            key = e["id"]
+            r = c.main.get(key)
+            assert (r["status"], r["deadline"]) == ("provisional", now + window)
+            assert c.main.jury_assignment(key)["status"] == "consumed"
+        for e in fresh:
+            # Fresh context includes this transaction's settlements. Old votes
+            # were bound to the earlier context and still imported successfully.
+            review = c.main.jury_review(e["id"], raw(e))
+            assert [r["id"] for r in review["material"]["data"]["prior"]] == [s["id"] for s in settlements]
+        with c.vm.expect_revert("active assignment"):
+            c.main.advance_juries(*args)
+        assert c.main.get_points(first[0]["wallet"])["total_awarded"] == str(i * 450)
+
+    after_deadline(c.main, c.vm, *[e["id"] for e in third])
+    for e in third:
+        merge6(c.main, c.vm, c.executor, e)
+    for e in records:
+        points = c.main.get_points(e["wallet"])
+        assert (points["points"], points["total_awarded"], points["total_reserved_points"]) == ("225", "1350", "0")
+
+
+def test_singleton_cycle_reuses_only_the_ready_slot_and_preserves_a_negative_verdict(chain):
+    c = chain
+    prior, slow, ready, fresh = [c.register(k, i) for i, k in enumerate(("prior", "slow", "ready", "fresh"), 1)]
+    c.assign(prior)
+    c.vote(prior)
+    c.accept(prior)
+    after_deadline(c.main, c.vm, "prior")
+    pending = c.assign(slow)
+    completed = c.assign(ready)
+    c.vote(ready, accept=False)
+    c.use(c.pool).reserve(c.ledger, "fresh")
+    args = cycle_args([ready], [fresh], [prior])
+    for sender in (c.verifier, c.contributor):
+        with c.vm.prank(sender), c.vm.expect_revert("consensus executor"):
+            c.main.advance_juries(*args)
+    result = c.main.advance_juries(*args)
+    assert result["settled"] == [merge6(c.main, c.vm, c.executor, prior)]
+    assert result["accepted"][0]["award"] == "0"
+    assert result["assigned"][0]["jury"] == completed["jury"]
+    assert c.main.jury_assignment("slow") == pending
+    assert c.main.get("slow")["verdict"] is None
+    c.vote(slow)
+    assert c.accept(slow)["accept"] is True
+    after_deadline(c.main, c.vm, "ready")
+    assert c.main.finalize("ready", 0)["status"] == "rejected"
+
+
+def test_cycle_keeps_challenged_claim_out_of_settlement(chain):
+    c = chain
+    a, b, d = [c.register(k, i) for i, k in enumerate(("alpha", "beta", "delta"), 1)]
+    c.assign(a)
+    c.vote(a)
+    for e in (b, d):
+        c.use(c.pool).reserve(c.ledger, e["id"])
+    result = c.main.advance_juries(*cycle_args([a], [b, d]))
+    assert [r["jury"] for r in result["assigned"]] == c.juries
+    deadline = c.main.get("alpha")["deadline"]
+    warp_to(c.vm, deadline - 1)
+    c.main.challenge("alpha", "The proof uses an unverified assumption from the upstream construction.")
+    c.vote(b)
+    warp_to(c.vm, deadline + 1)
+    with c.vm.expect_revert("not approved or stale head"):
+        c.main.advance_juries(*cycle_args([b], settlements=[a]))
+
+
+def test_cycle_requires_bounded_matching_columns_and_globally_distinct_keys(chain, pair):
+    c = chain
+    a, b = pair
+    d, x = {**b, "id": "delta"}, {**b, "id": "extra"}
+    for groups in (
+        ([], [b], []), ([a], [], []),
+        ([a, b, d], [x], []), ([a], [b, d, x], []), ([a], [], [b, d, x]),
+        ([a, a], [b], []), ([a], [b, b], []), ([a], [], [b, b]),
+        ([a], [a], []), ([a], [], [a]), ([a], [b], [b]),
+    ):
+        with c.vm.expect_revert("jury cycle"):
+            c.main.advance_juries(*cycle_args(*groups))
+    for i in range(7):
+        args = cycle_args([a], [b], [d])
+        args[i] = []
+        with c.vm.expect_revert("jury cycle"):
+            c.main.advance_juries(*args)
+
+
+def test_cycle_cannot_reassign_a_busy_jury(chain):
+    c = chain
+    ready, slow, a, b = [c.register(k, i) for i, k in enumerate(("ready", "slow", "alpha", "beta"), 1)]
+    c.assign(ready)
+    c.assign(slow)
+    c.vote(ready)
+    for e in (a, b):
+        c.use(c.pool).reserve(c.ledger, e["id"])
+    with c.vm.expect_revert("both juries occupied"):
+        c.main.advance_juries(*cycle_args([ready], [a, b]))
+
+
+@pytest.mark.parametrize("fault,error", [
+    ("missing vote", "finalized jury result"), ("wrong context", "does not match"),
+    ("finished evidence", "evidence witness"), ("fresh evidence", "evidence witness"),
+    ("missing reservation", "exact finalized pool reservation"), ("wrong head", "not approved or stale head"),
+    ("invalid merge", "invalid canonical merge commit"), ("rejected", "rejected verdict must be finalized"),
+])
+def test_cycle_does_not_skip_an_invalid_stage(chain, fault, error):
+    c = chain
+    prior, ready, fresh = [c.register(k, i) for i, k in enumerate(("prior", "ready", "fresh"), 1)]
+    c.assign(prior)
+    c.vote(prior, accept=fault != "rejected")
+    c.accept(prior)
+    after_deadline(c.main, c.vm, "prior")
+    assignment = c.assign(ready)
+    if fault != "missing vote":
+        vote = c.vote(ready)
+        if fault == "wrong context":
+            c.override[assignment["jury"], "result"] = {**vote, "context": digest("other")}
+    if fault != "missing reservation":
+        c.use(c.pool).reserve(c.ledger, "fresh")
+    args = cycle_args([ready], [fresh], [prior])
+    if fault == "finished evidence":
+        args[1][0] += " "
+    if fault == "fresh evidence":
+        args[3][0] += " "
+    if fault == "wrong head":
+        args[5][0] = ready["head"]
+    if fault == "invalid merge":
+        args[6][0] = "malformed"
+    # A failed later stage must abort the call. Only native execution can
+    # establish that earlier mutations in the same transaction roll back.
+    with c.vm.expect_revert(error):
+        c.main.advance_juries(*args)
 
 
 def test_independent_juries_finish_out_of_order_one_credit_each(chain):

@@ -73,6 +73,44 @@ The comparison reports wall-clock time from the first jury submission to the las
 
 The paired interface is for this local experiment only. A durable worker would need a single journal entry covering the full ordered pair, reconciliation of both records before retry, bounded payloads and a time limit on waiting for a partner. A failed batch must not delay an unrelated claim indefinitely.
 
+### Six claims and overlapping preparation
+
+Use a fresh stack for the six-claim runs. Their mock validator configuration differs from the two-claim fixtures. Keep Studio on loopback with no external model provider. Use the same finality interval for each run. Run the alternatives separately for a controlled comparison. Concurrent runs share resources and can only establish behavior under that shared load.
+
+```sh
+export PYTHON=.venv/bin/python
+node --test tests/jury-pipeline.test.mjs
+node tests/jury-integration/run.mjs --check --pipeline
+node tests/jury-integration/run.mjs --run --serial --six
+node tests/jury-integration/run.mjs --run --serial --six --accepted
+node tests/jury-integration/run.mjs --run --pipeline
+node tests/jury-integration/compare-six.mjs "$SERIAL_SIX_DIR" "$ACCEPTED_DIR" "$PIPELINE_DIR"
+node tests/jury-integration/run.mjs --run --pipeline --rollback
+```
+
+Serial V6 waits for every finality. The second control releases the next send after checking an undisputed majority acceptance, the actual sender, calldata and any required independent vote. It joins every finality check before reading provisional records or checking credit. Both use the unmodified V6 contract. They isolate transaction scheduling, omitting the production worker's GitHub writes and history lookups.
+
+The pipeline registers the next pair while the pool reserves a previously registered pair. It can also register a pair while the two juries vote. On the ledger, `advance_juries` settles eligible older merges, consumes finalized votes and assigns the next reserved claims atomically. No claim may occupy two of these roles in a transaction. The new assignments see any credits from the first step. Every imported verdict starts its own full challenge window. The verifier and executor stay separate.
+
+| Sequential step | Ledger | Pool | Two independent juries |
+| --- | --- | --- | --- |
+| 1 | Register A | | |
+| 2 | Register B | Reserve A | |
+| 3 | Assign A | Reserve B | |
+| 4 | Register C | | Judge A |
+| 5 | Import A, assign B | Reserve C | |
+| 6 | | | Judge B |
+| 7 | Confirm A, import B, assign C | | |
+| 8 | | | Judge C |
+| 9 | Confirm B, import C | | |
+| 10 | Confirm C | | |
+
+This schedule needs 17 successful transactions, including six votes. The optional rollback probe changes the final witness of step 7. It compares all six records, assignments and balances before and after the reverted transaction, then proceeds with the correct witnesses. The comparator rejects probe runs and excludes setup and the final duplicate merge. It requires two outstanding jury waits in each pair and overlapping registration and voting. The six passing cases must each receive 225 points and replay must leave balances unchanged.
+
+The writer saves a single ordered intent per operation, serializes broadcasts per signer and rechecks native finality on recovery. Disk recovery in this runner tests a saved hash. Offline tests cover a lost acknowledgment and delayed operator history. Use one immutable plan per isolated ledger, with the caller holding the executor lock. The schedule assumes all claims succeed and all older merges are ready. Singles can use the existing one-claim methods. A live dispatcher still needs independent handling for slow, rejected, expired, disputed and unmerged work.
+
+Short mock responses emphasize the cost of waiting for finality across contracts. The pipeline uses journal polling and additional ledger checks. Serial controls poll more frequently. Later parallel groups also see earlier credits. These runs cannot establish production model capacity or equivalent jury decisions.
+
 ## Before live use
 
 1. Replay the full ordering of a busy track against the dispatcher, with reorgs, updated claims, existing challenges, failed reads, recovery, competing branches and previously credited work.

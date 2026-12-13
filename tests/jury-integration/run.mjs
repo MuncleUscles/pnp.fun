@@ -7,9 +7,17 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 
 const {values} = parseArgs({options: {check: {type: 'boolean'}, run: {type: 'boolean'}, serial: {type: 'boolean'},
+  six: {type: 'boolean'}, pipeline: {type: 'boolean'}, accepted: {type: 'boolean'}, rollback: {type: 'boolean'},
   paired: {type: 'boolean'}, port: {type: 'string', default: '14108'}}});
 assert.ok(Boolean(values.check) !== Boolean(values.run), 'Specify --check or --run');
 assert.ok(!(values.serial && values.paired), '--serial and --paired cannot be combined');
+assert.ok(!values.pipeline || !(values.serial || values.paired || values.six), '--pipeline must run alone');
+assert.ok(!values.six || values.serial, '--six requires --serial');
+assert.ok(!values.accepted || (values.serial && values.six), '--accepted requires --serial --six');
+assert.ok(!values.rollback || values.pipeline, '--rollback requires --pipeline');
+const mode = {serial: Boolean(values.serial), paired: Boolean(values.paired),
+  pipeline: Boolean(values.pipeline), six: Boolean(values.six || values.pipeline), accepted: Boolean(values.accepted),
+  rollback: Boolean(values.rollback)};
 assert.ok(/^[1-9][0-9]{3,4}$/.test(values.port) && Number(values.port) <= 65535, 'Invalid loopback port');
 const endpoint = 'http://127.0.0.1:' + values.port + '/api';
 const transport = globalThis.fetch;
@@ -25,10 +33,10 @@ const {createAccount, generatePrivateKey} = await import('genlayer-js');
 const {getAddress} = await import('viem');
 const {createStudioClient} = await import('../../src/studio-client.mjs');
 const {digest, validateClaim} = await import('../../src/security.mjs');
-const {verifyFinalizedOutcome, verifyReceipt, verifyReceiptCall} = await import('../../src/studio.mjs');
+const {acceptedOutcome, verifyFinalizedOutcome, verifyReceipt, verifyReceiptCall} = await import('../../src/studio.mjs');
 const {dispatchParallelJuries} = await import('../../github/parallel-jury.mjs');
 const {requireOpenRecord} = await import('../../github/open-worker.mjs');
-const {studioTransactionStatus} = await import('../../github/runtime.mjs');
+const {retry, studioTransactionStatus} = await import('../../github/runtime.mjs');
 const {shortReceipt} = await import('../../github/receipt-form.mjs');
 const root = path.resolve(import.meta.dirname, '../..');
 const pilot = path.join(root, '.data/jury-pilot');
@@ -39,6 +47,7 @@ const code = {
 };
 for (const source of Object.values(code)) assert.match(source, /^# \{ "Depends": "py-genlayer:[0-9a-z]{52}" \}/);
 const roles = ['verifier', 'executor', 'upgrader', 'first', 'second'];
+if (mode.six) roles.push('third', 'fourth', 'fifth', 'sixth');
 const accounts = Object.fromEntries(roles.map(role => [role, createAccount(generatePrivateKey())]));
 const addressOf = role => accounts[role].address.toLowerCase();
 const sender = addressOf('executor');
@@ -90,7 +99,16 @@ function deadlineSeconds(value) {
 }
 const hashes = Object.fromEntries(Object.entries(code).map(([name, source]) => [name, digest(source)]));
 if (values.check) {
-  const mocks = roles.map(role => ({
+  if (mode.pipeline) {
+    const {planJuryGroups, jurySchedule} = await import('../../github/jury-pipeline.mjs');
+    const {runPipeline} = await import('./pipeline.mjs');
+    assert.equal(typeof runPipeline, 'function');
+    const plan = planJuryGroups({ledger: sample[0].claim.contract, pool: '0x' + '2'.repeat(40), claims: sample});
+    assert.deepEqual(plan.held, []);
+    assert.deepEqual(plan.groups.flat(), sample);
+    assert.equal(jurySchedule(plan.groups.length).length, 10);
+  }
+  const mocks = roles.slice(0, 5).map(role => ({
     address: addressOf(role), stake: 8, provider: 'openai', model: 'gpt-4o', config: {},
     plugin: 'openai-compatible', plugin_config: structuredClone(plugin),
   }));
@@ -100,7 +118,7 @@ if (values.check) {
   assert.throws(() => checkValidators(mocks), /Unexpected validator configuration/);
   assert.equal(deadlineSeconds('1800000000'), deadlineSeconds(1800000000));
   assert.throws(() => deadlineSeconds('1800000000.1'), /Invalid finalized deadline/);
-  console.log(JSON.stringify({offline: true, paired: Boolean(values.paired), hashes, claims: sample.map(c => c.id), rpcRequests: 0}));
+  console.log(JSON.stringify({offline: true, ...mode, hashes, claims: sample.map(c => c.id), rpcRequests: 0}));
   process.exit(0);
 }
 
@@ -129,16 +147,30 @@ function target(address) {
   assert.ok(deployed.has(address), 'Target was not deployed by this run');
   return getAddress(address);
 }
-const view = (address, functionName, ...args) =>
-  reader.readContract({address: target(address), functionName, args, transactionHashVariant: 'latest-final'});
+// Bound concurrent snapshot reads on the loopback relay. Retrying a failed
+// read is safe. Never retry a broadcast on a transport error.
+let reads = Promise.resolve();
+const view = (address, functionName, ...args) => {
+  const request = {address: target(address), functionName, args, transactionHashVariant: 'latest-final'};
+  const answer = reads.then(() => retry(() => reader.readContract(request)));
+  reads = answer.catch(() => {});
+  return answer;
+};
 
-async function wait(hash, role, label, details = {}) {
+async function wait(hash, role, label, details = {}, early) {
   assert.match(hash, /^0x[0-9a-f]{64}$/i);
   log('sent', {hash, role, label, ...details});
   const stop = Date.now() + 600000;
   do {
-    const tx = await reader.getTransaction({hash});
+    const tx = await retry(() => reader.getTransaction({hash}));
     const status = studioTransactionStatus(tx);
+    if (early && status === 'ACCEPTED' && acceptedOutcome(tx, early.expected)) {
+      verifyReceiptCall(tx, early.expected);
+      assert.equal(tx.from_address.toLowerCase(), addressOf(role));
+      log('accepted', {label, hash});
+      early.release();
+      early = null;
+    }
     if (status === 'FINALIZED') {
       assert.equal(tx.hash.toLowerCase(), hash.toLowerCase());
       assert.equal(tx.from_address.toLowerCase(), addressOf(role));
@@ -150,6 +182,29 @@ async function wait(hash, role, label, details = {}) {
   } while (Date.now() < stop);
   throw Error('Finality timeout ' + label + ' ' + hash);
 }
+// An accepted call can release the sender while its receipt is still pending.
+// Always join all finality checks before reading state, even on an earlier failure.
+async function acceptedSeries(ledger, calls) {
+  const pending = [];
+  let failure;
+  try {
+    for (const [role, method, args] of calls) {
+      if (failure) break;
+      const hash = await clients[role].writeContract({address: target(ledger), functionName: method, args, leaderOnly: false});
+      const expected = {hash, address: ledger, method, args, independent: method === 'adjudicate'};
+      const ready = Promise.withResolvers();
+      pending.push(wait(hash, role, method, {}, {expected, release: ready.resolve})
+        .then(tx => verifyReceipt(tx, expected))
+        .catch(error => { failure ??= error; })
+        .finally(ready.resolve));
+      await ready.promise;
+    }
+  } finally {
+    await Promise.all(pending);
+  }
+  if (failure) throw failure;
+}
+
 async function deploy(name, args) {
   const hash = await clients.upgrader.deployContract({code: code[name], args, leaderOnly: false});
   const tx = await wait(hash, 'upgrader', 'deploy-' + name);
@@ -267,7 +322,8 @@ async function pairedReview(ledger, pool, juries, claims) {
 }
 
 async function run() {
-  log('local-only', {endpoint, hashes, dir, serial: Boolean(values.serial), paired: Boolean(values.paired)});
+  log('local-only', {endpoint, hashes, dir, ...mode});
+  const pipeline = mode.pipeline ? await import('./pipeline.mjs') : null;
   assert.equal(Number(await rpc('eth_chainId')), 61999);
   assert.equal(await reader.getChainId(), 61999);
   const existing = await rpc('sim_getAllValidators');
@@ -280,6 +336,13 @@ async function run() {
 
   const ledger = await deploy('ledger', [JSON.stringify(config)]);
   const {claims} = fixtures(ledger);
+  if (mode.accepted) {
+    await acceptedSeries(ledger, [
+      ...claims.map(({evidenceJSON}) => ['verifier', 'register', [evidenceJSON]]),
+      ...claims.map(({id, evidenceJSON}) => ['executor', 'adjudicate', [id, 0, evidenceJSON]]),
+    ]);
+    return settle(ledger, claims, null, []);
+  }
   if (values.serial) {
     for (const {evidenceJSON} of claims) await write('verifier', ledger, 'register', [evidenceJSON]);
     for (const {id, evidenceJSON} of claims) await write('executor', ledger, 'adjudicate', [id, 0, evidenceJSON]);
@@ -289,6 +352,8 @@ async function run() {
   const juries = [await deploy('jury', [ledger, sender]), await deploy('jury', [ledger, sender])];
   await write('upgrader', ledger, 'configure_juries', [pool, juries]);
   assert.deepEqual(await view(ledger, 'jury_config'), {pool, juries});
+  if (pipeline) return pipeline.runPipeline({ledger, pool, juries, claims, write, view, target,
+    log, deadlineSeconds, requireOpenRecord, digest, dir, clients, rollback: mode.rollback});
   if (values.paired) {
     await pairedReview(ledger, pool, juries, claims);
     return settle(ledger, claims, pool, juries);
@@ -312,7 +377,8 @@ async function run() {
 async function settle(ledger, claims, pool, juries) {
   const records = await Promise.all(claims.map(({id}) => view(ledger, 'get', id)));
   for (const [i, r] of records.entries()) {
-    if (values.paired) requireOpenRecord(r, claims[i].evidenceJSON, {protocolVersion: 6});
+    if (values.paired || mode.six) requireOpenRecord(r, claims[i].evidenceJSON, {protocolVersion: 6});
+    assert.equal(r.credited_points, '0');
     assert.equal(r.status, 'provisional');
     assert.equal(r.verdict.accept, true);
     assert.equal(r.verdict.award, '225');
@@ -342,7 +408,8 @@ async function settle(ledger, claims, pool, juries) {
     }
     log('rollback-verified', {keys, credited: '0'});
   }
-  for (const args of batches) await write('executor', ledger, confirm, args);
+  if (mode.accepted) await acceptedSeries(ledger, batches.map(args => ['executor', confirm, args]));
+  else for (const args of batches) await write('executor', ledger, confirm, args);
   const paid = await balances();
   for (const [i, points] of paid.entries()) {
     const record = await view(ledger, 'get', claims[i].id);
@@ -352,7 +419,7 @@ async function settle(ledger, claims, pool, juries) {
     assert.equal(record.initial_paid, '180');
     assert.equal(record.reserve_returned, '45');
     assert.equal(points.points, '225');
-    assert.equal(points.total_awarded, '450');
+    assert.equal(points.total_awarded, String(claims.length * 225));
     assert.equal(points.total_reserved_points, '0');
   }
   await write('executor', ledger, confirm, batches[0]);

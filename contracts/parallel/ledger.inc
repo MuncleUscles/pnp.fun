@@ -228,3 +228,30 @@ def confirm_pair(self, keys: list[str], heads: list[str], merges: list[str]) -> 
     self._check_pair(keys, heads)
     self._check_pair(keys, merges)
     return [self.confirm_merge(keys[i], heads[i], merges[i]) for i in range(2)]
+
+
+@gl.public.write
+def advance_juries(self, finished: list[str], finished_evidence: list[str],
+                   fresh: list[str], fresh_evidence: list[str],
+                   settlements: list[str], heads: list[str], merges: list[str]) -> dict:
+    """Reuse jury slots in one atomic ledger transaction. Never confirm a new verdict here."""
+    if gl.message.sender_address != self.executor:
+        fail("consensus executor required")
+    # Validate the entire shape before mutating any record. Singletons let an
+    # available jury progress without waiting for a slow or conflicted peer.
+    for column in (finished, finished_evidence, fresh, fresh_evidence, settlements, heads, merges):
+        if not isinstance(column, list) or len(column) > 2 or not all(isinstance(s, str) and s for s in column):
+            fail("jury cycle requires bounded string lists")
+    if (not finished or not (settlements or fresh) or len(finished) != len(finished_evidence)
+            or len(fresh) != len(fresh_evidence) or len(settlements) != len(heads) or len(heads) != len(merges)):
+        fail("jury cycle requires matching groups")
+    keys = finished + fresh + settlements
+    if len(set(keys)) != len(keys):
+        fail("jury cycle requires distinct claims")
+    # Existing settlement checks enforce the challenge window and exact head.
+    # Newly assigned juries see these credits. Previously assigned juries must
+    # still match their original context. Any error rolls back the entire call.
+    settled = [self.confirm_merge(key, heads[i], merges[i]) for i, key in enumerate(settlements)]
+    accepted = [self.accept_jury(key, finished_evidence[i]) for i, key in enumerate(finished)]
+    assigned = [self.assign_jury(key, fresh_evidence[i]) for i, key in enumerate(fresh)]
+    return {"settled": settled, "accepted": accepted, "assigned": assigned}

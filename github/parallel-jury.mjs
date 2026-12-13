@@ -30,7 +30,7 @@ function serial(){
  };
 }
 
-function candidate({id,claim,evidenceJSON},ledger,pool){
+export function juryCandidate({id,claim,evidenceJSON},ledger,pool){
  requireThat(typeof evidenceJSON==='string'&&Buffer.byteLength(evidenceJSON)<=65536,'Exact registered evidenceJSON required');
  const e=JSON.parse(evidenceJSON);
  requireThat(e.id===id&&address(e.contract)===ledger&&address(claim.contract)===ledger&&claim.chainId===61999&&
@@ -109,7 +109,7 @@ async function runPass({ledger,pool,sender,juries,claims,io}){
   const row={id:claim.id,status:'blocked'};
   results.push(row);
   let task;
-  try{task=candidate(claim,ledger,pool);}
+  try{task=juryCandidate(claim,ledger,pool);}
   catch(error){
    row.reason=safeError(error);
    ahead.push({id:claim.id,known:false});

@@ -10,7 +10,9 @@ from test_open_research import digest, evidence
 from test_research_v6 import config6, raw
 
 
-def build(ledger, verifier, executor, upgrader, first, second):
+def build(ledger, verifier, executor, upgrader, *owners):
+    if len(owners) not in (2, 6) or len(set(owners)) != len(owners):
+        raise ValueError("two or six distinct test contributors required")
     def account(value):
         return bytes.fromhex(value[2:])
 
@@ -18,7 +20,7 @@ def build(ledger, verifier, executor, upgrader, first, second):
                      freeze_on_deploy=True)
     vm = SimpleNamespace(_contract_address=account(ledger))
     claims = []
-    for index, owner in enumerate((first, second), 1):
+    for index, owner in enumerate(owners, 1):
         key = f"s{index}"
         data = evidence(vm, account(owner), key, github_author_id=10 + index)
         claim = {name: data[name] for name in ("problem", "repository", "pr", "head", "base", "branch",
