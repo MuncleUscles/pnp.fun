@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {juryResources,serializeEvidenceWrites,studioOverloaded} from '../github/jury-resources.mjs';
+import {studioRead} from '../github/studio-overload.mjs';
 
 const idle={writeContractWithIntent:async()=>{}};
 const mock=(client,opts)=>juryResources({verifier:idle,executor:idle,reader:{},...client},'ledger',opts);
+test('a transport error sanitized by the V6 read layer closes the pilot admission gate',async()=>{
+ const c=mock({reader:{readContract:()=>studioRead(()=>{throw Object.assign(Error('unknown'),{status:503});})}});
+ await assert.rejects(c.reader.readContract(),{code:'STUDIO_READ_BUSY'});
+ assert.equal(c.admissionOpen(),false);
+ assert.equal(c.pressure().busyReads,1);
+});
 test('a single gen_call lane cools all fresh admissions on a wrapped busy error without retrying a request',async()=>{
  let time=0,count=0,active=0;
  const err=Object.assign(Error('Version of JSON-RPC protocol is not supported.'),{details:'Server busy: all 8 execution slots occupied, retry later'});

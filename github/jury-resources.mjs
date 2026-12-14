@@ -4,10 +4,12 @@
 import {read,readAccepted,sleep} from './runtime.mjs';
 import {rpcRateLimit} from '../src/rpc-errors.mjs';
 import {operatorHistory} from './studio-history.mjs';
+import {STUDIO_READ_BUSY} from './studio-overload.mjs';
 
 export function studioOverloaded(error){
  if(rpcRateLimit(error))return false;
  for(let i=0;i<6&&error;i++,error=error.cause){
+  if(error.code===STUDIO_READ_BUSY)return true;
   const msg=[error.message,error.details,error.shortMessage].filter(s=>typeof s==='string').join(' ');
   if(/all \d+ execution slots occupied|server busy|service temporarily unavailable|Studio history HTTP (502|503|504)\b|unexpected token ['"]<['"].*<html/i.test(msg))return true;
  }
