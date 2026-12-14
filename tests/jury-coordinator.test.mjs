@@ -129,6 +129,121 @@ test('cold pause fences a partially armed group durably before disarming, includ
  assert.equal(f.calls.length,0);
 });
 
+// Model an atomic rollback. The harness must never install even the first
+// witness from this group, and the reader can disagree with the signer.
+function failedTail(ids='abcd'){
+ const f=runFixture(ids);
+ const signer=f.options.clients.verifier,original=signer.getTransaction;
+ const first=ids[Math.floor((ids.length-1)/4)*4];
+ signer.getTransaction=async ({hash})=>{
+  const tx=f.calls.find(t=>t.hash===hash);
+  if(tx.method!=='register_and_assign'||JSON.parse(tx.args[0][0]).id!==first)return original({hash});
+  tx.final=true;
+  return {hash,from_address:config.verifier,to_address:config.ledger,statusName:'FINALIZED',result:1,
+   result_name:'MAJORITY_AGREE',leader_only:false,txExecutionResult:2,txExecutionResultName:'FINISHED_WITH_ERROR',
+   lifecycle:{state:'finalized',outcome:'accepted'},data:{calldata:{raw:[...tx.bytes]}},
+   consensus_data:{leader_receipt:[{execution_result:'ERROR',result:{status:'rollback'}}],
+    validators:[{mode:'validator',vote:'agree',execution_result:'ERROR'}]}};
+ };
+ return f;
+}
+
+test('only a paused drained rollback retires the exact failed tail, with restart after partial disarm',async()=>{
+ const f=failedTail('abcdef');
+ await assert.rejects(f.run(),/Finalized execution failed/);
+ assert.deepEqual([...f.rows.keys()],[...'abcd']);
+ const failed=f.calls.find(t=>t.method==='register_and_assign'&&t.args[0].length===2);
+ const sent=f.calls.length;
+ await assert.rejects(f.run(),/Finalized execution failed/);
+ assert.deepEqual(f.released,[]);
+ f.state.enabled=false;
+ f.hooks.afterDisarm=()=>{throw Error('interrupted disarm');};
+ await assert.rejects(f.run(),/interrupted disarm/);
+ const marker=f.db.writes.at(-1).doc.value;
+ assert.equal(marker.failedRegistration.hash,failed.hash);
+ assert.equal(marker.failedRegistration.receipt.method,'register_and_assign');
+ assert.deepEqual(f.released,['e']);
+ delete f.hooks.afterDisarm;
+ f.hooks.receipt=r=>{r.consensus_data.validators=[];};
+ await assert.rejects(f.run(),/Unverified atomic/);
+ assert.deepEqual(f.released,['e']);
+ delete f.hooks.receipt;
+ assert.deepEqual((await f.run()).retired,['e','f']);
+ assert.deepEqual((await f.run()).retired,['e','f']);
+ assert.deepEqual(f.released,['e','f']);
+ assert.equal(f.calls.length,sent);
+ assert.equal(f.finishes.length,4);
+ assert.equal(f.db.writes.at(-1).doc.value,marker);
+ f.state.enabled=true;
+ await assert.rejects(f.run(),/Pause and drain/);
+});
+
+test('a saved failure cannot retire without the exact independent finalized rollback',async()=>{
+ const f=failedTail();
+ await assert.rejects(f.run(),/Finalized execution failed/);
+ f.state.enabled=false;
+ for(const change of [
+  r=>{r.statusName='ACCEPTED';},r=>{r.from_address=config.executor;},
+  r=>{r.chainId=1;},r=>{r.hash='0x'+'b'.repeat(64);},r=>{r.result_name='MAJORITY_DISAGREE';},
+  r=>{r.data.calldata.raw.push(0);},r=>{r.consensus_data.validators[0].vote='disagree';},
+  r=>{r.consensus_data.leader_receipt[0].execution_result='SUCCESS';},
+ ]){
+  f.hooks.receipt=change;
+  await assert.rejects(f.run());
+  assert.deepEqual(f.released,[]);
+  assert.equal(f.db.writes.some(w=>w.doc.key.endsWith(':retired:v1')),false);
+ }
+ delete f.hooks.receipt;
+ assert.deepEqual((await f.run()).retired,[...'abcd']);
+ assert.equal(f.calls.length,1);
+});
+
+test('check every slot and the entire failed group before retiring or disarming its first report',async()=>{
+ const f=failedTail();
+ await assert.rejects(f.run(),/Finalized execution failed/);
+ f.state.enabled=false;
+ const view=f.options.view;
+ for(const changed of ['jury_enrolled','jury_assignment','jury_capacity','jury_cutover']){
+  f.options.view=async (a,m,...args)=>{
+   if(changed===m&&args[0]==='d')return m==='jury_enrolled'?true:{status:'assigned'};
+   const response=await view(a,m,...args);
+   if(changed===m&&m==='jury_capacity')response.active[config.juries[0]].push('d');
+   return response;
+  };
+  await assert.rejects(f.run(changed==='jury_cutover'?{view:(a,m,...args)=>m==='jury_cutover'?
+   {...f.cutover(),pending:1}:view(a,m,...args)}:{}));
+  assert.deepEqual(f.released,[]);
+  assert.equal(f.db.writes.some(w=>w.doc.key.endsWith(':retired:v1')),false);
+ }
+ assert.equal(f.calls.length,1);
+});
+
+test('a credited sibling with an outstanding reserve blocks failed admission retirement',async()=>{
+ const f=failedTail('abcde');
+ f.hooks.finish=({id})=>id==='a'?{id,complete:false,due:Date.now()+100000}:undefined;
+ await assert.rejects(f.run(),/Finalized execution failed/);
+ Object.assign(f.rows.get('a').record,{status:'credited',reserve_settled:false});
+ f.state.enabled=false;
+ assert.equal(f.cutover().pending,0);
+ await assert.rejects(f.run(),/Finalized execution failed/);
+ assert.equal(f.db.writes.some(w=>w.doc.key.endsWith(':retired:v1')),false);
+ assert.deepEqual(f.released,[]);
+});
+
+test('a completed outbox cannot override a changed native reserve or erase a signed rollback',async()=>{
+ const f=failedTail('abcde');
+ await assert.rejects(f.run(),/Finalized execution failed/);
+ f.state.enabled=false;
+ f.rows.get('a').record.reserve_settled=false;
+ await assert.rejects(f.run(),/Unsettled jury claim/);
+ assert.deepEqual(f.released,[]);
+ const store=await f.db.open({pool:null,continuous:true,maxClaims:5});
+ const key=config.ledger+':cycle:register:4';
+ const registration=await store.load(key);
+ delete registration.transactions.operation.failedReceipt;
+ await assert.rejects(store.save(key,registration),/Changed finalized atomic failure/);
+});
+
 test('a deferred impact or appeal stays out of completed totals and resumes with no repeat judge',async()=>{
  const f=runFixture('abc');
  f.hooks.finish=entry=>entry.id==='b'?{id:'b',complete:false,due:Date.now()+120000}:undefined;
@@ -191,17 +306,20 @@ test('a finalized vote without agreement stays pinned through recovery and does 
  const f=runFixture('ab');
  const client=f.options.clients.executor;
  const original=client.getTransaction;
+ let firstHash;
  client.getTransaction=async args=>{
   const tx=f.calls.find(t=>t.hash===args.hash);
   const receipt=await original(args);
-  if(tx.method==='judge'&&tx.args[0]==='a'){
-   f.rows.get('a').result={};
-   Object.assign(receipt,{result:7,result_name:'MAJORITY_DISAGREE'});
+  if(tx.method==='judge'&&tx.args[0]==='a'&&(!firstHash||firstHash===args.hash)){
+   if(!firstHash)f.rows.get('a').result={};
+   firstHash=args.hash;
+   Object.assign(receipt,{result:2,result_name:'MAJORITY_DISAGREE',
+    lifecycle:{state:'finalized',outcome:'undetermined'}});
   }
   return receipt;
  };
  for(let attempt=0;attempt<2;attempt++){
-  const result=await f.run();
+  const result=await f.run({authorizeJuryRetry:async()=>false});
   assert.equal(result.unresolved,1);
   assert.equal(result.held[0].id,'a');
   assert.ok(result.held[0].reason);
@@ -209,4 +327,27 @@ test('a finalized vote without agreement stays pinned through recovery and does 
   assert.equal(f.calls.filter(t=>t.method==='judge'&&t.args[0]==='a').length,1);
   assert.deepEqual(f.imports(),['b']);
  }
+ let checked=0;
+ const authorizeJuryRetry=async({id,jury,hash,evidenceJSON},entry)=>{
+  checked++;
+  assert.equal(id,'a');
+  assert.equal(hash,firstHash);
+  assert.equal(jury,f.rows.get(id).assignment.jury);
+  assert.equal(entry.evidenceJSON,evidenceJSON);
+  return true;
+ };
+ f.hooks.check=()=>{throw Error('moved head');};
+ const stale=await f.run({authorizeJuryRetry});
+ assert.equal(stale.unresolved,1);
+ assert.match(stale.held[0].reason,/moved head/);
+ assert.deepEqual(f.imports(),['b']);
+ delete f.hooks.check;
+ const funded=await f.run({authorizeJuryRetry});
+ assert.deepEqual(funded.held,[]);
+ assert.equal(funded.counts.newDecisions,1);
+ assert.deepEqual(f.imports(),['b','a']);
+ assert.equal((await f.run({authorizeJuryRetry})).counts.newDecisions,0);
+ assert.equal(checked,2);
+ assert.equal(f.calls.filter(t=>t.method==='judge'&&t.args[0]==='a').length,2);
+ assert.equal(f.calls.filter(t=>t.method==='register_and_assign').length,1);
 });

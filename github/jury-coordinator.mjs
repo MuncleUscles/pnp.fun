@@ -1,7 +1,11 @@
 // The only producer of fresh work is a verified prepared queue. The worker
 // owns one bounded append-only run under the existing research-executor lock.
 import {isDeepStrictEqual as same} from 'node:util';
+import {abi} from 'genlayer-js';
 import {digest} from '../src/security.mjs';
+import {CONTINUOUS_JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {FinalizedExecutionError,finalizedExecutionFailure} from './runtime.mjs';
+import {failedAdmissionMarker} from './jury-store.mjs';
 import {claimHistoryBound} from './open-worker.mjs';
 import {juryWriter} from './jury-pipeline.mjs';
 import {runContinuousJury} from './jury-continuous.mjs';
@@ -12,7 +16,7 @@ const active=new Set();
 function need(condition,message){if(!condition)throw Error(message);}
 
 export async function runContinuousCanary({config,clients,store,view,queue,readReport,current,arm,
- checkEntry,finish,reject,disarm,wait,signal,verifyIndex}){
+ checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry}){
  const {ledger,pool,juries,verifier,executor,maxClaims}=config;
  need(config.continuous===true&&pool===null&&config.chainId===61999&&
   Number.isSafeInteger(maxClaims)&&maxClaims>=2&&maxClaims<=32&&!active.has(ledger)&&
@@ -25,7 +29,7 @@ export async function runContinuousCanary({config,clients,store,view,queue,readR
  active.add(ledger);
  try{
   return await run({config,ledger,juries,verifier,executor,maxClaims,clients,store,view,queue,
-   readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex});
+   readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry});
  }finally{
   active.delete(ledger);
   queue.stop();
@@ -33,7 +37,7 @@ export async function runContinuousCanary({config,clients,store,view,queue,readR
 }
 
 async function run({config,ledger,juries,verifier,executor,maxClaims,clients,store,view,queue,
- readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex}){
+ readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry}){
  const {load,save}=store;
  // Leave the tail of the 90 minute workflow for final receipts and handoff.
  const intakeUntil=Date.now()+65*60_000,drainUntil=intakeUntil+15*60_000;
@@ -57,16 +61,66 @@ async function run({config,ledger,juries,verifier,executor,maxClaims,clients,sto
   Number.isSafeInteger(awards)&&awards>=0&&awards<=delta,
   'Unaccounted pending jury claims or incomplete history');
  const retiredKey=ledger+':retired:v1';
- async function release(marker){
+ async function verifyRollback(marker,head,entries,registration){
+  const first=prior.length-entries.length;
+  need(same(marker,failedAdmissionMarker(config,head,registration))&&
+   await clients.reader.getChainId()===61999,'Changed failed jury admission');
+  // The verifier's journal alone cannot authorize release. Require an
+  // independently read finalized rollback for exactly these ordered bytes.
+  const {hash,receipt}=marker.failedRegistration;
+  const full=await clients.reader.getTransaction({hash});
+  const method='register_and_assign',args=[entries.map(e=>e.evidenceJSON)];
+  const raw=full?.data?.calldata?.raw;
+  need([full?.chainId,full?.chain_id].every(c=>c===undefined||c===61999||c==='61999')&&
+   (raw instanceof Uint8Array||Array.isArray(raw)&&raw.every(n=>Number.isInteger(n)&&n>=0&&n<=255))&&
+   ['','method'].some(field=>Buffer.from(raw).equals(abi.calldata.encode({[field]:method,args})))&&
+   full.consensus_data?.validators?.some(v=>v.mode==='validator'&&v.vote==='agree'&&v.execution_result==='ERROR')&&
+   same(receipt,finalizedExecutionFailure(full,{hash,address:ledger,sender:verifier,method,args})?.receipt),
+   'Unverified atomic jury rollback');
+  const capacity=await view(ledger,'jury_capacity');
+  need((await view(ledger,'get_upgrade_state'))?.current_code_hash===CONTINUOUS_JURY_LEDGER_HASH&&
+   same(capacity?.active,Object.fromEntries(juries.map(j=>[j,[]]))),'Jury ledger changed or still active');
+  // Native pending reaches zero at merge, potentially before impact settlement.
+  const items=(await load(ledger+':outbox:v1'))?.items??[];
+  need(items.length===first&&delta<=first&&awards<=items.filter(t=>t.done==='credited').length,
+   'Outstanding or unexpected jury handoff');
+  for(const [index,entry] of prior.slice(0,first).entries()){
+   const item=items.find(t=>t.index===index);
+   const report=await readReport(entry);
+   const snapshot=await view(ledger,'jury_settlement',entry.id);
+   need(item?.id===entry.id&&['credited','rejected','expired'].includes(item.done)&&
+    report?.juryCanary===pinFor(entry)&&report.status===item.done&&report.completedAt&&
+    report.completedAt===item.completedAt&&snapshot?.jury_enrolled===true&&
+    snapshot.jury_assignment?.status==='consumed'&&snapshot.get?.status===item.done&&
+    snapshot.get.digest===digest(entry.evidenceJSON)&&same(snapshot.get,report.record)&&
+    (item.done!=='credited'||snapshot.get.reserve_settled===true),
+    'Unsettled jury claim before failed admission');
+  }
+  for(const entry of entries){
+   need(await view(ledger,'jury_enrolled',entry.id)===false&&same(await view(ledger,'jury_assignment',entry.id),{}),
+    'Failed jury admission is not wholly absent');
+  }
+  await current();
+  const paused=await state();
+  need(paused.enabled===false&&[0,'0'].includes(paused.pending),'Pause and drain before retiring failed admission');
+ }
+ async function release(marker,persist=false){
   const head=await load(key);
   const entries=prior.slice(-marker.ids.length);
   need(!initial.enabled&&Number(initial.pending)===0&&typeof disarm==='function'&&
    marker.snapshot===digest(head)&&head.steps.at(-1)?.op==='register'&&
    same(marker.ids,head.steps.at(-1).ids)&&same(marker.ids,entries.map(e=>e.id)),
    'Pause and drain before releasing retired jury claims');
+  const registration=await load(ledger+':cycle:register:'+(prior.length-entries.length));
+  if(registration||marker.failedRegistration)await verifyRollback(marker,head,entries,registration);
+  if(persist)await save(retiredKey,marker);
   for(const entry of entries){
+   if(registration){
+    const live=await state();
+    need(live.enabled===false&&[0,'0'].includes(live.pending),'Jury intake changed during retirement');
+   }
    need(await view(ledger,'jury_enrolled',entry.id)===false&&same(await view(ledger,'jury_assignment',entry.id),{}),
-    'Jury assignment appeared during unsigned recovery');
+    'Jury assignment appeared during retirement');
    await disarm(entry,pinFor(entry));
   }
   return {count:prior.length,retired:marker.ids,pending:0,unresolved:0};
@@ -74,7 +128,24 @@ async function run({config,ledger,juries,verifier,executor,maxClaims,clients,sto
  const retired=await load(retiredKey);
  if(retired)return release(retired);
  remember(prior);
- const write=juryWriter({ledger,pool:null,juries,clients,compatible:true,historyBounds,load,save});
+ const write=juryWriter({ledger,pool:null,juries,clients,compatible:true,historyBounds,load,save,
+  authorizeJuryRetry:authorizeJuryRetry&& (async request=>{
+   if(signal?.aborted||clients.admissionOpen?.()===false)return false;
+   await current();
+   const {id,hash,jury,evidenceJSON}=request;
+   const entry=prior.find(c=>c.id===id);
+   const journal=await load(ledger+':cycle:judge:'+id);
+   need(entry&&entry.evidenceJSON===evidenceJSON&&juries.includes(jury)&&
+    journal?.identity?.address===jury&&journal.transactions.operation.hash===hash,
+    'Wrong active jury retry attempt');
+   if(await authorizeJuryRetry(request,entry)!==true)return false;
+   const report=await readReport(entry);
+   need(report?.juryCanary===pinFor(entry)&&!report.completedAt&&!report.juryRegistration&&
+    !report.record&&!report.jurySettlement&&same(report.transactions,{}),'Changed retry claim');
+   await checkEntry(entry,report,pinFor(entry));
+   await current();
+   return !signal?.aborted&&clients.admissionOpen?.()!==false;
+  })});
  const outbox=createJuryOutbox({ledger,juries,verifier,executor,client:clients.reader,
   getClaims,load,save,view,write,pinFor,readReport,verifyIndex,
   finish:async(...args)=>{await current();return finish(...args);}});
@@ -128,17 +199,30 @@ async function run({config,ledger,juries,verifier,executor,maxClaims,clients,sto
   return group;
  };
  await outbox.resume();
- let result;
+ let result,failedAdmission;
  try{
   result=await runContinuousJury({ledger,juries,write,view,load,save,beforeRegistration,take,maxClaims,
    enabled:initial.enabled,signal,onVote:outbox.enqueue,waitForSlot:outbox.waitForSlot,whenIdle});
- }catch(error){failure??=error;}
+ }catch(error){
+  if(!initial.enabled&&[0,'0'].includes(initial.pending)&&disarm&&error instanceof FinalizedExecutionError&&
+    error.receipt.method==='register_and_assign')failedAdmission=error;
+  else failure??=error;
+ }
  // Join already-started work before handing off the executor even on failure.
  queue.stop();
  let progress;
  try{progress=await outbox.flush();}catch(error){failure??=error;}
  await cleanup;
  if(failure)throw failure;
+ if(failedAdmission){
+  const plan=await load(key),last=plan.steps.at(-1);
+  if(progress.pending||last?.op!=='register'||progress.completed.length!==prior.length-last.ids.length)
+   throw failedAdmission;
+  const registration=await load(ledger+':cycle:register:'+progress.completed.length);
+  const marker=failedAdmissionMarker(config,plan,registration);
+  need(same(marker.failedRegistration.receipt,failedAdmission.receipt),'Failure outside final jury group');
+  return release(marker,true);
+ }
  const claims=await getClaims();
  const unresolved=result.rows.filter(r=>r.status!=='voted');
  if(unresolved.length&&!initial.enabled&&disarm&&!progress.pending&&Number(initial.pending)===0){

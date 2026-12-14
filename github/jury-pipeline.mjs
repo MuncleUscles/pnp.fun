@@ -4,6 +4,7 @@ import {digest} from '../src/security.mjs';
 import {pipelineConflict} from './open-batch-drain.mjs';
 import {juryCandidate} from './parallel-jury.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
+import {journaledJuryVote} from './jury-vote-retry.mjs';
 import {shortReceipt} from './receipt-form.mjs';
 
 // The caller provides one ordered snapshot, including earlier unsettled work.
@@ -92,8 +93,10 @@ function orderedIds(method, args) {
 // Bind a whole transition to one intent, including its ordered claim groups.
 // The caller holds the cross-process lock and pins the same plan on resume.
 // Only the nonce selection + broadcast is serialized for each account.
-export function juryWriter({ledger, pool, juries, clients, load, save, compatible = false, historyBounds}) {
+export function juryWriter({ledger, pool, juries, clients, load, save, compatible = false, historyBounds, authorizeJuryRetry}) {
   if (typeof compatible !== 'boolean') throw Error('Explicit boolean compatible mode required');
+  if (authorizeJuryRetry!==undefined && (!compatible || pool!==null || typeof authorizeJuryRetry!=='function'))
+    throw Error('Funded jury retry requires the continuous single-ledger writer');
   juries = structuredClone(juries);
   const pending = new Map(), active = new Set();
   const registration = compatible ? 'register_jury' : 'register';
@@ -149,7 +152,12 @@ export function juryWriter({ledger, pool, juries, clients, load, save, compatibl
       // An ordered call cannot predate its newest signed input. Leave
       // unbounded recovery unchanged for fixtures without comment times.
       const notBefore=Math.max(...ids.map(id=>historyBounds?.get(id)??0))||undefined;
-      const execute = only => journaledTransaction({
+      const transact = vote && authorizeJuryRetry ? options => journaledJuryVote(options,async request=>{
+        if (recoverOnly!==true || prior==null || await authorizeJuryRetry(request)!==true) return false;
+        if (!isDeepStrictEqual(journal,await load(key))) throw Error('Jury journal changed during retry authorization');
+        return true;
+      }) : journaledTransaction;
+      const execute = only => transact({
         notBefore,
         client, address, sender, method, args, independent: vote, transactions: journal.transactions,
         stage: 'operation', save: () => save(key, structuredClone(journal)), receiptForm: shortReceipt,

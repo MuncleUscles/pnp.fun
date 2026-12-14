@@ -3,6 +3,7 @@
 // unexpected writer cannot silently replace an intent. Only public evidence,
 // never clients, credentials, or the workflow environment, goes to this store.
 import {isDeepStrictEqual as same} from 'node:util';
+import {abi} from 'genlayer-js';
 import {digest} from '../src/security.mjs';
 import {EvidenceChangedElsewhere,gitBlobSha,readEvidenceFile,serializeEvidenceFile} from './evidence-file.mjs';
 import {juryCandidate} from './parallel-jury.mjs';
@@ -18,6 +19,29 @@ const claimFields = new Set(['version','domain','chainId','problem','repository'
 const exact = (obj,...keys) => obj && typeof obj==='object' && !Array.isArray(obj) &&
   Object.keys(obj).length===keys.length && keys.every(k => Object.hasOwn(obj,k));
 function check(ok,message) { if (!ok) throw Error(message); }
+
+// A signed tail has a distinct retirement marker. Keep its journal immutable,
+// including the original intent and sanitized failure. The coordinator must
+// separately verify the full receipt and finalized ledger state on each use.
+export function failedAdmissionMarker({ledger,juries,verifier},plan,journal) {
+  const last=plan?.steps?.at(-1),ids=last?.ids;
+  check(last?.op==='register' && Array.isArray(ids) && ids.length>0 && ids.length<=juries.length &&
+    new Set(ids).size===ids.length && same(ids,plan.claims.slice(-ids.length).map(c=>c.id)),
+    'No exact trailing atomic admission');
+  const stage='register:'+(plan.claims.length-ids.length),method='register_and_assign';
+  const args=[plan.claims.slice(-ids.length).map(c=>c.evidenceJSON)];
+  const op=journal?.transactions?.operation,receipt=op?.failedReceipt;
+  const argsSha256=digest(abi.calldata.encode(args));
+  check(same(journal?.identity,{ledger,pool:null,juries,stage,ids,sender:verifier,address:ledger,method,
+    argsDigest:digest(args),compatible:true}) && exact(journal.transactions,'operation') &&
+    same(op?.intent,{address:ledger,sender:verifier,method,argsSha256,independent:false}) &&
+    tx(op.hash) && !Object.hasOwn(op,'receipt') && !op.ambiguousHistory && !op.transportFailure &&
+    receipt?.hash===op.hash && receipt.method===method && receipt.argsSha256===argsSha256 &&
+    receipt.statusName==='FINALIZED' && receipt.leader_only===false &&
+    receipt.consensus_data?.leader_receipt?.[0]?.execution_result==='ERROR',
+    'No exact failed atomic admission journal');
+  return {ids,snapshot:digest(plan),failedRegistration:{hash:op.hash,receipt,journal:digest(journal)}};
+}
 
 // Fail before any write, including the first plan. A JSON roundtrip must
 // preserve the caller's exact inputs, since the rotation hashes these values.
@@ -175,9 +199,16 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
         check(!await read(retiredKey),'Retired continuous jury journal');
         if(key===retiredKey){
           const last=current?.steps?.at(-1);
-          check(last?.op==='register'&&same(doc,{ids:last.ids,snapshot:digest(current)})&&
-           !await read(ledger+':cycle:register:'+(current.claims.length-last.ids.length)),
-           'Cannot retire a started or changed jury group');
+          check(last?.op==='register','No trailing jury group');
+          const first=current.claims.length-last.ids.length;
+          const registration=await read(ledger+':cycle:register:'+first);
+          const expected=registration?failedAdmissionMarker({ledger,juries,verifier},current,registration):
+           {ids:last.ids,snapshot:digest(current)};
+          check(same(doc,expected),'Cannot retire a started or changed jury group');
+          if(registration)for(const [i,id] of last.ids.entries()){
+            check(!await read(ledger+':cycle:judge:'+id)&&!await read(ledger+':cycle:advance:'+(first+i)),
+              'Failed jury admission has subsequent work');
+          }
           await put(slot,doc,true);
           return;
         }
@@ -205,6 +236,8 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
         if(key!==outboxKey){
           const op=doc.identity,prior=await read(slot);
           const register=op?.method==='register_and_assign',judge=op?.method==='judge';
+          if(register&&prior?.transactions?.operation?.failedReceipt)
+            check(same(prior,doc),'Changed finalized atomic failure');
           const first=current.claims.findIndex(c=>c.id===op?.ids?.[0]);
           const stage=(judge?'judge':register?'register':'advance')+':'+first+(judge?':'+op.ids[0]:'');
           check(exact(doc,'identity','transactions')&&op?.ledger===ledger&&op.pool===null&&

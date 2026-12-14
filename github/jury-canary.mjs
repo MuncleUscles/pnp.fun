@@ -312,9 +312,15 @@ async function main(){
  }
  if(config.continuous){
   const {runContinuousCanary}=await import('./jury-coordinator.mjs');
+  const {canRetryShard}=await import('../src/wallet-intake.mjs');
   const {createPreparedJuryQueue}=await import('./jury-prepared.mjs');
   const queue=createPreparedJuryQueue({...context,capacity:8,lookahead:24});
   const result=await runContinuousCanary({config,clients,store:{...store,save},view,queue,readReport,current,
+   authorizeJuryRetry:async({hash,jury,evidenceJSON},entry)=>{
+    const candidate={id:entry.id,claim:entry.claim,commentId:commentId(entry)};
+    return await intake.has(candidate,hash)===true&&
+     await canRetryShard({client:clients.reader,problem:loaded,candidate,hash,jury,evidenceJSON});
+   },
    verifyIndex:report=>confirmJuryIndex({github,problem:loaded,report}),
    arm:(entry,pin)=>work('arm',entry,pin),finish:(entry,pin,event)=>work('settle',entry,pin,event),
    reject:item=>executeOpenClaim({env,github,problem:loaded,clients:{reader:clients.reader,native:clients.native},
