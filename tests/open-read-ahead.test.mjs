@@ -5,6 +5,45 @@ import {drainOpenClaimPipeline} from '../github/open-batch-drain.mjs';
 import {OPEN_PR_QUEUE_QUERY} from '../github/open-select.mjs';
 import {readAheadEnabled,stepReadMemo} from '../github/open-read-ahead.mjs';
 
+for(const readAhead of [false,true])test('busy pipeline rechecks the selection and only reads the needed prefix, readAhead='+readAhead,async()=>{
+ const hits=[],starts=[],probes=[],lines=[];
+ const github={token:true,repository:'MuncleUscles/verified-ethereum',
+  async graphql(query,{size,cursor}){
+   assert.equal(query,OPEN_PR_QUEUE_QUERY);
+   hits.push(cursor);
+   const offset=cursor===null?0:Number(cursor);
+   const nodes=Array.from({length:size},(_,i)=>({
+    number:offset+i+1,databaseId:offset+i+1,createdAt:new Date((offset+i)*1000).toISOString(),
+   }));
+   return {repository:{pullRequests:{nodes,pageInfo:{hasNextPage:true,endCursor:String(offset+size)}}}};
+  },
+ };
+ // The second scan reaches PR 57. Pre-fetching that page while the
+ // first start runs must not advance the authoritative iterator.
+ const result=await drainOpenClaimPipeline({
+  github,readAhead,problem:{deployment:{protocolVersion:6,repository:github.repository}},
+  maxClaims:2,strictBranch:async()=>false,readEvidence:async()=>null,preverifyPending:async()=>false,
+  planBuild:async()=>({needs_lean:false}),claimKeys:async()=>({rejected:true}),
+  selectClaim:async({github:client,listPulls,excludeCommentIds})=>{
+   const first=excludeCommentIds.has(1)?57:1;
+   probes.push([first,client===github]);
+   let count=0;
+   for await(const pr of await listPulls(client,'research',10)){
+    assert.equal(pr.number,++count);
+    if(pr.number===first)return {id:'c'+first,commentId:first,claim:{pr:first}};
+   }
+   assert.fail('Missing PR');
+  },
+  executeClaim:async({commentId})=>{starts.push(commentId);await tick();},
+  log:{log:s=>lines.push(s),warn:s=>assert.fail(s)},
+ });
+ assert.equal(result.stopReason,'batch-limit');
+ assert.deepEqual(starts,[1,57]);
+ assert.deepEqual(hits,[null,null,'50']);
+ assert.deepEqual(probes,readAhead?[[1,true],[57,false],[57,false]]:[[1,true],[57,true]]);
+ assert.equal(lines.includes('Pipeline: used read-ahead.'),readAhead);
+});
+
 test('read-ahead is opt-in with the pipeline switch spelling',()=>{
  for(const value of ['1',' true ','ON'])assert.equal(readAheadEnabled({OPEN_WORKER_READ_AHEAD:value}),true);
  for(const value of [undefined,'','0','off','yes'])assert.equal(readAheadEnabled({OPEN_WORKER_READ_AHEAD:value}),false);
@@ -90,13 +129,14 @@ test('the loop never joins a speculative scan hung in a probe it no longer needs
  assert.equal(result.stopReason,'batch-limit');
 });
 
-test('a change to the authoritative pending holds drops reads of later candidates',async()=>{
- const items=[1,2,3].map(n=>({id:'c'+n,commentId:n,claim:{pr:n}}));
+test('read-ahead stops at the first verification barrier and stays off during the hold',async()=>{
+ const items=[1,2,3,4].map(n=>({id:'c'+n,commentId:n,claim:{pr:n}}));
  const github={pr:n=>github.request('/pulls/'+n),request:path=>{trace.push([phase,path]);return {};}};
- const trace=[],held=[];
+ const trace=[],held=[],probes=[];
  let phase='initial';
- const result=await drainOpenClaimPipeline({github,problem:{deployment:{protocolVersion:6}},readAhead:true,maxClaims:2,
-  strictBranch:async()=>false,readEvidence:async()=>null,preverifyIdleMs:0,preverifyPending:async c=>c.commentId===2,
+ const result=await drainOpenClaimPipeline({github,problem:{deployment:{protocolVersion:6}},readAhead:true,maxClaims:3,
+  strictBranch:async()=>false,readEvidence:async()=>null,preverifyIdleMs:0,
+  preverifyPending:async c=>{probes.push([phase,c.commentId]);return c.commentId===2;},
   awaitingPreverify:async()=>true,
   selectClaim:async({github,excludeCommentIds})=>{
    const item=items.find(c=>!excludeCommentIds.has(c.commentId));
@@ -105,10 +145,34 @@ test('a change to the authoritative pending holds drops reads of later candidate
   },
   planBuild:async({selected})=>({needs_lean:selected.commentId===2}),
   claimKeys:async({selected})=>({id:selected.id,rejected:true}),
-  executeClaim:async({commentId})=>{if(commentId===1){phase='step';await tick();phase='gap';}},
+  executeClaim:async({commentId})=>{phase='step'+commentId;await tick();phase='gap';},
   log:{log:s=>{if(s.includes('skips claim'))held.push(s);},warn:s=>assert.fail(s)}});
- assert.deepEqual(result.processedIds,[1,3]);
+ assert.deepEqual(result.processedIds,[1,3,4]);
  assert.equal(held.length,1);
- assert.ok(trace.some(([p,path])=>p==='step'&&path==='/pulls/3'));
- assert.deepEqual(trace.filter(([p])=>p==='gap'),[['gap','/pulls/3']]);
+ assert.deepEqual(trace.filter(([p])=>p.startsWith('step')),[['step1','/pulls/2']]);
+ assert.deepEqual(trace.filter(([p])=>p==='gap'),[['gap','/pulls/3'],['gap','/pulls/4']]);
+ assert.deepEqual(probes,[['initial',1],['gap',2],['gap',3],['gap',4]]);
+});
+
+for(const arrived of [false,true])test('foreground after a read-ahead miss shares only verified results, late arrival='+arrived,async()=>{
+ const items=[1,2,3].map(n=>({id:'c'+n,commentId:n,claim:{pr:n}}));
+ const downloads=[];
+ // c2 needs Docker, so c3 is read only in the foreground. Its plan
+ // needs no Docker. Only a signed rejection may bypass the hold.
+ const signed=({readVerified,selected})=>readVerified('verified:'+selected.id,async()=>{
+  downloads.push(selected.id);
+  return arrived&&downloads.length===1?null:{ok:false};
+ },Boolean);
+ const result=await drainOpenClaimPipeline({github:{},problem:{deployment:{protocolVersion:6}},readAhead:true,maxClaims:2,
+  strictBranch:async()=>false,readEvidence:async()=>null,preverifyIdleMs:0,
+  preverifyPending:async c=>c.commentId===2,awaitingPreverify:async()=>true,
+  selectClaim:async({excludeCommentIds})=>items.find(c=>!excludeCommentIds.has(c.commentId)),
+  planBuild:async args=>{
+   if(args.selected.commentId===3)await signed(args);
+   return {needs_lean:args.selected.commentId===2};
+  },
+  claimKeys:async args=>({rejected:(await signed(args))?.ok===false}),
+  executeClaim:async()=>{await tick();},log:{log(){},warn:s=>assert.fail(s)}});
+ assert.deepEqual(result.processedIds,[1,3]);
+ assert.deepEqual(downloads,arrived?['c3','c3']:['c3']);
 });
