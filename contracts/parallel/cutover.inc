@@ -174,8 +174,13 @@ def index_jury_history(self, limit: int) -> dict:
         for i in range(start, end):
             key = self.credited_order[i]
             r = self._load(key)
-            if r["status"] != "credited":
+            # V6 omits a credit without a prior card from the review prompt.
+            # Require the material before promising an older comparison.
+            if r["status"] != "credited" or key not in self.prior_cards:
                 fail("invalid native credit history")
+            card = self._card(key, r)
+            if card["id"] != key or not isinstance(card["claim"], str) or not isinstance(card["formal_statement"], str):
+                fail("invalid native credit card")
             self.extra_state["jury:credited:" + r["evidence"]["proposition_hash"]] = key
         self.extra_state["jury:credits"] = str(end)
     return self.jury_cutover()

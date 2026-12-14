@@ -343,6 +343,22 @@ def test_incomplete_legacy_history_never_enables_jury_intake(old, field):
     assert c.register("serial-service", 2)
 
 
+def test_missing_prior_card_blocks_intake_without_changing_serial_credit(old):
+    c = old
+    settle_serial(c, c.register("earlier", 1))
+    del c.main.prior_cards["earlier"]
+    upgrade(c)
+    c.configure()
+    assert c.main.index_jury_history(1)["indexed_records"] == 1
+    with c.vm.expect_revert("invalid native credit history"):
+        c.main.index_jury_history(16)
+    assert c.main.jury_cutover()["indexed_credits"] == 0
+    with c.vm.expect_revert("drain and index"):
+        switch(c, True)
+    assert c.main.get("earlier")["status"] == "credited"
+    assert c.register("new-serial", 2)
+
+
 def adopt(c, e):
     with cold(c):
         return c.main.adopt_serial_claim(e["id"], sha256(raw(e).encode()).hexdigest())
