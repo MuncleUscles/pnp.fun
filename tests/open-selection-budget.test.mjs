@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {privateKeyToAccount} from 'viem/accounts';
 import {digest,message} from '../src/security.mjs';
 import {clearEvidence} from '../github/open-handoff.mjs';
+import {OPEN_PR_IDS_QUERY,OPEN_PR_QUEUE_QUERY} from '../github/open-select.mjs';
 import {signPreverifyRejection,verifyPreverifyEnvelope} from '../github/preverify-cache.mjs';
 import {lazyOpenPullRequests,primaryRejectionDigest,automaticPrimary,primaryQueueWindow,verifiedPrimaryPlan,openGateDecision,readOpenClaimComment,selectOpenClaim,selectOpenClaimOrQueue,selectReadyClaim} from '../github/open-select.mjs';
 
@@ -73,6 +74,58 @@ async function queue(){
   }};
  return {github,problem,pr,node,claim,envelope,signer,pages,reads,readEvidence:async()=>null};
 }
+
+const warmSkips=()=>new Set(Array.from({length:300},(_,i)=>i+1));
+test('a warm scan reads fresh identities, never passes skipped bodies to another selector',async()=>{
+ const q=await queue(),skips=warmSkips(),queries=[];
+ skips.add(9501);
+ const full=q.github.graphql;
+ q.github.graphql=async(query,v)=>{
+  queries.push(query);
+  const data=await full(query,v);
+  if(!v.cursor)data.repository.pullRequests.nodes[0]={...q.node,comments:{pageInfo:{hasNextPage:false},nodes:[{databaseId:9501}]}};
+  return data;
+ };
+ const listing=lazyOpenPullRequests(q.github,'research',20,{skips,log:{}});
+ const args={...q,eventName:'schedule',skipCommentIds:skips,listPulls:()=>listing,listComments:async(_,pr)=>{
+  assert.equal(pr.number,1);
+  assert.equal(pr._inlineComments,null);
+  const c=q.node.comments.nodes[0];
+  return [{id:c.databaseId,body:c.body,created_at:c.createdAt,updated_at:c.updatedAt,
+   issue_url:'https://api.github.com/repos/'+repository+'/issues/1',user:{id:author.databaseId,type:'User'}}];
+ }};
+ assert.equal(await selectOpenClaim({...args,listComments:()=>assert.fail('complete skips need no REST reads')}),null);
+ assert.deepEqual(queries,[OPEN_PR_IDS_QUERY,OPEN_PR_IDS_QUERY]);
+ assert.doesNotMatch(OPEN_PR_IDS_QUERY,/\bbody\b/);
+ skips.delete(9501);
+ assert.equal((await selectOpenClaim(args))?.commentId,9501);
+});
+test('new ID, malformed compact response and transient query failure read the same page in full',async()=>{
+ for(const fault of ['fresh','malformed','temporary']){
+  const q=await queue(),skips=warmSkips(),queries=[],full=q.github.graphql;
+  q.github.graphql=async(query,v)=>{
+   queries.push([query,v.cursor]);
+   if(query===OPEN_PR_IDS_QUERY&&fault==='malformed')return {};
+   if(query===OPEN_PR_IDS_QUERY&&fault==='temporary')throw Error('GitHub 502');
+   return full(query,v);
+  };
+  const listing=lazyOpenPullRequests(q.github,'research',20,{skips,log:{}});
+  const item=await selectOpenClaim({...q,eventName:'schedule',skipCommentIds:skips,listPulls:()=>listing});
+  assert.equal(item?.commentId,9501);
+  assert.deepEqual(queries,[[OPEN_PR_IDS_QUERY,null],[OPEN_PR_QUEUE_QUERY,null]]);
+ }
+});
+test('compact scans retain REST on incomplete comments and never enter speculative readers',async()=>{
+ const q=await queue(),skips=warmSkips(),full=q.github.graphql;
+ q.node.comments.pageInfo.hasNextPage=true;
+ const listing=lazyOpenPullRequests(q.github,'research',20,{skips,log:{}});
+ const [row]=await Array.fromAsync(listing);
+ assert.equal(row._inlineComments,null);
+ const queries=[];
+ q.github.graphql=(query,v)=>{queries.push(query);return full(query,v);};
+ await Array.fromAsync(lazyOpenPullRequests(q.github,'research',20,{skips,readPage:(_,read)=>read(),log:{}}));
+ assert.deepEqual(queries,[OPEN_PR_QUEUE_QUERY,OPEN_PR_QUEUE_QUERY]);
+});
 
 test('large primary and fallback scans stop at a complete FIFO prefix and bind the live PR',async()=>{
  for(const eventName of ['schedule','issue_comment','workflow_dispatch']){

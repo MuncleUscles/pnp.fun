@@ -665,7 +665,9 @@ export async function drainOpenClaimPipeline({
    if(pages<=MAX_OPEN_PR_PAGES)return listing??=(reads.listPulls??listOpenPullRequests)(gh,branch,pages);
    // Larger queues opt in. Each selection gets its own iterator over the
    // listing. Read-ahead can share validated page reads, never a cursor.
-   return listing??=lazyOpenPullRequests(gh,branch,pages,{log,readPage:reads.readPage});
+   const skips=long&&writer&&!speculative&&['MuncleUscles/verified-ethereum','MuncleUscles/pq-evm-blueprints'].includes(gh.repository)
+    ?skipCommentIds:undefined;
+   return listing??=lazyOpenPullRequests(gh,branch,pages,{log,readPage:reads.readPage,skips});
   };
   const sweepState=async selected=>{
    checkBudget?.();

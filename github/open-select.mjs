@@ -51,7 +51,7 @@ export async function requestPages(github,url,maxPages){
  return items;
 }
 
-export const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:String!,$cursor:String,$size:Int!){
+const pullPageQuery=fields=>`query($owner:String!,$name:String!,$branch:String!,$cursor:String,$size:Int!){
   repository(owner:$owner,name:$name){
     pullRequests(states:OPEN,baseRefName:$branch,first:$size,after:$cursor,orderBy:{field:CREATED_AT,direction:ASC}){
       pageInfo{hasNextPage endCursor}
@@ -61,8 +61,7 @@ export const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:Str
         comments(first:100){
           pageInfo{hasNextPage}
           nodes{
-            databaseId body createdAt updatedAt
-            author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on Mannequin{databaseId}}
+            ${fields}
           }
         }
       }
@@ -70,6 +69,9 @@ export const OPEN_PR_QUEUE_QUERY=`query($owner:String!,$name:String!,$branch:Str
   }
 }`;
 
+export const OPEN_PR_QUEUE_QUERY=pullPageQuery(`databaseId body createdAt updatedAt
+            author{__typename ...on User{databaseId} ...on Bot{databaseId} ...on Organization{databaseId} ...on Mannequin{databaseId}}`);
+export const OPEN_PR_IDS_QUERY=pullPageQuery('databaseId');
 const mapActor=actor=>positiveId(actor?.databaseId)?{id:actor.databaseId,type:actor.__typename==='Bot'?'Bot':'User'}:null;
 
 // Pull requests per GraphQL page. GitHub cuts a query off at about 10 s: a page of 100
@@ -85,21 +87,47 @@ const pageTooHeavy=err=>/^GitHub 50[234]$/.test(err?.message||'')||['TimeoutErro
 const directPage=(_key,load)=>load();
 const validPullPage=data=>Array.isArray(data?.repository?.pullRequests?.nodes);
 
+// The long-running executor already remembers comments it ruled out. On a
+// fresh scan ask GitHub for every current ID in the prefix, in FIFO order.
+// No PR timestamp can stand in for the actual set of comment identities.
+const coveredIds=Symbol('already checked comment ids');
+const covered=(node,skips)=>{
+ const c=node?.comments;
+ return c?.pageInfo?.hasNextPage===false&&Array.isArray(c.nodes)&&
+   c.nodes.every(item=>positiveId(item?.databaseId)&&skips.has(item.databaseId));
+};
+
 // Fetch up to maxPages x 100 open PRs targeting `branch`, bundling the first 100
 // comments per non-draft PR in a few GraphQL queries instead of one REST request
 // per pull request, with a logged REST fallback when GraphQL is unavailable.
 // Every selection under the executor lock pays for this listing, so the query must
 // stay valid against GitHub's schema: `EnterpriseUserAccount` has no `databaseId`.
-async function* openPullPages(github,branch,maxPages,log,readPage){
+async function* openPullPages(github,branch,maxPages,log,readPage,skips){
  if(typeof github?.graphql==='function'&&github.token&&typeof github.repository==='string'){
   const [owner,name]=github.repository.split('/');
   if(owner&&name){
    try{
     const limit=maxPages*PAGE_SIZE;let cursor=null,size=GRAPHQL_PR_PAGE,fetched=0;
+    let compact=skips?.size>=300;
     while(fetched<limit){
-     let data;
+     let data,idsOnly=false;
      for(;;){
       const variables={owner,name,branch,cursor,size:Math.min(size,limit-fetched)};
+      if(compact){
+       try{
+        const page=await readPage('pull-ids:'+JSON.stringify(variables),()=>github.graphql(OPEN_PR_IDS_QUERY,variables),validPullPage);
+        const conn=page?.repository?.pullRequests;
+        // Long comment threads use the existing bounded REST path. Stop
+        // probing at the first page with any newly discovered comment.
+        if(validPullPage(page)&&typeof conn.pageInfo?.hasNextPage==='boolean'&&
+           (!conn.pageInfo.hasNextPage||conn.pageInfo.endCursor)&&
+           conn.nodes.every(n=>n&&positiveId(n.number)&&positiveId(n.databaseId)&&Number.isFinite(Date.parse(n.createdAt))&&
+            (n.isDraft===true||n.comments?.pageInfo?.hasNextPage===true||covered(n,skips)))){
+         data=page;idsOnly=true;break;
+        }
+       }catch(error){if(error?.code==='GITHUB_RATE_LIMIT')throw error;}
+       compact=false;
+      }
       try{
        data=await readPage(`pull-page:${JSON.stringify(variables)}`,()=>github.graphql(OPEN_PR_QUEUE_QUERY,variables),validPullPage);
        break;
@@ -116,7 +144,7 @@ async function* openPullPages(github,branch,maxPages,log,readPage){
      for(const node of conn.nodes){
       if(!node||!positiveId(node.number))continue;
       // A comment without a usable id cannot be selected: read that pull request over REST instead.
-      const inline=!node.isDraft&&node.comments&&node.comments.pageInfo?.hasNextPage===false&&Array.isArray(node.comments.nodes)&&
+      const inline=!idsOnly&&!node.isDraft&&node.comments&&node.comments.pageInfo?.hasNextPage===false&&Array.isArray(node.comments.nodes)&&
        node.comments.nodes.every(c=>!c||positiveId(c.databaseId))
        ?node.comments.nodes.filter(Boolean).map(c=>({
         id:c.databaseId,body:c.body,created_at:c.createdAt,updated_at:c.updatedAt,
@@ -133,6 +161,7 @@ async function* openPullPages(github,branch,maxPages,log,readPage){
        base:{ref:node.baseRefName,sha:node.baseRefOid},
        head:{sha:node.headRefOid},
        _inlineComments:inline,
+       ...(idsOnly&&covered(node,skips)?{[coveredIds]:node.comments.nodes.map(c=>c.databaseId)}:{}),
       });
      }
      if(conn.pageInfo?.hasNextPage&&fetched>=limit&&maxPages>MAX_OPEN_PR_PAGES)
@@ -197,14 +226,14 @@ async function* oldestPullBatches(pages){
 
 // A scan may select repeatedly with different exclusions. Each reader starts
 // at the oldest PR and can extend the same listing after another reader stops.
-export function lazyOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PAGES,{log=console,readPage=directPage}={}){
+export function lazyOpenPullRequests(github,branch,maxPages=MAX_OPEN_PR_PAGES,{log=console,readPage=directPage,skips}={}){
  let reads=0,loads=0,elapsed=0;
  async function timedRead(key,load,...options){
   const start=Date.now();
   try{return await readPage(key,()=>{loads++;return load();},...options);}
   finally{reads++;elapsed+=Date.now()-start;}
  }
- const source=oldestPullBatches(openPullPages(github,branch,maxPages,log,timedRead)),batches=[];
+ const source=oldestPullBatches(openPullPages(github,branch,maxPages,log,timedRead,readPage===directPage?skips:null)),batches=[];
  // A speculative reader can use the completed prefix without owning a live
  // cursor. Capture the length now, even if another scan later reads farther.
  return {pageUsage:()=>({reads,loads,elapsed}),
@@ -689,6 +718,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   // The list summary carries state/draft/base; only mergeable needs the full PR read,
   // which is deferred until a comment could actually be selected.
   if(item.state!=='open'||item.draft===true||item.base?.ref!==d.branch)continue;
+  if(item[coveredIds]?.every(id=>skipCommentIds?.has(id)))continue;
   const comments=await listComments(github,item,MAX_COMMENT_PAGES);
   if(!comments)throw Error('Malformed comment queue');
   let pr=null;
