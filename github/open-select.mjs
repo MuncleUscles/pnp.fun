@@ -8,6 +8,7 @@ import {recoverMessageAddress} from 'viem';
 import {GitHub} from '../src/github.mjs';
 import {clientFor,read} from './runtime.mjs';
 import {withStudioBatchPacing} from './batch-studio-client.mjs';
+import {clearEvidence,deploymentCatchup,deploymentSuccessor} from './open-handoff.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
@@ -413,7 +414,7 @@ function awaitingFirstVerification(report){
 // outside the executor lock). skipResumableIds remembers saved claims this pass
 // found unselectable, so a repeated scan does not re-read them.
 export async function selectOpenClaim({github,problem,event={},eventName,readEvidence,intake,wait=delay,excludeCommentIds,skipCommentIds,pollIntake=true,skipResumableIds,
- listPulls=listOpenPullRequests,listComments=pullRequestComments}){
+ listPulls=listOpenPullRequests,listComments=pullRequestComments,checkBudget}){
  const excluded=excludeCommentIds?new Set(Array.from(excludeCommentIds,Number).filter(positiveId)):null;
  const {deployment:d}=problem;
  if(![5,6].includes(d.protocolVersion)||github.repository!==d.repository)throw Error('Reviewed open research deployment required');
@@ -434,6 +435,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
  }
 
  async function finalizedRequest(item,hash,poll){
+  checkBudget?.();
   let ready=await intake.has(item,hash);
   // The contributor may broadcast immediately after posting the signed comment.
   // Limit polling to the exact foreground event so background scans stay fast.
@@ -446,6 +448,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
 
  async function candidate(comment,pr,{commentId=comment?.id,requireSaved=false,explicit=false}={}){
   if(excluded?.has(commentId))return null;
+  checkBudget?.();
   let item,report;
   try{
    item=await readOpenClaimComment({comment,problem,commentId});
@@ -599,6 +602,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,100);
  async function firstResumable(entries){
   for(const entry of entries){
+   checkBudget?.();
    if(excluded?.has(entry.commentId)||skipResumableIds?.has(entry.id))continue;
    const item=await byCommentId(entry.commentId,{requireSaved:true});
    if(item&&item.id===entry.id)return item;
@@ -622,6 +626,7 @@ export async function selectOpenClaim({github,problem,event={},eventName,readEvi
   if(!comments)throw Error('Malformed comment queue');
   let pr=null;
   for(const comment of comments.sort(oldest)){
+   checkBudget?.();
    if(excluded?.has(comment?.id)||waiting.has(comment?.id)||skipCommentIds?.has(comment?.id))continue;
    // Exact pre-filters of candidate(): unparseable claims and terminal/credited index
    // entries can never be selected. No head-SHA pre-filter: a saved report stays
@@ -827,7 +832,7 @@ export async function selectedBuildPlan({github,problem,selected,readEvidence,is
 const primaryListing=(github,branch,pages)=>pages>MAX_OPEN_PR_PAGES?
  lazyOpenPullRequests(github,branch,pages):listOpenPullRequests(github,branch,pages);
 
-export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event,readEvidence,intake,wait=delay,pollIntake=true}){
+export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event,readEvidence,intake,wait=delay,pollIntake=true,primaryScan}){
  const unfunded=new Set();
  const trackedIntake=intake?{
   ...intake,
@@ -840,7 +845,7 @@ export async function selectAndDiagnoseOpenClaim({github,problem,eventName,event
    return ok;
   },
  }:intake;
- const selected=await selectOpenClaim({github,problem,eventName,event,readEvidence,intake:trackedIntake,wait,pollIntake,listPulls:primaryListing});
+ const selected=await selectOpenClaim({github,problem,eventName,event,readEvidence,intake:trackedIntake,wait,pollIntake,listPulls:primaryListing,...primaryScan});
  if(!selected){
   const diagnosticIntake=intake?{
    ...intake,
@@ -865,7 +870,7 @@ const pinnedTrigger=(eventName,event)=>['issue_comment','workflow_run','push'].i
  * FIFO scan the schedule uses, which also resumes interrupted claims.
  */
 export async function selectOpenClaimOrQueue({github,problem,eventName,event,readEvidence,intake,pollIntake=true,preferOlder=false,fallbackCovered,
- select=selectAndDiagnoseOpenClaim,scan=selectOpenClaim}){
+ select=selectAndDiagnoseOpenClaim,scan=selectOpenClaim,primaryScan}){
  // Only the primary step can build Docker. With a full executor queue, comment
  // wakeups can otherwise take their own claim and all stop at the same gap.
  // Keep targeted retries, recovery and work with a saved report pinned.
@@ -876,8 +881,8 @@ export async function selectOpenClaimOrQueue({github,problem,eventName,event,rea
   if(data)saved.add(file);
   return data;
  }:readEvidence;
- const selected=await select({github,problem,eventName,event,readEvidence:read,intake,pollIntake});
- const queue=()=>scan({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false,listPulls:primaryListing});
+ const selected=await select({github,problem,eventName,event,readEvidence:read,intake,pollIntake,primaryScan});
+ const queue=()=>scan({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false,listPulls:primaryListing,...primaryScan});
  if(!selected&&pinnedTrigger(eventName,event)){
   // Only a comment gate supplies this check. Always diagnose its own trigger
   // first. The executor under lock still scans even if other jobs are waiting.
@@ -915,36 +920,130 @@ export function signedBefore(a,b){
 }
 export const preverifyWaitEnabled=(env=process.env)=>!/^(0|false|off)$/i.test(String(env?.OPEN_WORKER_PREVERIFY_WAIT??'').trim());
 
+// A recently re-signed old PR can come first by PR age and need a cold
+// image. Only the normal automatic intake may prefer an older signature.
+export function automaticPrimary(eventName,event){
+ if(eventName==='schedule')return true;
+ if(eventName==='issue_comment')return event?.action==='created'&&
+  typeof event.comment?.body==='string'&&event.comment.body.startsWith('Open-Mathematics-Claim: ');
+ return eventName==='workflow_dispatch'&&(deploymentCatchup(event)||
+  Object.entries(event?.inputs??{}).every(([k,v])=>['comment_id','recover_run'].includes(k)&&v===''));
+}
+
+// One listing for initial discovery and the optional cold look-behind.
+// Don't continue into an expensive REST scan or start more pages after
+// two extra reads. Never detach a pending read or overlap the executor.
+export function primaryQueueWindow(now=Date.now){
+ let listing,deadline,remaining=2;
+ function check(){
+  if(deadline!==undefined&&now()>=deadline)throw Error('Primary look-behind time limit');
+ }
+ const listPulls=(gh,branch,pages)=>listing??=lazyOpenPullRequests(gh,branch,pages,{readPage:(key,load)=>{
+  if(deadline!==undefined){
+   check();
+   if(!key.startsWith('pull-page:')||remaining--<=0)throw Error('Primary look-behind page limit');
+  }
+  return load();
+ }});
+ const previous=new WeakMap();
+ const options={listPulls,skipCommentIds:new Set(),skipResumableIds:new Set(),
+  listComments:async(gh,pr)=>{
+   const comments=await pullRequestComments(gh,pr);
+   if(Array.isArray(comments))previous.set(pr,comments);
+   return comments;
+  }};
+ return {options,probe(until){
+  deadline=until;
+  return {...options,checkBudget:check,listComments:async(_gh,pr)=>{
+   check();
+   if(previous.has(pr))return previous.get(pr);
+   if(!Array.isArray(pr._inlineComments))throw Error('Primary look-behind needs a complete comment listing');
+   return pr._inlineComments;
+  }};
+ }};
+}
+
+export async function verifiedPrimaryPlan({github,problem,candidate,fetchPreverify=fetchVerifiedPreverifyArtifact}){
+ if(candidate.claim.policy!==problem.policyHash)return null;
+ const pr=await github.pr(candidate.claim.pr);
+ if(pr.state!=='open'||pr.draft||pr.merged!==false||pr.mergeable===false||
+    pr.head?.sha!==candidate.claim.head||pr.base?.ref!==problem.deployment.branch||!positiveId(pr.user?.id))return null;
+ const cached=await fetchPreverify({github,problem,candidate,authorId:pr.user.id});
+ if(isolatedProofRejection(cached))return {...NO_BUILD,isolatedRejection:true};
+ return cached?.ok===true?NO_BUILD:null;
+}
+
+export function primaryRejectionDigest({preferVerified,selected,plan}){
+ return preferVerified===true&&plan?.isolatedRejection===true&&!needsDockerPlan(plan)&&selected&&
+  !selected.retryHash&&!selected.recoveryOnly&&!selected.abandonOnly?digest(selected):'';
+}
+
+async function earlierVerified({selected,scan,verifiedPlan,fresh,now}){
+ const until=now()+30_000;
+ const eligible=c=>positiveId(c?.commentId)&&Number.isFinite(Date.parse(c.createdAt))&&
+  !c.retryHash&&!c.recoveryOnly&&!c.abandonOnly;
+ if(!eligible(selected)||!await fresh(selected,until))return null;
+ const skipped=[selected];
+ for(let i=0;i<4&&now()<until;i++){
+  const exclude=new Set(skipped.map(item=>item.commentId));
+  const next=await scan(exclude,undefined,until);
+  if(now()>=until||!eligible(next)||exclude.has(next.commentId)||!await fresh(next,until))break;
+  // PR age and signature time are different orders. Even an earlier
+  // uncached signature is an ordering barrier for the rest of this scan.
+  if(skipped.every(item=>signedBefore(next,item))&&now()<until){
+   const plan=await verifiedPlan(next);
+   if(plan&&!needsDockerPlan(plan)&&now()<until)return {selected:next,plan,fallback:true};
+  }
+  skipped.push(next);
+ }
+ return null;
+}
+
 /**
  * Selection under the executor lock that does not rebuild Lean for a claim whose
  * pre-verification run is still going. Such a claim is held. A queued claim signed
  * before every held claim may go first, and so may a release-only claim; later
  * claims wait behind it, so a faster runner never reorders two claims that may
  * compete. When nothing else can start the job waits for a held claim to resolve,
- * and after `capMs` it builds under the lock as before. Without a pending claim the
- * result is exactly the first selection.
+ * and after `capMs` it builds under the lock as before. An automatic cold start
+ * may also consider a strictly earlier signed, verified claim before building.
  *
  * `pending(claim)` is true, false or null (unreadable). `awaiting(claim)` is the cheap
  * poll: true while the claim should stay held. `stale(claim)` is true once the claim
  * can no longer be processed (its pull request moved or closed).
  */
-export async function selectReadyClaim({selectFirst,scan,plan,pending,awaiting=async()=>false,stale=async()=>false,
+export async function selectReadyClaim({selectFirst,scan,plan,pending,handoff,preferVerified=false,verifiedPlan,fresh,awaiting=async()=>false,stale=async()=>false,
  wait=delay,now=Date.now,capMs=PREVERIFY_WAIT_CAP_MS,pollMs=PREVERIFY_POLL_MS,log=console}){
  const started=now();
  // The run list is read before the plan: a run that ends in between has already
  // uploaded its result, so "not running" followed by "no result" is never a race.
  const state=async item=>{
   const running=await pending(item),itemPlan=await plan(item),docker=needsDockerPlan(itemPlan);
-  return {plan:itemPlan,held:running===true&&docker,unknown:running===null&&docker};
+  return {plan:itemPlan,cold:running===false&&docker,held:running===true&&docker,unknown:running===null&&docker};
  };
  const done=(item,extra={})=>({...item,waitedMs:now()-started,...extra});
  const dropped=new Set();
  let round=await selectFirst();
+ // Check only the freshly selected trigger, before waiting for a verifier
+ // or building under the lock. A fallback may be a recovery and always runs.
+ if(handoff&&round.selected&&!round.fallback){
+  const successor=await handoff(round.selected);
+  if(successor)return done({successor,commentId:round.selected.commentId});
+ }
  for(let restart=0;;restart++){
   const {selected,fallback}=round;
   if(!selected)return done({selected,fallback,plan:await plan(selected)});
   const first=await state(selected);
   let firstPlan=first.plan;
+  if(preferVerified&&first.cold&&restart===0&&firstPlan?.needs_lean===true&&!firstPlan.needs_ratchet){
+   try{
+    const earlier=await earlierVerified({selected,scan,verifiedPlan,fresh,now});
+    if(earlier){
+     log.log(`Taking verified claim comment ${earlier.selected.commentId} before cold claim comment ${selected.commentId} by signature time.`);
+     return done(earlier,{passed:selected.commentId});
+    }
+   }catch{log.warn('Earlier verified claim check unavailable. Keeping the original selection.');}
+  }
   if(!first.held||restart>MAX_STALE_RESTARTS)return done({...round,plan:firstPlan});
   log.log(`Claim comment ${selected.commentId} (${selected.id}): pre-verification is still running; not rebuilding it under the lock.`);
   // One scan of the queue behind the held claim. Only earlier-signed claims can pass it,
@@ -1085,6 +1184,14 @@ async function main(){
   return;
  }
  if(gate&&process.env.GITHUB_EVENT_NAME!=='issue_comment'){
+  if(process.env.GITHUB_EVENT_NAME==='workflow_dispatch'){
+   try{
+    if(deploymentCatchup(JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')))){
+     verifyOpenCheckout(loadWorkflowOpenProblem(process.env),PROTOCOL_ROOT);
+     fs.appendFileSync(process.env.GITHUB_OUTPUT,'deployment_catchup=true\n');
+    }
+   }catch{/* An unconfirmed dispatch still queues normally. */}
+  }
   fs.appendFileSync(process.env.GITHUB_OUTPUT,'work=true\n');
   console.log('Gate: this trigger always queues for the executor.');
   return;
@@ -1105,7 +1212,10 @@ async function main(){
  const trigger=await recoverySelectionEvent(github,process.env.GITHUB_EVENT_NAME,event);
  const preferOlder=!gate&&problem.deployment.protocolVersion===6&&process.env.OPEN_SELECT_INTAKE_POLL==='0'&&
   /^(1|true|on)$/i.test(String(process.env.OPEN_WORKER_PIPELINE??'').trim())&&Number(process.env.OPEN_WORKER_BUDGET_MINUTES)>=120;
- const selectQueued=fallbackCovered=>selectOpenClaimOrQueue({github,problem,...trigger,readEvidence,intake,preferOlder,fallbackCovered,
+ const preferVerified=preferOlder&&problem.policy.version===7&&largeQueues.has(github.repository.toLowerCase())&&
+  preverifyWaitEnabled(process.env)&&automaticPrimary(process.env.GITHUB_EVENT_NAME,event);
+ const window=preferVerified?primaryQueueWindow():null;
+ const selectQueued=fallbackCovered=>selectOpenClaimOrQueue({github,problem,...trigger,readEvidence,intake,preferOlder,fallbackCovered,primaryScan:window?.options,
   pollIntake:gate||process.env.OPEN_SELECT_INTAKE_POLL!=='0'});
  if(gate){
   const maxWaiting=gateWaitingLimit(process.env.OPEN_GATE_MAX_WAITING,GATE_MAX_WAITING);
@@ -1123,11 +1233,21 @@ async function main(){
  const pending=preverifyWaitEnabled(process.env)?preverifyPendingReader({github}):async()=>false;
  // Scans behind a held claim share what earlier scans ruled out.
  const skipCommentIds=new Set(),skipResumableIds=new Set();
- const {selected,fallback,plan,passed,preceded}=await selectReadyClaim({
-  selectFirst:selectQueued,
-  scan:(excludeCommentIds,listPulls=primaryListing)=>selectOpenClaim({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false,listPulls,
-   excludeCommentIds,skipCommentIds,skipResumableIds}),
-  plan:candidate=>selectedBuildPlan({github,problem,selected:candidate,readEvidence}),
+ const {selected,fallback,plan,passed,preceded,successor,commentId}=await selectReadyClaim({
+  selectFirst:selectQueued,preferVerified,
+  // Require the same absence of unresolved registration or settlement
+  // work that a deployment handoff requires, including partial saves.
+  fresh:(item,until)=>item.claim.policy===problem.policyHash&&clearEvidence({problem,selected:item,allowAuditHold:true,
+   readEvidence:file=>{
+    if(Date.now()>=until)throw Error('Primary look-behind time limit');
+    return readEvidence(file);
+   }}),
+  verifiedPlan:candidate=>verifiedPrimaryPlan({github,problem,candidate}),
+  handoff:selected=>deploymentSuccessor({github,problem,event,selected,env:process.env,readEvidence,
+   maxPulls:openQueuePageLimit(github.repository)*PAGE_SIZE}),
+  scan:(excludeCommentIds,listPulls=primaryListing,until)=>selectOpenClaim({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false,
+   excludeCommentIds,...(until===undefined?{listPulls,skipCommentIds,skipResumableIds}:window.probe(until))}),
+  plan:candidate=>selectedBuildPlan({github,problem,selected:candidate,readEvidence,isolatedRejections:preferVerified}),
   pending,
   awaiting:preverifyHoldProbe({github,pending}),
   stale:async candidate=>{
@@ -1135,9 +1255,17 @@ async function main(){
    catch{return false;}
   },
  });
+ if(successor){
+  fs.appendFileSync(process.env.GITHUB_OUTPUT,'handoff=true\ncomment_id=\nneeds_lean=false\nneeds_ratchet=false\n');
+  console.log(`Configuration changed. Leaving fresh claim comment ${commentId} in the queue for pending deployment catch-up ${successor}.`);
+  return;
+ }
  if(preceded)console.log(`Taking the earlier-signed queue head before claim comment ${preceded}.`);
  else if(fallback&&selected&&!passed)console.log('Continuing with the queue after checking the triggering claim.');
- fs.appendFileSync(process.env.GITHUB_OUTPUT,`comment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\nneeds_ratchet=${plan.needs_ratchet===true?'true':'false'}\n`);
+ // Bind the primary-only hint to this exact signed envelope, comment and time.
+ // The next step independently revalidates the artifact, wallet, head and index.
+ const rejection=primaryRejectionDigest({preferVerified,selected,plan});
+ fs.appendFileSync(process.env.GITHUB_OUTPUT,`isolated_rejection=${rejection}\ncomment_id=${selected?.commentId||''}\nretry_hash=${selected?.retryHash||''}\nneeds_lean=${plan.needs_lean===false?'false':'true'}\nneeds_ratchet=${plan.needs_ratchet===true?'true':'false'}\n`);
  console.log(selected?`Selected public claim comment ${selected.commentId}.`:'No eligible signed claims in the bounded queue.');
 }
 
