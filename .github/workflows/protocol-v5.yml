@@ -43,6 +43,12 @@ jobs:
           GENVM_VERSION: v0.2.16
         run: |
           .venv/bin/python -I scripts/build_jury_pilot.py
+          .venv/bin/python -I scripts/build_jury_pilot.py --compatible
+          .venv/bin/genvm-lint check .data/jury-compatible/ledger.py
+          cmp .data/jury-compatible/jury.py .data/jury-pilot/jury.py
+          .venv/bin/python -I scripts/build_jury_fast.py
+          .venv/bin/genvm-lint check .data/jury-fast/ledger.py
+          cmp .data/jury-fast/jury.py .data/jury-pilot/jury.py
           .venv/bin/genvm-lint check contracts/jury_pool.py
           .venv/bin/genvm-lint check .data/jury-pilot/ledger.py
           .venv/bin/genvm-lint check .data/jury-pilot/jury.py
