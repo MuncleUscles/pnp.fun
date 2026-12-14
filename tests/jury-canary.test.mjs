@@ -161,3 +161,52 @@ test('even a lost registration receipt permanently prevents retirement',async()=
  await assert.rejects(f.run(store,{pool:null}),/lost/);
  await assert.rejects((await f.open({pool:null})).retireUnsent(claims),/registration intent/);
 });
+
+async function beforeIntent(method){
+ const f=fixture(),claims=entries('ab'),store=await f.open({pool:null});
+ f.h.hooks.atomic=true;
+ await store.prepare({claims});
+ const {clients,view}=f.h.options;
+ const actor=clients[method==='register_and_assign'?'verifier':'executor'];
+ const original=actor.writeContractWithIntent;
+ let stopped=false,admissions=0;
+ actor.writeContractWithIntent=async(req,sign)=>{
+  if(!stopped&&req.functionName===method){
+   stopped=true;
+   throw Error('interrupted before signing');
+  }
+  return original(req,sign);
+ };
+ const run=async extra=>f.run(await f.open({pool:null}),{pool:null,beforeRegistration:async()=>{admissions++;},
+  view:async(address,name,...args)=>name==='jury_enrolled'&&!f.h.rows.has(args[0])?false:view(address,name,...args),...extra});
+ if(method==='judge')assert.equal((await run()).drained,false);
+ else await assert.rejects(run(),/interrupted before signing/);
+ assert.ok(stopped);
+ return {run,f,admissions:()=>admissions};
+}
+
+for(const method of ['register_and_assign','judge','accept_batch']){
+ test('an unsigned '+method+' plan recovers exactly once after a crash',async()=>{
+  const {run,f,admissions}=await beforeIntent(method);
+  assert.ok((await run()).drained);
+  assert.ok((await run()).drained);
+  assert.equal(admissions(),method==='register_and_assign'?2:1);
+  assert.equal(f.h.calls.filter(c=>c.method==='register_and_assign').length,1);
+  assert.deepEqual(f.h.calls.filter(c=>c.method==='judge').map(c=>c.args[0]).sort(),['a','b']);
+  const imported=f.h.calls.filter(c=>c.method==='accept_batch').flatMap(c=>c.args[0]);
+  assert.deepEqual(imported.sort(),['a','b']);
+ });
+}
+
+test('a saved registration step is insufficient to admit a changed claim',async()=>{
+ const {run,f}=await beforeIntent('register_and_assign');
+ await assert.rejects(run({beforeRegistration:async()=>{throw Error('replaced claim');}}),/replaced claim/);
+ assert.equal(f.h.calls.length,0);
+});
+
+test('an advanced assignment cannot be freshly imported on an unsigned replay',async()=>{
+ const {run,f}=await beforeIntent('accept_batch');
+ f.h.rows.get('a').assignment.status='consumed';
+ await assert.rejects(run(),/advanced before unsigned/);
+ assert.equal(f.h.calls.filter(c=>c.method==='accept_batch').length,0);
+});

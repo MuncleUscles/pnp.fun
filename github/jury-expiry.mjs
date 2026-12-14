@@ -101,7 +101,8 @@ export async function verifyJuryRegistration({event,client,ledger,verifier,pool,
 /**
  * Supply the authenticated stream event and the original deployment and
  * report under the executor lock. tx is the durable V6 journaled callback.
- * A prior intent means recovery only, even after a timeout. No GitHub writes.
+ * The release plan binds the original proof. Only the transaction journal
+ * marks a possible broadcast. No GitHub writes.
  */
 export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,juries,sender,verifier,policy,chainId,appealRound=0,
   client,github,report,save,tx}) {
@@ -134,7 +135,9 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
   const pin = structuredClone({ledger,pool,juries,sender,verifier,policy,chainId,review,registration,
     ...(appealRound?{appealRound,appealTx}:{})});
   const prior = structuredClone(report.juryExpiry);
-  const recovery = prior!==undefined;
+  const planned = Object.hasOwn(report,'juryExpiry');
+  const journaled = Object.hasOwn(report.transactions,'expire');
+  const savedStage = structuredClone(report.transactions.expire);
   const binding = {id,chainId,repository:claim.repository,pr:claim.pr,head:claim.head,base:claim.base,evidenceJSON};
   function bound() {
     check(github.repository===claim.repository && same(event.claim,entry) && same(event.review,review) &&
@@ -150,11 +153,11 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
       !Object.keys(report.transactions).some(s => s==='register' || /^(begin-)?adjudicate-/.test(s) &&
         ![1,2].some(r=>r<=appealRound && (s==='adjudicate-r'+r||s==='begin-adjudicate-r'+r))) &&
       !report.mergeIntent && !report.mergeCommit && !report.juryConfirmation && !report.transactions.merge &&
-      (!recovery || same(prior?.pin,pin)) && !report.recordAcceptedOnly,
+      (!planned || same(prior?.pin,pin)) && !report.recordAcceptedOnly,
       'Changed jury expiry binding or competing merge');
   }
   bound();
-  check(recovery || !Object.hasOwn(report.transactions,'expire'),'Unknown release journal');
+  check(planned || !journaled,'Unknown release journal');
   const view = async (functionName,...args) => normalize(await client.readContract({
     address:ledger,functionName,args,transactionHashVariant:'latest-final',
   }));
@@ -165,19 +168,26 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
     await exact(client,verifier,ledger,registration);
     if(appealRound)await exact(client,sender,ledger,{hash:appealTx,method:'adjudicate',args:[id,appealRound,evidenceJSON]},true);
   }
+  let observedStatus;
   async function readRecord() {
     const record = requireOpenRecord(await view('get',id),evidenceJSON,{protocolVersion:6});
     check([record.round,record.adjudication_started_round,record.adjudication_finished_round].every(n=>
       n===appealRound||n===String(appealRound)) &&
       [record.challenges,record.challenge_reviews].every(a=>Array.isArray(a)&&a.length===appealRound) && !record.superseded &&
       ['provisional','approved','expired'].includes(record.status),'Invalid current jury round or status');
+    observedStatus = record.status;
     return record;
   }
   const stale = pr => staleOpenRecoveryPR({github,candidate:entry,pr,authorId,deployment:{repository:claim.repository}});
   async function release(reason) {
-    // Capture the same last finalized record the dual-receipt verifier reads.
-    let before;
+    // Saving a plan precedes the journal's first signing intent. If interrupted
+    // in between, repeat the full stale-PR proof before a first send. Even a
+    // missing journal cannot authorize another release after native expiry.
+    const recovery = journaled || observedStatus==='expired';
+    let intent = prior;
     if (!recovery) {
+      // Capture the same last finalized record the dual-receipt verifier reads.
+      let before;
       const reader = {
         getChainId:() => client.getChainId(),getTransaction:q => client.getTransaction(q),
         readContract:async req => {
@@ -192,8 +202,14 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
       check(!appealRound || proof.round===appealRound,'Changed jury appeal before release');
       check(['provisional','approved'].includes(before.status),'Only active jury records can expire');
       bound();
-      report.juryExpiry = structuredClone({pin,reason,before:digest(before)});
-      await save();
+      intent = {pin,reason,before:digest(before)};
+      if (planned) {
+        check(same(prior,intent) && same(report.juryExpiry,prior),'Changed unsent release plan');
+      } else {
+        check(!Object.hasOwn(report,'juryExpiry'),'Unexpected release plan');
+        report.juryExpiry = structuredClone(intent);
+        await save();
+      }
     } else {
       // Expired is intentionally outside merge authority. Reconcile only the
       // exact saved release and immutable calls, with no signing permission.
@@ -201,7 +217,6 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
       await exact(client,sender,route.jury,{hash:judgeTx,method:'judge',args:[id,evidenceJSON]},true);
       await exact(client,sender,ledger,{hash:importTx,method:importCall.method,args:importCall.args});
     }
-    const intent = recovery ? prior : {pin,reason,before:digest(before)};
     if (!recovery) {
       check(await stale(await github.pr(claim.pr)),'Jury PR is no longer stale');
       const config = await view('get_config');
@@ -219,7 +234,7 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
       'Changed release intent or jury record');
     const call = appealRound?[id,appealRound,reason]:[id,reason];
     const saved = report.transactions.expire;
-    check(recovery || !saved,'Unexpected pending release');
+    check(Object.hasOwn(report.transactions,'expire')===journaled && same(saved,savedStage),'Changed release journal');
     const result = saved?.receipt ? saved.hash : await tx('expire',releaseMethod,[...call],recovery);
     check(hash(result) && report.transactions.expire?.hash===result,'Missing journaled release hash');
     await exact(client,sender,ledger,{hash:result,method:releaseMethod,args:call});
@@ -238,8 +253,8 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
   active.add(ledger);
   try {
     const pr = await github.pr(claim.pr);
-    if (!recovery && !await stale(pr)) return false;
-    return await expireStaleUnmergedClaim({pr,claim,registered:true,expirationStarted:recovery,
+    if (!planned && !await stale(pr)) return false;
+    return await expireStaleUnmergedClaim({pr,claim,registered:true,expirationStarted:planned,
       isValidOpenClaimOnBranch:({pr}) => openClaimLive({github,claim,pr}),
       confirmRegistration:registrationProof,readRecord,release});
   } finally { active.delete(ledger); }

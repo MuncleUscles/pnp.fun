@@ -110,7 +110,7 @@ export function juryWriter({ledger, pool, juries, clients, load, save, compatibl
   if (!Array.isArray(juries) || juries.length < 2 || juries.length > 4 ||
       (pool===null&&!compatible)||new Set([ledger, pool, ...juries].map(x => x===null?null:x.toLowerCase())).size !== juries.length+2)
     throw Error('Two to four distinct juries required');
-  return async function write({stage, ids, address, method, args, recoverOnly = false}) {
+  return async function write({stage, ids, address, method, args, recoverOnly = false, verifyUnsent}) {
     ids = structuredClone(ids);
     args = structuredClone(args);
     const vote = method === 'judge';
@@ -149,12 +149,26 @@ export function juryWriter({ledger, pool, juries, clients, load, save, compatibl
       // An ordered call cannot predate its newest signed input. Leave
       // unbounded recovery unchanged for fixtures without comment times.
       const notBefore=Math.max(...ids.map(id=>historyBounds?.get(id)??0))||undefined;
-      return await journaledTransaction({
+      const execute = only => journaledTransaction({
         notBefore,
         client, address, sender, method, args, independent: vote, transactions: journal.transactions,
         stage: 'operation', save: () => save(key, structuredClone(journal)), receiptForm: shortReceipt,
-        recoverOnly: recoverOnly || prior != null,
+        recoverOnly: only,
       });
+      try {
+        return await execute(recoverOnly || prior != null);
+      } catch (error) {
+        // A crash between recording the *choice* of the next step and saving
+        // its first signing intent leaves no operation journal. Never widen
+        // the authority of an existing intent, even if a lookup clears it.
+        if (error.code!=='RECOVERY_STAGE_MISSING' || !recoverOnly || prior!=null ||
+            pool!==null || !compatible || typeof verifyUnsent!=='function' ||
+            Object.keys(journal.transactions).length || await load(key)!=null) throw error;
+        await verifyUnsent();
+        if (await load(key)!=null) throw error;
+        // Includes a second exact operator history scan before signing.
+        return await execute(false);
+      }
     } finally {
       active.delete(key);
     }

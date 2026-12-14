@@ -38,6 +38,9 @@ export async function settleJuryDecision({event,client,chainId,ledger,pool,jurie
   const binding = {id,chainId,repository:claim.repository,pr:claim.pr,head:claim.head,base:claim.base,evidenceJSON};
   const pin = structuredClone({review,ledger,pool,juries,sender,policy,appId,verifierAppId});
   const marker = structuredClone(report.evidenceCheck);
+  const planned = Object.hasOwn(report,'juryConfirmation');
+  const journaled = Object.hasOwn(report.transactions,'merge');
+  const savedStage = structuredClone(report.transactions.merge);
   let confirmed = false, rejected = false, pinned = Object.hasOwn(report,'jurySettlement');
   function unchanged() {
     check(typeof report.contract==='string' && report.contract.toLowerCase()===ledger &&
@@ -179,20 +182,29 @@ export async function settleJuryDecision({event,client,chainId,ledger,pool,jurie
   async function confirmMerge(key,head,merge) {
     const args = [id,claim.head,merge];
     check(key===id && head===claim.head && report.mergeCommit===merge,'Wrong jury merge confirmation');
-    const recover = Object.hasOwn(report,'juryConfirmation');
     await evidenceVisible();
     let current = await allowed();
-    if (!recover) {
-      check(current.status!=='credited' && !report.transactions.merge,'Unknown merge transaction');
+    if (!planned) {
+      check(current.status!=='credited' && !journaled && !Object.hasOwn(report,'juryConfirmation') &&
+        !Object.hasOwn(report.transactions,'merge'),'Unknown merge transaction');
       report.juryConfirmation = [...args];
       await save();
       current = await allowed();
     }
+    // A previous pass can stop after recording the canonical commit but
+    // before the journal saves a signing intent. Reconfirm this exact PR on
+    // resume. Any existing journal or native credit permits recovery only.
+    if (planned && !journaled && current.status!=='credited') {
+      const pr = await github.pr(claim.pr);
+      check(owns(pr) && pr.merge_commit_sha===merge,'Changed canonical jury merge');
+      current = await allowed();
+    }
     const saved = report.transactions.merge;
     check(same(report.juryConfirmation,args) && report.mergeCommit===merge &&
-      (recover || (current.status!=='credited' && !saved)),'Changed jury confirmation intent');
+      Object.hasOwn(report.transactions,'merge')===journaled && same(saved,savedStage) &&
+      (planned || current.status!=='credited'),'Changed jury confirmation intent');
     if (!saved?.receipt) {
-      const result = await tx('merge','confirm_merge',[...args],recover);
+      const result = await tx('merge','confirm_merge',[...args],journaled || current.status==='credited');
       unchanged();
       if (result?.creditPending===true) {
         check(report.transactions.merge?.hash,'Missing pending confirmation hash');

@@ -304,6 +304,61 @@ test('rechecks native state and stale head after the intent is saved',async () =
   }
 });
 
+async function interruptReleasePlan(f) {
+  await assert.rejects(f.run({save:async () => {
+    await f.options.save();
+    throw Error('interrupted after release plan');
+  }}),/interrupted after release plan/);
+  assert.ok(f.report.juryExpiry);
+  assert.equal(Object.hasOwn(f.report.transactions,'expire'),false);
+  assert.deepEqual(f.calls.tx,[]);
+}
+
+test('a saved release plan without a signing intent can still make its first send',async () => {
+  for (const f of [fastFixture(),reviewedAppeal(1),reviewedAppeal(2)]) {
+    await interruptReleasePlan(f);
+    const plan = structuredClone(f.report.juryExpiry);
+    assert.equal(await f.run(),true);
+    assert.equal(f.calls.tx[0].recoverOnly,false);
+    assert.deepEqual(f.report.juryExpiry,plan);
+    assert.equal(await f.run(),true);
+    assert.equal(f.calls.tx.length,1);
+  }
+});
+
+test('an unsent release rechecks the stale PR, all receipts, enrollment, round and original plan',async () => {
+  for (const change of [
+    f => f.item.state='open',f => f.item.user.id++,f => f.item.merged=true,
+    f => f.views.get.round=2,f => f.views.get.deadline++,f => f.views.jury_enrolled=false,
+    f => f.views.get_upgrade_state.current_code_hash=JURY_LEDGER_HASH,
+    f => f.receipts.delete(judgeTx),f => f.receipts.delete(importTx),f => f.receipts.delete(registrationHash),
+    f => f.appeal.consensus_data.validators=[],f => f.report.juryExpiry.reason='different',
+    f => f.report.juryExpiry.before=digest('other'),f => f.report.juryExpiry.pin.appealRound=2,
+  ]) {
+    const f = reviewedAppeal();
+    await interruptReleasePlan(f);
+    change(f);
+    await assert.rejects(f.run(),undefined,String(change));
+    assert.deepEqual(f.calls.tx,[]);
+  }
+});
+
+test('a release intent, hash or native expiry is always recovery-only',async () => {
+  for (const stage of [{intent:{nonce:8}},{hash:releaseHash},undefined]) {
+    const f = reviewedAppeal(2);
+    await interruptReleasePlan(f);
+    if (stage) f.report.transactions.expire=structuredClone(stage);
+    else Object.assign(f.views.get,{status:'expired',expiration_reason:f.report.juryExpiry.reason});
+    const calls=[];
+    await assert.rejects(f.run({tx:async (...args) => {
+      calls.push(args);
+      throw Error('recovery unavailable');
+    }}),/recovery unavailable/);
+    assert.deepEqual(calls,[['expire','release_jury_unmerged',[id,2,f.report.juryExpiry.reason],true]]);
+    assert.deepEqual(f.report.transactions.expire,stage);
+  }
+});
+
 test('lost release acknowledgement can recover only its exact receipt and confirmed native expiry',async () => {
   const f = fixture();
   const tx = async (...call) => {

@@ -52,6 +52,12 @@ export async function finishJuryClaim({jury,problem,github,report,candidate,read
  if(report.juryExpiry||['provisional','approved'].includes(current.status)&&!report.mergeIntent&&
    (!round||await staleOpenRecoveryPR({github,candidate,pr:await github.pr(claim.pr),
     authorId:report.attestation.evidence.github_author_id,deployment:d}))){
+  // The new vote can finalize while the runner is losing its response.
+  // Resolve only the exact existing appeal before constructing a release.
+  if(round&&!report.transactions['adjudicate-r'+round]?.hash){
+   need(same(report.juryOrigin,event.review),'Missing original vote for appeal recovery');
+   await tx('adjudicate-r'+round,'adjudicate',[id,round,evidenceJSON],true);
+  }
   if(await expire())return finishExpiry();
  }
  if(round===0){
@@ -98,6 +104,11 @@ export async function finishJuryClaim({jury,problem,github,report,candidate,read
  const {record}=outcome;
  if(outcome.windowDeferred)return {id,status:record.status,due:Number(record.deadline)*1000+1600};
  if(outcome.rejected){
+  if(round&&current.status==='rejected'){
+   await tx('adjudicate-r'+round,'adjudicate',[id,round,evidenceJSON],true);
+   await tx('finalize-r'+round,'finalize',[id,round],true);
+  }
+  need(report.transactions['finalize-r'+round]?.hash,'Unverified final rejection receipt');
   await check('open-mathematics/finalized','failure','GenLayer rejected contribution',
    String(record.verdict?.reason_excerpt||'Rejected'),report.transactions['finalize-r'+round].hash);
  }

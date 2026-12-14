@@ -246,6 +246,58 @@ test('credit recovery requires our durable intent, conserved canonical merge and
   assert.equal(f.calls.tx.length,1);
 });
 
+async function interruptConfirmationPlan() {
+  const f = fixture();
+  await assert.rejects(f.run({save:async () => {
+    await f.options.save();
+    if (f.report.juryConfirmation) throw Error('interrupted after confirmation plan');
+  }}),/interrupted after confirmation plan/);
+  assert.deepEqual(f.report.juryConfirmation,[id,head,merge]);
+  assert.equal(Object.hasOwn(f.report.transactions,'merge'),false);
+  assert.equal(f.calls.merged,1);
+  assert.deepEqual(f.calls.tx,[]);
+  return f;
+}
+
+test('an unsent confirmation can credit the exact canonical merge once after restart',async () => {
+  const f = await interruptConfirmationPlan();
+  assert.equal((await f.run()).record.status,'credited');
+  assert.equal((await f.run()).record.status,'credited');
+  assert.equal(f.calls.merged,1);
+  assert.deepEqual(f.calls.tx,[{stage:'merge',method:'confirm_merge',args:[id,head,merge],recoverOnly:false}]);
+});
+
+test('a restarted confirmation rechecks canonical ownership, receipts and the saved plan',async () => {
+  for (const change of [
+    f => f.github.canonicalMerge=async () => false,f => f.evidence.conclusion='failure',
+    f => f.views.jury_enrolled=false,f => f.views.get.challenges.push({}),
+    f => f.receipts.delete(judgeTx),f => f.receipts.delete(importTx),
+    f => f.report.juryConfirmation[2]=tree,f => f.report.mergeIntent.head=tree,
+  ]) {
+    const f = await interruptConfirmationPlan();
+    change(f);
+    await assert.rejects(f.run(),undefined,String(change));
+    assert.deepEqual(f.calls.tx,[]);
+    assert.equal(f.calls.merged,1);
+  }
+});
+
+test('a confirmation intent, hash or native credit is always recovery-only',async () => {
+  for (const stage of [{intent:{nonce:8}},{hash:mergeTx},undefined]) {
+    const f = await interruptConfirmationPlan();
+    if (stage) f.report.transactions.merge=structuredClone(stage);
+    else f.credit();
+    const calls=[];
+    await assert.rejects(f.run({tx:async (...args) => {
+      calls.push(args);
+      throw Error('recovery unavailable');
+    }}),/recovery unavailable/);
+    assert.deepEqual(calls,[['merge','confirm_merge',[id,head,merge],true]]);
+    assert.deepEqual(f.report.transactions.merge,stage);
+    assert.equal(f.calls.merged,1);
+  }
+});
+
 test('lost and pending confirmations resume recovery-only with no new signing attempt',async () => {
   for (const pending of [true,false]) {
     const f = fixture();
@@ -452,4 +504,36 @@ test('an open challenge cannot settle via the earlier independent vote',async()=
   assert.deepEqual(sent,['begin_adjudication','adjudicate']);
   assert.equal(f.calls.merged,0);
   assert.equal(f.report.juryOrigin.judgeTx,judgeTx);
+});
+
+test('a stale appeal with a lost response looks up only the exact existing review before expiry',async()=>{
+  const f=finishedFixture(),sent=[];
+  Object.assign(f.views.get,{status:'provisional',round:1,adjudication_started_round:1,
+    adjudication_finished_round:1,challenges:[{}],challenge_reviews:[{}]});
+  f.report.juryOrigin=structuredClone(f.event.review);
+  f.report.attestation.evidence={github_author_id:22};
+  f.report.evidenceCheck.externalId=digest(f.report.attestation.evidence);
+  const pr=await f.github.pr();
+  f.github.pr=async()=>({...pr,state:'closed',merged:false});
+  f.ctx.tx=async(...args)=>{sent.push(args);throw Error('receipt unavailable');};
+  await assert.rejects(f.finish(),/receipt unavailable/);
+  assert.deepEqual(sent,[['adjudicate-r1','adjudicate',[id,1,f.report.evidenceJSON],true]]);
+  assert.equal(f.report.juryExpiry,undefined);
+  assert.equal(f.calls.merged,0);
+});
+
+test('after rejection finality a restarted appeal verifies both receipts before publishing',async()=>{
+  const f=finishedFixture(false),sent=[];
+  Object.assign(f.views.get,{status:'rejected',round:1,adjudication_started_round:1,
+    adjudication_finished_round:1,challenges:[{}],challenge_reviews:[{}]});
+  f.report.status='rejected';
+  f.ctx.tx=async(stage,method,args,recoverOnly)=>{
+    assert.equal(recoverOnly,true);
+    sent.push([method,args]);
+    f.report.transactions[stage]={hash:'0x'+digest(stage)};
+  };
+  f.ctx.check=async(...args)=>sent.push(args.at(-1));
+  assert.equal((await f.finish()).complete,true);
+  assert.deepEqual(sent,[['adjudicate',[id,1,f.report.evidenceJSON]],['finalize',[id,1]],'0x'+digest('finalize-r1')]);
+  assert.equal(f.calls.merged,0);
 });

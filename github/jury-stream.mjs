@@ -68,10 +68,20 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
     return {status,route:{...binding,jury,context,round:0}};
   }
 
+  async function unconsumed(job) {
+    const r=await record(job),current=await assignment(job);
+    check(current.status==='assigned' && same(current.route,job.route) && r.status==='submitted' &&
+      zero(r.round) && await view(ledger,'jury_enrolled',job.id)===true,
+      'Assignment or record advanced before unsigned jury recovery');
+  }
   async function launch(job,op) {
     const {jury} = job.route;
     const before = await view(jury,'result',job.id);
-    const tx = await write({...op,address:jury,method:'judge',args:job.args,
+    const verifyUnsent=atomic && op.recoverOnly && job.status==='assigned' && same(before,{}) ? async()=>{
+      await unconsumed(job);
+      check(same(await view(jury,'result',job.id),{}),'Jury result appeared before unsigned recovery');
+    }:undefined;
+    const tx = await write({...op,address:jury,method:'judge',args:job.args,...(verifyUnsent&&{verifyUnsent}),
       recoverOnly:op.recoverOnly || job.status!=='assigned' || !same(before,{})});
     job.judgeTx = tx.hash;
     const {verdict,round,...binding} = await view(jury,'result',job.id);
@@ -121,13 +131,19 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
     check(!atomic||['register','judge','advance'].includes(op),'Separate assignment on single-ledger snapshot');
     const first = jobs.get(ids[0]), pair = ids.length===2;
     const action = {stage:op+':'+first.index+(op==='judge'?':'+first.id:''),ids:all,recoverOnly:replay};
-    const ledgerWrite = (method,args) => write({...action,address:ledger,method,args});
+    const ledgerWrite = (method,args,verifyUnsent) => write({...action,address:ledger,method,args,
+      ...(atomic&&replay&&verifyUnsent&&{verifyUnsent})});
     if (op==='register') {
       check(!registered.length && prefix(queue,ids),'Registration order changed');
       if(atomic)check(ids.length===jobs.size&&same(ids,queue),'Expected one ordered atomic registration');
       const method = atomic?'register_and_assign':(compatible?'register_jury':'register')+(pair?'_pair':'');
       const args = pair||atomic?[evidence(ids)]:evidence(ids);
-      const tx = await ledgerWrite(method,args);
+      const tx = await ledgerWrite(method,args,beforeRegistration && async function(){
+        check(!signal?.aborted,'Stopped before unsigned jury registration');
+        for(const id of ids)check(same(await view(ledger,'jury_assignment',id),{})&&
+          await view(ledger,'jury_enrolled',id)===false,'Previously enrolled jury registration');
+        await beforeRegistration([...ids]);
+      });
       check(typeof tx?.hash==='string' && /^0x[0-9a-f]{64}$/i.test(tx.hash) && !/^0x0{64}$/i.test(tx.hash),
         'Missing finalized registration hash');
       for (const id of ids) {
@@ -181,7 +197,15 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
       }
       const method = atomic?'accept_batch':next.length?'advance_juries':pair?'accept_pair':'accept_jury';
       const args = next.length?[ids,evidence(ids),next,evidence(next),[],[],[]]:pair||atomic?[ids,evidence(ids)]:first.args;
-      const tx = await ledgerWrite(method,args);
+      const tx = await ledgerWrite(method,args,async()=>{
+        for(const id of ids){
+          const job=active.get(id);
+          await unconsumed(job);
+          const {round,...result}=await view(job.route.jury,'result',id);
+          check(zero(round)&&same({...result,round:0},{...job.route,verdict:job.verdict}),
+            'Finalized vote changed before unsigned import');
+        }
+      });
       for (const id of ids) await imported(active.get(id),tx.hash,{method,args});
     } else {
       await ledgerWrite(pair?'assign_pair':'assign_jury',pair?[ids,evidence(ids)]:first.args);
