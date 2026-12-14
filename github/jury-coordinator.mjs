@@ -16,7 +16,7 @@ const active=new Set();
 function need(condition,message){if(!condition)throw Error(message);}
 
 export async function runContinuousCanary({config,clients,store,view,queue,readReport,current,arm,
- checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry}){
+ checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry,observeRefill}){
  const {ledger,pool,juries,verifier,executor,maxClaims}=config;
  need(config.continuous===true&&pool===null&&config.chainId===61999&&
   Number.isSafeInteger(maxClaims)&&maxClaims>=2&&maxClaims<=32&&!active.has(ledger)&&
@@ -29,7 +29,7 @@ export async function runContinuousCanary({config,clients,store,view,queue,readR
  active.add(ledger);
  try{
   return await run({config,ledger,juries,verifier,executor,maxClaims,clients,store,view,queue,
-   readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry});
+   readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry,observeRefill});
  }finally{
   active.delete(ledger);
   queue.stop();
@@ -37,7 +37,7 @@ export async function runContinuousCanary({config,clients,store,view,queue,readR
 }
 
 async function run({config,ledger,juries,verifier,executor,maxClaims,clients,store,view,queue,
- readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry}){
+ readReport,current,arm,checkEntry,finish,reject,disarm,wait,signal,verifyIndex,authorizeJuryRetry,observeRefill}){
  const {load,save}=store;
  // Leave the tail of the 90 minute workflow for final receipts and handoff.
  const intakeUntil=Date.now()+65*60_000,drainUntil=intakeUntil+15*60_000;
@@ -176,9 +176,14 @@ async function run({config,ledger,juries,verifier,executor,maxClaims,clients,sto
   return true;
  }
  const take=async request=>{
-  if(closing()||clients.admissionOpen?.()===false)return [];
+  function blocked(){
+   const hold=closing()?'closing':clients.admissionOpen?.()===false?'studio-pressure':null;
+   if(hold&&request.sample)request.sample.hold=hold;
+   return hold;
+  }
+  if(blocked())return [];
   const group=await queue.take(request);
-  if(closing()||clients.admissionOpen?.()===false){
+  if(blocked()){
    if(group.length)queue.release(group.map(entry=>entry.id));
    return [];
   }
@@ -202,7 +207,8 @@ async function run({config,ledger,juries,verifier,executor,maxClaims,clients,sto
  let result,failedAdmission;
  try{
   result=await runContinuousJury({ledger,juries,write,view,load,save,beforeRegistration,take,maxClaims,
-   enabled:initial.enabled,signal,onVote:outbox.enqueue,waitForSlot:outbox.waitForSlot,whenIdle});
+   enabled:initial.enabled,signal,onVote:outbox.enqueue,waitForSlot:outbox.waitForSlot,whenIdle,
+   observeRefill,refillState:queue.refillState});
  }catch(error){
   if(!initial.enabled&&[0,'0'].includes(initial.pending)&&disarm&&error instanceof FinalizedExecutionError&&
     error.receipt.method==='register_and_assign')failedAdmission=error;

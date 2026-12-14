@@ -35,6 +35,17 @@ These are observed control windows. They do not measure the new worker's perform
 3. The executor serializes nonce selection and broadcast per signer. It orders history pagination with broadcasts to the same destination. It journals signing intent and all receipt hashes. Independent imports use singleton calls. Settlement has a single writer. Acknowledgment requires final receipts, the canonical report, reconciled index and balanced accounting, including independent impact review and settlement for verified dependencies.
 4. The journal spans restarts. An invocation may extend the same prefix to its reviewed limit of 2–32 claims. There is no automatic rollover or reset. The worker stops admitting near the end of the job and leaves durable work for recovery. Pausing an unsigned tail can retire it only with no intent, assignment, enrollment or pending native work. A lost broadcast response never creates a fresh voting opportunity.
 
+## Measuring refill delays
+
+The manual canary emits `Continuous jury refill` records for at most 64 empty probes and one per fresh group that reaches the registration writer. Replays are excluded. These local observations use a monotonic clock. Logs contain counts and elapsed milliseconds, with no claim identifiers. They add no remote reads or journal fields.
+
+* `freeSlots` comes from finalized capacity. `limit` also applies the per-group and remaining pilot limits. `depth` is the latest local buffer snapshot before taking work. A ready claim still has to pass fresh checks.
+* `taken` counts candidates returned by the queue. An empty attempt has a `hold` reason. `waitForPrefixMs` measures time to the first recheck and is included in `takeMs`. `pinAndArmMs` measures the time from selection through saving intent to calling the registration writer.
+* `oldestReadyToWriteCallMs` starts with the oldest observed ready candidate in the chosen group. `readyAndFreeToWriteCallMs` starts at the later of that observation and the current capacity check. These figures cannot measure the time before the worker learned a slot had opened.
+* `writeCallToObservedFinalityMs` includes the writer's queue, history, signing, broadcast, and receipt checks. A null value means the write call failed to return a confirmed result. Reconcile from the journal before interpreting it. The call time cannot establish the exact broadcast time.
+
+Use the live selector for queue measurements. The paired Studionet settlement fixture supplies a prepared array and cannot establish how long discovery or revalidation will take under load.
+
 ## Reproduction and rollout criteria
 
 ```sh

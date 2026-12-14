@@ -138,7 +138,23 @@ export function createPreparedJuryQueue({config,problem,github,clients,intake,re
   intake:{has:(...a)=>{check();return intake.has(...a);},canRetry:(...a)=>{check();return intake.canRetry(...a);}},
   native:(...a)=>{check();return clients.native(...a);}};
  const priorCache=createOpenPriorCache(d);
- const prepared=()=>independent(config,ahead,rows).slice(0,capacity);
+ // Time a ready spell only on volatile discovery rows, never on a claim.
+ function prepared(){
+  const ready=independent(config,ahead,rows).slice(0,capacity);
+  for(const row of rows){
+   if(ready.includes(row))row.readyAt??=performance.now();
+   else row.readyAt=null;
+  }
+  return ready;
+ }
+ // Last observed independent depth, without waiting on the producer or
+ // re-running the conflict planner. Counts are mutually exclusive.
+ function refillState(){
+  const counts={ready:0,stale:0,unavailable:0,rejected:0,blocked:0,unassessed:0};
+  for(const r of rows)counts[r.stale?'stale':r.unavailable?'unavailable':r.rejected?'rejected':
+   r.readyAt===undefined?'unassessed':r.readyAt===null?'blocked':'ready']++;
+  return {...counts,preparing:!!producer};
+ }
  const rejected=()=>rows.filter(r=>r.rejected&&r.publishable&&!r.stale&&!ahead.has(r.item.id)).slice(0,bound-refusals.size);
  // Preserve a bounded listing while consuming up to one run's worth of
  // claims and refusals. A blocked prefix cannot expand past lookahead.
@@ -203,7 +219,7 @@ export function createPreparedJuryQueue({config,problem,github,clients,intake,re
   scan=undefined;
   notify();
  }
- async function take({limit=capacity,ahead:outstanding,wait=true}={},rejections=false){
+ async function take({limit=capacity,ahead:outstanding,wait=true,sample}={},rejections=false){
   if(stopped)return [];
   if(busy&&wait===false)return [];
   if(busy)throw Error('Concurrent jury queue admission');
@@ -231,11 +247,15 @@ export function createPreparedJuryQueue({config,problem,github,clients,intake,re
     // independent successor. Never let a stale first row end a ready run.
     const minimum=wait==='first'?1:wait?target:0;
     while(!stopped&&producer&&available().length<minimum)await changed;
-    if(stopped||reserve())return [];
+    if(stopped||reserve()){
+     if(sample)sample.hold=stopped?'stopped':'github-reserve';
+     return [];
+    }
     if(failure)throw failure;
     const batch=available().filter(r=>!checked.has(r.item.id)).slice(0,target-result.length);
     if(!batch.length)break;
     // Only immutable, finalized credited context is shared with discovery.
+    if(sample)sample.recheckAt??=performance.now();
     live??=await selection({...context,priorCache});
     for(const row of batch){
      checked.add(row.item.id);
@@ -256,6 +276,7 @@ export function createPreparedJuryQueue({config,problem,github,clients,intake,re
       row.stale=true;
       continue;
      }
+     if(sample&&Number.isFinite(row.readyAt))sample.oldestReadyAt=Math.min(sample.oldestReadyAt??Infinity,row.readyAt);
      result.push(rejections?fresh.item:fresh.entry);
     }
     if(wait==='first'&&result.length)break;
@@ -266,9 +287,12 @@ export function createPreparedJuryQueue({config,problem,github,clients,intake,re
     else{leases.set(entry.id,entry);ahead.set(entry.id,entry);}
     rows=rows.filter(r=>r.item.id!==entry.id);
    }
+   if(sample&&!result.length)sample.hold=checked.size?'revalidation':
+    rows.length>=lookahead?'lookahead':rows.length?'no-independent-work':'no-ready-work';
    return structuredClone(result);
   }catch(error){
    if(error!==paused)throw error;
+   if(sample)sample.hold=stopped?'stopped':restart?'rescan':'github-reserve';
    return [];
   }finally{
    busy=false;
@@ -297,7 +321,7 @@ export function createPreparedJuryQueue({config,problem,github,clients,intake,re
  }
  if(signal?.aborted)stop();
  else {signal?.addEventListener('abort',stop,{once:true});start();}
- return {take,drainRejectionHints,takeRejected:({limit=1,wait=true}={})=>take({limit,wait},true),release,stop,
+ return {take,refillState,drainRejectionHints,takeRejected:({limit=1,wait=true}={})=>take({limit,wait},true),release,stop,
   rescanDelay:()=>stopped||reserve()||failure?null:pollMs,
   async ready(){while(producer&&!stopped)await changed;if(failure)throw failure;return stopped?0:prepared().length;}};
 }

@@ -260,7 +260,7 @@ test('a deferred impact or appeal stays out of completed totals and resumes with
 });
 
 test('a busy response during selection releases leases and retries only after cooling off',async()=>{
- const f=runFixture('ab'),delays=[],released=[];
+ const f=runFixture('ab'),delays=[],released=[],refills=[];
  let busy=false,attempt=0;
  const clients={...juryResources(f.options.clients,config.ledger),
   admissionOpen:()=>!busy,pressure:()=>({remainingMs:busy?2000:0,fenced:false})};
@@ -269,13 +269,15 @@ test('a busy response during selection releases leases and retries only after co
   busy=++attempt===1;
   return f.claims;
  },release:ids=>released.push(...ids)};
- const result=await f.run({clients,queue,wait:ms=>{
+ const result=await f.run({clients,queue,observeRefill:e=>refills.push(e),wait:ms=>{
   assert.equal(f.calls.length,0);
   assert.deepEqual(released,['a','b']);
   busy=false;
   delays.push(ms);
  }});
  assert.deepEqual(delays,[2000]);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(refills.map(e=>[e.taken,e.hold]),[[0,'studio-pressure'],[2,undefined]]);
  assert.equal(result.counts.newDecisions,2);
  assert.equal(attempt,2);
 });

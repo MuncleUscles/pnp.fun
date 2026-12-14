@@ -316,6 +316,7 @@ async function main(){
   const {createPreparedJuryQueue}=await import('./jury-prepared.mjs');
   const queue=createPreparedJuryQueue({...context,capacity:8,lookahead:24});
   const result=await runContinuousCanary({config,clients,store:{...store,save},view,queue,readReport,current,
+   observeRefill:event=>console.log('Continuous jury refill',JSON.stringify(event)),
    authorizeJuryRetry:async({hash,jury,evidenceJSON},entry)=>{
     const candidate={id:entry.id,claim:entry.claim,commentId:commentId(entry)};
     return await intake.has(candidate,hash)===true&&

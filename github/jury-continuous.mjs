@@ -73,7 +73,7 @@ function restore(journal,identity) {
  * the outbox independently. A stop prevents admissions and drains votes.
  */
 export async function runContinuousJury({ledger,pool=null,juries,write,view,load,save,beforeRegistration,take,
-  maxClaims=32,onVote,waitForSlot,signal,enabled=true,whenIdle}) {
+  maxClaims=32,onVote,waitForSlot,signal,enabled=true,whenIdle,observeRefill,refillState}) {
   check(pool===null && Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
     [ledger,...juries].every(address) && new Set([ledger,...juries]).size===1+juries.length &&
     typeof enabled==='boolean' && Number.isSafeInteger(maxClaims) && maxClaims>=1 && maxClaims<=32,
@@ -84,11 +84,11 @@ export async function runContinuousJury({ledger,pool=null,juries,write,view,load
   running.add(ledger);
   try {
     const identity=structuredClone({ledger,pool,juries,maxClaims});
-    return await schedule({identity,write,view,load,save,beforeRegistration,take,onVote,waitForSlot,signal,enabled,whenIdle});
+    return await schedule({identity,write,view,load,save,beforeRegistration,take,onVote,waitForSlot,signal,enabled,whenIdle,observeRefill,refillState});
   } finally { running.delete(ledger); }
 }
 
-async function schedule({identity,write,view,load,save,beforeRegistration,take,onVote,waitForSlot,signal,enabled,whenIdle}) {
+async function schedule({identity,write,view,load,save,beforeRegistration,take,onVote,waitForSlot,signal,enabled,whenIdle,observeRefill,refillState}) {
   const {ledger,juries,maxClaims}=identity;
   const key=ledger+':continuous:v1';
   const journal=structuredClone(await load(key) ?? {identity,claims:[],steps:[]});
@@ -98,6 +98,27 @@ async function schedule({identity,write,view,load,save,beforeRegistration,take,o
   const pending=new Set(), rows=[];
   const stopped=()=>!enabled || signal?.aborted===true;
   const snapshot=job=>readSingleJury({view,ledger,juries},job);
+  // At most 64 empty probes plus one observation per fresh group. No
+  // claim identifiers, replay timings, or observer promises on the job path.
+  let probes=0,freeSlots;
+  function observe(sample,taken,writeAt,finalAt) {
+    if (!sample || (!taken && probes++>=64)) return;
+    const {at,limit,depth,hold,oldestReadyAt,recheckAt,takenAt}=sample;
+    const event={freeSlots,limit,depth,taken,takeMs:Math.round(takenAt-at)};
+    if (!taken) event.hold=hold??(limit?'empty':'capacity');
+    if (recheckAt!==undefined) event.waitForPrefixMs=Math.round(recheckAt-at);
+    if (writeAt!==undefined) {
+      // write() includes journal, history, signing, broadcast and receipt
+      // checks. Neither endpoint here is a broadcast or chain timestamp.
+      event.pinAndArmMs=Math.round(writeAt-takenAt);
+      event.writeCallToObservedFinalityMs=finalAt===undefined?null:Math.round(finalAt-writeAt);
+      if (oldestReadyAt!==undefined) {
+        event.oldestReadyToWriteCallMs=Math.round(writeAt-oldestReadyAt);
+        event.readyAndFreeToWriteCallMs=Math.round(writeAt-Math.max(at,oldestReadyAt));
+      }
+    }
+    setImmediate(async()=>{try{await observeRefill(event);}catch{/* Diagnostics only. */}});
+  }
   check(same(await view(ledger,'jury_config'),{juries}),'Unexpected finalized jury configuration');
 
   // Never infer a slot from an accepted transaction, a completed LLM call
@@ -115,7 +136,8 @@ async function schedule({identity,write,view,load,save,beforeRegistration,take,o
         seen.add(id);
       }
     }
-    return Math.min(juries.length,2*juries.length-seen.size);
+    freeSlots=2*juries.length-seen.size;
+    return Math.min(juries.length,freeSlots);
   }
 
   function assigned({current,r},job) {
@@ -139,7 +161,7 @@ async function schedule({identity,write,view,load,save,beforeRegistration,take,o
     await onVote(structuredClone({claim,index,registration,route,judgeTx:tx.hash}));
   }
 
-  async function admit(group,replay) {
+  async function admit(group,replay,sample) {
     const ids=group.map(job=>job.id), entries=group.map(job=>job.claim);
     const method='register_and_assign', args=[entries.map(c=>c.evidenceJSON)];
     const unused=async()=>Promise.all(ids.map(async id=>{
@@ -155,16 +177,19 @@ async function schedule({identity,write,view,load,save,beforeRegistration,take,o
     if (!replay) await prepare();
     let tx;
     const unsigned=replay && !group[0].route;
+    const writeAt=sample&&performance.now();
     try {
       tx=await write({stage:'register:'+group[0].index,ids,address:ledger,method,args,recoverOnly:replay,
         verifyUnsent:unsigned && !stopped()?prepare:undefined});
+      check(finalized(tx),'Missing finalized jury registration receipt');
     } catch (error) {
+      observe(sample,ids.length,writeAt);
       if (!unsigned || !stopped() || error.code!=='RECOVERY_STAGE_MISSING') throw error;
       await unused();
       for (const id of ids) rows.push({id,status:'pending',reason:'Paused before registration'});
       return;
     }
-    check(finalized(tx),'Missing finalized jury registration receipt');
+    observe(sample,ids.length,writeAt,performance.now());
     const registration={hash:tx.hash,method,args};
     const states=await Promise.all(group.map(snapshot));
     for (const [i,job] of group.entries()) {
@@ -211,7 +236,16 @@ async function schedule({identity,write,view,load,save,beforeRegistration,take,o
     for (const group of groups) await admit(group,true);
     while (!stopped() && jobs.size<maxClaims) {
       const free=await available(), limit=Math.min(maxClaims-jobs.size,free);
-      const entries=limit ? structuredClone(await take({limit,ahead:structuredClone(journal.claims),wait:'first'})) : [];
+      const sample=observeRefill?{at:performance.now(),limit}:undefined;
+      if (sample) {
+        try {
+          const depth=refillState?.();
+          if (depth?.then) Promise.resolve(depth).catch(()=>{});
+          else sample.depth=depth;
+        } catch { /* Optional synchronous local snapshot. */ }
+      }
+      const entries=limit ? structuredClone(await take({limit,ahead:structuredClone(journal.claims),wait:'first',sample})) : [];
+      if (sample) sample.takenAt=performance.now();
       check(Array.isArray(entries) && entries.length<=limit,'Prepared queue exceeded jury capacity');
       if (stopped()) break;
       if (entries.length) {
@@ -222,9 +256,10 @@ async function schedule({identity,write,view,load,save,beforeRegistration,take,o
         // Pin before arming any report. A restart can only arm this prefix.
         await persist();
         for (const job of group) jobs.set(job.id,job);
-        await admit(group,false);
+        await admit(group,false,sample);
         continue;
       }
+      observe(sample,0);
       if (!await progress(free) && !(free && !stopped() && await whenIdle?.())) break;
     }
   } finally {

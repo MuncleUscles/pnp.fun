@@ -101,6 +101,24 @@ async function fixture(t,items,options={}){
   listings:()=>reads.filter(p=>p==='listing').length};
 }
 
+test('refill depth is passive, counts conflicts and keeps timestamps off signed entries',async t=>{
+ let now=10;
+ t.mock.method(performance,'now',()=>now);
+ const f=await fixture(t,[{},{author:1},{reject:true},{}]);
+ assert.equal(await f.queue.ready(),2);
+ const reads=f.reads.length;
+ assert.deepEqual(f.queue.refillState(),{ready:2,blocked:1,stale:0,unavailable:0,rejected:1,unassessed:0,preparing:false});
+ assert.equal(f.reads.length,reads);
+ now=100;
+ const sample={},first=await f.queue.take({sample});
+ assert.deepEqual(numbers(first),[1,4]);
+ assert.deepEqual(sample,{oldestReadyAt:10,recheckAt:100});
+ assert.ok(first.every(entry=>!('readyAt' in entry)));
+ const held={};
+ assert.deepEqual(await f.queue.take({ahead:first,sample:held}),[]);
+ assert.equal(held.hold,'no-independent-work');
+});
+
 test('warm once, rebind exact signed claims and fill again while earlier claims are outstanding',async t=>{
  const f=await fixture(t,[{},{},{},{}],{capacity:2});
  assert.equal(await f.queue.ready(),2);

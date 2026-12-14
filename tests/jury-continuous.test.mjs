@@ -57,6 +57,56 @@ function fixture(ids,slots=juries) {
   return {...h,claims,mark,write,beforeRegistration,onVote,votes,run,checks};
 }
 
+test('refill observations split readiness, checks and observed receipt without changing replay',async t=>{
+  let now=100;
+  t.mock.method(performance,'now',()=>now);
+  const f=fixture('ab'), observations=[];
+  const observeRefill=event=>{observations.push(event);return new Promise(()=>{});};
+  const first=await f.run({maxClaims:2,observeRefill,refillState:()=>({ready:2}),
+    take:({sample})=>{
+      sample.oldestReadyAt=60;
+      sample.recheckAt=110;
+      now=130;
+      return f.claims;
+    },
+    beforeRegistration:async(...args)=>{await f.beforeRegistration(...args);now=150;},
+    write:async request=>{
+      if(request.method==='register_and_assign')now=210;
+      return f.write(request);
+    }});
+  await setImmediate();
+  assert.deepEqual(observations,[{freeSlots:8,limit:2,depth:{ready:2},taken:2,takeMs:30,
+    waitForPrefixMs:10,pinAndArmMs:20,oldestReadyToWriteCallMs:90,readyAndFreeToWriteCallMs:50,
+    writeCallToObservedFinalityMs:60}]);
+  assert.deepEqual(f.mark().claims,f.claims);
+  assert.deepEqual(await f.run({maxClaims:2,observeRefill}),first);
+  await setImmediate();
+  assert.equal(observations.length,1);
+});
+
+test('failed observers cannot stop refill, empty probes are bounded, missing finality stays unknown',async()=>{
+  const f=fixture('ab'),events=[];
+  let probes=0;
+  const observeRefill=event=>{
+    events.push(event);
+    if(events.length%2)throw Error('log sink');
+    return Promise.reject(Error('async sink'));
+  };
+  await assert.rejects(f.run({observeRefill,refillState:()=>{
+      if(probes%2)throw Error('sample');
+      return Promise.reject(Error('async sample'));
+    },
+    take:()=>++probes<=70?[]:f.claims,whenIdle:()=>true,
+    write:()=>{throw Error('no receipt');}}),/no receipt/);
+  await setImmediate();
+  assert.equal(probes,71);
+  assert.equal(events.length,65);
+  assert.ok(events.slice(0,64).every(e=>e.hold==='empty'&&e.taken===0));
+  assert.equal(events.at(-1).writeCallToObservedFinalityMs,null);
+  assert.equal(events.at(-1).taken,2);
+  assert.equal(f.calls.length,0);
+});
+
 test('two outstanding per shard, continuous refill after one import, no cohort wait or early reuse',
   {timeout:5000}, async()=>{
     const f=fixture('abcdefghij');
