@@ -36,6 +36,19 @@ export async function recoverResearchOperation(operation, {wait = delay, warn = 
  }
 }
 
+// The signed result is still in memory here. A reset a few seconds away
+// should not force another isolated proof run. Reread the entire current
+// index once, before deriving prior context or writing any intent.
+export async function freshProofIndex(getFile,wait=delay){
+ try{return await getFile('index.json');}
+ catch(error){
+  const seconds=error?.retryAfterSeconds;
+  if(error?.code!=='GITHUB_RATE_LIMIT'||!Number.isSafeInteger(seconds)||seconds<1||seconds>15)throw error;
+  await wait((seconds+2)*1000);
+  return getFile('index.json');
+ }
+}
+
 // Only the executor holding the track lock may wait out a long GitHub reset.
 // Retry a complete entry point with a fresh client, live state and the durable
 // journal. Never sleep inside a GitHub write, merge check or signed transaction.

@@ -1,13 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GitHub} from '../src/github.mjs';
-import {recoverExecutorOperation,recoverResearchOperation} from '../github/research-recovery.mjs';
+import {freshProofIndex,recoverExecutorOperation,recoverResearchOperation} from '../github/research-recovery.mjs';
 import {githubReserveUntil} from '../github/open-batch-drain.mjs';
 
 const start=1_800_000_000_000;
 const env={OPEN_WORKER_BUDGET_MINUTES:'180',OPEN_WORKER_JOB_START_MS:String(start)};
 const denied=(seconds=540)=>Object.assign(Error('GitHub 403'),{code:'GITHUB_RATE_LIMIT',retryAfterSeconds:seconds});
 const fail=()=>assert.fail('unexpected wait');
+
+test('a just-verified proof survives a short reset by re-reading only the current evidence index',async()=>{
+ const waits=[],reads=[],current={data:{entries:[{id:'credited-during-reset'}]}};
+ const result=await freshProofIndex(async path=>{
+  reads.push(path);if(reads.length===1)throw denied(1);return current;
+ },ms=>waits.push(ms));
+ assert.equal(result,current);
+ assert.deepEqual(reads,['index.json','index.json']);
+ assert.deepEqual(waits,[3000]);
+});
+
+test('only an explicit short quota reset allows one index retry, never a generic 403 or repeated failure',async()=>{
+ for(const error of [Error('GitHub 403'),denied(0),denied(16),denied(2.5),denied(),denied('1')])
+  await assert.rejects(freshProofIndex(()=>{throw error;},fail),e=>e===error);
+ const error=denied(15),waits=[];
+ let reads=0;
+ await assert.rejects(freshProofIndex(()=>{reads++;throw error;},ms=>waits.push(ms)),e=>e===error);
+ assert.deepEqual(waits,[17000]);assert.equal(reads,2);
+});
 
 test('only the lock holder waits out a long reset and starts over from the journal once',async()=>{
  const waits=[],failure=denied();
