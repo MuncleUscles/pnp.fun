@@ -37,19 +37,24 @@ export async function finishJuryClaim({jury,problem,github,report,candidate,read
  if(report.juryRegistration)need(same(report.juryRegistration,event.registration),'Changed jury registration');
  else {report.juryRegistration=structuredClone(event.registration);await save();}
  const publisher=new StudioAuthority({github,appId});
- const expire=()=>expireJuryIfStale({...base,deployment:d});
+ const expire=()=>expireJuryIfStale({...base,deployment:d,appealRound:round});
+ async function finishExpiry(){
+  need(report.status==='expired','Unconfirmed jury expiry');
+  await check('open-mathematics/finalized','failure','Stale contribution expired',
+   'The original PR changed before the contribution could be merged.',report.transactions.expire.hash);
+  report.completedAt=new Date().toISOString();
+  await save();
+  return {id,status:'expired',complete:true};
+ }
  let outcome;
+ // Reconcile a recorded release even if finality already changed the native
+ // status to expired. A pending challenge is never eligible for a new release.
+ if(report.juryExpiry||['provisional','approved'].includes(current.status)&&!report.mergeIntent&&
+   (!round||await staleOpenRecoveryPR({github,candidate,pr:await github.pr(claim.pr),
+    authorId:report.attestation.evidence.github_author_id,deployment:d}))){
+  if(await expire())return finishExpiry();
+ }
  if(round===0){
-  if(report.juryExpiry||['provisional','approved'].includes(current.status)&&!report.mergeIntent){
-   if(await expire()){
-    need(report.status==='expired','Unconfirmed jury expiry');
-    await check('open-mathematics/finalized','failure','Stale contribution expired',
-     'The original PR changed before the contribution could be merged.',report.transactions.expire.hash);
-    report.completedAt=new Date().toISOString();
-    await save();
-    return {id,status:'expired',complete:true};
-   }
-  }
   need(!archivedJury||report.mergeIntent&&current.status==='credited','Archived claim may only reconcile a credit or expiry');
   outcome=await settleJuryDecision({...base,appId,verifierAppId,publishFinalCheck:d=>publisher.publishFinalCheck(d),
    waitWindow,expireIfStale:expire,deferWindow:true});
@@ -64,7 +69,7 @@ export async function finishJuryClaim({jury,problem,github,report,candidate,read
   else {report.juryOrigin=structuredClone(event.review);await save();}
   const stale=async pr=>{
    if(await staleOpenRecoveryPR({github,candidate,pr,authorId:report.attestation.evidence.github_author_id,deployment:d}))
-    throw Error('Stale appealed jury claim requires a separate round-bound release');
+    throw Error('PR changed during appeal settlement. Resume to verify the finalized appeal before expiry.');
    return false;
   };
   const authorizedTx=async(stage,method,args,recoverOnly)=>{

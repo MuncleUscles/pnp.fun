@@ -1,6 +1,30 @@
 # Parallel jury pilot
 
-This experiment targets the formal research queue. It exercises two to four juries on disposable ledgers and includes a rehearsal of an upgrade over populated V6 storage. Existing track workflows, contributor commands, signing arrangements, scoring deployments and `contracts/research_v6.py` stay unchanged. No production worker reads these assignments.
+This experiment targets the formal research queue. It exercises two to four juries on disposable ledgers and includes a rehearsal of an upgrade over populated V6 storage. Existing track workflows, contributor commands, signing arrangements, scoring deployments and `contracts/research_v6.py` stay unchanged. The optional worker below is a template. No track starts it automatically.
+
+## Status on 14 December 2026
+
+**Hold production activation.** The first two [public Studionet trials](../tests/jury-integration/studionet.md) measured four independent, deliberately trivial negative cases each. Both stopped the timer at finalized provisional decisions. These experiments exclude GitHub, challenges, merging and credit.
+
+| Variant | Serial V6 | Parallel | Parallel writes |
+| --- | ---: | ---: | ---: |
+| Separate reservation pool | 165.789 s | 420.145 s | 13 |
+| Single ledger with atomic admission | 142.620 s | 168.114 s | 6 |
+
+The second version overlapped all four jury waits. Its registration, last jury result and final import each waited for separate finality. An invalid fourth witness reverted the entire registration in the public trial. Each trial used isolated test accounts, a fresh ledger and the same four fixture sizes. These small samples leave the throughput of a continuous queue and the rate of successful settlement unknown.
+
+## Single-track worker rehearsal
+
+Build the single-track version with `python3 -I scripts/build_jury_fast.py`. It reuses the compatible layout and judge code. Its verifier sends up to four full witnesses to `register_and_assign` in one transaction. The ledger holds content and authors locally, chooses all four slots in order and fixes the review context. The executor collects finalized decisions with `accept_batch`. A slow slot can remain assigned during another slot's import. This variant provides no reservation across different ledgers.
+
+The read-only command `node scripts/jury-cutover.mjs --single PATH_TO_VERIFIED_ETHEREUM_MAIN` checks history, credited review cards, deployment identity and unresolved work on the pinned Verified Ethereum ledger. Recheck under the executor lock before relying on a preview. Complete both native indexes, reconcile pending work and verify the actual code and bindings of all four juries before opening intake. Never remove the old serial worker or discard its journal.
+
+The manual template in [github/jury-canary.yml](../github/jury-canary.yml) must be pinned to the same reviewed protocol commit as the track descriptor before installation. It runs only on protected main, in the `protocol` environment and under the existing `research-executor` lock. The reviewed `.open-math/jury-canary.json` must specify version 1, ledger, four juries, policy, protocolSha and maxClaims 4. Set `pool` explicitly to JSON null for the single-ledger code or to the reviewed pool address for the pooled code. Dispatch takes no claim IDs or addresses.
+
+1. Select the first two to four compatible verified formal claims in order. Stop at a missing result, a prior report or a conflict. Bind each claim to the author, signed wallet request, pinned evidence and current head. Recheck the latest verifier check and its evidence digest before signing.
+2. Save the batch and transaction journals on the evidence branch. The handoff records the full ordered registration, individual vote and exact import. Re-running the same workflow recovers the pinned batch and reconciles each unacknowledged result. Never resend an uncertain transaction manually.
+3. Keep the existing challenge and merge rules. A challenged decision requires its own independent review in the current round. Stale appealed work can expire only after the current review is verified and the contract checks the same round at execution.
+4. Pause intake to stop new work. If the batch never reached a registration intent, a repeat dispatch checks every enrollment and assignment, seals the snapshot and returns unsent reports to serial intake. If a signing intent exists, reconcile it first. A pause preserves pending settlements. Confirm zero pending and an empty handoff queue before returning to ordinary service.
 
 ## Who decides what
 
@@ -147,4 +171,4 @@ PYTHON=.venv/bin/python node tests/jury-integration/run.mjs --run --stream --cut
 
 1. Replay the full ordering of a busy track against the dispatcher, with reorgs, updated claims, existing challenges, failed reads, recovery, competing branches and previously credited work.
 2. Run representative proof sizes and realistic models against isolated deployments. Compare completions per hour, failure rates and end-to-end wait against V6. Pool reservation, assignment and import add sequential transactions. Measure their cost before choosing the number of juries or batching these steps.
-3. Connect the established worker journal, native appeals and authorized retry path to both receipts. Rehearse the full production transition, including pauses and recovery for permanently unavailable juries. No live upgrade or change to reward policy is part of this test.
+3. Rehearse the protected worker and evidence journal with realistic end-to-end settlement, including pauses, native appeals, authorized retries and recovery for a permanently unavailable jury. No live upgrade or change to reward policy is part of this test.

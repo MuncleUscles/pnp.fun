@@ -8,7 +8,7 @@ import {normalize,verifyReceipt} from '../src/studio.mjs';
 import {expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {openClaimLive,staleOpenRecoveryPR} from './open-select.mjs';
 import {requireOpenRecord} from './open-worker.mjs';
-import {checkFastImport,fastWitnessKeys,verifyFinalizedJuryDecision} from './jury-authority.mjs';
+import {checkFastImport,fastWitnessKeys,verifyFinalizedJuryDecision,verifyJuryAppealOrigin} from './jury-authority.mjs';
 import {juryCandidate} from './parallel-jury.mjs';
 import {FAST_JURY_LEDGER_HASH,juryLedgerDeployment} from '../src/open-research.mjs';
 
@@ -103,7 +103,7 @@ export async function verifyJuryRegistration({event,client,ledger,verifier,pool,
  * report under the executor lock. tx is the durable V6 journaled callback.
  * A prior intent means recovery only, even after a timeout. No GitHub writes.
  */
-export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,juries,sender,verifier,policy,chainId,
+export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,juries,sender,verifier,policy,chainId,appealRound=0,
   client,github,report,save,tx}) {
   const fast=pool===null;
   const live=juryLedgerDeployment(deployment)&&deployment.contract.toLowerCase()===ledger&&
@@ -128,7 +128,11 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
   registrationShape(snapshot,ledger,pool,juries);
   check(same(review,{route,judgeTx,importTx,importCall}) && same(importCall,{method:importCall.method,args:importCall.args}),
     'Invalid jury review or import');
-  const pin = structuredClone({ledger,pool,juries,sender,verifier,policy,chainId,review,registration});
+  check([0,1,2].includes(appealRound),'Invalid jury release round');
+  const appealTx=report.transactions['adjudicate-r'+appealRound]?.hash;
+  const releaseMethod=appealRound?'release_jury_unmerged':'release_unmerged';
+  const pin = structuredClone({ledger,pool,juries,sender,verifier,policy,chainId,review,registration,
+    ...(appealRound?{appealRound,appealTx}:{})});
   const prior = structuredClone(report.juryExpiry);
   const recovery = prior!==undefined;
   const binding = {id,chainId,repository:claim.repository,pr:claim.pr,head:claim.head,base:claim.base,evidenceJSON};
@@ -141,7 +145,10 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
       Object.entries(binding).every(([k,v]) => report[k]===v) && (!report.claim || same(report.claim.claim,claim)) &&
       (!report.jurySettlement || same(report.jurySettlement.review,review)) &&
       (!report.jurySettlement?.registration || same(report.jurySettlement.registration,registration)) &&
-      !Object.keys(report.transactions).some(s => /^(begin-)?adjudicate-|^register$/.test(s)) &&
+      (!appealRound || (hash(appealTx) && same(report.juryOrigin,review) &&
+        report.transactions['adjudicate-r'+appealRound]?.hash===appealTx)) &&
+      !Object.keys(report.transactions).some(s => s==='register' || /^(begin-)?adjudicate-/.test(s) &&
+        ![1,2].some(r=>r<=appealRound && (s==='adjudicate-r'+r||s==='begin-adjudicate-r'+r))) &&
       !report.mergeIntent && !report.mergeCommit && !report.juryConfirmation && !report.transactions.merge &&
       (!recovery || same(prior?.pin,pin)) && !report.recordAcceptedOnly,
       'Changed jury expiry binding or competing merge');
@@ -156,11 +163,13 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
       'Wrong jury registration verifier');
     if(fast)await fastConfiguration(view,pin.juries);
     await exact(client,verifier,ledger,registration);
+    if(appealRound)await exact(client,sender,ledger,{hash:appealTx,method:'adjudicate',args:[id,appealRound,evidenceJSON]},true);
   }
   async function readRecord() {
     const record = requireOpenRecord(await view('get',id),evidenceJSON,{protocolVersion:6});
-    check(zero(record.round) && zero(record.adjudication_started_round) && zero(record.adjudication_finished_round) &&
-      same(record.challenges,[]) && same(record.challenge_reviews,[]) && !record.superseded &&
+    check([record.round,record.adjudication_started_round,record.adjudication_finished_round].every(n=>
+      n===appealRound||n===String(appealRound)) &&
+      [record.challenges,record.challenge_reviews].every(a=>Array.isArray(a)&&a.length===appealRound) && !record.superseded &&
       ['provisional','approved','expired'].includes(record.status),'Invalid current jury round or status');
     return record;
   }
@@ -177,8 +186,10 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
           return value;
         },
       };
-      await verifyFinalizedJuryDecision({client:reader,ledger,pool,juries:pin.juries,sender,policy,chainId,
+      const verify=appealRound?verifyJuryAppealOrigin:verifyFinalizedJuryDecision;
+      const proof=await verify({client:reader,ledger,pool,juries:pin.juries,sender,policy,chainId,
         id,claim,evidenceJSON,route,judgeTx,importTx,importCall});
+      check(!appealRound || proof.round===appealRound,'Changed jury appeal before release');
       check(['provisional','approved'].includes(before.status),'Only active jury records can expire');
       bound();
       report.juryExpiry = structuredClone({pin,reason,before:digest(before)});
@@ -206,12 +217,12 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
     check(same(report.juryExpiry,intent) &&
       (digest(current)===intent.before || (recovery && current.status==='expired')),
       'Changed release intent or jury record');
-    const call = [id,reason];
+    const call = appealRound?[id,appealRound,reason]:[id,reason];
     const saved = report.transactions.expire;
     check(recovery || !saved,'Unexpected pending release');
-    const result = saved?.receipt ? saved.hash : await tx('expire','release_unmerged',[...call],recovery);
+    const result = saved?.receipt ? saved.hash : await tx('expire',releaseMethod,[...call],recovery);
     check(hash(result) && report.transactions.expire?.hash===result,'Missing journaled release hash');
-    await exact(client,sender,ledger,{hash:result,method:'release_unmerged',args:call});
+    await exact(client,sender,ledger,{hash:result,method:releaseMethod,args:call});
     const record = await readRecord();
     const {status:final,expiration_reason,...rest} = record;
     bound();

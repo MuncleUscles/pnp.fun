@@ -15,7 +15,7 @@ const deadline = 1_777_000_000;
 function receipt(hash,address,{method,args}) {
   return {hash,to_address:address,from_address:hash===registrationHash?verifier:sender,status:7,statusName:'FINALIZED',result:6,
     resultName:'MAJORITY_AGREE',leader_only:false,consensus_data:{leader_receipt:[{execution_result:'SUCCESS'}],
-      validators:hash===judgeTx?[{mode:'validator',vote:'agree',execution_result:'SUCCESS'}]:[]},
+      validators:hash===judgeTx||method==='adjudicate'?[{mode:'validator',vote:'agree',execution_result:'SUCCESS'}]:[]},
     data:{calldata:{raw:abi.calldata.encode({method,args})}}};
 }
 
@@ -75,13 +75,14 @@ function fixture(pair=false,repository='fixture/formal') {
     save:async () => { calls.saved.push(structuredClone(report)); },
     async tx(stage,method,args,recoverOnly) {
       assert.equal(stage,'expire');
-      assert.equal(method,'release_unmerged');
+      assert.equal(method,options.appealRound?'release_jury_unmerged':'release_unmerged');
+      if(options.appealRound)assert.equal(args[1],options.appealRound);
       assert.equal(args[0],id);
-      assert.equal(calls.saved.at(-1).juryExpiry.reason,args[1]);
+      assert.equal(calls.saved.at(-1).juryExpiry.reason,args.at(-1));
       calls.tx.push({method,args,recoverOnly});
       if (!recoverOnly) {
         receipts.set(releaseHash,receipt(releaseHash,ledger,{method,args}));
-        Object.assign(views.get,{status:'expired',expiration_reason:args[1]});
+        Object.assign(views.get,{status:'expired',expiration_reason:args.at(-1)});
       }
       report.transactions.expire = {hash:releaseHash,receipt:receipts.get(releaseHash)};
       return releaseHash;
@@ -117,6 +118,43 @@ function fastFixture() {
   receipts.set(importTx,receipt(importTx,ledger,event.review.importCall));
   return f;
 }
+
+function reviewedAppeal(round=1){
+  const f=fastFixture(),{report,event,receipts,options,views}=f;
+  options.appealRound=round;
+  report.juryOrigin=structuredClone(event.review);
+  const hash='0x'+digest('appeal '+round);
+  report.transactions['adjudicate-r'+round]={hash};
+  receipts.set(hash,receipt(hash,ledger,{method:'adjudicate',args:[id,round,report.evidenceJSON]}));
+  Object.assign(views.get,{round,adjudication_started_round:round,adjudication_finished_round:round,
+    challenges:Array(round).fill({}),challenge_reviews:Array(round).fill({})});
+  return {...f,appeal:receipts.get(hash)};
+}
+
+test('a stale appeal expires once against its own finalized independent review and exact round',async()=>{
+  for(const round of [1,2]){
+    const f=reviewedAppeal(round);
+    assert.equal(await f.run(),true);
+    assert.equal(f.report.juryExpiry.pin.appealRound,round);
+    assert.equal(f.views.get.status,'expired');
+    assert.equal(await f.run(),true);
+    assert.equal(f.calls.tx.length,1);
+    f.appeal.from_address=verifier;
+    await assert.rejects(f.run());
+  }
+});
+
+test('no stale release on a pending, mismatched, unverified or newer appeal',async()=>{
+  for(const change of [f=>f.views.get.status='challenged',f=>f.views.get.adjudication_finished_round=0,
+    f=>f.report.juryOrigin=null,f=>f.views.get.round=2,f=>f.appeal.consensus_data.validators=[],
+    f=>f.appeal.from_address=verifier,f=>f.report.transactions['adjudicate-r1'].hash=judgeTx,
+    f=>f.views.get.challenge_reviews=[],f=>f.report.transactions['adjudicate-r2']={hash:judgeTx}]){
+    const f=reviewedAppeal();
+    change(f);
+    await assert.rejects(f.run());
+    assert.equal(f.calls.tx.length,0);
+  }
+});
 
 test('one atomic registration can finish in subsets and expiry recovers only the original receipts',async()=>{
   const f=fastFixture();
