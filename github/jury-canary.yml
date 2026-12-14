@@ -1,0 +1,56 @@
+# Template for verified-ethereum only. Update the protocol ref together with
+# the reviewed track descriptor when installing .github/workflows/jury-canary.yml.
+name: Parallel jury canary
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  checks: write
+  actions: read
+jobs:
+  canary:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'MuncleUscles/verified-ethereum' &&
+      github.ref == 'refs/heads/main'
+    environment: protocol
+    concurrency:
+      group: research-executor
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: protocol
+    env:
+      OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/problem
+      OPEN_WORKER_SHORT_RECEIPTS: '1'
+    steps:
+      - name: Read this exact reviewed problem configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: problem
+          persist-credentials: false
+      - name: Read the pinned protocol implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: 93453dc4681cf70f8fb83032771a85e4643129d1
+          path: protocol
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: protocol/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Run or recover the reviewed jury batch
+        run: node github/jury-canary.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERIFIER_SIGNING_KEY: ${{ secrets.VERIFIER_SIGNING_KEY }}
+          EXECUTOR_SIGNING_KEY: ${{ secrets.EXECUTOR_SIGNING_KEY }}
+          STUDIO_API_KEY: ${{ secrets.STUDIO_API_KEY }}

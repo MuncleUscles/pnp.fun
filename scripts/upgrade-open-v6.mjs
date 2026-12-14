@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
+import {reviewedLedgerBytes} from '../src/open-research.mjs';
 import {assertOpenConfiguration,loadOpenProblem,MILESTONE_LIMIT,milestoneAdditions,milestoneRetirements,openLedgerPolicies,openNativeConfiguration,policyMilestones,sha256,stableJSON,validateMilestoneConfig} from '../src/open-research.mjs';
 import {policyRatchets,validateRatchetConfig} from '../src/ratchet.mjs';
 export {milestoneAdditions,milestoneRetirements};
@@ -205,9 +206,9 @@ export async function run(argv=process.argv.slice(2)){
  if(!['upgrade','rotate'].includes(command)||!directory||!journalFile)throw Error(USAGE);
  const {send,force,graceSeconds}=parseUpgradeFlags(flags);
  assertCleanTree(toolRoot);
- const code=fs.readFileSync(path.join(toolRoot,CONTRACT_SOURCE),'utf8'),codeHash=sha256(Buffer.from(code,'utf8'));
  const problem=loadOpenProblem(directory),d=problem.deployment;
  need(d.protocolVersion===6,'protocolVersion 6 deployment required');
+ const code=reviewedLedgerBytes(d,toolRoot).toString('utf8'),codeHash=sha256(Buffer.from(code,'utf8'));
  const output=value=>console.log(JSON.stringify(value,null,2));
  const checkCommandPlan=plan=>checkRotateCommandPlan(command,plan);
  const planFrom=async view=>{

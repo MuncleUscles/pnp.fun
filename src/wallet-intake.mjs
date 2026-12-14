@@ -95,6 +95,13 @@ export function walletIntake(problem,client=clientFor()){
  }};
 }
 
+// A shard retry has a separate authority and cannot be requested by the
+// serial worker's canRetry path. Keep pilot imports off ordinary wallet flows.
+export async function canRetryShard(input){
+ const {canRetryShard:check}=await import('../github/jury-retry-check.mjs');
+ return check(input);
+}
+
 const calldataArgs=receipt=>{
  const decoded=abi.calldata.decode(Uint8Array.from(receipt?.data?.calldata?.raw||[]));
  return decoded instanceof Map?decoded.get('args'):decoded?.args;
