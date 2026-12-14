@@ -54,8 +54,9 @@ function fixture(method='accept_jury',accept=true){
   async readContract({address,functionName:name,args,transactionHashVariant}){
    assert.equal(transactionHashVariant,'latest-final');
    assert.equal(address,['members','get_executor','reservation'].includes(name)?pool:['binding','result'].includes(name)?jury:ledger);
-   assert.deepEqual(args,name==='reservation'?[ledger,id]:['get','result','jury_assignment','jury_enrolled'].includes(name)?[id]:[]);
+   assert.deepEqual(args,name==='reservation'?[ledger,id]:['result','jury_settlement'].includes(name)?[id]:[]);
    reads.push(name);
+   if(name==='jury_settlement')return new Map(['get','get_config','jury_assignment','jury_config','jury_enrolled'].map(k=>[k,views[k]]));
    return views[name];
   },
  };
@@ -66,10 +67,22 @@ for(const method of ['accept_jury','accept_pair','advance_juries']){
  test(method+' validates both receipts and preserves provisional status even past the deadline',async()=>{
   const f=fixture(method);
   assert.deepEqual(await f.run(),{id,route:f.input.route,judgeTx,importTx,status:'provisional',deadlineSeconds:1777000000,accept:true});
-  assert.equal(f.reads.at(-1),'get');
-  assert.equal(f.reads.length,10);
+  assert.equal(f.reads.at(-1),'jury_settlement');
+  assert.equal(f.reads.length,6);
  });
 }
+
+test('a partial native snapshot never falls back to individually timed ledger reads',async()=>{
+ const f=fixture('accept_jury');
+ const read=f.client.readContract;
+ f.client.readContract=async req=>{
+  const response=await read(req);
+  if(req.functionName==='jury_settlement')response.delete('jury_enrolled');
+  return response;
+ };
+ await assert.rejects(f.run(),/Incomplete jury settlement snapshot/);
+ assert.deepEqual(f.reads.filter(k=>k.startsWith('jury_')),['jury_settlement']);
+});
 
 test('SDK receipts with an omitted chain still require the connected chain and every supplied ID to match',async()=>{
  const f=fixture('accept_pair');

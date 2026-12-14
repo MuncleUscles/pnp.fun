@@ -121,6 +121,8 @@ Persist the claim, the full original registration in `event.registration` and th
 
 The opt-in `settleJuryDecision` adapter checks both finalized receipts before following V6 challenge, merge, credit and impact rules. The caller must authenticate the claim and evidence check, and supply durable report and transaction callbacks. Recovery-only calls must never sign. A missing transaction after a recorded intent needs reconciliation. A changed round requires the separate appeal path. The production worker does not yet invoke this adapter.
 
+Each authorization check ends with one fresh `jury_settlement(id)` view at finality. It returns the contract configuration, jury configuration, enrollment, assignment and contribution together. Missing fields stop the check. Only immutable vote and reservation data and receipts are reused inside a settlement pass. The worker never reuses a previous ledger snapshot to authorize a write.
+
 For stale PRs the rehearsal-only `expireJuryIfStale` verifies the original single or paired registration, vote and import. The compatible ledger checks the round at execution. It rejects a round-zero release if a challenge has arrived. A stale claim after an appeal needs a separate `release_jury_unmerged` call specifying the later round. Original serial claims keep their V6 behavior.
 
 ## Rehearse a V6 cutover

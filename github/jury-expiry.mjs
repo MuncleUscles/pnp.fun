@@ -95,7 +95,7 @@ export async function expireJuryIfStale({rehearsal,event,ledger,pool,juries,send
         getChainId:() => client.getChainId(),getTransaction:q => client.getTransaction(q),
         readContract:async req => {
           const value = await client.readContract(req);
-          if (req.functionName==='get') before = normalize(value);
+          if (req.functionName==='jury_settlement') before = normalize(value)?.get;
           return value;
         },
       };

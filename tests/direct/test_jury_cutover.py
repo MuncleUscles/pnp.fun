@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import runpy
+from unittest.mock import patch
 
 import pytest
 
@@ -64,6 +65,43 @@ def settle_serial(c, e):
     judge6(c.main, c.vm, c.executor, e)
     after_deadline(c.main, c.vm, e["id"])
     return merge6(c.main, c.vm, c.executor, e)
+
+
+def test_jury_settlement_matches_current_views_without_writes(old):
+    c = old
+    upgrade(c)
+    c.configure()
+    switch(c, True)
+
+    def snapshot(key):
+        ledger = c.main
+        expected = {"get_config": ledger.get_config(), "jury_config": ledger.jury_config(),
+                    "jury_enrolled": ledger.jury_enrolled(key), "jury_assignment": ledger.jury_assignment(key),
+                    "get": ledger.get(key)}
+        with patch.object(c.vm._storage, "do_write", side_effect=AssertionError("unexpected settlement write")):
+            result = ledger.jury_settlement(key)
+        assert result == expected
+        return result
+
+    with c.vm.expect_revert("unknown contribution"):
+        c.main.jury_settlement("unknown")
+    c.register("serial", 1)
+    assert snapshot("serial")["jury_enrolled"] is False
+    e = enroll(c, "review", 2)
+    assert snapshot("review")["jury_enrolled"] is True
+    assignment = c.assign(e)
+    assert snapshot("review")["jury_assignment"] == assignment
+    c.vote(e)
+    c.accept(e)
+    assert snapshot("review")["get"]["status"] == "provisional"
+    c.main.challenge("review", "A related contribution appears to claim the same result.")
+    changed = snapshot("review")
+    assert changed["get"]["status"] == "challenged" and changed["get"]["round"] == 1
+    c.main.begin_adjudication("review", 1)
+    judge6(c.main, c.vm, c.executor, e, upheld=False)
+    after_deadline(c.main, c.vm, "review")
+    merge6(c.main, c.vm, c.executor, e)
+    assert snapshot("review")["get"]["status"] == "credited"
 
 
 def test_upgrade_preserves_points_ratchets_open_challenges_and_submitted_claims(old):

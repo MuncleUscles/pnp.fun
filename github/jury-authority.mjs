@@ -105,22 +105,26 @@ export async function verifyFinalizedJuryDecision({client,...input}){
  const view=async(address,functionName,...args)=>normalize(await client.readContract({
   address,functionName,args,transactionHashVariant:'latest-final',
  }));
- const config=await view(ledger,'get_config');
- check([6,'6'].includes(config.version)&&address(config.executor)===sender&&
-  ['policy','repository','problem','branch'].every(k=>config[k]===e[k])&&
-  same(await view(ledger,'jury_config'),{pool,juries})&&await view(ledger,'jury_enrolled',id)===true,
-  'Unexpected ledger configuration or unenrolled claim');
  check(same(await view(pool,'members'),[ledger])&&await view(pool,'get_executor')===sender&&
   same(await view(pool,'reservation',ledger,id),reservation)&&same(await view(jury,'binding'),{ledger,executor:sender}),
   'Unexpected pool, reservation or jury binding');
  await transaction(client,sender,judgeTx,jury,'judge',args);
  await transaction(client,sender,importTx,ledger,importCall.method,importCall.args);
- const {status,round,...assignment}=await view(ledger,'jury_assignment',id);
- check(status==='consumed'&&zero(round)&&same({...assignment,round:0},route),'Unconsumed or changed jury assignment');
  const {verdict,round:voteRound,...result}=await view(jury,'result',id);
  check(zero(voteRound)&&same({...result,round:0},route),'Wrong finalized jury result route');
- // Read the mutable record last so a challenge during verification invalidates the proof.
- const record=requireOpenRecord(await view(ledger,'get',id),evidenceJSON,{protocolVersion:6});
+ // The final read binds every mutable input to one finalized ledger state.
+ // Never cache this snapshot across checks or reconstruct it from older calls.
+ const snapshot=await view(ledger,'jury_settlement',id);
+ check(snapshot&&same(Object.keys(snapshot).sort(),['get','get_config','jury_assignment','jury_config','jury_enrolled']),
+  'Incomplete jury settlement snapshot');
+ const config=snapshot.get_config;
+ check([6,'6'].includes(config.version)&&address(config.executor)===sender&&
+  ['policy','repository','problem','branch'].every(k=>config[k]===e[k])&&
+  same(snapshot.jury_config,{pool,juries})&&snapshot.jury_enrolled===true,
+  'Unexpected ledger configuration or unenrolled claim');
+ const {status,round,...assignment}=snapshot.jury_assignment;
+ check(status==='consumed'&&zero(round)&&same({...assignment,round:0},route),'Unconsumed or changed jury assignment');
+ const record=requireOpenRecord(snapshot.get,evidenceJSON,{protocolVersion:6});
  const provenance={mode:e.provenance.mode,references:e.provenance.sources.map(s=>s.reference)};
  check(same(record.evidence.provenance,provenance)&&
   same(Object.keys(record.evidence).sort(),[...V6_HEADER_FIELDS,'verified_trunk_dependencies','provenance'].sort()),

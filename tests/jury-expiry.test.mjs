@@ -60,6 +60,8 @@ function fixture(pair=false) {
       assert.equal(transactionHashVariant,'latest-final');
       assert.equal(address,['members','get_executor','reservation'].includes(functionName)?pool:
         ['binding','result'].includes(functionName)?jury:ledger);
+      if (functionName==='jury_settlement') return structuredClone(Object.fromEntries(
+        ['get','get_config','jury_assignment','jury_config','jury_enrolled'].map(k => [k,views[k]])));
       assert.ok(Object.hasOwn(views,functionName));
       return structuredClone(views[functionName]);
     },

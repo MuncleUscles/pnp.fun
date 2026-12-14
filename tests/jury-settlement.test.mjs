@@ -60,6 +60,8 @@ function fixture(accept=true) {
       assert.equal(transactionHashVariant,'latest-final');
       assert.equal(address,['members','get_executor','reservation'].includes(functionName)?pool:
         ['binding','result'].includes(functionName)?jury:ledger);
+      if (functionName==='jury_settlement') return structuredClone(Object.fromEntries(
+        ['get','get_config','jury_assignment','jury_config','jury_enrolled'].map(k => [k,views[k]])));
       assert.ok(Object.hasOwn(views,functionName));
       return structuredClone(views[functionName]);
     },
@@ -312,9 +314,8 @@ test('immutable reads last one pass only and enrollment, assignment, policy and 
   for (const n of [1,2]) {
     await f.run();
     for (const field of ['reservation','result','binding','get_executor','members']) assert.equal(counts.get(field),n);
-    for (const field of ['get','jury_assignment','jury_config','get_config','jury_enrolled']) {
-      assert.ok(counts.get(field)>n);
-    }
+    assert.ok(counts.get('jury_settlement')>n);
+    for (const field of ['get','jury_assignment','jury_config','get_config','jury_enrolled']) assert.equal(counts.has(field),false);
     for (const hash of [judgeTx,importTx,mergeTx]) assert.equal(f.calls.reads.filter(h => h===hash).length,n);
   }
   f.views.result.verdict.reason = 'Replaced after the previous invocation.';

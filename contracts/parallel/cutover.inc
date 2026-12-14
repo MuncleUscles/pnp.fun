@@ -5,6 +5,14 @@ def jury_enrolled(self, key: str) -> bool:
     return "jury:enrolled:" + key in self.extra_state
 
 
+@gl.public.view
+def jury_settlement(self, key: str) -> dict:
+    """Read the mutable settlement inputs from a single ledger snapshot."""
+    return {"get_config": self.get_config(), "jury_config": self.jury_config(),
+            "jury_enrolled": self.jury_enrolled(key), "jury_assignment": self.jury_assignment(key),
+            "get": self.get(key)}
+
+
 def _jury_pending(self) -> int:
     return int(self.extra_state.get("jury:pending", "0"))
 

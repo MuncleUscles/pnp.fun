@@ -48,7 +48,12 @@ export async function settleLocal({event,ledger,pool,juries,client,executor,jour
     canonicalMerge:async (ref,sha) => merged && ref===branch && sha===merge,
   };
   const publisher = new StudioAuthority({github,appId});
-  const outcome = await settleJuryDecision({event,ledger,pool,juries,sender,policy,chainId,client,
+  const reads = {};
+  const reader = {...client,readContract:async req => {
+    reads[req.functionName] = (reads[req.functionName] || 0) + 1;
+    return client.readContract(req);
+  }};
+  const outcome = await settleJuryDecision({event,ledger,pool,juries,sender,policy,chainId,client:reader,
     github,appId,verifierAppId,report,save,publishFinalCheck:d => publisher.publishFinalCheck(d),
     waitWindow:async () => {},expireIfStale:async () => false,
     async tx(stage,method,args,recoverOnly) {
@@ -65,5 +70,7 @@ export async function settleLocal({event,ledger,pool,juries,client,executor,jour
   assert.equal(saved.impact.status,'settled');
   assert.equal(saved.record.merge_commit,merge);
   assert.equal(saved.finalizedCheck.receiptHash,event.review.judgeTx);
-  log('verified-worker-settlement',{id,github:'fixture',impact:saved.impact.status});
+  assert.ok(reads.jury_settlement>1);
+  assert.equal(reads.get,undefined);
+  log('verified-worker-settlement',{id,github:'fixture',impact:saved.impact.status,reads});
 }

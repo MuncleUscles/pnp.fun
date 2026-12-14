@@ -76,7 +76,7 @@ export async function settleJuryDecision({event,client,chainId,ledger,pool,jurie
           return once(JSON.stringify([req.address,req.functionName,req.args]),() => client.readContract(req));
         }
         const value = await client.readContract(req);
-        if (req.functionName==='get') record = normalize(value);
+        if (req.functionName==='jury_settlement') record = normalize(value)?.get;
         return value;
       },
     };
