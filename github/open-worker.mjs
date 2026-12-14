@@ -3,7 +3,7 @@ import {creditedIntakeRow,indexCreditedStatement} from './intake-index.mjs';
 // Execute the reviewed open research protocol for one selected signed claim. All
 // transaction stages use the same exact-call journal as the historical pilot.
 import fs from 'node:fs';
-import {recoverExecutorOperation,recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
+import {freshProofIndex,recoverExecutorOperation,recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
 import {STUDIO_READ_EXIT,STUDIO_READ_MESSAGE,busyRead,contractReadLimit} from './studio-overload.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1697,7 +1697,8 @@ async function main(){
   }
   let relatedContributions=[];
   if(report.evidenceJSON===undefined&&!candidate.recoveryOnly){
-   const entries=(await getFile('index.json'))?.data?.entries||[];
+   const index=report.attestation?await getFile('index.json'):await freshProofIndex(getFile);
+   const entries=index?.data?.entries||[];
    try{
     relatedContributions=await prepareOpenPriorContext({attestation,candidate,authorId:pr.user.id,deployment:d,entries,
      native:(method,args)=>serviceStep('Studio prior record read',()=>native(method,args)),
