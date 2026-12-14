@@ -5,8 +5,8 @@ def configure_juries(self, pool: str, juries: list[str]):
         fail("cold pilot configurator required")
     if len(self.order) or "jury:config" in self.extra_state:
         fail("jury configuration already fixed")
-    if not wallet(pool) or not isinstance(juries, list) or len(juries) != 2 or not all(wallet(j) for j in juries):
-        fail("one pool and two juries required")
+    if not wallet(pool) or not isinstance(juries, list) or not 2 <= len(juries) <= 4 or not all(wallet(j) for j in juries):
+        fail("one pool and two to four juries required")
     pool = pool.lower()
     juries = [j.lower() for j in juries]
     ledger = str(gl.message.contract_address).lower()
@@ -143,7 +143,7 @@ def assign_jury(self, key: str, evidence_json: str) -> dict:
             self.extra_state["jury:history:" + key] = str(end)
             self.extra_state["jury:assignment:" + key] = canonical_json(assignment)
             return assignment
-    fail("both juries occupied")
+    fail("all juries occupied")
 
 
 @gl.public.view
@@ -185,7 +185,7 @@ def accept_jury(self, key: str, evidence_json: str) -> dict:
     return {**verdict, "round_reason": v["reason"]}
 
 
-# Exactly two independent claims for the two fixed juries. A failed operation
+# Exactly two independent claims regardless of jury count. A failed operation
 # aborts the transaction. Never catch a failed second item or retry a vote.
 def _check_pair(self, keys: list[str], values: list[str]):
     for items in (keys, values):

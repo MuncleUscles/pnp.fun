@@ -172,6 +172,34 @@ function harness() {
   return {calls,saved,clients,hooks,open,write:open()};
 }
 
+test('writer supports two through four distinct jury addresses',async () => {
+  const slots = [...juries,...['7','8','9'].map(c => '0x'+c.repeat(40))];
+  for (const n of [1,5]) assert.throws(() => harness().open({juries:slots.slice(0,n)}),/distinct/);
+  for (const n of [3,4]) {
+    const write = harness().open({juries:slots.slice(0,n)});
+    const result = await write({...vote('a',0),address:slots[n-1]});
+    assert.equal(result.receipt.to_address,slots[n-1]);
+  }
+});
+
+test('writer allows only the configured registration ABI and binds the mode even for identical votes',async () => {
+  assert.throws(() => harness().open({compatible:'false'}),/boolean/);
+  for (const compatible of [false,true]) {
+    const h = harness(), write = h.open({compatible});
+    const method = compatible?'register_jury':'register';
+    const wrong = compatible?'register':'register_jury';
+    const one = {stage:'register:0',ids:['a'],method,address:ledger,args:[evidence('a')]};
+    const two = {stage:'register:1',ids:['b','c'],method:method+'_pair',address:ledger,args:[[evidence('b'),evidence('c')]]};
+    await assert.rejects(write({...one,method:wrong}),/Invalid/);
+    await assert.rejects(write({...two,method:wrong+'_pair'}),/Invalid/);
+    await write(one);
+    await write(two);
+    await write(vote('a',0));
+    await assert.rejects(h.open({compatible:!compatible})(vote('a',0)),/Saved transition/);
+    assert.deepEqual(h.calls.map(c => c.sender),[verifier,verifier,executor]);
+  }
+});
+
 test('the writer binds every stage to the right account and rechecks native receipts on cold replay',async () => {
   const h = harness(), ids = ['a','b'];
   const operations = [

@@ -1,0 +1,206 @@
+// Isolated pilot only. Wallet eligibility, exact registration inputs and the
+// cross-process executor lock belong to the caller, as for juryWriter.
+import {isDeepStrictEqual as same} from 'node:util';
+import {digest} from '../src/security.mjs';
+import {planJuryGroups} from './jury-pipeline.mjs';
+import {juryCandidate} from './parallel-jury.mjs';
+import {requireOpenRecord,safeError} from './open-worker.mjs';
+
+function check(ok,message) { if (!ok) throw Error(message); }
+const zero = n => n===0 || n==='0';
+const hash = /^[0-9a-f]{64}$/;
+const running = new Set();
+
+/**
+ * One pinned snapshot per journal namespace. write must be a single shared
+ * juryWriter, view(address,method,...args) must use finalized state, and
+ * save(key,value) must durably replace its snapshot. A stop signal prevents
+ * further registration and drains already admitted work, including lookahead.
+ * onProvisional enqueues independent settlement. Dedupe by ledger/claim/round
+ * on restart. No challenge wait or credit transaction occurs in this loop.
+ */
+export async function runJuryStream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,compatible=false}) {
+  check(typeof compatible==='boolean','Explicit boolean compatible mode required');
+  check(Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
+    new Set([ledger,pool,...juries]).size===juries.length+2 &&
+    [ledger,pool,...juries].every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0{40}$/.test(a)),
+    'Expected a ledger, pool and two to four distinct lowercase jury addresses');
+  check(Array.isArray(claims) && claims.length<=32,'Stream accepts at most 32 claims');
+  check(!running.has(ledger),'Ledger stream already active');
+  const snapshot = structuredClone({ledger,pool,juries,claims,compatible});
+  running.add(ledger);
+  try {
+    return await stream({...snapshot,write,view,load,save,signal,onProvisional});
+  } finally { running.delete(ledger); }
+}
+
+async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,compatible}) {
+  const {groups,held} = planJuryGroups({ledger,pool,claims});
+  const rows = claims.map(({id}) => ({id,status:'queued'}));
+  const jobs = new Map(groups.flat().map(claim => {
+    const index = claims.findIndex(c => c.id===claim.id);
+    return [claim.id,{claim,index,row:rows[index],...juryCandidate(claim,ledger,pool)}];
+  }));
+  for (const item of held) Object.assign(rows.find(r => r.id===item.id),item,{status:'held'});
+  const key = ledger+':stream:v1', identity = {ledger,pool,juries,snapshot:digest(claims),
+    ...(compatible ? {compatible:true} : {})};
+  const journal = structuredClone(await load(key) ?? {identity,steps:[]});
+  check(same(journal.identity,identity) && Array.isArray(journal.steps) && journal.steps.length<=jobs.size*5,
+    'Stream snapshot changed or journal malformed');
+  check(same(await view(ledger,'jury_config'),{pool,juries}),'Unexpected finalized jury configuration');
+
+  const queue = [...jobs.keys()], reserved = [], active = new Map(), notifications = [];
+  let registered = [];
+  const evidence = ids => ids.map(id => jobs.get(id).claim.evidenceJSON);
+  const record = async job => requireOpenRecord(await view(ledger,'get',job.id),job.claim.evidenceJSON,{protocolVersion:6});
+  const count = () => juries.length-active.size;
+  const prefix = (list,ids) => same(list.slice(0,ids.length),ids);
+  async function assignment(job) {
+    const {round,status,jury,context,...binding} = await view(ledger,'jury_assignment',job.id);
+    check(same(binding,job.binding) && zero(round) && juries.includes(jury) && typeof context==='string' && hash.test(context) &&
+      ['assigned','consumed','closed'].includes(status),'Unbound jury assignment');
+    return {status,route:{...binding,jury,context,round:0}};
+  }
+
+  async function launch(job,op) {
+    const {jury} = job.route;
+    const before = await view(jury,'result',job.id);
+    await write({...op,address:jury,method:'judge',args:job.args,
+      recoverOnly:op.recoverOnly || job.status!=='assigned' || !same(before,{})});
+    const {verdict,round,...binding} = await view(jury,'result',job.id);
+    check(zero(round) && same({...binding,round:0},job.route) && typeof verdict?.accept==='boolean' &&
+      ['novelty','significance','reusability'].every(k => [0,1,2,3,'0','1','2','3'].includes(verdict[k])) &&
+      Array.isArray(verdict.evidence_refs) && verdict.evidence_refs.includes(job.id),'Unbound finalized jury result');
+    job.verdict = verdict;
+  }
+
+  async function imported(job) {
+    const current = await assignment(job);
+    check(current.status==='consumed' && same(current.route,job.route),'Unconsumed jury assignment');
+    const r = await record(job);
+    if (r.status==='provisional' && zero(r.round)) {
+      check(zero(r.adjudication_finished_round) && r.verdict?.accept===job.verdict.accept &&
+        ['novelty','significance','reusability'].every(k => String(r.verdict[k])===String(job.verdict[k])) &&
+        Number.isSafeInteger(Number(r.deadline)) && Number(r.deadline)>0,'Unbound provisional record');
+      Object.assign(job.row,{status:'provisional',deadline:Number(r.deadline)});
+      if (onProvisional) {
+        const event = structuredClone({claim:job.claim,record:r,jury:job.route.jury,index:job.index});
+        notifications.push(Promise.resolve().then(() => onProvisional(event)).catch(error => {
+          job.row.reason = safeError(error);
+          job.row.status = 'pending';
+        }));
+      }
+    } else {
+      check(['credited','approved','rejected','expired','challenged'].includes(r.status) ||
+        (r.status==='provisional' && [1,2,'1','2'].includes(r.round)),'Missing finalized decision');
+      job.row.status = 'closed';
+    }
+    active.delete(job.id);
+  }
+
+  // Persist the choice of refill before signing. A restart follows that order
+  // even when independently polled votes now become visible in another order.
+  async function step({op,ids,next=[],route},replay=false) {
+    const all = [...ids,...next];
+    check(ids.length>=1 && ids.length<=2 && next.length<=2 && all.every(id => jobs.has(id)) &&
+      new Set(all).size===all.length && (op==='advance' || !next.length),'Invalid stream step');
+    const first = jobs.get(ids[0]), pair = ids.length===2;
+    const action = {stage:op+':'+first.index+(op==='judge'?':'+first.id:''),ids:all,recoverOnly:replay};
+    const ledgerWrite = (method,args) => write({...action,address:ledger,method,args});
+    if (op==='register') {
+      check(!registered.length && prefix(queue,ids),'Registration order changed');
+      const registration = compatible?'register_jury':'register';
+      await ledgerWrite(pair?registration+'_pair':registration,pair?[evidence(ids)]:evidence(ids));
+      for (const id of ids) {
+        const r = await record(jobs.get(id));
+        check(replay || (r.status==='submitted' && zero(r.round)),'Missing finalized registration');
+        if (compatible) check(await view(ledger,'jury_enrolled',id)===true,'Missing finalized jury enrollment');
+      }
+      registered = queue.splice(0,ids.length);
+      return;
+    }
+    if (op==='reserve') {
+      check(same(registered,ids),'Reservation order changed');
+      await write({...action,address:pool,method:pair?'reserve_pair':'reserve',args:[ledger,pair?ids:first.id]});
+      for (const id of ids) check(same(await view(pool,'reservation',ledger,id),jobs.get(id).reservation),
+        'Missing finalized reservation');
+      reserved.push(...registered);
+      registered = [];
+      return;
+    }
+    if (op==='judge') {
+      check(!pair && active.has(first.id) && !first.wait && same(first.route,route),'Vote route changed');
+      first.wait = launch(first,action).catch(error => {
+        first.failed = true; // Keep this unresolved slot occupied, including on timeout.
+        Object.assign(first.row,{status:'pending',reason:safeError(error)});
+      });
+      return;
+    }
+
+    check(op==='advance' || op==='assign','Unknown stream stage');
+    const fresh = op==='advance'?next:ids;
+    check(prefix(reserved,fresh) && fresh.length<=count()+(op==='advance'?ids.length:0),'Invalid refill order or capacity');
+    if (op==='advance') {
+      for (const id of ids) {
+        const job = active.get(id);
+        check(job?.wait,'Missing independent jury receipt');
+        await job.wait;
+        check(job.verdict && !job.failed,'Missing independent jury receipt');
+        const current = await assignment(job);
+        check(same(current.route,job.route) && (current.status==='assigned' || (replay && current.status==='consumed')),
+          'Changed assignment before import');
+      }
+      if (next.length) await ledgerWrite('advance_juries',[ids,evidence(ids),next,evidence(next),[],[],[]]);
+      else await ledgerWrite(pair?'accept_pair':'accept_jury',pair?[ids,evidence(ids)]:first.args);
+      for (const id of ids) await imported(active.get(id));
+    } else {
+      await ledgerWrite(pair?'assign_pair':'assign_jury',pair?[ids,evidence(ids)]:first.args);
+    }
+    for (const id of fresh) {
+      const job = jobs.get(id), {route,status} = await assignment(job);
+      check((replay || status==='assigned') && ![...active.values()].some(t => t.route.jury===route.jury),
+        'Invalid or occupied jury slot');
+      Object.assign(job,{route,status});
+      job.row.jury = route.jury;
+      active.set(id,job);
+    }
+    reserved.splice(0,fresh.length);
+  }
+
+  async function commit(entry) {
+    check(journal.steps.length<jobs.size*5,'Stream work bound exceeded');
+    journal.steps.push(entry);
+    await save(key,structuredClone(journal));
+    await step(entry);
+  }
+
+  try {
+    for (const entry of journal.steps) await step(entry,true);
+    for (;;) {
+      const live = [...active.values()];
+      const start = live.find(job => !job.wait);
+      if (start) {
+        await commit({op:'judge',ids:[start.id],route:start.route});
+      } else if (registered.length) {
+        await commit({op:'reserve',ids:registered});
+      } else if (reserved.length && count()) {
+        await commit({op:'assign',ids:reserved.slice(0,Math.min(2,count()))});
+      } else {
+        const done = live.filter(job => job.verdict).slice(0,2);
+        const waiting = live.filter(job => !job.failed && !job.verdict);
+        if (done.length) {
+          await commit({op:'advance',ids:done.map(t => t.id),next:reserved.slice(0,done.length)});
+        } else if (!signal?.aborted && queue.length && (count() || (waiting.length && !reserved.length))) {
+          // Prepare at most one pair ahead while other juries are waiting.
+          await commit({op:'register',ids:queue.slice(0,2)});
+        } else if (waiting.length) {
+          await Promise.race(waiting.map(t => t.wait));
+        } else break;
+      }
+    }
+    return {rows,stopped:signal?.aborted===true};
+  } finally {
+    await Promise.allSettled([...active.values()].map(job => job.wait));
+    await Promise.all(notifications);
+  }
+}

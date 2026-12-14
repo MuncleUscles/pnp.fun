@@ -2,7 +2,8 @@
 
 The V6 byte pin makes each splice fail closed until the upstream changes are reviewed.
 Keep one version of the rubric, validator, award curve, ceilings and challenge logic.
-The generated files are exclusively for fresh isolated test deployments.
+The default build requires a fresh formal ledger. --compatible builds a separate
+test artifact for exercising an opt-in upgrade over populated V6 storage.
 """
 import argparse
 import hashlib
@@ -19,13 +20,78 @@ def cut(source, start, end):
     return source[pos:source.index(end, pos + len(start))]
 
 
+def replace_once(source, old, new):
+    if source.count(old) != 1:
+        raise ValueError(f"expected a unique anchor: {old}")
+    return source.replace(old, new)
+
+
 def insert(source, before, extra):
-    if source.count(before) != 1:
-        raise ValueError(f"expected a unique V6 anchor: {before}")
-    return source.replace(before, extra + before)
+    return replace_once(source, before, extra + before)
 
 
-def build(directory):
+def compatible_ledger(ledger, shared, code):
+    # Keep untouched serial behavior for unmarked records, including appeals
+    # and ambiguous transactions that predate the code replacement.
+    ledger = insert(ledger, '        # Recent credited history stays bounded independently of pending spam.\n',
+                    '        if self.jury_enrolled(e["id"]):\n'
+                    '            return self._jury_priors(e, len(self.credited_order))\n')
+    register = '    def register(self, evidence_json: str) -> str:\n'
+    ledger = replace_once(ledger, register, register +
+                          '        return self._register_with_route(evidence_json, False)\n\n'
+                          '    def _register_with_route(self, evidence_json: str, jury: bool) -> str:\n')
+    ledger = insert(ledger, '        # Option B: only the compact header and the exact-bytes digest are stored.\n',
+                    '        self._admit_route(e, jury)\n')
+    ledger = insert(ledger, '        # Fields equal to this ledger\'s fixed configuration are implied on load.\n',
+                    '        if "jury:config" in self.extra_state and record["status"] in ["credited", "rejected", "expired"]:\n'
+                    '            self._terminal_jury_history(key, record)\n')
+    ledger = insert(ledger, '        # Deterministic witness check precedes every nondeterministic step.\n',
+                    '        if expected_round == 0 and self.jury_enrolled(key):\n'
+                    '            fail("initial review requires the assigned jury")\n'
+                    '        if expected_round == 0:\n'
+                    '            self._check_held_conflicts(r["evidence"])\n')
+    # Changes to policy or milestone context can permanently strand a live
+    # assignment. Freezing while enabled would disable the cold stop switch.
+    for method in ("rotate_policy", "retire_milestone", "freeze_upgrades"):
+        start = ledger.index("    def " + method + "(")
+        position = ledger.index("        self._require_upgrader()\n", start) + len("        self._require_upgrader()\n")
+        ledger = ledger[:position] + "        self._require_jury_drain()\n" + ledger[position:]
+    ledger = insert(ledger, '        if r["status"] != "rejected" or r.get("superseded"):\n',
+                    '        if self.jury_enrolled(key):\n'
+                    '            fail("jury draw already committed")\n')
+    ledger = insert(ledger, '        states = []\n        for content_key in self._content_keys(r["evidence"]):\n',
+                    '        if "jury:adopted:" + key in self.extra_state:\n'
+                    '            fail("adopted serial review cannot release its pending fence")\n')
+    shared = replace_once(shared, '    if len(self.order) or "jury:config" in self.extra_state:\n',
+                          '    self._require_upgrader()\n    self._require_migrated()\n'
+                          '    if "jury:config" in self.extra_state:\n')
+    # No claim of historical deduplication against another ledger. Its full
+    # history is unavailable to this single-ledger index.
+    shared = replace_once(shared, "ledger not in registry.members()", "registry.members() != [ledger]")
+    shared = insert(shared, '    self.extra_state["jury:config"] = canonical_json({"pool": pool, "juries": juries})\n',
+                    '    self.extra_state["jury:base"] = str(len(self.order))\n')
+    # A note and a proof can name the same submission slug even though
+    # their matching artifact paths have different directories and suffixes.
+    shared = replace_once(shared, '    return ["jury:prop:" + e["proposition_hash"], "jury:path:" + e["artifact_path"]]',
+                          '    slug = e["artifact_path"].split("/")[-1].split(".")[0]\n'
+                          '    return ["jury:prop:" + e["proposition_hash"], "jury:slug:" + slug,\n'
+                          '            "jury:artifact:" + e["artifact_hash"]]')
+    shared = replace_once(shared, cut(shared, '    if not self.jury_config() or e["evidence_kind"]', '    for resource'), '')
+    shared = replace_once(shared, 'def _release_local(self, e: dict):\n',
+                          'def _release_local(self, e: dict):\n'
+                          '    if "jury:locked:" + e["id"] not in self.extra_state:\n'
+                          '        return\n'
+                          '    del self.extra_state["jury:locked:" + e["id"]]\n')
+    shared = insert(shared, '    if self.jury_assignment(e["id"]).get("status") == "assigned":\n',
+                    '    if self.jury_enrolled(e["id"]):\n'
+                    '        self.extra_state["jury:pending"] = str(self._jury_pending() - 1)\n')
+    for method in ("jury_candidate", "jury_abandoned"):
+        signature = "def " + method + "(self, key: str) -> dict:\n"
+        shared = replace_once(shared, signature, signature + '    if not self.jury_enrolled(key):\n        return {}\n')
+    return ledger, shared + "\n\n" + (code / "cutover.inc").read_text()
+
+
+def build(directory, *, compatible=False):
     raw = (CONTRACTS / "research_v6.py").read_bytes()
     if hashlib.sha256(raw).hexdigest() != PIN:
         raise ValueError("review the V6 changes before building the jury pilot")
@@ -51,26 +117,30 @@ def checked_vote(material: dict, v: dict) -> dict:
         fail("jury pilot supports round zero only")
 ''' + indent(dedent(check), "    ") + "    return check_verdict(v)\n\n\n"
     ledger = insert(source, "class ResearchV6(gl.Contract):", validation)
-    # Appeals get fresh history and retain the same out-of-window comparison.
-    ledger = ledger.replace(cut(ledger, "    def _prior_ids(", "    def _witness("),
-                            "    def _prior_ids(self, e: dict) -> list:\n"
-                            "        return self._jury_priors(e, len(self.credited_order))\n\n")
-    ledger = insert(ledger, '        predecessor = config.get("paged_predecessor")\n',
-                    '        if config.get("paged_predecessor") is not None or ratchets:\n'
-                    '            fail("pilot requires a fresh formal ledger")\n')
-    ledger = insert(ledger, '        # Option B: only the compact header and the exact-bytes digest are stored.\n',
-                    '        self._reserve_local(e)\n')
+    shared = (code / "ledger.inc").read_text()
+    if compatible:
+        ledger, shared = compatible_ledger(ledger, shared, code)
+    else:
+        # Appeals get fresh history and retain the same out-of-window comparison.
+        ledger = replace_once(ledger, cut(ledger, "    def _prior_ids(", "    def _witness("),
+                              "    def _prior_ids(self, e: dict) -> list:\n"
+                              "        return self._jury_priors(e, len(self.credited_order))\n\n")
+        ledger = insert(ledger, '        predecessor = config.get("paged_predecessor")\n',
+                        '        if config.get("paged_predecessor") is not None or ratchets:\n'
+                        '            fail("pilot requires a fresh formal ledger")\n')
+        ledger = insert(ledger, '        # Option B: only the compact header and the exact-bytes digest are stored.\n',
+                        '        self._reserve_local(e)\n')
+        ledger = insert(ledger, '        # Deterministic witness check precedes every nondeterministic step.\n',
+                        '        if expected_round == 0:\n'
+                        '            fail("initial review requires the assigned jury")\n')
     ledger = insert(ledger, '        if self.author_active.get(author, "") == e["id"]:\n',
                     '        self._release_local(e)\n')
     ledger = insert(ledger, "        self.credited_order.append(key)\n        if key in self.pending_cards:\n",
                     '        self.extra_state["jury:credited:" + header["proposition_hash"]] = key\n')
-    ledger = insert(ledger, '        # Deterministic witness check precedes every nondeterministic step.\n',
-                    '        if expected_round == 0:\n'
-                    '            fail("initial review requires the assigned jury")\n')
     ledger = insert(ledger, '        states = []\n        for content_key in self._content_keys(r["evidence"]):\n',
                     '        if self.jury_assignment(key):\n'
                     '            fail("jury draw already committed")\n')
-    ledger += "\n" + indent((code / "ledger.inc").read_text(), "    ")
+    ledger += "\n" + indent(shared, "    ")
     ledger += "\n    def _jury_material(self, key: str, r: dict, e: dict, end: int) -> dict:\n"
     ledger += "        expected_round = 0\n" + material
     # The shard runs the exact same leader prompt and independent validator as V6.
@@ -91,5 +161,8 @@ def checked_vote(material: dict, v: dict) -> dict:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=ROOT / ".data" / "jury-pilot")
-    build(parser.parse_args().out)
+    parser.add_argument("--compatible", action="store_true", help="build the opt-in V6 in-place experiment")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    destination = args.out or ROOT / ".data" / ("jury-compatible" if args.compatible else "jury-pilot")
+    build(destination, compatible=args.compatible)

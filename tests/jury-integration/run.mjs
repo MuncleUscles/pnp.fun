@@ -8,15 +8,18 @@ import {isDeepStrictEqual, parseArgs} from 'node:util';
 
 const {values} = parseArgs({options: {check: {type: 'boolean'}, run: {type: 'boolean'}, serial: {type: 'boolean'},
   six: {type: 'boolean'}, pipeline: {type: 'boolean'}, accepted: {type: 'boolean'}, rollback: {type: 'boolean'},
-  paired: {type: 'boolean'}, port: {type: 'string', default: '14108'}}});
+  stream: {type: 'boolean'}, cutover: {type: 'boolean'}, paired: {type: 'boolean'}, port: {type: 'string', default: '14108'}}});
 assert.ok(Boolean(values.check) !== Boolean(values.run), 'Specify --check or --run');
 assert.ok(!(values.serial && values.paired), '--serial and --paired cannot be combined');
 assert.ok(!values.pipeline || !(values.serial || values.paired || values.six), '--pipeline must run alone');
+assert.ok(!values.stream || !(values.serial || values.paired || values.six || values.pipeline), '--stream must run alone');
+assert.ok(!values.cutover || values.stream, '--cutover requires --stream');
 assert.ok(!values.six || values.serial, '--six requires --serial');
 assert.ok(!values.accepted || (values.serial && values.six), '--accepted requires --serial --six');
 assert.ok(!values.rollback || values.pipeline, '--rollback requires --pipeline');
 const mode = {serial: Boolean(values.serial), paired: Boolean(values.paired),
-  pipeline: Boolean(values.pipeline), six: Boolean(values.six || values.pipeline), accepted: Boolean(values.accepted),
+  pipeline: Boolean(values.pipeline), stream: Boolean(values.stream), cutover: Boolean(values.cutover),
+  six: Boolean(values.six || values.pipeline || values.stream), accepted: Boolean(values.accepted),
   rollback: Boolean(values.rollback)};
 assert.ok(/^[1-9][0-9]{3,4}$/.test(values.port) && Number(values.port) <= 65535, 'Invalid loopback port');
 const endpoint = 'http://127.0.0.1:' + values.port + '/api';
@@ -39,15 +42,17 @@ const {requireOpenRecord} = await import('../../github/open-worker.mjs');
 const {retry, studioTransactionStatus} = await import('../../github/runtime.mjs');
 const {shortReceipt} = await import('../../github/receipt-form.mjs');
 const root = path.resolve(import.meta.dirname, '../..');
-const pilot = path.join(root, '.data/jury-pilot');
+const pilot = path.join(root, mode.cutover ? '.data/jury-compatible' : '.data/jury-pilot');
 const code = {
-  ledger: fs.readFileSync(values.serial ? path.join(root, 'contracts/research_v6.py') : path.join(pilot, 'ledger.py'), 'utf8'),
+  ledger: fs.readFileSync(values.serial || mode.cutover ? path.join(root, 'contracts/research_v6.py') : path.join(pilot, 'ledger.py'), 'utf8'),
+  ...(mode.cutover ? {upgrade: fs.readFileSync(path.join(pilot, 'ledger.py'), 'utf8')} : {}),
   pool: fs.readFileSync(path.join(root, 'contracts/jury_pool.py'), 'utf8'),
   jury: fs.readFileSync(path.join(pilot, 'jury.py'), 'utf8'),
 };
 for (const source of Object.values(code)) assert.match(source, /^# \{ "Depends": "py-genlayer:[0-9a-z]{52}" \}/);
 const roles = ['verifier', 'executor', 'upgrader', 'first', 'second'];
 if (mode.six) roles.push('third', 'fourth', 'fifth', 'sixth');
+if (mode.cutover) roles.push('historical', 'submitted');
 const accounts = Object.fromEntries(roles.map(role => [role, createAccount(generatePrivateKey())]));
 const addressOf = role => accounts[role].address.toLowerCase();
 const sender = addressOf('executor');
@@ -68,6 +73,13 @@ function fixtures(ledger) {
 }
 
 const {config, claims: sample} = fixtures('0x' + '1'.repeat(40));
+if (mode.cutover) {
+  assert.equal(sample.length, 8);
+  assert.match(code.upgrade, /def index_jury_history\(/);
+  assert.ok(Buffer.byteLength(code.upgrade) <= 524288);
+  config.freeze_on_deploy = false;
+  config.initial_code_hash = digest(code.ledger);
+}
 const responses = {};
 for (const {id} of sample) {
   const verdict = {accept: true, novelty: 1, significance: 1, reusability: 2, evidence_refs: [id],
@@ -99,14 +111,32 @@ function deadlineSeconds(value) {
 }
 const hashes = Object.fromEntries(Object.entries(code).map(([name, source]) => [name, digest(source)]));
 if (values.check) {
-  if (mode.pipeline) {
+  if (mode.pipeline || mode.stream) {
     const {planJuryGroups, jurySchedule} = await import('../../github/jury-pipeline.mjs');
     const {runPipeline} = await import('./pipeline.mjs');
     assert.equal(typeof runPipeline, 'function');
     const plan = planJuryGroups({ledger: sample[0].claim.contract, pool: '0x' + '2'.repeat(40), claims: sample});
     assert.deepEqual(plan.held, []);
     assert.deepEqual(plan.groups.flat(), sample);
-    assert.equal(jurySchedule(plan.groups.length).length, 10);
+    if (mode.pipeline) assert.equal(jurySchedule(plan.groups.length).length, 10);
+    if (mode.stream) {
+      const {runJuryStream} = await import('../../github/jury-stream.mjs');
+      const pool = '0x' + '2'.repeat(40);
+      const juries = ['3','4','5','6'].map(n => '0x' + n.repeat(40));
+      const halted = await runJuryStream({
+        compatible: mode.cutover,
+        ledger: sample[0].claim.contract, pool, juries, claims: sample,
+        signal: AbortSignal.abort(), load: () => null, save: () => assert.fail('Unexpected write'),
+        write: () => assert.fail('Unexpected broadcast'),
+        view: (address, method) => {
+          assert.equal(address, sample[0].claim.contract);
+          assert.equal(method, 'jury_config');
+          return {pool, juries};
+        },
+      });
+      assert.equal(halted.stopped, true);
+      assert.deepEqual(halted.rows, sample.map(({id}) => ({id, status: 'queued'})));
+    }
   }
   const mocks = roles.slice(0, 5).map(role => ({
     address: addressOf(role), stake: 8, provider: 'openai', model: 'gpt-4o', config: {},
@@ -321,9 +351,60 @@ async function pairedReview(ledger, pool, juries, claims) {
   log('reviews', {rows, overlappingWaits: overlap});
 }
 
+// Exercise the real code replacement on an ephemeral localhost deployment.
+// One serial credit and one outstanding registration both predate the change.
+async function serialFixtureCredit(ledger, c) {
+  await write('executor', ledger, 'adjudicate', [c.id, 0, c.evidenceJSON]);
+  const record = await view(ledger, 'get', c.id);
+  assert.equal(record.status, 'provisional');
+  assert.equal(record.verdict.accept, true);
+  const waitMs = deadlineSeconds(record.deadline) * 1000 - Date.now() + 2000;
+  assert.ok(waitMs < 120000, 'Unexpected serial challenge window');
+  if (waitMs > 0) await sleep(waitMs);
+  await write('executor', ledger, 'confirm_merge', [c.id, c.claim.head, digest('merge:' + c.id).slice(0, 40)]);
+  assert.equal((await view(ledger, 'get', c.id)).credited_points, '225');
+}
+async function upgradeFixture(ledger, prior) {
+  const [credited, pending] = prior;
+  await write('verifier', ledger, 'register', [credited.evidenceJSON]);
+  await serialFixtureCredit(ledger, credited);
+  await write('verifier', ledger, 'register', [pending.evidenceJSON]);
+  const snapshot = () => Promise.all(prior.flatMap(c =>
+    [view(ledger, 'get', c.id), view(ledger, 'get_points', c.claim.wallet)]));
+  const before = await snapshot();
+  assert.equal(before[2].status, 'submitted');
+  const previous = await view(ledger, 'get_upgrade_state');
+  assert.equal(previous.current_code_hash, hashes.ledger);
+  assert.equal(previous.upgrades_frozen, false);
+  await write('upgrader', ledger, 'upgrade_code', [new TextEncoder().encode(code.upgrade), hashes.upgrade]);
+  assert.deepEqual(await view(ledger, 'get_upgrade_state'), {...previous, code_revision: '2', current_code_hash: hashes.upgrade});
+  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await view(ledger, 'jury_config'), {});
+}
+async function activateFixture(ledger, prior) {
+  await write('executor', ledger, 'index_jury_history', [16]);
+  const blocked = await view(ledger, 'jury_cutover');
+  assert.equal(Number(blocked.indexed_records), 1);
+  assert.equal(blocked.enabled, false);
+  await write('upgrader', ledger, 'set_jury_intake', [true], 'drain and index complete native history first');
+  const pending = prior[1], commitment = digest(pending.evidenceJSON);
+  assert.deepEqual(await view(ledger, 'jury_serial_holds'), {blocked: pending.id, held: {}});
+  await write('upgrader', ledger, 'adopt_serial_claim', [pending.id, commitment]);
+  assert.deepEqual(await view(ledger, 'jury_serial_holds'), {blocked: '', held: {[pending.id]: commitment}});
+  await write('executor', ledger, 'index_jury_history', [16]);
+  const indexed = await view(ledger, 'jury_cutover');
+  for (const field of ['records', 'indexed_records']) assert.equal(Number(indexed[field]), 2);
+  for (const field of ['credits', 'indexed_credits']) assert.equal(Number(indexed[field]), 1);
+  await write('upgrader', ledger, 'set_jury_intake', [true]);
+  assert.equal((await view(ledger, 'jury_cutover')).enabled, true);
+  assert.equal(await view(ledger, 'jury_enrolled', pending.id), false);
+  await serialFixtureCredit(ledger, pending);
+  assert.deepEqual(await view(ledger, 'jury_serial_holds'), {blocked: '', held: {}});
+}
+
 async function run() {
   log('local-only', {endpoint, hashes, dir, ...mode});
-  const pipeline = mode.pipeline ? await import('./pipeline.mjs') : null;
+  const pipeline = mode.pipeline || mode.stream ? await import('./pipeline.mjs') : null;
   assert.equal(Number(await rpc('eth_chainId')), 61999);
   assert.equal(await reader.getChainId(), 61999);
   const existing = await rpc('sim_getAllValidators');
@@ -336,6 +417,8 @@ async function run() {
 
   const ledger = await deploy('ledger', [JSON.stringify(config)]);
   const {claims} = fixtures(ledger);
+  const prior = mode.cutover ? claims.splice(6, 2) : [];
+  if (mode.cutover) await upgradeFixture(ledger, prior);
   if (mode.accepted) {
     await acceptedSeries(ledger, [
       ...claims.map(({evidenceJSON}) => ['verifier', 'register', [evidenceJSON]]),
@@ -349,11 +432,29 @@ async function run() {
     return settle(ledger, claims, null, []);
   }
   const pool = await deploy('pool', [sender, [ledger]]);
-  const juries = [await deploy('jury', [ledger, sender]), await deploy('jury', [ledger, sender])];
+  const juries = [];
+  for (let i = 0; i < (mode.stream ? 4 : 2); i++) juries.push(await deploy('jury', [ledger, sender]));
   await write('upgrader', ledger, 'configure_juries', [pool, juries]);
   assert.deepEqual(await view(ledger, 'jury_config'), {pool, juries});
-  if (pipeline) return pipeline.runPipeline({ledger, pool, juries, claims, write, view, target,
-    log, deadlineSeconds, requireOpenRecord, digest, dir, clients, rollback: mode.rollback});
+  if (mode.cutover) await activateFixture(ledger, prior);
+  if (pipeline) {
+    await pipeline.runPipeline({ledger, pool, juries, claims, write, view, target,
+      log, deadlineSeconds, requireOpenRecord, digest, dir, clients, rollback: mode.rollback,
+      stream: mode.stream, compatible: mode.cutover, previousCount: prior.length});
+    if (mode.cutover) {
+      await write('upgrader', ledger, 'set_jury_intake', [false]);
+      const state = await view(ledger, 'jury_cutover');
+      assert.equal(state.enabled, false);
+      assert.equal(Number(state.pending), 0);
+      for (const c of prior) {
+        assert.equal((await view(ledger, 'get', c.id)).status, 'credited');
+        assert.equal((await view(ledger, 'get_points', c.claim.wallet)).points, '225');
+        assert.equal(await view(ledger, 'jury_enrolled', c.id), false);
+      }
+      log('cutover-verified', {preserved: prior.map(c => c.id), state});
+    }
+    return;
+  }
   if (values.paired) {
     await pairedReview(ledger, pool, juries, claims);
     return settle(ledger, claims, pool, juries);

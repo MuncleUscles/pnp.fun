@@ -11,8 +11,8 @@ from test_research_v6 import config6, raw
 
 
 def build(ledger, verifier, executor, upgrader, *owners):
-    if len(owners) not in (2, 6) or len(set(owners)) != len(owners):
-        raise ValueError("two or six distinct test contributors required")
+    if len(owners) not in (2, 6, 8) or len(set(owners)) != len(owners):
+        raise ValueError("two, six or eight distinct test contributors required")
     def account(value):
         return bytes.fromhex(value[2:])
 

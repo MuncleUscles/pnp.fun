@@ -1,6 +1,6 @@
-# Two-jury pilot
+# Parallel jury pilot
 
-This experiment targets the formal research queue. It runs on fresh, isolated Studio ledgers. Existing track workflows, contributor commands, signing arrangements, scoring deployments and `contracts/research_v6.py` stay unchanged. No production worker reads these assignments.
+This experiment targets the formal research queue. It exercises two to four juries on disposable ledgers and includes a rehearsal of an upgrade over populated V6 storage. Existing track workflows, contributor commands, signing arrangements, scoring deployments and `contracts/research_v6.py` stay unchanged. No production worker reads these assignments.
 
 ## Who decides what
 
@@ -10,16 +10,16 @@ The verifier registers exact evidence on the research ledger. The existing worke
 | --- | --- | --- |
 | Register | Research ledger | Enforce V6 evidence, active author, content and dependency constraints. Hold equal formal propositions and competing paths through settlement. |
 | Reserve | Shared pool | Read the registered candidate from a member ledger at finality. Reserve the statement, bundle and artifact hashes individually across the pool in one transaction. |
-| Assign | Research ledger | Check the finalized reservation. Choose the first free jury, persist its address, exact evidence digest, round and context digest. Two assignments may coexist. |
+| Assign | Research ledger | Check the finalized reservation. Choose the first free jury and persist its address, exact evidence digest, round and context digest. Up to four assignments may coexist. |
 | Judge | Assigned jury | Read the finalized material from the ledger. Run the existing V6 rubric, merit checks and independent validator audit. Store one immutable decision for this assignment. |
 | Import | Research ledger | Fetch the assigned jury's finalized result directly. Recheck the assignment, content, context, evidence references, merit bands and ceiling. Consume it once and start the full challenge window. |
 | Challenge and credit | Research ledger | Continue with V6 challenges, finalization and canonical merge confirmation. The jury has no credit method. Replaying a confirmed merge returns the same receipt without a second award. |
 
-The pool is shared by the explicit member list. The pilot uses one trusted reservation executor for the pool and its member ledgers. The cold configurator binds two distinct fixed jury addresses per ledger once, before any registration. It checks final membership and the juries' ledger and executor bindings. Verify the actual deployed code hashes independently before binding addresses. A binding view alone cannot establish what code was deployed.
+The pool uses an explicit member list. The pilot uses one trusted reservation executor for the pool and its member ledgers. The cold configurator binds two to four distinct jury addresses once. The fresh-ledger build requires configuration before registration. The upgrade rehearsal permits exactly one member ledger. Both check finalized membership and the juries' ledger and executor bindings. Verify deployed code hashes independently before binding addresses. A binding view alone cannot establish what code was deployed.
 
 ### Ordering, duplicates and changes
 
-The caller supplies complete earlier unresolved work in the existing priority order and holds the executor lock across processes. The coordinator preserves conflicting predecessors including held ones. It serializes signer broadcasts while letting independent jury receipts wait concurrently. The ledger admits only round-zero formal claims to these juries. It refuses to route round zero through the serial method. Official challenges remain on the ledger.
+The caller supplies complete earlier unresolved work in the existing priority order and holds the executor lock across processes. The coordinator preserves conflicting predecessors including held ones. It serializes signer broadcasts while letting independent jury receipts wait concurrently. The ledger admits only round-zero formal claims to these juries. An enrolled claim cannot route round zero through the serial method. Official challenges remain on the ledger.
 
 An exact reservation survives a negative decision, timeout or expiry after assignment. A retry reconciles the original transaction and assignment. It cannot draw a different jury. For a stale PR **before** assignment, finalize `release_unadjudicated` on its ledger, then `release_unassigned` on its pool. The pool verifies the exact abandoned reservation against finalized ledger state before unlocking any hashes. Expiring an assigned claim closes its slot and prevents a late result from settling.
 
@@ -29,7 +29,7 @@ The exact pool prevents identical work being submitted to two participating ledg
 
 ## Reproduce
 
-Use the repository's Node and Python dependencies. The builder checks the entire V6 source hash before reusing its reviewed code. It emits two single-file artifacts in `.data/jury-pilot`. The two juries deploy the same source at different addresses. Inspect generated source whenever updating the V6 pin.
+Use the repository's Node and Python dependencies. The builder checks the entire V6 source hash before reusing its reviewed code. It emits two single-file artifacts in `.data/jury-pilot`. The juries deploy the same source at different addresses. Inspect generated source whenever updating the V6 pin.
 
 ```sh
 python3 -I scripts/build_jury_pilot.py
@@ -111,8 +111,32 @@ The writer saves a single ordered intent per operation, serializes broadcasts pe
 
 Short mock responses emphasize the cost of waiting for finality across contracts. The pipeline uses journal polling and additional ledger checks. Serial controls poll more frequently. Later parallel groups also see earlier credits. These runs cannot establish production model capacity or equivalent jury decisions.
 
+## Independent refill and recovery
+
+`runJuryStream` takes up to 32 ordered, authenticated claims and admits independent work in pairs or singles. A completed vote frees a slot after the ledger imports it. If a reservation is ready, the same transaction refills the slot. A stalled jury holds its assignment while other juries keep working. An uncertain ledger or pool write stops scheduling. A stop signal prevents new registration and drains already registered work. Challenge and settlement run separately. The caller must durably enqueue each provisional event and deduplicate by ledger, claim and round because events can recur during recovery.
+
+`runJuryRotation` links drained snapshots under a caller-held executor lock. The journal store must atomically replace one entry and preserve archived plans and receipts. Retry a crash with the same snapshot inputs. On rollover, supply the preceding snapshot hash and the same held prefix before any fresh claims. Previously admitted claims retain their ordering constraints until final settlement. A missing or changed witness requires reconciliation. One ambiguous vote can delay advancing to a new snapshot, although other slots in its current snapshot continue. The combined bound is 64 unsettled and requested claims.
+
+## Rehearse a V6 cutover
+
+The compatible artifact uses the existing V6 storage layout and extension map. It keeps existing registrations on their serial route. Jury intake starts disabled. A bounded call indexes up to 16 records or credits per transaction in their native orders. Activation requires reconciling earlier open work and completing both indexes. Only new explicit verifier calls to `register_jury` or `register_jury_pair` opt into parallel review. Pausing stops new enrollment and preserves the obligation to finish already enrolled claims. Reverting the code while assignments remain open could strand them.
+
+If the index stops at an unresolved, native round-zero formal registration, the cold configurator can preserve it on the serial path with `adopt_serial_claim`. This requires the exact ID and digest at the blocked cursor, intact author and content locks, and no existing jury draw. Up to four such claims may be held. Their conflicts remain blocked through settlement. This call cannot authorize a retry or release a content fence. Open challenges and ambiguous history still require reconciliation.
+
+The loopback cutover fixture creates an original V6 ledger, credits one contribution and leaves another submitted. It replaces the code in place, checks unchanged records and balances, checks that early activation fails, explicitly holds the old registration and activates intake. That claim finishes on V6. Six new formal claims use four juries. The runner replays the journal and verifies both the independent vote and the ledger import before synthetic settlement. A final pause checks that no enrolled claim remains and both earlier credits survive. The offline check exercises only setup, planning and a stopped dispatcher.
+
+```sh
+python3 -I scripts/build_jury_pilot.py --compatible
+GENVM_VERSION=v0.2.16 .venv/bin/genvm-lint check .data/jury-compatible/ledger.py
+GENVM_VERSION=v0.2.16 .venv/bin/pytest -q tests/direct/test_jury_cutover.py
+node --test tests/jury-*.test.mjs tests/parallel-jury.test.mjs
+PYTHON=.venv/bin/python node tests/jury-integration/run.mjs --check --stream --cutover
+# Use a new disposable local Studio, with no validators from earlier fixtures.
+PYTHON=.venv/bin/python node tests/jury-integration/run.mjs --run --stream --cutover --port 14108
+```
+
 ## Before live use
 
 1. Replay the full ordering of a busy track against the dispatcher, with reorgs, updated claims, existing challenges, failed reads, recovery, competing branches and previously credited work.
 2. Run representative proof sizes and realistic models against isolated deployments. Compare completions per hour, failure rates and end-to-end wait against V6. Pool reservation, assignment and import add sequential transactions. Measure their cost before choosing the number of juries or batching these steps.
-3. Design the production cutover for registered and signed work, bind every decision to the established journal and appeal views, and test a drain back to serial operation. No live upgrade or change to reward policy is part of this test.
+3. Connect the established worker journal, native appeals and authorized retry path to both receipts. Rehearse the full production transition, including pauses and recovery for permanently unavailable juries. No live upgrade or change to reward policy is part of this test.

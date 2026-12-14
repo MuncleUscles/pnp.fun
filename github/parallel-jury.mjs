@@ -78,7 +78,8 @@ function verdictOf(value,route){
 export async function dispatchParallelJuries({ledger,pool,sender,juries,claims,io}){
  ledger=address(ledger);pool=address(pool);sender=address(sender);
  juries=juries.map(address);
- requireThat(juries.length===2&&new Set([ledger,pool,sender,...juries]).size===5,'Two distinct pilot juries required');
+ requireThat(juries.length>=2&&juries.length<=4&&new Set([ledger,pool,sender,...juries]).size===juries.length+3,
+  'Two to four distinct pilot juries required');
  requireThat(Array.isArray(claims)&&claims.every(c=>typeof c?.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(c.id))&&
   new Set(claims.map(c=>c.id)).size===claims.length,'Unique claim IDs required');
  requireThat(typeof io.load==='function'&&typeof io.save==='function'&&typeof io.client.writeContractWithIntent==='function',
@@ -119,7 +120,7 @@ async function runPass({ledger,pool,sender,juries,claims,io}){
   const related=ahead.find(k=>k.artifact===task.keys.artifact||k.proposition===task.keys.proposition);
   ahead.push(task.keys); // Includes earlier blocked claims, even in a chain of conflicts.
   task.row=row;
-  row.reason='Both jury slots are held';
+  row.reason='All jury slots are held';
   let observed=false;
   try{
    // A previous run may have lost the assignment hash. Recover occupied slots

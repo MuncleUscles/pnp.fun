@@ -22,7 +22,7 @@ function candidate(id,overrides={},slug=id){
 
 // Exercise the real history scan, exact calldata, independent vote and durable
 // transaction journal, including the gap between signing and learning a hash.
-function harness(claims=[candidate('a')]){
+function harness(claims=[candidate('a')], slots=juries){
  const rows=new Map(),storage=new Map(),calls=[];
  for(const {id,evidenceJSON} of claims){
   const evidence=JSON.parse(evidenceJSON);
@@ -37,7 +37,7 @@ function harness(claims=[candidate('a')]){
   account:{address:sender},getChainId:async()=>61999,
   async readContract({address,functionName:method,args,transactionHashVariant}){
    assert.equal(transactionHashVariant,'latest-final');
-   if(method==='jury_config'){assert.equal(address,ledger);return {pool,juries};}
+   if(method==='jury_config'){assert.equal(address,ledger);return {pool,juries:slots};}
    if(method==='get_executor'){assert.equal(address,pool);return sender;}
    const row=rows.get(args.at(-1));
    assert.equal(address,method==='result'?row.assignment.jury:method==='reservation'?pool:ledger);
@@ -79,7 +79,7 @@ function harness(claims=[candidate('a')]){
     if(method==='reserve'){
      row.reservation={...row.binding,statement_hash:e.statement_hash,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash};
     }else if(method==='assign_jury'){
-     const jury=juries.find(j=>![...rows.values()].some(r=>r.assignment.status==='assigned'&&r.assignment.jury===j));
+     const jury=slots.find(j=>![...rows.values()].some(r=>r.assignment.status==='assigned'&&r.assignment.jury===j));
      assert.ok(jury,'no free jury');
      row.assignment={...row.binding,jury,status:'assigned',round:'0',context:digest('context '+id)};
     }else if(method==='judge'){
@@ -103,9 +103,18 @@ function harness(claims=[candidate('a')]){
   },
  };
  const io={client,load:key=>structuredClone(storage.get(key)),save:(key,value)=>storage.set(key,structuredClone(value))};
- const run=(changes={})=>dispatchParallelJuries({ledger,pool,sender,juries,claims,io,...changes});
+ const run=(changes={})=>dispatchParallelJuries({ledger,pool,sender,juries:slots,claims,io,...changes});
  return {calls,storage,rows,run,hooks,io,methods:id=>calls.filter(c=>c.id===id).map(c=>c.method)};
 }
+
+test('only two to four distinct deployed slots are supported',async()=>{
+ const slots=[...juries,...['6','7','8'].map(s=>'0x'+s.repeat(40))];
+ for(const size of [1,5])await assert.rejects(harness([],slots.slice(0,size)).run(),/distinct/);
+ for(const size of [3,4]){
+  const rows=await harness([candidate('a')],slots.slice(0,size)).run();
+  assert.equal(rows[0].status,'provisional');
+ }
+});
 
 test('two judge waits overlap; the free jury settles and refills before its slow peer', {timeout:3000},async()=>{
  const h=harness(['a','b','c'].map(id=>candidate(id)));

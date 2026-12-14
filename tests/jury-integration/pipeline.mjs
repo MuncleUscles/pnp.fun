@@ -10,7 +10,7 @@ const ids = items => items.map(c => c.id);
 const evidence = items => items.map(c => c.evidenceJSON);
 
 export async function runPipeline({ledger, pool, juries, claims, write, view, target,
-  log, deadlineSeconds, requireOpenRecord, digest, dir, clients, rollback}) {
+  log, deadlineSeconds, requireOpenRecord, digest, dir, clients, rollback, stream, compatible = false, previousCount = 0}) {
   const {groups, held} = planJuryGroups({ledger, pool, claims});
   assert.deepEqual(held, []);
   assert.deepEqual(groups.map(ids), [['s1', 's2'], ['s3', 's4'], ['s5', 's6']]);
@@ -39,15 +39,15 @@ export async function runPipeline({ledger, pool, juries, claims, write, view, ta
       },
     };
   }
-  const action = juryWriter({
-    ledger, pool, juries, clients: wrapped,
+  const journal = {
     load: key => fs.existsSync(file(key)) ? JSON.parse(fs.readFileSync(file(key), 'utf8')) : null,
     save(key, journal) {
       const dest = file(key);
       fs.writeFileSync(dest + '.tmp', JSON.stringify(journal), {flush: true});
       fs.renameSync(dest + '.tmp', dest);
     },
-  });
+  };
+  const action = juryWriter({ledger, pool, juries, clients: wrapped, compatible, ...journal});
   async function send(stage, items, address, method, args) {
     const operation = {stage, ids: ids(items), address, method, args};
     const tx = await action(operation);
@@ -149,19 +149,90 @@ export async function runPipeline({ledger, pool, juries, claims, write, view, ta
     }
   }
 
-  for (const [index, row] of schedule.entries()) {
-    log('wave', {index, row});
-    await together(row.map(step));
+  if (stream) {
+    const {runJuryStream} = await import('../../github/jury-stream.mjs');
+    const {verifyFinalizedJuryDecision} = await import('../../github/jury-authority.mjs');
+    const ready = new Set();
+    const votes = new Map(), imports = new Map();
+    const run = () => runJuryStream({
+      ledger, pool, juries, claims, view, compatible, ...journal,
+      async write(operation) {
+        const tx = await action(operation);
+        assert.ok(seen.has(tx.hash));
+        if (operation.method === 'judge') votes.set(operation.ids[0], tx.hash);
+        if (operation.stage.startsWith('advance:')) {
+          const {method, args} = operation;
+          const imported = method === 'accept_jury' ? [args[0]] : args[0];
+          for (const id of imported) imports.set(id, {importTx:tx.hash, importCall:{method, args}});
+        }
+        log('finalized', {stage: operation.stage, ids: operation.ids, label: operation.method,
+          receipt: shortReceipt(tx.receipt), recovery: operation.recoverOnly === true});
+        return tx;
+      },
+      async onProvisional({claim, record, jury, index}) {
+        assert.deepEqual(claim, claims[index]);
+        assert.ok(juries.includes(jury));
+        assert.equal(record.credited_points, '0');
+        assert.equal(record.verdict.award, '225');
+        assert.equal(record.verdict.accept, true);
+        const {status, ...route} = await view(ledger, 'jury_assignment', claim.id);
+        assert.equal(status, 'consumed');
+        assert.equal(route.jury, jury);
+        routes.set(claim.id, route);
+        await provisional(claim);
+        ready.add(claim.id);
+      },
+    });
+    const {rows} = await run();
+    assert.deepEqual(rows.map(row => row.status), claims.map(() => 'provisional'));
+    assert.equal(ready.size, claims.length);
+    log('stream-drained', {rows});
+    const sent = seen.size;
+    assert.deepEqual((await run()).rows, rows);
+    assert.equal(seen.size, sent);
+    log('stream-replayed', {newBroadcasts: seen.size - sent});
+    if (compatible) {
+      const client = {
+        getChainId: () => clients.executor.getChainId(),
+        getTransaction: query => clients.executor.getTransaction(query),
+        readContract: ({address, functionName, args, transactionHashVariant}) => {
+          assert.equal(transactionHashVariant, 'latest-final');
+          return view(address, functionName, ...args);
+        },
+      };
+      for (const c of claims) {
+        const proof = await verifyFinalizedJuryDecision({
+          client, ...c, ledger, pool, juries, chainId: 61999, policy: c.claim.policy,
+          sender: clients.executor.account.address, route: {...routes.get(c.id), round: 0},
+          judgeTx: votes.get(c.id), ...imports.get(c.id),
+        });
+        assert.equal(proof.status, 'provisional');
+        assert.equal(proof.accept, true);
+        assert.equal(proof.deadlineSeconds, deadlines.get(c.id));
+      }
+      log('verified-dual-receipts', {ids: ids(claims)});
+    }
+    // Fixture-only synthetic merges. The controller never signs a credit.
+    for (const [i, group] of groups.entries()) {
+      await afterWindow(group);
+      await send('confirm:' + i, group, ledger, 'confirm_pair', mergeArgs(group));
+      for (const c of group) await credited(c);
+    }
+  } else {
+    for (const [index, row] of schedule.entries()) {
+      log('wave', {index, row});
+      await together(row.map(step));
+    }
   }
   const balances = () => Promise.all(claims.map(c => view(ledger, 'get_points', c.claim.wallet)));
   const paid = await balances();
   for (const p of paid) {
     assert.equal(p.points, '225');
-    assert.equal(p.total_awarded, '1350');
+    assert.equal(p.total_awarded, String((claims.length + previousCount) * 225));
     assert.equal(p.total_reserved_points, '0');
   }
   // Recover the combined transaction from disk after later on-chain changes.
-  const middle = results.get('advance:1'), sent = seen.size;
+  const middle = results.get(stream ? 'confirm:1' : 'advance:1'), sent = seen.size;
   const recovered = await action({...middle.operation, recoverOnly: true});
   assert.equal(recovered.hash, middle.hash);
   assert.equal(seen.size, sent);

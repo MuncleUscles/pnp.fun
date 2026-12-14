@@ -79,8 +79,8 @@ export function jurySchedule(count) {
 
 function orderedIds(method, args) {
   switch (method) {
-    case 'register': return [JSON.parse(args[0]).id];
-    case 'register_pair': return args[0].map(e => JSON.parse(e).id);
+    case 'register': case 'register_jury': return [JSON.parse(args[0]).id];
+    case 'register_pair': case 'register_jury_pair': return args[0].map(e => JSON.parse(e).id);
     case 'reserve': return [args[1]];
     case 'reserve_pair': return args[1];
     case 'advance_juries': return [...args[0], ...args[2], ...args[4]];
@@ -92,20 +92,22 @@ function orderedIds(method, args) {
 // Bind a whole transition to one intent, including its ordered claim groups.
 // The caller holds the cross-process lock and pins the same plan on resume.
 // Only the nonce selection + broadcast is serialized for each account.
-export function juryWriter({ledger, pool, juries, clients, load, save}) {
+export function juryWriter({ledger, pool, juries, clients, load, save, compatible = false}) {
+  if (typeof compatible !== 'boolean') throw Error('Explicit boolean compatible mode required');
   juries = structuredClone(juries);
   const pending = new Map(), active = new Set();
+  const registration = compatible ? 'register_jury' : 'register';
   const allowed = new Map([
-    ['register_pair', ['verifier', ledger, 'register']], ['register', ['verifier', ledger, 'register']],
+    [registration+'_pair', ['verifier', ledger, 'register']], [registration, ['verifier', ledger, 'register']],
     ['reserve_pair', ['executor', pool, 'reserve']], ['reserve', ['executor', pool, 'reserve']],
     ['assign_pair', ['executor', ledger, 'assign']], ['assign_jury', ['executor', ledger, 'assign']],
     ['accept_pair', ['executor', ledger, 'advance']], ['accept_jury', ['executor', ledger, 'advance']],
     ['advance_juries', ['executor', ledger, 'advance']],
     ['confirm_pair', ['executor', ledger, 'confirm']], ['confirm_merge', ['executor', ledger, 'confirm']],
   ]);
-  if (!Array.isArray(juries) || juries.length !== 2 ||
-      new Set([ledger, pool, ...juries].map(x => x.toLowerCase())).size !== 4)
-    throw Error('Two distinct juries required');
+  if (!Array.isArray(juries) || juries.length < 2 || juries.length > 4 ||
+      new Set([ledger, pool, ...juries].map(x => x.toLowerCase())).size !== juries.length+2)
+    throw Error('Two to four distinct juries required');
   return async function write({stage, ids, address, method, args, recoverOnly = false}) {
     ids = structuredClone(ids);
     args = structuredClone(args);
@@ -128,7 +130,9 @@ export function juryWriter({ledger, pool, juries, clients, load, save}) {
     try {
       if (await source.getChainId() !== 61999 || typeof source.writeContractWithIntent !== 'function')
         throw Error('Pilot requires Studio and a journal-aware signer');
-      const identity = {ledger, pool, juries, stage, ids, sender, address, method, argsDigest: digest(args)};
+      // Absence of the opt-in tag means isolated mode, including old journals.
+      const identity = {ledger, pool, juries, stage, ids, sender, address, method, argsDigest: digest(args),
+        ...(compatible ? {compatible:true} : {})};
       const prior = await load(key);
       const journal = structuredClone(prior ?? {identity, transactions: {}});
       if (!isDeepStrictEqual(journal.identity, identity) || !journal.transactions ||

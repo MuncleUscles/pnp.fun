@@ -20,14 +20,14 @@ def sources(tmp_path_factory):
 
 class Chain:
     """Direct mode has one current contract. Dispatch only finalized read calls to another instance."""
-    def __init__(self, path, vm, deploy, verifier, executor, contributor, paired=False):
+    def __init__(self, path, vm, deploy, verifier, executor, contributor, paired=False, jury_count=2, config=None):
         self.vm, self.path, self.deploy = vm, path, deploy
         self.verifier, self.executor, self.contributor = verifier, executor, contributor
         self.accounts = {}
         self.reads = []
         self.override = {}
         self.vm._gl_call_hook = self.read
-        self.ledger = self.add("ledger", path / "ledger.py", raw(config6(verifier, executor, ratchets=[])))
+        self.ledger = self.add("ledger", path / "ledger.py", raw(config or config6(verifier, executor, ratchets=[])))
         members = [self.ledger]
         if paired:
             self.peer = self.add("peer", path / "ledger.py", raw(config6(verifier, executor, ratchets=[])))
@@ -35,8 +35,8 @@ class Chain:
             self.peer_juries = [self.add(name, path / "jury.py", self.peer, address(executor))
                                 for name in ("third", "fourth")]
         self.pool = self.add("pool", Path("contracts/jury_pool.py"), address(executor), members)
-        self.juries = [self.add(name, path / "jury.py", self.ledger, address(executor))
-                       for name in ("left", "right")]
+        self.juries = [self.add(f"jury_{i}", path / "jury.py", self.ledger, address(executor))
+                       for i in range(jury_count)]
         self.use(self.ledger)
         self.vm.sender = executor
 
@@ -88,10 +88,10 @@ class Chain:
     def main(self):
         return self.use(self.ledger)
 
-    def configure(self):
+    def configure(self, juries=None):
         from genlayer.py.types import Address
         with self.vm.prank(Address(UPGRADER)):
-            self.main.configure_juries(self.pool, self.juries)
+            self.main.configure_juries(self.pool, self.juries if juries is None else juries)
 
     def register(self, key, author, **changes):
         contract = self.main
@@ -251,6 +251,88 @@ def cycle_args(finished, fresh=(), settlements=()):
     ]
 
 
+@pytest.mark.parametrize("count", [3, 4])
+def test_extended_jury_config_checks_every_address_and_locks_order(
+        sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_charlie, count):
+    c = Chain(sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_charlie, jury_count=count)
+    five = c.juries + [f"0x{i:040x}" for i in range(count, 5)]
+    for invalid in ([], c.juries[:1], five, c.juries[:-1] + ["0x" + "0" * 40]):
+        with c.vm.expect_revert("two to four juries"):
+            c.configure(invalid)
+    for alias in (c.pool, c.ledger, "0x" + c.juries[0][2:].upper()):
+        with c.vm.expect_revert("distinct pilot addresses"):
+            c.configure(c.juries[:-1] + [alias])
+    c.override[c.juries[-1], "binding"] = {"ledger": c.ledger, "executor": address(c.verifier)}
+    with c.vm.expect_revert("wrong jury binding"):
+        c.configure()
+    assert c.main.jury_config() == {}
+    c.override.clear()
+    c.configure()
+    with c.vm.expect_revert("already fixed"):
+        c.configure(c.juries[::-1])
+    assert c.main.jury_config() == {"pool": c.pool, "juries": c.juries}
+
+
+def test_four_juries_refill_out_of_order_without_widening_batches(
+        sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_charlie):
+    c = Chain(sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_charlie, jury_count=4)
+    c.configure()
+    keys = ["zeta", "alpha", "gamma", "beta", "omega", "delta"]
+    records = [evidence(c.vm, c.contributor, key, github_author_id=i, wallet=f"0x{i:040x}")
+               for i, key in enumerate(keys, 1)]
+    witnesses = [raw(e) for e in records]
+    with c.vm.prank(c.verifier):
+        with c.vm.expect_revert("pair"):
+            c.main.register_pair(witnesses[:3])
+        for i in (0, 2, 4):
+            c.main.register_pair(witnesses[i:i + 2])
+    for i in (0, 2, 4):
+        c.use(c.pool).reserve_pair(c.ledger, keys[i:i + 2])
+    with c.vm.expect_revert("pair"):
+        c.main.assign_pair(keys[:3], witnesses[:3])
+    for i in (0, 2):
+        c.main.assign_pair(keys[i:i + 2], witnesses[i:i + 2])
+    active = [c.main.jury_assignment(k) for k in keys[:4]]
+    assert [a["jury"] for a in active] == c.juries
+    assert all(a["status"] == "assigned" for a in active)
+    with c.vm.expect_revert("all juries occupied"):
+        c.main.assign_jury(keys[4], witnesses[4])
+    assert c.main.jury_assignment(keys[4]) == {}
+    with c.vm.expect_revert("bounded"):
+        c.main.advance_juries(*cycle_args(records[:3], records[4:]))
+    with c.vm.expect_revert("wrong jury"):
+        c.use(c.juries[0]).judge(keys[3], witnesses[3])
+
+    for slot, incoming in ((3, 4), (1, 5)):
+        args = cycle_args([records[slot]], [records[incoming]])
+        with c.vm.expect_revert("finalized jury result"):
+            c.main.advance_juries(*args)
+        c.vote(records[slot])
+        result = c.main.advance_juries(*args)
+        assert result["accepted"][0]["award"] == "225"
+        assert result["assigned"][0]["jury"] == c.juries[slot]
+        assert c.main.jury_assignment(keys[slot])["status"] == "consumed"
+        with c.vm.expect_revert("active assignment"):
+            c.main.advance_juries(*args)
+        active[slot] = result["assigned"][0]
+        assert [c.main.jury_assignment(a["key"]) for a in active] == active
+
+    for i in (5, 2, 4, 0):
+        c.vote(records[i])
+        assert c.accept(records[i])["award"] == "225"
+    assert all(c.main.get(k)["status"] == "provisional" for k in keys)
+    with c.vm.expect_revert("dispute window"):
+        merge6(c.main, c.vm, c.executor, records[3])
+    assert c.main.get_points(records[0]["wallet"])["total_awarded"] == "0"
+    after_deadline(c.main, c.vm, *keys)
+    for e in records:
+        credit = merge6(c.main, c.vm, c.executor, e)
+        assert merge6(c.main, c.vm, c.executor, e) == credit
+    for e in records:
+        balance = c.main.get_points(e["wallet"])
+        assert (balance["points"], balance["total_awarded"], balance["total_reserved_points"]) == ("225", "1350", "0")
+
+
 def test_three_jury_waves_keep_full_windows_and_only_credit_previous_work(chain):
     c = chain
     records = [c.register(k, i, wallet=f"0x{i:040x}") for i, k in enumerate(
@@ -373,7 +455,7 @@ def test_cycle_cannot_reassign_a_busy_jury(chain):
     c.vote(ready)
     for e in (a, b):
         c.use(c.pool).reserve(c.ledger, e["id"])
-    with c.vm.expect_revert("both juries occupied"):
+    with c.vm.expect_revert("all juries occupied"):
         c.main.advance_juries(*cycle_args([ready], [a, b]))
 
 

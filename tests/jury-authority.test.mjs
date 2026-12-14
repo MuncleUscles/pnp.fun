@@ -1,0 +1,187 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {abi} from 'genlayer-js';
+import {digest} from '../src/security.mjs';
+import {verifyFinalizedJuryDecision} from '../github/jury-authority.mjs';
+
+const [ledger,pool,sender,jury,peer,wallet]=['1','2','3','4','5','6'].map(c=>'0x'+c.repeat(40));
+const juries=[jury,peer],policy=digest('formal'),id='proof-a',chainId=61999;
+const judgeTx='0x'+digest('judge'),importTx='0x'+digest('import');
+const reason='A verified result supports the following reasoning. '+'𐐷'.repeat(590)+' end.';
+const call=({method,args,...rest})=>abi.calldata.encode({'':method,args,...rest});
+const other=key=>JSON.stringify({id:key});
+
+function receipt(hash,address,operation){
+ return {hash,to_address:address,from_address:sender,status:7,statusName:'FINALIZED',result:1,resultName:'MAJORITY_AGREE',
+  lifecycle:{state:'finalized',outcome:'accepted'},leader_only:false,txExecutionResult:1,txExecutionResultName:'FINISHED_WITH_RETURN',
+  consensus_data:{leader_receipt:[{execution_result:'SUCCESS'}],validators:hash===judgeTx?
+   [{mode:'validator',vote:'agree',execution_result:'SUCCESS'}]:[]},data:{calldata:{raw:call(operation)}}};
+}
+
+function fixture(method='accept_jury',accept=true){
+ const identity={policy,problem:'verified-ethereum',repository:'fixture/formal',branch:'research'};
+ const fields={...identity,pr:23,contract:ledger,wallet,head:'a'.repeat(40),base:'b'.repeat(40),
+  submission_hash:digest('submission'),protocol_commit:'c'.repeat(40)};
+ const claim={...fields,chainId,version:4,submission_path:'research/submissions/proof-a.json'};
+ const header={...fields,id,worker_commit:'d'.repeat(40),claim_digest:digest(claim),github_author_id:22,
+  statement_hash:digest('statement'),bundle_hash:digest('bundle'),artifact_hash:digest('artifact'),
+  proposition_hash:digest('proposition'),kind:'lemma',evidence_kind:'formal',artifact_path:'research/artifacts/proof-a.json',
+  dependencies:[],verified_dependencies:[],verification:'verified'};
+ const evidenceJSON=JSON.stringify({...header,proof:'fixture',provenance:{mode:'extension',sources:[]}},null,1)+'\n';
+ const binding={ledger,pool,key:id,digest:digest(evidenceJSON)};
+ const route={...binding,jury,context:digest('prior cards and rules'),round:0};
+ const verdict={accept,novelty:accept?1:0,significance:2,reusability:3,evidence_refs:[id,'historical-ledger']};
+ const views={
+  get_config:{...identity,version:'6',executor:sender},jury_config:{pool,juries:[...juries]},jury_enrolled:true,
+  get_executor:sender,members:[ledger],binding:{ledger,executor:sender},
+  reservation:{...binding,statement_hash:header.statement_hash,bundle_hash:header.bundle_hash,artifact_hash:header.artifact_hash},
+  jury_assignment:{...route,round:'0',status:'consumed'},result:{...route,verdict:{...structuredClone(verdict),reason}},
+  get:{digest:binding.digest,evidence_digest:binding.digest,round:0n,adjudication_started_round:0,adjudication_finished_round:'0',
+   challenges:[],challenge_reviews:[],status:'provisional',deadline:'1777000000',
+   evidence:{...header,pr:'23',verified_trunk_dependencies:[],provenance:{mode:'extension',references:[]}},
+   verdict:{...verdict,significance:'2',award:accept?'475':'0',reason_hash:digest(reason),reason_excerpt:[...reason].slice(0,600).join('')}},
+ };
+ const columns=[['before',id],[other('before'),evidenceJSON]];
+ const args=method==='accept_pair'?columns:method==='advance_juries'?
+  [...columns,['next'],[other('next')],['older'],['d'.repeat(40)],['e'.repeat(40)]]:[id,evidenceJSON];
+ const importCall={method,args};
+ const input={ledger,pool,sender,juries:[...juries],policy,id,claim,evidenceJSON,chainId,route,judgeTx,importTx,importCall};
+ const judge=receipt(judgeTx,jury,{method:'judge',args:[id,evidenceJSON]}),ready=receipt(importTx,ledger,importCall);
+ const reads=[];
+ const client={
+  getChainId:async()=>chainId,
+  async getTransaction({hash}){assert.ok([judgeTx,importTx].includes(hash));return hash===judgeTx?judge:ready;},
+  async readContract({address,functionName:name,args,transactionHashVariant}){
+   assert.equal(transactionHashVariant,'latest-final');
+   assert.equal(address,['members','get_executor','reservation'].includes(name)?pool:['binding','result'].includes(name)?jury:ledger);
+   assert.deepEqual(args,name==='reservation'?[ledger,id]:['get','result','jury_assignment','jury_enrolled'].includes(name)?[id]:[]);
+   reads.push(name);
+   return views[name];
+  },
+ };
+ return {input,views,judge,ready,client,reads,run:()=>verifyFinalizedJuryDecision({client,...input})};
+}
+
+for(const method of ['accept_jury','accept_pair','advance_juries']){
+ test(method+' validates both receipts and preserves provisional status even past the deadline',async()=>{
+  const f=fixture(method);
+  assert.deepEqual(await f.run(),{id,route:f.input.route,judgeTx,importTx,status:'provisional',deadlineSeconds:1777000000,accept:true});
+  assert.equal(f.reads.at(-1),'get');
+  assert.equal(f.reads.length,10);
+ });
+}
+
+test('a finalized negative vote is evidence of rejection, never an approval',async()=>{
+ const f=fixture('accept_pair',false);
+ f.views.get.status='rejected';
+ const result=await f.run();
+ assert.equal(result.accept,false);
+ assert.equal(result.status,'rejected');
+ f.views.get.status='approved';
+ await assert.rejects(f.run(),/round-zero decision/);
+});
+
+test('a challenge arriving during receipt checks supersedes the earlier proof',async()=>{
+ const f=fixture();
+ const lookup=f.client.getTransaction;
+ f.client.getTransaction=async request=>{
+  if(request.hash===importTx)Object.assign(f.views.get,{status:'challenged',round:1});
+  return lookup(request);
+ };
+ await assert.rejects(f.run(),/round-zero decision/);
+});
+
+for(const [target,label] of [['judge','Jury judgment'],['ready','Ledger import']]){
+ test(label+' must be the exact finalized call from the executor',async()=>{
+  for(const patch of [
+   {hash:'0x'+digest('other')},{from_address:wallet},{to_address:peer},{chain_id:1},
+   {status:5},{statusName:'ACCEPTED'},{resultName:'UNDETERMINED'},{txExecutionResult:2},{leader_only:true},
+   {lifecycle:{state:'finalized',outcome:'rejected'}},{consensus_data:{leader_receipt:[{execution_result:'ERROR'}]}},
+  ]){
+   const f=fixture();
+   Object.assign(f[target],patch);
+   await assert.rejects(f.run(),undefined,JSON.stringify(patch));
+  }
+  for(const change of [{method:'adjudicate'},{args:[id,'wrong bytes']},{kwargs:{extra:true}}]){
+   const f=fixture();
+   f[target].data.calldata.raw=call({method:target==='judge'?'judge':'accept_jury',args:[id,f.input.evidenceJSON],...change});
+   await assert.rejects(f.run(),/method|calldata/);
+  }
+ });
+}
+
+test('judge needs independent agreement from a successful validator',async()=>{
+ for(const patch of [{mode:'leader'},{vote:'disagree'},{execution_result:'ERROR'}]){
+  const f=fixture();
+  Object.assign(f.judge.consensus_data.validators[0],patch);
+  await assert.rejects(f.run(),/Independent/);
+ }
+});
+
+test('batch receipt binds the entire call and the exact claim in the finished group only',async()=>{
+ const f=fixture('advance_juries');
+ f.input.importCall.args[6][0]='a'.repeat(40);
+ await assert.rejects(f.run(),/method/);
+ for(const modify of [
+  a=>{a[0][1]='other';a[1][1]=other('other');a[2]=[id];a[3]=[f.input.evidenceJSON];},
+  a=>{a[0][1]='other';a[1][1]=other('other');a[4]=[id];},
+  a=>{a[2]=[id];a[3]=[f.input.evidenceJSON];},
+  a=>a[1].reverse(),a=>a[1].pop(),a=>a[4].push('more'),a=>a.push([]),
+  a=>{a[1][1]=a[1][1].trim();},a=>{a[1][0]=other('wrong');},
+ ]){
+  const h=fixture('advance_juries');
+  modify(h.input.importCall.args);
+  h.ready.data.calldata.raw=call(h.input.importCall);
+  await assert.rejects(h.run(),/import|witness/);
+ }
+ const h=fixture('accept_pair');
+ h.input.importCall.args=[[id,id],[h.input.evidenceJSON,h.input.evidenceJSON]];
+ h.ready.data.calldata.raw=call(h.input.importCall);
+ await assert.rejects(h.run(),/import groups/);
+});
+
+test('an advance can finish a singleton alongside an older settlement without a fresh assignment',async()=>{
+ const f=fixture('advance_juries');
+ const {importCall}=f.input;
+ importCall.args=[[id],[f.input.evidenceJSON],[],[],['older'],['a'.repeat(40)],['b'.repeat(40)]];
+ f.ready.data.calldata.raw=call(importCall);
+ assert.equal((await f.run()).id,id);
+ importCall.args.splice(4,3,[],[],[]);
+ f.ready.data.calldata.raw=call(importCall);
+ await assert.rejects(f.run(),/import groups/);
+});
+
+test('deployment, route, evidence and cutover enrollment cannot be inferred or substituted',async()=>{
+ for(const change of [
+  f=>f.client.getChainId=async()=>1,f=>f.input.chainId=1,f=>f.input.policy=digest('other'),
+  f=>f.input.claim.head='0'.repeat(40),f=>f.input.evidenceJSON+=' ',f=>f.input.juries=[jury,jury],
+  f=>f.input.importTx=judgeTx,f=>f.input.judgeTx=undefined,f=>f.input.route.context=digest('other'),
+  f=>f.views.get_config.executor=peer,f=>f.views.jury_enrolled='true',f=>f.views.jury_config.juries.reverse(),
+  f=>f.views.jury_config.pool=wallet,f=>f.views.members.push(wallet),f=>f.views.get_executor=wallet,
+  f=>f.views.binding.ledger=wallet,f=>f.views.reservation.artifact_hash=digest('other'),
+  f=>f.views.get.evidence_digest=digest('other'),f=>f.views.get.evidence.head='bad',
+  f=>f.views.get.evidence.provenance.references.push('other'),f=>f.views.jury_assignment.status='assigned',
+  f=>f.views.jury_assignment.jury=peer,f=>f.views.jury_assignment.round=1,f=>f.views.result.key='other',
+  f=>f.views.result.pool=peer,f=>f.views.result.context=digest('other'),f=>f.views.result.round=false,
+ ]){
+  const f=fixture();
+  change(f);
+  await assert.rejects(f.run(),undefined,String(change));
+ }
+});
+
+test('rejects stale, disputed, incomplete and inconsistent ledger records and votes',async()=>{
+ for(const change of [
+  r=>r.status='challenged',r=>r.status='expired',r=>r.status='rejected',r=>r.challenges.push({}),
+  r=>r.challenge_reviews.push({}),r=>r.round=1,r=>r.adjudication_started_round=null,r=>r.adjudication_finished_round='-1',
+  r=>r.deadline='0',r=>r.deadline='001',r=>r.superseded=true,r=>r.verdict.reason_hash=digest('changed'),
+  r=>r.verdict.reason_excerpt=reason.slice(0,600),r=>r.verdict.accept=false,r=>r.verdict.reusability=1,
+  r=>r.verdict.evidence_refs.reverse(),r=>r.verdict.award='650',r=>r.verdict.extra=true,
+  (r,v)=>v.reason='x'.repeat(10),(r,v)=>v.reusability='03',(r,v)=>v.evidence_refs=[],
+  (r,v)=>v.extra=true,(r,v)=>v.accept=1,
+ ]){
+  const f=fixture();
+  change(f.views.get,f.views.result.verdict);
+  await assert.rejects(f.run(),undefined,String(change));
+ }
+});
