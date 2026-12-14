@@ -71,6 +71,23 @@ for(const method of ['accept_jury','accept_pair','advance_juries']){
  });
 }
 
+test('SDK receipts with an omitted chain still require the connected chain and every supplied ID to match',async()=>{
+ const f=fixture('accept_pair');
+ f.judge.chainId=undefined;
+ f.ready.chainId=undefined;
+ assert.equal((await f.run()).id,id);
+ for(const bad of [1,null,'',false,'061999']){
+  f.ready.chain_id=bad;
+  await assert.rejects(f.run(),/Wrong receipt chain/);
+ }
+ f.ready.chain_id=61999;
+ f.ready.chainId=1;
+ await assert.rejects(f.run(),/Wrong receipt chain/);
+ f.ready.chainId=undefined;
+ f.client.getChainId=async()=>1;
+ await assert.rejects(f.run(),/Wrong Studio chain/);
+});
+
 test('a finalized negative vote is evidence of rejection, never an approval',async()=>{
  const f=fixture('accept_pair',false);
  f.views.get.status='rejected';

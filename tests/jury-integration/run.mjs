@@ -180,9 +180,25 @@ function target(address) {
 // Bound concurrent snapshot reads on the loopback relay. Retrying a failed
 // read is safe. Never retry a broadcast on a transport error.
 let reads = Promise.resolve();
+const starts = new Map();
+async function localView(request) {
+  // The disposable v0.123.9 node caps gen_call per destination. During
+  // recovery there are no intervening broadcasts to spread these reads out.
+  if (mode.stream) {
+    const times = starts.get(request.address) ?? [];
+    while (times.length >= 18) {
+      const delay = times[0] + 10100 - Date.now();
+      if (delay > 0) await sleep(delay);
+      else times.shift();
+    }
+    times.push(Date.now());
+    starts.set(request.address, times);
+  }
+  return reader.readContract(request);
+}
 const view = (address, functionName, ...args) => {
   const request = {address: target(address), functionName, args, transactionHashVariant: 'latest-final'};
-  const answer = reads.then(() => retry(() => reader.readContract(request)));
+  const answer = reads.then(() => retry(() => localView(request)));
   reads = answer.catch(() => {});
   return answer;
 };

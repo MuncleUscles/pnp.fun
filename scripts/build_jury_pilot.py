@@ -59,6 +59,22 @@ def compatible_ledger(ledger, shared, code):
     ledger = insert(ledger, '        if r["status"] != "rejected" or r.get("superseded"):\n',
                     '        if self.jury_enrolled(key):\n'
                     '            fail("jury draw already committed")\n')
+    # Keep the existing jury release calldata bound to round zero. A stale
+    # PR after an appeal needs a new intent naming the reviewed round.
+    release = '    def release_unmerged(self, key: str, reason: str):\n'
+    ledger = replace_once(ledger, release, release +
+                          '        self._release_unmerged(key, 0, reason)\n\n'
+                          '    @gl.public.write\n'
+                          '    def release_jury_unmerged(self, key: str, expected_round: int, reason: str):\n'
+                          '        if not self.jury_enrolled(key) or type(expected_round) is not int or expected_round not in (1, 2):\n'
+                          '            fail("enrolled jury appeal round required")\n'
+                          '        self._release_unmerged(key, expected_round, reason)\n\n'
+                          '    def _release_unmerged(self, key: str, expected_round: int, reason: str):\n')
+    ledger = insert(ledger, '        if r["status"] not in ["submitted", "provisional", "challenged", "approved"]:\n',
+                    '        if self.jury_enrolled(key):\n'
+                    '            allowed = ["provisional", "approved"] if expected_round else ["submitted", "provisional", "approved"]\n'
+                    '            if r["round"] != expected_round or r["status"] not in allowed:\n'
+                    '                fail("stale jury release round or unresolved challenge")\n')
     ledger = insert(ledger, '        states = []\n        for content_key in self._content_keys(r["evidence"]):\n',
                     '        if "jury:adopted:" + key in self.extra_state:\n'
                     '            fail("adopted serial review cannot release its pending fence")\n')

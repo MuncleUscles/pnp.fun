@@ -1,0 +1,156 @@
+// Isolated rehearsal only. Require the compatible build's native round-zero
+// guard on release_unmerged. The original V6 accepts challenged claims and
+// cannot rule out a challenge arriving between preflight and execution.
+import {isDeepStrictEqual as same} from 'node:util';
+import {abi} from 'genlayer-js';
+import {digest} from '../src/security.mjs';
+import {normalize,verifyReceipt} from '../src/studio.mjs';
+import {expireStaleUnmergedClaim} from './claim-recovery.mjs';
+import {openClaimLive,staleOpenRecoveryPR} from './open-select.mjs';
+import {requireOpenRecord} from './open-worker.mjs';
+import {verifyFinalizedJuryDecision} from './jury-authority.mjs';
+
+const active = new Set();
+const zero = n => n===0 || n==='0';
+const hash = h => typeof h==='string' && /^0x[0-9a-f]{64}$/i.test(h) && !/^0x0{64}$/.test(h);
+function check(ok,message) { if (!ok) throw Error(message); }
+
+async function exact(client,sender,address,{hash:txHash,method,args},independent=false) {
+  check(hash(txHash),'Missing jury transaction hash');
+  const tx = await client.getTransaction({hash:txHash});
+  check(tx?.from_address?.toLowerCase()===sender &&
+    [tx.chainId,tx.chain_id].every(c => c===undefined || [61999,'61999'].includes(c)),
+    'Wrong jury transaction sender or chain');
+  verifyReceipt(tx,{hash:txHash,address,method,args,independent});
+  const raw = tx.data.calldata.raw;
+  check((raw instanceof Uint8Array || Array.isArray(raw) && raw.every(n => Number.isInteger(n) && n>=0 && n<=255)) &&
+    ['','method'].some(field => Buffer.from(raw).equals(abi.calldata.encode({[field]:method,args}))),
+    'Unexpected jury transaction calldata');
+}
+
+/**
+ * Supply the authenticated stream event and the original deployment and
+ * report under the executor lock. tx is the durable V6 journaled callback.
+ * A prior intent means recovery only, even after a timeout. No GitHub writes.
+ */
+export async function expireJuryIfStale({rehearsal,event,ledger,pool,juries,sender,verifier,policy,chainId,
+  client,github,report,save,tx}) {
+  check(rehearsal===true && chainId===61999 && typeof save==='function' && typeof tx==='function' &&
+    [ledger,verifier,sender].every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0{40}$/.test(a)) &&
+    new Set([ledger,verifier,sender,pool,...juries]).size===4+juries.length,
+    'Isolated jury expiry rehearsal and distinct operators required');
+  const {claim:entry,review,registration} = structuredClone(event);
+  const {id,claim,evidenceJSON} = entry;
+  const {github_author_id:authorId} = JSON.parse(evidenceJSON);
+  const {route,judgeTx,importTx,importCall} = review;
+  const {method,args} = registration;
+  const witnesses = method==='register_jury_pair' ? args?.[0] : args;
+  check(same(registration,{hash:registration.hash,method,args}) &&
+    same(review,{route,judgeTx,importTx,importCall}) && same(importCall,{method:importCall.method,args:importCall.args}) &&
+    ['register_jury','register_jury_pair'].includes(method) && Array.isArray(args) && args.length===1 &&
+    Array.isArray(witnesses) && witnesses.length===(method==='register_jury'?1:2) && witnesses.includes(evidenceJSON) &&
+    witnesses.every(s => typeof s==='string' && Buffer.byteLength(s)<=65536 &&
+      typeof JSON.parse(s)?.id==='string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(JSON.parse(s).id)) &&
+    new Set(witnesses.map(s => JSON.parse(s).id)).size===witnesses.length,
+    'Exact single or paired jury registration required');
+  const pin = structuredClone({ledger,pool,juries,sender,verifier,policy,chainId,review,registration});
+  const prior = structuredClone(report.juryExpiry);
+  const recovery = prior!==undefined;
+  const binding = {id,chainId,repository:claim.repository,pr:claim.pr,head:claim.head,base:claim.base,evidenceJSON};
+  function bound() {
+    check(github.repository===claim.repository && same(event.claim,entry) && same(event.review,review) &&
+      same(event.registration,registration) && same(juries,pin.juries) &&
+      typeof report.contract==='string' && report.contract.toLowerCase()===ledger &&
+      Object.entries(binding).every(([k,v]) => report[k]===v) && (!report.claim || same(report.claim.claim,claim)) &&
+      (!report.jurySettlement || same(report.jurySettlement.review,review)) &&
+      (!report.jurySettlement?.registration || same(report.jurySettlement.registration,registration)) &&
+      !Object.keys(report.transactions).some(s => /^(begin-)?adjudicate-|^register$/.test(s)) &&
+      !report.mergeIntent && !report.mergeCommit && !report.juryConfirmation && !report.transactions.merge &&
+      (!recovery || same(prior?.pin,pin)) && !report.recordAcceptedOnly,
+      'Changed jury expiry binding or competing merge');
+  }
+  bound();
+  check(recovery || !Object.hasOwn(report.transactions,'expire'),'Unknown release journal');
+  const view = async (functionName,...args) => normalize(await client.readContract({
+    address:ledger,functionName,args,transactionHashVariant:'latest-final',
+  }));
+  async function registrationProof() {
+    check(await client.getChainId()===61999 && (await view('get_config')).verifier?.toLowerCase()===verifier,
+      'Wrong jury registration verifier');
+    await exact(client,verifier,ledger,registration);
+  }
+  async function readRecord() {
+    const record = requireOpenRecord(await view('get',id),evidenceJSON,{protocolVersion:6});
+    check(zero(record.round) && zero(record.adjudication_started_round) && zero(record.adjudication_finished_round) &&
+      same(record.challenges,[]) && same(record.challenge_reviews,[]) && !record.superseded &&
+      ['provisional','approved','expired'].includes(record.status),'Invalid current jury round or status');
+    return record;
+  }
+  const stale = pr => staleOpenRecoveryPR({github,candidate:entry,pr,authorId,deployment:{repository:claim.repository}});
+  async function release(reason) {
+    // Capture the same last finalized record the dual-receipt verifier reads.
+    let before;
+    if (!recovery) {
+      const reader = {
+        getChainId:() => client.getChainId(),getTransaction:q => client.getTransaction(q),
+        readContract:async req => {
+          const value = await client.readContract(req);
+          if (req.functionName==='get') before = normalize(value);
+          return value;
+        },
+      };
+      await verifyFinalizedJuryDecision({client:reader,ledger,pool,juries:pin.juries,sender,policy,chainId,
+        id,claim,evidenceJSON,route,judgeTx,importTx,importCall});
+      check(['provisional','approved'].includes(before.status),'Only active jury records can expire');
+      bound();
+      report.juryExpiry = structuredClone({pin,reason,before:digest(before)});
+      await save();
+    } else {
+      // Expired is intentionally outside merge authority. Reconcile only the
+      // exact saved release and immutable calls, with no signing permission.
+      check(prior.reason===reason && same(report.juryExpiry,prior),'Changed saved release');
+      await exact(client,sender,route.jury,{hash:judgeTx,method:'judge',args:[id,evidenceJSON]},true);
+      await exact(client,sender,ledger,{hash:importTx,method:importCall.method,args:importCall.args});
+    }
+    const intent = recovery ? prior : {pin,reason,before:digest(before)};
+    if (!recovery) {
+      check(await stale(await github.pr(claim.pr)),'Jury PR is no longer stale');
+      const config = await view('get_config');
+      check(config.policy===policy && config.executor?.toLowerCase()===sender &&
+        config.verifier?.toLowerCase()===verifier,'Changed jury release configuration');
+    }
+    const {status,round,...assignment} = await view('jury_assignment',id);
+    check(status==='consumed' && zero(round) && same({...assignment,round:0},route) &&
+      await view('jury_enrolled',id)===true,'Unbound jury release');
+    const current = await readRecord();
+    bound();
+    check(same(report.juryExpiry,intent) &&
+      (digest(current)===intent.before || (recovery && current.status==='expired')),
+      'Changed release intent or jury record');
+    const call = [id,reason];
+    const saved = report.transactions.expire;
+    check(recovery || !saved,'Unexpected pending release');
+    const result = saved?.receipt ? saved.hash : await tx('expire','release_unmerged',[...call],recovery);
+    check(hash(result) && report.transactions.expire?.hash===result,'Missing journaled release hash');
+    await exact(client,sender,ledger,{hash:result,method:'release_unmerged',args:call});
+    const record = await readRecord();
+    const {status:final,expiration_reason,...rest} = record;
+    bound();
+    check(same(report.juryExpiry,intent) && final==='expired' && expiration_reason===reason &&
+      ['provisional','approved'].some(status => digest({...rest,status})===intent.before),
+      'Native jury expiry was not confirmed');
+    report.record = record;
+    report.status = record.status;
+    await save();
+  }
+
+  check(!active.has(ledger),'Ledger expiry already active');
+  active.add(ledger);
+  try {
+    const pr = await github.pr(claim.pr);
+    if (!recovery && !await stale(pr)) return false;
+    return await expireStaleUnmergedClaim({pr,claim,registered:true,expirationStarted:recovery,
+      isValidOpenClaimOnBranch:({pr}) => openClaimLive({github,claim,pr}),
+      confirmRegistration:registrationProof,readRecord,release});
+  } finally { active.delete(ledger); }
+}

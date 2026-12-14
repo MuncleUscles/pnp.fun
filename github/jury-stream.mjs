@@ -16,11 +16,14 @@ const running = new Set();
  * juryWriter, view(address,method,...args) must use finalized state, and
  * save(key,value) must durably replace its snapshot. A stop signal prevents
  * further registration and drains already admitted work, including lookahead.
- * onProvisional enqueues independent settlement. Dedupe by ledger/claim/round
+ * onProvisional enqueues round-zero settlement. onReconcile takes over if
+ * the record has already advanced, including after a missed notification.
+ * Both callbacks must persist the handoff before resolving and deduplicate
  * on restart. No challenge wait or credit transaction occurs in this loop.
  */
-export async function runJuryStream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,compatible=false}) {
+export async function runJuryStream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,onReconcile,compatible=false}) {
   check(typeof compatible==='boolean','Explicit boolean compatible mode required');
+  check([onProvisional,onReconcile].every(fn => fn===undefined || typeof fn==='function'),'Invalid stream callback');
   check(Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
     new Set([ledger,pool,...juries]).size===juries.length+2 &&
     [ledger,pool,...juries].every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0{40}$/.test(a)),
@@ -30,11 +33,11 @@ export async function runJuryStream({ledger,pool,juries,claims,write,view,load,s
   const snapshot = structuredClone({ledger,pool,juries,claims,compatible});
   running.add(ledger);
   try {
-    return await stream({...snapshot,write,view,load,save,signal,onProvisional});
+    return await stream({...snapshot,write,view,load,save,signal,onProvisional,onReconcile});
   } finally { running.delete(ledger); }
 }
 
-async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,compatible}) {
+async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,onReconcile,compatible}) {
   const {groups,held} = planJuryGroups({ledger,pool,claims});
   const rows = claims.map(({id}) => ({id,status:'queued'}));
   const jobs = new Map(groups.flat().map(claim => {
@@ -65,8 +68,9 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
   async function launch(job,op) {
     const {jury} = job.route;
     const before = await view(jury,'result',job.id);
-    await write({...op,address:jury,method:'judge',args:job.args,
+    const tx = await write({...op,address:jury,method:'judge',args:job.args,
       recoverOnly:op.recoverOnly || job.status!=='assigned' || !same(before,{})});
+    job.judgeTx = tx.hash;
     const {verdict,round,...binding} = await view(jury,'result',job.id);
     check(zero(round) && same({...binding,round:0},job.route) && typeof verdict?.accept==='boolean' &&
       ['novelty','significance','reusability'].every(k => [0,1,2,3,'0','1','2','3'].includes(verdict[k])) &&
@@ -74,26 +78,33 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
     job.verdict = verdict;
   }
 
-  async function imported(job) {
+  async function imported(job,importTx,importCall) {
     const current = await assignment(job);
     check(current.status==='consumed' && same(current.route,job.route),'Unconsumed jury assignment');
     const r = await record(job);
-    if (r.status==='provisional' && zero(r.round)) {
+    const initial = r.status==='provisional' && zero(r.round);
+    if (initial) {
       check(zero(r.adjudication_finished_round) && r.verdict?.accept===job.verdict.accept &&
         ['novelty','significance','reusability'].every(k => String(r.verdict[k])===String(job.verdict[k])) &&
         Number.isSafeInteger(Number(r.deadline)) && Number(r.deadline)>0,'Unbound provisional record');
       Object.assign(job.row,{status:'provisional',deadline:Number(r.deadline)});
-      if (onProvisional) {
-        const event = structuredClone({claim:job.claim,record:r,jury:job.route.jury,index:job.index});
-        notifications.push(Promise.resolve().then(() => onProvisional(event)).catch(error => {
-          job.row.reason = safeError(error);
-          job.row.status = 'pending';
-        }));
-      }
     } else {
       check(['credited','approved','rejected','expired','challenged'].includes(r.status) ||
         (r.status==='provisional' && [1,2,'1','2'].includes(r.round)),'Missing finalized decision');
       job.row.status = 'closed';
+    }
+    // Never use the original vote as authority for a later round. Hand off
+    // the entire ordered registration and import for independent recovery.
+    const notify = initial ? onProvisional : onReconcile;
+    if (notify) {
+      const review = {route:job.route,judgeTx:job.judgeTx,importTx,importCall};
+      const event = structuredClone({claim:job.claim,record:r,jury:job.route.jury,index:job.index,
+        registration:job.registration,review});
+      notifications.push(Promise.resolve().then(() => notify(event)).catch(error => {
+        Object.assign(job.row,{status:'pending',reason:safeError(error)});
+      }));
+    } else if (!initial && compatible) {
+      Object.assign(job.row,{status:'pending',reason:'Changed jury decision requires reconciliation'});
     }
     active.delete(job.id);
   }
@@ -109,12 +120,16 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
     const ledgerWrite = (method,args) => write({...action,address:ledger,method,args});
     if (op==='register') {
       check(!registered.length && prefix(queue,ids),'Registration order changed');
-      const registration = compatible?'register_jury':'register';
-      await ledgerWrite(pair?registration+'_pair':registration,pair?[evidence(ids)]:evidence(ids));
+      const method = (compatible?'register_jury':'register')+(pair?'_pair':'');
+      const args = pair?[evidence(ids)]:evidence(ids);
+      const tx = await ledgerWrite(method,args);
+      check(typeof tx?.hash==='string' && /^0x[0-9a-f]{64}$/i.test(tx.hash) && !/^0x0{64}$/i.test(tx.hash),
+        'Missing finalized registration hash');
       for (const id of ids) {
-        const r = await record(jobs.get(id));
+        const job = jobs.get(id), r = await record(job);
         check(replay || (r.status==='submitted' && zero(r.round)),'Missing finalized registration');
         if (compatible) check(await view(ledger,'jury_enrolled',id)===true,'Missing finalized jury enrollment');
+        job.registration = {hash:tx.hash,method,args};
       }
       registered = queue.splice(0,ids.length);
       return;
@@ -150,9 +165,10 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
         check(same(current.route,job.route) && (current.status==='assigned' || (replay && current.status==='consumed')),
           'Changed assignment before import');
       }
-      if (next.length) await ledgerWrite('advance_juries',[ids,evidence(ids),next,evidence(next),[],[],[]]);
-      else await ledgerWrite(pair?'accept_pair':'accept_jury',pair?[ids,evidence(ids)]:first.args);
-      for (const id of ids) await imported(active.get(id));
+      const method = next.length?'advance_juries':pair?'accept_pair':'accept_jury';
+      const args = next.length?[ids,evidence(ids),next,evidence(next),[],[],[]]:pair?[ids,evidence(ids)]:first.args;
+      const tx = await ledgerWrite(method,args);
+      for (const id of ids) await imported(active.get(id),tx.hash,{method,args});
     } else {
       await ledgerWrite(pair?'assign_pair':'assign_jury',pair?[ids,evidence(ids)]:first.args);
     }

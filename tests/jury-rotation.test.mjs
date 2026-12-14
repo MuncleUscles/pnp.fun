@@ -172,6 +172,24 @@ test('a crash between linking and installing the next head cannot fork the next 
   assert.deepEqual([...h.rows.keys()],['a','b']);
 });
 
+test('a late challenge uses the original snapshot index and both handoffs must finish before rollover',async () => {
+  const input = [candidate('a'), candidate('b',{github_author_id:'a'.charCodeAt(0)}), candidate('c')];
+  const h = pilot(input,{compatible:true,onProvisional:({claim}) => {
+    if (claim.id==='c') throw Error('missed handoff');
+  }});
+  h.hooks.enrolled = () => true;
+  assert.deepEqual(statuses(await h.rotate()),['provisional','held','pending']);
+  const sent = h.calls.length;
+  h.rows.get('c').record.status = 'challenged';
+  assert.equal((await h.rotate()).drained,false);
+  const events = [];
+  const recovered = await h.rotate(null,input,{onReconcile:event => events.push(event)});
+  assert.equal(recovered.drained,true);
+  assert.deepEqual(events.map(e => [e.claim.id,e.index,e.record.status,e.registration.method]),
+    [['c',2,'challenged','register_jury_pair']]);
+  assert.equal(h.calls.length,sent);
+});
+
 test('a missing operation after a stream journal write is fenced even before the first signature',async () => {
   const h = pilot(claims('a'));
   const save = (key,value) => {

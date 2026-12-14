@@ -4,6 +4,109 @@ import {setImmediate} from 'node:timers/promises';
 import {digest} from '../src/security.mjs';
 import {candidate,claims,harness,juries} from './jury-stream-fixture.mjs';
 
+test('provisional notifications preserve ordered registration and review transactions across restarts',async () => {
+  const h = harness(claims('abcde'));
+  h.hooks.enrolled = () => true;
+  const events = [];
+  async function onProvisional({claim,registration,review}) {
+    events.push(structuredClone({id:claim.id,registration,review}));
+    registration.args.length = 0;
+    registration.hash = 'changed';
+    review.importCall.args.length = 0;
+    review.route.key = 'changed';
+  }
+  await h.run({onProvisional,compatible:true});
+  assert.equal(events.length,5);
+  for (const {id,registration,review} of events) {
+    const registered = h.calls.find(c => c.hash===registration.hash);
+    assert.deepEqual(registration,{hash:registered.hash,method:registered.method,args:registered.args});
+    assert.equal(registration.method,id==='e'?'register_jury':'register_jury_pair');
+    const witnesses = id==='e'?registration.args:registration.args[0];
+    assert.ok(witnesses.includes(h.rows.get(id).witness));
+    const {route,judgeTx,importTx,importCall} = review;
+    const judge = h.calls.find(c => c.hash===judgeTx), accepted = h.calls.find(c => c.hash===importTx);
+    assert.equal(route.key,id);
+    assert.equal(judge.address,route.jury);
+    assert.equal(judge.method,'judge');
+    assert.equal(judge.args[0],id);
+    assert.equal(accepted.address,route.ledger);
+    assert.deepEqual(importCall,{method:accepted.method,args:accepted.args});
+    const finished = accepted.method==='accept_jury'?[accepted.args[0]]:accepted.args[0];
+    assert.ok(finished.includes(id));
+  }
+  const sent = h.calls.length;
+  await h.run({onProvisional,compatible:true});
+  assert.equal(h.calls.length,sent);
+  assert.deepEqual(events.slice(5),events.slice(0,5));
+});
+
+test('a missed handoff follows the current round or terminal state without another draw',async () => {
+  const h = harness(claims('abcdef'));
+  h.hooks.enrolled = () => true;
+  h.hooks.reject = 'e';
+  const original = new Map(), changed = [
+    ['challenged',1],['provisional','2'],['approved',0],['credited','0'],['rejected',0],['expired',0],
+  ];
+  const first = await h.run({compatible:true,onProvisional:event => {
+    original.set(event.claim.id,event);
+    throw Error('settlement unavailable');
+  }});
+  assert.ok(first.rows.every(r => r.status==='pending'));
+  const sent = h.calls.length;
+  for (const [index,{id}] of first.rows.entries()) {
+    const [status,round] = changed[index];
+    Object.assign(h.rows.get(id).record,{status,round});
+  }
+  const provisional = [], seen = [];
+  const replay = onReconcile => h.run({compatible:true,onProvisional:event => provisional.push(event),onReconcile});
+  const missing = await replay();
+  assert.ok(missing.rows.every(r => r.status==='pending' && /reconciliation/.test(r.reason)));
+  const partial = await replay(event => {
+    seen.push(structuredClone(event));
+    event.registration.args.length = 0;
+    event.review.importCall.args.length = 0;
+    if (event.claim.id==='a') throw Error('reconciliation unavailable');
+  });
+  assert.equal(partial.rows[0].status,'pending');
+  assert.match(partial.rows[0].reason,/reconciliation unavailable/);
+  assert.ok(partial.rows.slice(1).every(r => r.status==='closed'));
+  const restored = await replay(event => seen.push(event));
+  assert.ok(restored.rows.every(r => r.status==='closed'));
+  assert.equal(seen.length,12);
+  for (const event of seen) {
+    const id = event.claim.id;
+    assert.deepEqual(event,{...original.get(id),record:h.rows.get(id).record});
+  }
+  assert.deepEqual(provisional,[]);
+  assert.equal(h.calls.length,sent);
+});
+
+test('a challenge between import and first record read goes directly to reconciliation',async () => {
+  const h = harness(claims('a'));
+  h.hooks.enrolled = () => true;
+  h.hooks.after = tx => {
+    if (tx.method==='accept_jury') Object.assign(h.rows.get('a').record,{status:'challenged',round:'1'});
+  };
+  const reconciled = [], provisional = [];
+  const result = await h.run({compatible:true,onProvisional:event => provisional.push(event),
+    onReconcile:event => reconciled.push(event)});
+  assert.equal(result.rows[0].status,'closed');
+  assert.deepEqual(provisional,[]);
+  assert.equal(reconciled.length,1);
+  const [event] = reconciled;
+  assert.equal(event.record.status,'challenged');
+  assert.equal(event.review.importTx,h.calls.at(-1).hash);
+  assert.deepEqual(event.registration,{hash:h.calls[0].hash,method:'register_jury',args:[event.claim.evidenceJSON]});
+});
+
+test('missing registration hash blocks the first reservation',async () => {
+  const h = harness(claims('a'));
+  await assert.rejects(h.run({compatible:true,write:async ({method}) => {
+    assert.equal(method,'register_jury');
+    return {};
+  }}),/registration hash/);
+});
+
 test('four independent slots refill in completion order while one jury and a settlement stay slow',
   {timeout:5000}, async () => {
     const input = claims('abcdefgh'), h = harness(input);

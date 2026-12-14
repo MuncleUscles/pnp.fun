@@ -205,6 +205,54 @@ def test_shared_locks_survive_pause_and_no_route_can_redraw_expired_jury(old):
         enroll(c, "jury-bypass", 3, artifact_hash=enrolled["artifact_hash"])
 
 
+def test_stale_jury_release_cannot_cross_a_challenge_or_completed_appeal(old):
+    c = old
+    upgrade(c)
+    c.configure()
+    switch(c, True)
+    e = enroll(c, "pending", 1)
+    c.assign(e)
+    c.vote(e)
+    c.accept(e)
+    c.main.challenge("pending", "An earlier proof already solved this exact proposition.")
+    challenged = c.main.get("pending")
+    with c.vm.expect_revert("stale jury release"):
+        c.main.release_unmerged("pending", STALE)
+    with c.vm.expect_revert("unresolved challenge"):
+        c.main.release_jury_unmerged("pending", 1, STALE)
+    assert c.main.get("pending") == challenged
+    c.main.begin_adjudication("pending", 1)
+    judge6(c.main, c.vm, c.executor, e, upheld=False)
+    with c.vm.expect_revert("stale jury release"):
+        c.main.release_unmerged("pending", STALE)
+    after_deadline(c.main, c.vm, "pending")
+    assert c.main.finalize("pending", 1)["status"] == "approved"
+    with c.vm.expect_revert("stale jury release"):
+        c.main.release_unmerged("pending", STALE)
+    with c.vm.expect_revert("stale jury release"):
+        c.main.release_jury_unmerged("pending", 2, STALE)
+    with c.vm.prank(c.verifier), c.vm.expect_revert("merge executor"):
+        c.main.release_jury_unmerged("pending", 1, STALE)
+    assert c.main.jury_cutover()["pending"] == 1
+    c.main.release_jury_unmerged("pending", 1, STALE)
+    assert c.main.get("pending")["status"] == "expired"
+    assert c.main.jury_cutover()["pending"] == 0
+
+
+def test_original_serial_release_still_handles_challenged_work(old):
+    c = old
+    upgrade(c)
+    c.configure()
+    switch(c, True)
+    e = c.register("serial", 1)
+    judge6(c.main, c.vm, c.executor, e)
+    c.main.challenge("serial", "An earlier proof already solved this exact proposition.")
+    with c.vm.expect_revert("enrolled jury appeal round required"):
+        c.main.release_jury_unmerged("serial", 1, STALE)
+    c.main.release_unmerged("serial", STALE)
+    assert c.main.get("serial")["status"] == "expired"
+
+
 def test_marked_pair_drains_through_serial_appeal_and_replay_safe_merge(old):
     c = old
     upgrade(c)

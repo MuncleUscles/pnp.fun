@@ -44,7 +44,10 @@ async function transaction(client,sender,hash,destination,method,args){
  const tx=await client.getTransaction({hash});
  check(address(tx?.from_address)===sender,'Wrong jury transaction sender');
  for(const field of ['chain_id','chainId']){
-  if(Object.hasOwn(tx,field))check([61999,'61999'].includes(tx[field]),'Wrong receipt chain');
+  // genlayer-js creates an own chainId property with value undefined
+  // when Studio omits it. The connected chain is checked independently.
+  if(Object.hasOwn(tx,field)&&tx[field]!==undefined)
+   check([61999,'61999'].includes(tx[field]),'Wrong receipt chain');
  }
  verifyReceipt(tx,{hash,address:destination,method,args,independent:method==='judge'});
  // verifyReceipt binds the method and arguments. Also reject extra kwargs,

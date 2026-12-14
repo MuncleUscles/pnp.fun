@@ -153,7 +153,7 @@ export async function runPipeline({ledger, pool, juries, claims, write, view, ta
     const {runJuryStream} = await import('../../github/jury-stream.mjs');
     const {verifyFinalizedJuryDecision} = await import('../../github/jury-authority.mjs');
     const ready = new Set();
-    const votes = new Map(), imports = new Map();
+    const votes = new Map(), imports = new Map(), events = new Map();
     const run = () => runJuryStream({
       ledger, pool, juries, claims, view, compatible, ...journal,
       async write(operation) {
@@ -169,7 +169,8 @@ export async function runPipeline({ledger, pool, juries, claims, write, view, ta
           receipt: shortReceipt(tx.receipt), recovery: operation.recoverOnly === true});
         return tx;
       },
-      async onProvisional({claim, record, jury, index}) {
+      async onProvisional(event) {
+        const {claim, record, jury, index, review, registration} = event;
         assert.deepEqual(claim, claims[index]);
         assert.ok(juries.includes(jury));
         assert.equal(record.credited_points, '0');
@@ -178,6 +179,10 @@ export async function runPipeline({ledger, pool, juries, claims, write, view, ta
         const {status, ...route} = await view(ledger, 'jury_assignment', claim.id);
         assert.equal(status, 'consumed');
         assert.equal(route.jury, jury);
+        assert.deepEqual(review, {route: {...route, round: 0}, judgeTx: votes.get(claim.id), ...imports.get(claim.id)});
+        assert.ok(seen.has(registration.hash));
+        if (events.has(claim.id)) assert.deepEqual(event, events.get(claim.id));
+        events.set(claim.id, structuredClone(event));
         routes.set(claim.id, route);
         await provisional(claim);
         ready.add(claim.id);
@@ -211,9 +216,19 @@ export async function runPipeline({ledger, pool, juries, claims, write, view, ta
         assert.equal(proof.deadlineSeconds, deadlines.get(c.id));
       }
       log('verified-dual-receipts', {ids: ids(claims)});
+      // Exercise V6's actual worker settlement for two claims. Keep the
+      // other pairs for the batched confirmation recovery check below.
+      const {settleLocal} = await import('./settlement.mjs');
+      await afterWindow(groups[0]);
+      for (const c of groups[0]) {
+        await settleLocal({event:events.get(c.id), ledger, pool, juries, client, executor:wrapped.executor,
+          journal, merge:commits([c])[0], log});
+        await credited(c);
+      }
     }
     // Fixture-only synthetic merges. The controller never signs a credit.
     for (const [i, group] of groups.entries()) {
+      if (compatible && i === 0) continue;
       await afterWindow(group);
       await send('confirm:' + i, group, ledger, 'confirm_pair', mergeArgs(group));
       for (const c of group) await credited(c);

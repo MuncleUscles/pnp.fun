@@ -24,13 +24,13 @@ function check(ok,message) { if (!ok) throw Error(message); }
  * provisional notifications by ledger, claim and round.
  */
 export async function runJuryRotation({ledger,pool,juries,clients,compatible=false,claims,previous=null,
-  load,save,view,signal,onProvisional}) {
+  load,save,view,signal,onProvisional,onReconcile}) {
   check(Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
     [ledger,pool,...juries].every(address) && new Set([ledger,pool,...juries]).size===juries.length+2 &&
     typeof compatible==='boolean' && (previous===null || hash(previous)), 'Invalid jury rotation configuration');
   check(Array.isArray(claims) && claims.length>=1 && claims.length<=32,'Expected one to 32 ordered claims');
   check([load,save,view].every(fn => typeof fn==='function') &&
-    (onProvisional===undefined || typeof onProvisional==='function'),'Required durable rotation storage and finalized views');
+    [onProvisional,onReconcile].every(fn => fn===undefined || typeof fn==='function'),'Required durable rotation storage and finalized views');
   const signers = ['verifier','executor'].map(role => {
     const account = clients?.[role]?.account;
     const sender = (account?.address ?? account)?.toLowerCase();
@@ -41,11 +41,11 @@ export async function runJuryRotation({ledger,pool,juries,clients,compatible=fal
   check(!active.has(ledger),'Ledger rotation already active');
   active.add(ledger);
   try {
-    return await rotate({config,clients,claims:structuredClone(claims),previous,load,save,view,signal,onProvisional});
+    return await rotate({config,clients,claims:structuredClone(claims),previous,load,save,view,signal,onProvisional,onReconcile});
   } finally { active.delete(ledger); }
 }
 
-async function rotate({config,clients,claims,previous,load,save,view,signal,onProvisional}) {
+async function rotate({config,clients,claims,previous,load,save,view,signal,onProvisional,onReconcile}) {
   const {ledger,pool,juries,compatible} = config;
   const headKey = ledger+':stream:v1';
   const base = snapshot => ledger+':rotation:'+snapshot+':';
@@ -149,6 +149,7 @@ async function rotate({config,clients,claims,previous,load,save,view,signal,onPr
   });
   const result = await runJuryStream({ledger,pool,juries,compatible,claims:ready,write,view,signal,
     onProvisional:onProvisional && (event => onProvisional({...event,index:claims.findIndex(c => c.id===event.claim.id)})),
+    onReconcile:onReconcile && (event => onReconcile({...event,index:claims.findIndex(c => c.id===event.claim.id)})),
     load:() => state.stream,
     save:async (key,stream) => {
       check(key===headKey,'Unexpected jury stream journal');
