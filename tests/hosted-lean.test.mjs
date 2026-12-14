@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {evaluateExpression,expressionIsTrue} from './github-expression.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -82,6 +83,12 @@ test('the five Lean workflows have no unsigned proof step on comments or dispatc
   assert.doesNotMatch(unsigned,/--verify|build-full-lean|needs_lean|Free runner disk space|SIGNING_KEY/);
   for(const name of ['research','preverify'])assert.match(read(name),/build-full-lean-v7\.sh/);
   assert.match(read('preverify'),/node github\/open-preverify.mjs --verify/);
+  assert.match(read('preverify'),/needs_lean == 'true'\n        run: bash github\/preverify-build-full-lean-v7\.sh\n        env:\n          FULL_LEAN_V7_IMAGE:/);
+  assert.doesNotMatch(read('preverify'),/Free runner disk space|sudo rm/);
+  for(const name of ['research','verify-readiness']){
+   assert.match(read(name),/Free runner disk space/);
+   assert.doesNotMatch(read(name),/preverify-build-full-lean-v7/);
+  }
  }
 });
 test('a mixed checker can preflight its ratchet, and other Lean tracks keep their prior workflow',t=>{
@@ -90,4 +97,52 @@ test('a mixed checker can preflight its ratchet, and other Lean tracks keep thei
  assert.match(mixed,/open-preflight.mjs --verify/);
  assert.doesNotMatch(mixed,/build-full-lean|needs_lean/);
  assert.match(render(t,repo('p-vs-np'))('preflight'),/build-full-lean-v7\.sh/);
+ for(const [repository,version] of [[repo('pq-theory'),8],[repo('p-vs-np'),7],['other/verified-ethereum',7]]){
+  const yaml=render(t,repository,version)('preverify');
+  assert.match(yaml,/Free runner disk space/);
+  assert.doesNotMatch(yaml,/preverify-build-full-lean-v7/);
+ }
+});
+
+test('warm verification uses one image and four independent claim uploads only on submitted Lean sweeps',t=>{
+ for(const version of [7,8]){
+  const yaml=render(t,repo('verified-ethereum'),version)('preverify');
+  const timeout=yaml.match(/^    timeout-minutes: (.+)$/m)[1];
+  assert.equal((yaml.match(/build-full-lean-v7\.sh/g)||[]).length,1);
+  assert.equal((yaml.match(/run: node github\/open-preverify.mjs --verify/g)||[]).length,4);
+  assert.equal((yaml.match(/secrets\.VERIFIER_SIGNING_KEY/g)||[]).length,4);
+  assert.equal((yaml.match(/uses: actions\/upload-artifact@/g)||[]).length,8);
+  assert.doesNotMatch(yaml,/actions: write|contents: write|pull-requests: write/);
+  const blocks=yaml.split('      - name: Recheck the next funded sweep claim');
+  assert.equal(blocks.length,4);
+  for(const [index,block] of blocks.entries()){
+   const id=index?String(index+1):'';
+   const marker=block.indexOf('name: open-preverify-started-${{ steps.prepare'+id+'.outputs.id }}');
+   const verify=block.indexOf('node github/open-preverify.mjs --verify');
+   const upload=block.indexOf('name: open-preverify-${{ steps.prepare'+id+'.outputs.id }}');
+   const cleanup=block.indexOf('rm -f --');
+   assert.ok(marker>0&&marker<verify&&verify<upload&&upload<cleanup);
+   assert.equal((block.match(/secrets\.VERIFIER_SIGNING_KEY/g)||[]).length,1);
+   assert.ok(block.indexOf('secrets.VERIFIER_SIGNING_KEY')>verify);
+   if(!index)continue;
+   const last=index===1?'':String(index);
+   const condition=block.match(/^        if: (.+)$/m)[1];
+   const mayRun=(event_name,next,artifact)=>expressionIsTrue(condition,{github:{event_name},steps:{
+    ['prepare'+last]:{outputs:{sweep:'true',next}},['upload'+last]:{outputs:{'artifact-id':artifact}}}});
+   for(const event_name of ['schedule','workflow_run','issue_comment','workflow_dispatch']){
+    const sweep=['schedule','workflow_run'].includes(event_name);
+    assert.equal(evaluateExpression(timeout,{github:{event_name}}),sweep?65:55);
+    assert.equal(mayRun(event_name,'[1]','123'),sweep);
+    assert.equal(mayRun(event_name,'[1]',''),false);
+    assert.equal(mayRun(event_name,undefined,'123'),false);
+   }
+   const dir='/tmp/open-preverify-'+id;
+   for(const file of ['started.json','preverify.json','plan.json']){
+    assert.ok(block.slice(0,cleanup).includes(dir+'/'+file));
+    assert.ok(block.slice(cleanup).includes(dir+'/'+file));
+   }
+  }
+ }
+ for(const repository of [repo('p-vs-np'),repo('pq-ratchets'),'other/verified-ethereum'])
+  assert.doesNotMatch(render(t,repository)('preverify'),/PREVERIFY_WARM_/);
 });
