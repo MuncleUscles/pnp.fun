@@ -43,7 +43,7 @@ export function juryCandidate({id,claim,evidenceJSON},ledger,pool){
   'Incomplete conflict keys');
  keys.artifact=e.artifact_hash;
  keys.proposition=e.proposition_hash;
- const binding={ledger,pool,key:id,digest:digest(evidenceJSON)};
+ const binding={ledger,...(pool===null?{}:{pool}),key:id,digest:digest(evidenceJSON)};
  const reservation={...binding,statement_hash:e.statement_hash,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash};
  return {id,keys,binding,reservation,args:[id,evidenceJSON]};
 }

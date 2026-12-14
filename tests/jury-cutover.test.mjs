@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {audit,inventory,readHistory} from '../scripts/jury-cutover.mjs';
 import {migrationSeed} from '../src/open-v6-migration.mjs';
-import {JURY_LEDGER_HASH,openNativeConfiguration,sha256} from '../src/open-research.mjs';
+import {JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,openNativeConfiguration,sha256} from '../src/open-research.mjs';
 
 const addr=n=>'0x'+String(n).padStart(40,'0');
 const roster=[11,12,13,14,15].map(addr);
@@ -56,8 +56,19 @@ function fixture({compatible=false,configured=false}={}){
    return structuredClone(views[method]);
   },
  };
- return {rows,record,views,codes,reader,problem,run:addresses=>audit({problem,intake},reader,addresses)};
+ return {rows,record,views,codes,reader,problem,run:(addresses,single)=>audit({problem,intake},reader,addresses,single)};
 }
+
+test('one-ledger deployment preview cannot select a pool or the pooled upgrade',async()=>{
+ const f=fixture(),juries=roster.slice(1);
+ assert.deepEqual((await f.run([],true)).preview.map(t=>t.deploy),Array(4).fill('jury'));
+ await assert.rejects(f.run(roster,true));
+ assert.equal((await f.run(juries,true)).preview[0].args[1],FAST_JURY_LEDGER_HASH);
+ const d=f.problem.deployment;
+ d.codeHash=f.codes[d.contract]=f.views.get_upgrade_state.current_code_hash=FAST_JURY_LEDGER_HASH;
+ await assert.rejects(f.run(roster),/mode/);
+ assert.deepEqual((await f.run(juries,true)).preview[0].args,[juries]);
+});
 
 test('preview is deterministic, bounded to one phase and includes no signer or activation',async()=>{
  const f=fixture(),first=await f.run();

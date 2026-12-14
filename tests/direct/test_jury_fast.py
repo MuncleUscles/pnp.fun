@@ -200,3 +200,32 @@ def test_fast_batch_shape_and_bound(live):
     with c.vm.expect_revert("distinct keys"):
         c.main.accept_batch(["a"], [])
     assert c.main.count_contributions() == 0
+
+
+def test_fast_expiry_before_vote_closes_slot_without_allowing_redraw(live):
+    c = live
+    first = c.item(1)
+    task, = c.admit(first)
+    c.main.release_unmerged(first["id"], STALE)
+    with c.vm.expect_revert("active assignment"):
+        c.vote(first)
+    assert c.main.jury_assignment(first["id"])["status"] == "closed"
+    assert c.main.jury_cutover()["pending"] == 0
+    with c.vm.expect_revert("prior review of exact content"):
+        c.admit(c.item(2, artifact_hash=first["artifact_hash"]))
+    assert c.admit(c.item(3))[0]["jury"] == task["jury"]
+
+
+def test_fast_only_verified_formal_and_exact_bytes(live):
+    c = live
+    with c.vm.expect_revert("current verified formal claim"):
+        c.admit(evidence(c.vm, c.contributor, "note", note=True))
+    e = c.item(1)
+    task, = c.admit(e)
+    with c.vm.expect_revert("registered digest"):
+        c.use(task["jury"]).judge(e["id"], raw(e) + " ")
+    c.vote(e)
+    with c.vm.expect_revert("registered digest"):
+        c.main.accept_batch([e["id"]], [raw(e) + " "])
+    assert c.main.jury_assignment(e["id"]) == task
+    assert c.accept(e)["accept"] is True

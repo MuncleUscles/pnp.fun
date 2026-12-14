@@ -2,16 +2,16 @@
 // snapshot. Neither PR text nor dispatch input supplies a roster or chooses work.
 import {isDeepStrictEqual as same} from 'node:util';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {GitHub} from '../src/github.mjs';
+import {GitHub,latestCheck} from '../src/github.mjs';
 import {digest} from '../src/security.mjs';
-import {juryLedgerDeployment,verifyOpenCheckout,readProblemFile,parseProblemJSON,sha256} from '../src/open-research.mjs';
+import {juryLedgerDeployment,verifyOpenCheckout,readProblemFile,parseProblemJSON,sha256,FAST_JURY_LEDGER_HASH} from '../src/open-research.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {loadWorkflowOpenProblem,selectOpenClaim,lazyOpenPullRequests,withChainPolicyGrace,openQueuePageLimit,
  readOpenClaimComment,requireClaimAuthor,openClaimLive} from './open-select.mjs';
 import {createOpenOperatorClients,createOpenPriorCache,executeOpenClaim,openEvidenceJSON,
  prepareOpenPriorContext,safeError} from './open-worker.mjs';
 import {requireOpenNative} from './open-verify.mjs';
-import {readEvidenceFile} from './evidence-file.mjs';
+import {readEvidenceFile,serializeEvidenceFile,gitBlobSha} from './evidence-file.mjs';
 import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
 import {planJuryGroups} from './jury-pipeline.mjs';
 import {runJuryRotation} from './jury-rotation.mjs';
@@ -37,7 +37,8 @@ export function canaryDeployment(problem,manifest){
  need(juryLedgerDeployment(d)&&ledger===expectedLedger&&d.branch==='research'&&d.protocolCommit===protocolSha&&
   d.policyHash===policy&&Array.isArray(juries)&&juries.length===4&&
   same(manifest,{version:1,ledger,pool,juries,policy,protocolSha,maxClaims:4}),'Expected reviewed one-batch jury configuration');
- const addresses=[ledger,verifier,executor,d.upgrader.toLowerCase(),pool,...juries];
+ need((pool===null)===(d.codeHash===FAST_JURY_LEDGER_HASH),'Wrong reservation mode for reviewed ledger source');
+ const addresses=[ledger,verifier,executor,d.upgrader.toLowerCase(),...(pool===null?[]:[pool]),...juries];
  need(addresses.every(address)&&new Set(addresses).size===addresses.length,'Invalid jury addresses');
  return {repository:track,ledger,pool,juries:[...juries],policy,chainId:61999,protocolSha,verifier,executor};
 }
@@ -51,9 +52,13 @@ export function canaryJob(env){
 
 export async function inspectRoster({config,view,code,ledgerHash}){
  const {ledger,pool,juries,executor}=config;
- need(await code(ledger)===ledgerHash&&await code(pool)===poolHash,'Changed jury ledger or pool code');
- need(same(await view(ledger,'jury_config'),{pool,juries})&&same(await view(pool,'members'),[ledger])&&
-  await view(pool,'get_executor')===executor,'Wrong finalized jury pool');
+ need(await code(ledger)===ledgerHash,'Changed jury ledger code');
+ if(pool===null){
+  need(ledgerHash===FAST_JURY_LEDGER_HASH&&same(await view(ledger,'jury_config'),{juries}),'Wrong single-ledger jury roster');
+ }else{
+  need(await code(pool)===poolHash&&same(await view(ledger,'jury_config'),{pool,juries})&&
+   same(await view(pool,'members'),[ledger])&&await view(pool,'get_executor')===executor,'Wrong finalized jury pool');
+ }
  for(const jury of juries){
   need(await code(jury)===juryHash&&same(await view(jury,'binding'),{ledger,executor}),'Changed jury code or binding');
  }
@@ -75,7 +80,9 @@ export async function juryPrefix({config,next,prepare}){
   if(!entry)break;
   const e=JSON.parse(entry.evidenceJSON);
   need(entry.id===item.id&&same(entry.claim,item.claim)&&e.claim_comment_id===item.commentId,'Jury selection changed');
-  if(typeof e.research_direction!=='string'||!e.research_direction.trim()||directions.has(e.research_direction))break;
+  if(typeof e.research_direction!=='string'||!e.research_direction.trim()||directions.has(e.research_direction)||
+    claims.some(c=>entry.claim.pr&&c.claim.pr===entry.claim.pr||entry.claim.wallet&&
+     c.claim.wallet?.toLowerCase()===entry.claim.wallet.toLowerCase()))break;
   const proposed=[...claims,entry];
   if(planJuryGroups({...config,claims:proposed}).held.length)break;
   directions.add(e.research_direction);
@@ -115,9 +122,34 @@ async function recheck({problem,github,intake,entry,report,pin}){
  requireClaimAuthor(candidate,comment,pr,problem.deployment);
  need(report?.juryCanary===pin&&same(candidate.envelope,report.claim)&&candidate.id===entry.id&&
   same(candidate.claim,entry.claim)&&report.evidenceJSON===entry.evidenceJSON&&report.evidenceCheck?.id&&
-  !report.transactions?.register&&await intake.has(candidate)&&pr.state==='open'&&pr.merged===false&&
+  same(report.transactions,{})&&await intake.has(candidate)&&pr.state==='open'&&pr.merged===false&&
   pr.draft!==true&&pr.mergeable!==false&&pr.head.sha===entry.claim.head&&pr.base.ref===entry.claim.branch&&
   await openClaimLive({github,claim:entry.claim,pr}),'Jury admission changed before registration');
+ await openEvidenceJSON({attestation:report.attestation,problem,candidate,authorId:pr.user.id,cached:entry.evidenceJSON});
+ await confirmEvidenceCheck({github,report,head:entry.claim.head,appId:problem.deployment.verifierAppId});
+}
+
+export async function confirmEvidenceCheck({github,report,head,appId}){
+ const name='open-mathematics/evidence',marker=report.evidenceCheck,externalId=digest(report.attestation.evidence);
+ const latest=latestCheck(await github.checks(head,name),{head,name,appId});
+ need(Number.isSafeInteger(appId)&&appId>0&&marker?.head===head&&marker.externalId===externalId&&
+  marker.conclusion==='success'&&latest?.id===marker.id&&latest.status==='completed'&&
+  latest.conclusion==='success'&&latest.external_id===externalId,'Jury verifier check changed before registration');
+}
+
+export async function disarmReport({github,entry,pin}){
+ const file=reportFile(entry),saved=await readEvidenceFile(github,file);
+ if(!saved?.data.juryCanary)return;
+ const {juryCanary,...report}=saved.data;
+ need(juryCanary===pin&&report.id===entry.id&&report.evidenceJSON===entry.evidenceJSON&&
+  report.status==='verifying'&&same(report.transactions,{})&&!report.record&&!report.completedAt&&
+  !report.juryRegistration&&!report.jurySettlement&&!report.juryExpiry&&!report.mergeIntent,
+  'Cannot disarm a changed or started jury report');
+ const bytes=serializeEvidenceFile(file,report);
+ const result=await github.request('/contents/'+file,{method:'PUT',body:{
+  branch:'evidence',message:'Return a paused, unsent jury claim to serial intake',
+  sha:saved.sha,content:bytes.toString('base64')}});
+ need(result?.content?.sha===gitBlobSha(bytes)&&result.content.path===file,'Unconfirmed jury report release');
 }
 
 export async function fundedChallengeRetry({entry,readReport,view,intake,ledger}){
@@ -130,7 +162,7 @@ export async function fundedChallengeRetry({entry,readReport,view,intake,ledger}
   return hash;
 }
 
-export async function runCanary({config,store,select,arm,checkEntry,rotate,finish,readReport,view}){
+export async function runCanary({config,store,select,arm,disarm,checkEntry,rotate,finish,readReport,view}){
  let batch=await store.rotation();
  const state=()=>view(config.ledger,'jury_cutover');
  if(!batch){
@@ -147,6 +179,20 @@ export async function runCanary({config,store,select,arm,checkEntry,rotate,finis
  need(batch.previous===null&&batch.claims.length>=2&&batch.claims.length<=4&&
   !planJuryGroups({...config,claims:batch.claims}).held.length,'Unexpected second or conflicting jury snapshot');
  const {claims}=batch;
+ if(!batch.complete){
+  const cutover=await state();
+  if(batch.retired||cutover.enabled===false&&Number(cutover.pending)===0){
+   need(cutover.enabled===false&&Number(cutover.pending)===0,'Pause jury intake to finish returning unsent claims');
+   const unused=await Promise.all(claims.map(async({id})=>
+    await view(config.ledger,'jury_enrolled',id)===false&&same(await view(config.ledger,'jury_assignment',id),{})));
+   if(unused.every(Boolean)){
+    await store.retireUnsent(claims);
+    for(const entry of claims)await disarm(entry,pinFor(config,entry));
+    return {completed:[],deferred:[],count:claims.length,retired:true};
+   }
+   need(!batch.retired,'Retired batch has native jury history');
+  }
+ }
  let failure;
  if(!batch.complete){
   try{
@@ -250,6 +296,7 @@ async function main(){
   await current();
   const result=await runCanary({config,store,view,readReport,select:()=>selectPrefix(context),
    arm:(entry,pin)=>work('arm',entry,pin),finish:(entry,pin,event)=>work('settle',entry,pin,event),
+   disarm:async(entry,pin)=>{await current();await disarmReport({github,entry,pin});},
    checkEntry:async(entry,report,pin)=>{await current();await recheck({...context,entry,report,pin});},
    rotate:options=>runJuryRotation({...options,...store,save,view,clients,compatible:true,ledger,pool,juries})});
   console.log('Parallel jury batch',JSON.stringify(result));

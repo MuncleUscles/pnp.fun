@@ -119,15 +119,17 @@ export function openContractSource(deployment){
 // Always regenerate from the trusted checkout. Never read a generated file
 // from a contributor directory or take a source path from deployment data.
 export const JURY_LEDGER_HASH='596a5626695ce0b6dba3905325a8d1a1548419de5bdbd9c65facc2f8741c5d95';
+export const FAST_JURY_LEDGER_HASH='9e3336cb7dc5bbee4bbb3a025fed9c1f8c3a572a7ccd9c7210512385b38c85ce';
 export function juryLedgerDeployment(d){
  return d?.repository==='MuncleUscles/verified-ethereum'&&d.protocolVersion===6&&
-  d.chainId===61999&&d.codeHash===JURY_LEDGER_HASH;
+  d.chainId===61999&&[JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH].includes(d.codeHash);
 }
 export function reviewedLedgerBytes(deployment,protocolRoot){
  if(!juryLedgerDeployment(deployment))return fs.readFileSync(path.join(protocolRoot,openContractSource(deployment)));
- const bytes=execFileSync('python3',['-I','scripts/build_jury_pilot.py','--compatible','--emit','ledger'],
+ const generator=deployment.codeHash===FAST_JURY_LEDGER_HASH?['scripts/build_jury_fast.py']:['scripts/build_jury_pilot.py','--compatible'];
+ const bytes=execFileSync('python3',['-I',...generator,'--emit','ledger'],
   {cwd:protocolRoot,env:{PATH:process.env.PATH},maxBuffer:524288});
- need(sha256(bytes)===JURY_LEDGER_HASH,'parallel ledger build differs from the reviewed source');
+ need(sha256(bytes)===deployment.codeHash,'parallel ledger build differs from the reviewed source');
  return bytes;
 }
 export function verifyOpenCheckout(problem,protocolRoot){

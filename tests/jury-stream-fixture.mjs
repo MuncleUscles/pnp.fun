@@ -57,6 +57,14 @@ function harness(input, slots=juries) {
     const [a,b,c,d] = args;
     assert.equal(address,method==='judge'?rows.get(a).assignment.jury:method.startsWith('reserve')?pool:ledger);
     switch (method) {
+      case 'register_and_assign': return a.forEach(witness=>{
+        register(witness);
+        const {id}=JSON.parse(witness);
+        const r=rows.get(id);
+        delete r.binding.pool;
+        const jury=slots.find(j=>![...rows.values()].some(t=>t.assignment.jury===j));
+        r.assignment={...r.binding,jury,status:'assigned',round:0,context:digest('context '+id)};
+      });
       case 'register_jury_pair': case 'register_pair': return a.forEach(register);
       case 'register_jury': case 'register': return register(a);
       case 'reserve_pair': return b.forEach(reserve);
@@ -72,7 +80,7 @@ function harness(input, slots=juries) {
           evidence_refs:[a],reason:'Offline simulated evaluation.'}};
         return;
       }
-      case 'accept_pair': return a.forEach((id,i) => accept(id,b[i]));
+      case 'accept_batch': case 'accept_pair': return a.forEach((id,i) => accept(id,b[i]));
       case 'accept_jury': return accept(a,b);
       case 'advance_juries':
         assert.deepEqual(args.slice(4),[[],[],[]],'settlement must not hold jury admission');
@@ -114,7 +122,7 @@ function harness(input, slots=juries) {
     };
   }
   async function view(address,method,...args) {
-    if (method==='jury_config') return {pool,juries:slots};
+    if (method==='jury_config') return hooks.atomic?{juries:slots}:{pool,juries:slots};
     if (method==='jury_enrolled') {
       assert.equal(address,ledger);
       assert.ok(rows.has(args[0]),'enrollment checked before finalized registration');

@@ -2,6 +2,7 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {abi} from 'genlayer-js';
 import {MERIT_BAND_CURVE} from '../src/open-policy-v7.mjs';
+import {FAST_JURY_LEDGER_HASH} from '../src/open-research.mjs';
 import {digest} from '../src/security.mjs';
 import {normalize,verifyReceipt} from '../src/studio.mjs';
 import {requireOpenRecord,V6_HEADER_FIELDS} from './open-worker.mjs';
@@ -15,6 +16,34 @@ const key=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.t
 function address(value){
  check(typeof value==='string'&&/^0x[0-9a-f]{40}$/i.test(value)&&!/^0x0{40}$/i.test(value),'Nonzero pilot address required');
  return value.toLowerCase();
+}
+
+// Fast mode has no external reservation. Bind the complete ordered call to
+// independent, same-ledger witnesses, including the exact bytes for this PR.
+export function fastWitnessKeys(values,{id,evidenceJSON},ledger,juries){
+ check(Array.isArray(values)&&values.length>=1&&values.length<=Math.min(4,juries.length)&&
+  values.includes(evidenceJSON),'Missing or oversized single-ledger batch');
+ const primary=JSON.parse(evidenceJSON);
+ const items=values.map(value=>{
+  check(typeof value==='string'&&Buffer.byteLength(value)<=65536,'Invalid batch witness');
+  const e=JSON.parse(value);
+  check(V6_HEADER_FIELDS.every(k=>Object.hasOwn(e,k))&&key(e.id)&&address(e.contract)===ledger&&
+   ['policy','repository','problem','branch'].every(k=>e[k]===primary[k])&&
+   e.branch==='research'&&e.evidence_kind==='formal'&&e.verification==='verified'&&!e.ratchet&&
+   [e.github_author_id,e.pr].every(n=>Number.isSafeInteger(n)&&n>0)&&
+   [e.claim_digest,e.statement_hash,e.bundle_hash,e.artifact_hash,e.proposition_hash].every(hex)&&
+   typeof e.artifact_path==='string'&&e.artifact_path,'Invalid batch witness identity');
+  return {...e,wallet:address(e.wallet)};
+ });
+ check(primary.id===id&&['id','wallet','pr','github_author_id','claim_digest','statement_hash',
+  'bundle_hash','artifact_hash','proposition_hash','artifact_path'].every(k=>
+    new Set(items.map(e=>e[k])).size===items.length),'Conflicting batch witness identities');
+ return items.map(e=>e.id);
+}
+
+export function checkFastImport({method,args},entry,ledger,juries){
+ check(method==='accept_batch'&&Array.isArray(args)&&args.length===2&&
+  same(args[0],fastWitnessKeys(args[1],entry,ledger,juries)),'Wrong ordered batch import');
 }
 
 // The whole ordered group is a trusted journal input. Membership in the fresh
@@ -91,7 +120,7 @@ export const verifyJuryAppealOrigin=input=>verifyJuryHistory(input,true);
 async function verifyJuryHistory({client,...input},appeal){
  const {chainId,ledger:target,pool:registry,sender:executor,juries:slots,policy,id,claim,evidenceJSON,
   route,judgeTx,importTx,importCall}=structuredClone(input);
- const ledger=address(target),pool=address(registry),sender=address(executor);
+ const fast=registry===null,ledger=address(target),pool=fast?null:address(registry),sender=address(executor);
  check(Array.isArray(slots)&&slots.length>=2&&slots.length<=4,'Expected two to four juries');
  const juries=slots.map(address);
  check(new Set([ledger,pool,sender,...juries]).size===juries.length+3,'Distinct pilot addresses required');
@@ -104,18 +133,21 @@ async function verifyJuryHistory({client,...input},appeal){
  const {jury,context}=route;
  check(juries.includes(jury)&&hex(context)&&same(route,{...binding,jury,context,round:0}),'Wrong pinned jury route');
  check(txHash(judgeTx)&&txHash(importTx)&&judgeTx.toLowerCase()!==importTx.toLowerCase(),'Distinct jury and import hashes required');
- checkImport(importCall,id,evidenceJSON);
+ if(fast)checkFastImport(importCall,{id,evidenceJSON},ledger,juries);
+ else checkImport(importCall,id,evidenceJSON);
  check(await client.getChainId()===chainId,'Wrong Studio chain');
  const view=async(address,functionName,...args)=>normalize(await client.readContract({
   address,functionName,args,transactionHashVariant:'latest-final',
  }));
- check(same(await view(pool,'members'),[ledger])&&await view(pool,'get_executor')===sender&&
-  same(await view(pool,'reservation',ledger,id),reservation)&&same(await view(jury,'binding'),{ledger,executor:sender}),
-  'Unexpected pool, reservation or jury binding');
+ if(!fast)check(same(await view(pool,'members'),[ledger])&&await view(pool,'get_executor')===sender&&
+  same(await view(pool,'reservation',ledger,id),reservation),'Unexpected pool or reservation');
+ check(same(await view(jury,'binding'),{ledger,executor:sender}),'Unexpected jury binding');
  await transaction(client,sender,judgeTx,jury,'judge',args);
  await transaction(client,sender,importTx,ledger,importCall.method,importCall.args);
  const {verdict,round:voteRound,...result}=await view(jury,'result',id);
  check(zero(voteRound)&&same({...result,round:0},route),'Wrong finalized jury result route');
+ if(fast)check((await view(ledger,'get_upgrade_state'))?.current_code_hash===FAST_JURY_LEDGER_HASH,
+  'Unexpected single-ledger jury code');
  // The final read binds every mutable input to one finalized ledger state.
  // Never cache this snapshot across checks or reconstruct it from older calls.
  const snapshot=await view(ledger,'jury_settlement',id);
@@ -124,7 +156,7 @@ async function verifyJuryHistory({client,...input},appeal){
  const config=snapshot.get_config;
  check([6,'6'].includes(config.version)&&address(config.executor)===sender&&
   ['policy','repository','problem','branch'].every(k=>config[k]===e[k])&&
-  same(snapshot.jury_config,{pool,juries})&&snapshot.jury_enrolled===true,
+  same(snapshot.jury_config,fast?{juries}:{pool,juries})&&snapshot.jury_enrolled===true,
   'Unexpected ledger configuration or unenrolled claim');
  const {status,round,...assignment}=snapshot.jury_assignment;
  check(status==='consumed'&&zero(round)&&same({...assignment,round:0},route),'Unconsumed or changed jury assignment');

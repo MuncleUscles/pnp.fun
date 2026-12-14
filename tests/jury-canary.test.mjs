@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {digest} from '../src/security.mjs';
 import {eligibleOpenClaim} from '../github/open-select.mjs';
-import {juryLedgerDeployment,JURY_LEDGER_HASH,reviewedLedgerBytes,sha256} from '../src/open-research.mjs';
-import {canaryDeployment,canaryJob,fundedChallengeRetry,juryPrefix,inspectRoster} from '../github/jury-canary.mjs';
+import {juryLedgerDeployment,JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,reviewedLedgerBytes,sha256} from '../src/open-research.mjs';
+import {fixture,entries} from './jury-store-fixture.mjs';
+import {canaryDeployment,canaryJob,confirmEvidenceCheck,disarmReport,fundedChallengeRetry,juryPrefix,inspectRoster} from '../github/jury-canary.mjs';
+import {gitBlobSha,serializeEvidenceFile} from '../github/evidence-file.mjs';
 import {candidate,ledger as testLedger,pool,juries} from './jury-stream-fixture.mjs';
 
 const repository='MuncleUscles/verified-ethereum',ledger='0x10092e065ea4cdbc29be45fc832e987b12192899';
@@ -72,4 +74,90 @@ test('an appeal retry requires a matching wallet request and native undetermined
  assert.equal(await fundedChallengeRetry(args),hash);
  for(const key of ['has','canRetry'])assert.equal(await fundedChallengeRetry({...args,intake:{...args.intake,[key]:async()=>false}}),undefined);
  assert.equal(await fundedChallengeRetry({...args,view:async()=>({status:'submitted',round:0})}),undefined);
+});
+
+test('fast mode requires the exact pinned single-track ledger and explicit null pool',()=>{
+ const d={...deployment,codeHash:FAST_JURY_LEDGER_HASH};
+ assert.equal(sha256(reviewedLedgerBytes(d,process.cwd())),d.codeHash);
+ assert.equal(canaryDeployment({...problem,deployment:d},{...manifest,pool:null}).pool,null);
+ assert.throws(()=>canaryDeployment({...problem,deployment:d},manifest));
+ assert.throws(()=>canaryDeployment(problem,{...manifest,pool:null}));
+});
+
+test('one atomic ledger call, four independent jury votes, one import and a read-only replay',async()=>{
+ const f=fixture(),claims=entries('abcd');
+ f.h.hooks.atomic=true;
+ const store=await f.open({pool:null});
+ await store.prepare({claims});
+ const run=async()=>f.run(await f.open({pool:null}),{pool:null});
+ const results=await run();
+ assert.ok(results.drained);
+ assert.deepEqual(f.h.calls.map(c=>c.method),['register_and_assign',...Array(4).fill('judge'),'accept_batch']);
+ const events=await (await f.open({pool:null})).pending();
+ assert.equal(events.length,4);
+ for(const {event} of events){
+  assert.deepEqual(event.registration.args[0],claims.map(c=>c.evidenceJSON));
+  assert.equal(event.review.route.jury,juries[event.index]);
+  assert.ok(!Object.hasOwn(event.review.route,'pool'));
+ }
+ const writes=f.writes.length;
+ assert.deepEqual(await run(),results);
+ assert.equal(f.h.calls.length,6);
+ assert.equal(f.writes.length,writes);
+});
+
+test('a missing atomic receipt replays the original group without sending it twice',async()=>{
+ const f=fixture(),claims=entries('ab');
+ f.h.hooks.atomic=true;
+ const store=await f.open({pool:null});
+ await store.prepare({claims});
+ f.h.hooks.lost=tx=>tx.method==='register_and_assign';
+ await assert.rejects(f.run(store,{pool:null}),/lost/);
+ f.h.hooks.lost=null;
+ assert.ok((await f.run(await f.open({pool:null}),{pool:null})).drained);
+ assert.deepEqual(f.h.calls.map(t=>t.method),['register_and_assign','judge','judge','accept_batch']);
+});
+
+test('original signed evidence must still be the current successful check from the verifier',async()=>{
+ const head=protocolSha,appId=11,evidence={verified:true},externalId=digest(evidence);
+ const report={attestation:{evidence},evidenceCheck:{id:123,head,conclusion:'success',externalId}};
+ const latest={id:123,head_sha:head,name:'open-mathematics/evidence',app:{id:appId},status:'completed',
+  conclusion:'success',external_id:externalId};
+ const run=checks=>confirmEvidenceCheck({head,appId,report,github:{checks:async()=>checks}});
+ await run([latest]);
+ for(const change of [{app:{id:12}},{head_sha:'a'.repeat(40)},{status:'pending'},{conclusion:'failure'},
+  {external_id:digest('other')}]){
+  await assert.rejects(run([{...latest,...change}]),/verifier check changed/);
+ }
+ await assert.rejects(run([latest,{...latest,id:124}]),/verifier check changed/);
+});
+
+test('releasing an unstarted report preserves all other data and requires the original Git blob',async()=>{
+ const [entry]=entries('a'),file='reports/a.json',pin=digest(entry);
+ const report={id:'a',status:'verifying',evidenceJSON:entry.evidenceJSON,transactions:{},juryCanary:pin};
+ const writes=[];
+ const run=patch=>{
+  const bytes=serializeEvidenceFile(file,{...report,...patch}),sha=gitBlobSha(bytes);
+  return disarmReport({entry,pin,github:{request:async(path,options)=>{
+   if(!options.body)return {sha,path:file,type:'file',content:bytes.toString('base64'),size:bytes.length,encoding:'base64'};
+   assert.equal(options.body.sha,sha);
+   const data=Buffer.from(options.body.content,'base64');
+   writes.push(JSON.parse(data));
+   return {content:{sha:gitBlobSha(data),path:file}};
+  }}});
+ };
+ for(const patch of [{transactions:{register:{}}},{juryCanary:'bad'},{record:{}},{completedAt:'now'},
+  {status:'credited'},{juryRegistration:{}}])await assert.rejects(run(patch),/Cannot disarm/);
+ await run({});
+ const {juryCanary,...rest}=report;
+ assert.deepEqual(writes,[rest]);
+});
+
+test('even a lost registration receipt permanently prevents retirement',async()=>{
+ const f=fixture(),claims=entries('ab'),store=await f.open({pool:null});
+ f.h.hooks.atomic=true;
+ await store.prepare({claims});
+ f.h.hooks.lost=tx=>tx.method==='register_and_assign';
+ await assert.rejects(f.run(store,{pool:null}),/lost/);
+ await assert.rejects((await f.open({pool:null})).retireUnsent(claims),/registration intent/);
 });

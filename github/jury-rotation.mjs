@@ -26,7 +26,8 @@ function check(ok,message) { if (!ok) throw Error(message); }
 export async function runJuryRotation({ledger,pool,juries,clients,compatible=false,claims,previous=null,
   load,save,view,signal,onProvisional,onReconcile,beforeRegistration}) {
   check(Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
-    [ledger,pool,...juries].every(address) && new Set([ledger,pool,...juries]).size===juries.length+2 &&
+    [ledger,...juries].every(address) && (address(pool) || (pool===null&&compatible&&previous===null&&claims?.length<=juries.length)) &&
+    new Set([ledger,pool,...juries]).size===juries.length+2 &&
     typeof compatible==='boolean' && (previous===null || hash(previous)), 'Invalid jury rotation configuration');
   check(Array.isArray(claims) && claims.length>=1 && claims.length<=32,'Expected one to 32 ordered claims');
   check([load,save,view].every(fn => typeof fn==='function') &&
@@ -65,7 +66,7 @@ async function rotate({config,clients,claims,previous,load,save,view,signal,onPr
     const reasons = new Map(held.map(item => [item.id,item.reason]));
     return {reasons,ready:claims.filter(c => !reasons.has(c.id))};
   }
-  check(same(await view(ledger,'jury_config'),{pool,juries}),'Unexpected finalized jury configuration');
+  check(same(await view(ledger,'jury_config'),pool===null?{juries}:{pool,juries}),'Unexpected finalized jury configuration');
   const head = structuredClone(await load(headKey));
   let state, descriptor;
   if (head!=null) {

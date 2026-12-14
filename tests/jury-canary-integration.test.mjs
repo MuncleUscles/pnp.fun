@@ -47,7 +47,8 @@ function canary(ids='abcd') {
   }
   async function dispatch() {
     const store = await f.open();
-    const view = (address,method,...args) => method==='jury_cutover'?state():h.options.view(address,method,...args);
+    const view = (address,method,...args) => method==='jury_cutover'?state():
+      method==='jury_enrolled'&&!h.rows.has(args[0])?false:h.options.view(address,method,...args);
     const rotate = options => runJuryRotation({...h.options,...options,...store,view,compatible:true,
       onProvisional: async event => {
         await hooks.beforeDelivery?.(event);
@@ -58,6 +59,14 @@ function canary(ids='abcd') {
         await store.onReconcile(event);
       }});
     return runCanary({config,store,view,rotate,arm,checkEntry,finish,
+      disarm:async(entry,pin)=>{
+        assert.ok((await store.rotation()).retired);
+        const report=reports.get(entry.id);
+        if(!report?.juryCanary)return;
+        assert.equal(report.juryCanary,pin);
+        await hooks.disarm?.(entry);
+        delete report.juryCanary;
+      },
       select:async()=>{stats.selected++;return structuredClone(claims);},
       readReport:async entry=>structuredClone(reports.get(entry.id))});
   }
@@ -162,6 +171,23 @@ test('a failed live check before registration leaves a recoverable plan without 
   f.control.before=null;
   assert.deepEqual((await f.dispatch()).completed.sort(),['a','b']);
   assert.deepEqual(f.stats.checked,['a','b']);
+  assert.equal(f.stats.selected,1);
+});
+
+test('a cold pause retires a never-sent snapshot before releasing claims, including after an interruption',async()=>{
+  const f=canary('ab');
+  f.control.before=()=>{throw Error('claim changed');};
+  await assert.rejects(f.dispatch(),/claim changed/);
+  f.control.enabled=false;
+  f.control.disarm=entry=>{if(entry.id==='b')throw Error('lost connection');};
+  await assert.rejects(f.dispatch(),/lost connection/);
+  assert.ok(!f.reports.get('a').juryCanary&&f.reports.get('b').juryCanary);
+  f.control.disarm=null;
+  assert.equal((await f.dispatch()).retired,true);
+  assert.equal(f.reports.get('b').juryCanary,undefined);
+  f.control.enabled=true;
+  await assert.rejects(f.dispatch(),/Pause jury intake/);
+  assert.equal(f.h.calls.length,0);
   assert.equal(f.stats.selected,1);
 });
 

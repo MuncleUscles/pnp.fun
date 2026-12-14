@@ -25,8 +25,8 @@ export async function finishJuryClaim({jury,problem,github,report,candidate,read
   report.juryCanary===jury.pin&&report.evidenceJSON===evidenceJSON&&report.walletIntake?.submitted===true&&
   report.evidenceCheck?.externalId===digest(report.attestation.evidence),'Missing authenticated jury handoff');
  const base={event,ledger,pool,juries,sender,verifier,policy,chainId,client:reader,github,report,save,tx};
- await verifyJuryRegistration(base);
- const current=requireOpenRecord(await native('get',[id]),evidenceJSON,{protocolVersion:6});
+ const current=(await verifyJuryRegistration(base))??
+  requireOpenRecord(await native('get',[id]),evidenceJSON,{protocolVersion:6});
  const round=Number(current.round);
  need([0,1,2].includes(round),'Invalid jury round');
  if(requestedRetry){

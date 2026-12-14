@@ -80,11 +80,11 @@ export function jurySchedule(count) {
 function orderedIds(method, args) {
   switch (method) {
     case 'register': case 'register_jury': return [JSON.parse(args[0]).id];
-    case 'register_pair': case 'register_jury_pair': return args[0].map(e => JSON.parse(e).id);
+    case 'register_pair': case 'register_jury_pair': case 'register_and_assign': return args[0].map(e => JSON.parse(e).id);
     case 'reserve': return [args[1]];
     case 'reserve_pair': return args[1];
     case 'advance_juries': return [...args[0], ...args[2], ...args[4]];
-    case 'accept_pair': case 'assign_pair': case 'confirm_pair': return args[0];
+    case 'accept_pair': case 'assign_pair': case 'confirm_pair': case 'accept_batch': return args[0];
     default: return [args[0]];
   }
 }
@@ -97,7 +97,9 @@ export function juryWriter({ledger, pool, juries, clients, load, save, compatibl
   juries = structuredClone(juries);
   const pending = new Map(), active = new Set();
   const registration = compatible ? 'register_jury' : 'register';
-  const allowed = new Map([
+  const allowed = new Map(pool===null&&compatible ? [
+    ['register_and_assign',['verifier',ledger,'register']],['accept_batch',['executor',ledger,'advance']],
+  ] : [
     [registration+'_pair', ['verifier', ledger, 'register']], [registration, ['verifier', ledger, 'register']],
     ['reserve_pair', ['executor', pool, 'reserve']], ['reserve', ['executor', pool, 'reserve']],
     ['assign_pair', ['executor', ledger, 'assign']], ['assign_jury', ['executor', ledger, 'assign']],
@@ -106,7 +108,7 @@ export function juryWriter({ledger, pool, juries, clients, load, save, compatibl
     ['confirm_pair', ['executor', ledger, 'confirm']], ['confirm_merge', ['executor', ledger, 'confirm']],
   ]);
   if (!Array.isArray(juries) || juries.length < 2 || juries.length > 4 ||
-      new Set([ledger, pool, ...juries].map(x => x.toLowerCase())).size !== juries.length+2)
+      (pool===null&&!compatible)||new Set([ledger, pool, ...juries].map(x => x===null?null:x.toLowerCase())).size !== juries.length+2)
     throw Error('Two to four distinct juries required');
   return async function write({stage, ids, address, method, args, recoverOnly = false}) {
     ids = structuredClone(ids);

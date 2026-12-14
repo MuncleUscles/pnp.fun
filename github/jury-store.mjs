@@ -46,7 +46,7 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
   check(chainId===61999 && hash(policy) && !/^0+$/.test(policy) && commit(protocolSha) &&
     Array.isArray(juries) && juries.length>=2 && juries.length<=4,'Expected pinned jury deployment');
   juries = [...juries];
-  const addresses = [ledger,pool,verifier,executor,...juries];
+  const addresses = [ledger,...(pool===null?[]:[pool]),verifier,executor,...juries];
   check(addresses.every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0+$/.test(a)) &&
     new Set(addresses).size===addresses.length,'Expected distinct lowercase jury addresses');
   const pin = {repository,chainId,ledger,pool,juries,verifier,executor,policy,protocolSha};
@@ -139,7 +139,9 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
   await locked();
   let root = await read('root');
   if (root===null) root = {prepared:null,head:null,outbox:[]};
-  check(exact(root,'prepared','head','outbox') && (root.prepared===null || hash(root.prepared)) &&
+  check((exact(root,'prepared','head','outbox') ||
+    (exact(root,'prepared','head','outbox','retired') && root.retired===true)) &&
+    (root.prepared===null || hash(root.prepared)) &&
     Array.isArray(root.outbox) && new Set(root.outbox.map(t => t.id)).size===root.outbox.length &&
     root.outbox.every(t => id(t.id) && hash(t.key) && hash(t.snapshot) && hash(t.binding) &&
       typeof t.done==='boolean' && ['provisional','reconcile'].includes(t.kind)),'Damaged jury outbox');
@@ -177,7 +179,7 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
     const input = structuredClone({previous,claims});
     return exclusive(async () => {
       validateRequest(input);
-      check((!root.head || root.head.state.complete) && previous===(root.head?.state.snapshot??null) &&
+      check(!root.retired && (!root.head || root.head.state.complete) && previous===(root.head?.state.snapshot??null) &&
         (!root.prepared || root.prepared===digest(input)),'Stale or changed jury rotation request');
       if (root.head) await planFor(root.head);
       await put('request:'+digest(input),input,true);
@@ -186,11 +188,31 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
   }
   async function rotation() {
     return exclusive(async () => {
-      if (root.prepared) return structuredClone({...await request(),snapshot:null,complete:false,report:null});
+      const retirement = root.retired ? {retired:true} : {};
+      if (root.prepared) return structuredClone({...await request(),snapshot:null,complete:false,report:null,...retirement});
       if (!root.head) return null;
       const {previous,claims} = await planFor(root.head);
       const {snapshot,complete} = root.head.state;
-      return structuredClone({snapshot,previous,claims,complete:!!complete,report:complete?.report??null});
+      return structuredClone({snapshot,previous,claims,complete:!!complete,report:complete?.report??null,...retirement});
+    });
+  }
+
+  // Cold pause can return an *unsent* first batch to serial intake. Seal the
+  // root before touching any report. A lost response or partial cleanup must
+  // never allow the same snapshot to start signing again.
+  async function retireUnsent(claims) {
+    return exclusive(async () => {
+      const plan = root.prepared ? await request() : await planFor(root.head);
+      const state = root.head?.state;
+      check(plan.previous===null && same(plan.claims,claims) && !root.outbox.length &&
+        !state?.complete && !(root.prepared && root.head),'Cannot retire an active rotation');
+      if (state) {
+        const steps=state.stream?.steps;
+        check((state.stream===null || (Array.isArray(steps) && (steps.length===0 ||
+          steps.length===1 && steps[0].op==='register' && steps[0].ids[0]===claims[0].id))) &&
+          await read(base(state.snapshot)+'cycle:register:0')===null,'Cannot retire a jury registration intent');
+      }
+      if (!root.retired) await replace({retired:true});
     });
   }
 
@@ -209,6 +231,7 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
   async function save(key,input) {
     const value = structuredClone(input);
     return exclusive(async () => {
+      check(!root.retired,'Retired jury rotation');
       if (key===headKey) {
         const plan = await planFor(value);
         if (root.prepared) {
@@ -258,8 +281,9 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
       Number.isSafeInteger(index) && index>=0 && index<32 && juries.includes(jury) && hash(context) &&
       same(review.route,{...binding,jury,context,round:0}) && tx(review.judgeTx) && tx(review.importTx) &&
       tx(registration.hash) && review.judgeTx!==review.importTx &&
-      ['register_jury','register_jury_pair'].includes(registration.method) &&
-      ['accept_jury','accept_pair','advance_juries'].includes(review.importCall.method) &&
+      (pool===null ? registration.method==='register_and_assign' && review.importCall.method==='accept_batch' :
+       ['register_jury','register_jury_pair'].includes(registration.method) &&
+       ['accept_jury','accept_pair','advance_juries'].includes(review.importCall.method)) &&
       (kind==='provisional' ? record.status==='provisional' && [0,'0'].includes(record.round) :
         ['approved','credited','rejected','expired','challenged'].includes(record.status) ||
         (record.status==='provisional' && [1,2,'1','2'].includes(record.round))),
@@ -322,6 +346,6 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
       await replace({outbox});
     });
   }
-  return {prepare,rotation,load,save,onProvisional:event=>enqueue('provisional',event),
+  return {prepare,rotation,retireUnsent,load,save,onProvisional:event=>enqueue('provisional',event),
     onReconcile:event=>enqueue('reconcile',event),pending,ack};
 }

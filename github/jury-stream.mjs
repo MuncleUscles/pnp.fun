@@ -26,7 +26,8 @@ export async function runJuryStream({ledger,pool,juries,claims,write,view,load,s
   check([onProvisional,onReconcile].every(fn => fn===undefined || typeof fn==='function'),'Invalid stream callback');
   check(Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
     new Set([ledger,pool,...juries]).size===juries.length+2 &&
-    [ledger,pool,...juries].every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0{40}$/.test(a)),
+    (pool!==null || compatible && claims?.length<=juries.length) &&
+    [ledger,...(pool===null?[]:[pool]),...juries].every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0{40}$/.test(a)),
     'Expected a ledger, pool and two to four distinct lowercase jury addresses');
   check(Array.isArray(claims) && claims.length<=32,'Stream accepts at most 32 claims');
   check(!running.has(ledger),'Ledger stream already active');
@@ -50,7 +51,9 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
   const journal = structuredClone(await load(key) ?? {identity,steps:[]});
   check(same(journal.identity,identity) && Array.isArray(journal.steps) && journal.steps.length<=jobs.size*5,
     'Stream snapshot changed or journal malformed');
-  check(same(await view(ledger,'jury_config'),{pool,juries}),'Unexpected finalized jury configuration');
+  const atomic=pool===null;
+  check(!atomic||!held.length,'Atomic jury snapshot requires independent claims');
+  check(same(await view(ledger,'jury_config'),atomic?{juries}:{pool,juries}),'Unexpected finalized jury configuration');
 
   const queue = [...jobs.keys()], reserved = [], active = new Map(), notifications = [];
   let registered = [];
@@ -113,15 +116,17 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
   // even when independently polled votes now become visible in another order.
   async function step({op,ids,next=[],route},replay=false) {
     const all = [...ids,...next];
-    check(ids.length>=1 && ids.length<=2 && next.length<=2 && all.every(id => jobs.has(id)) &&
+    check(ids.length>=1 && ids.length<=(atomic?juries.length:2) && next.length<=(atomic?0:2) && all.every(id => jobs.has(id)) &&
       new Set(all).size===all.length && (op==='advance' || !next.length),'Invalid stream step');
+    check(!atomic||['register','judge','advance'].includes(op),'Separate assignment on single-ledger snapshot');
     const first = jobs.get(ids[0]), pair = ids.length===2;
     const action = {stage:op+':'+first.index+(op==='judge'?':'+first.id:''),ids:all,recoverOnly:replay};
     const ledgerWrite = (method,args) => write({...action,address:ledger,method,args});
     if (op==='register') {
       check(!registered.length && prefix(queue,ids),'Registration order changed');
-      const method = (compatible?'register_jury':'register')+(pair?'_pair':'');
-      const args = pair?[evidence(ids)]:evidence(ids);
+      if(atomic)check(ids.length===jobs.size&&same(ids,queue),'Expected one ordered atomic registration');
+      const method = atomic?'register_and_assign':(compatible?'register_jury':'register')+(pair?'_pair':'');
+      const args = pair||atomic?[evidence(ids)]:evidence(ids);
       const tx = await ledgerWrite(method,args);
       check(typeof tx?.hash==='string' && /^0x[0-9a-f]{64}$/i.test(tx.hash) && !/^0x0{64}$/i.test(tx.hash),
         'Missing finalized registration hash');
@@ -130,8 +135,17 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
         check(replay || (r.status==='submitted' && zero(r.round)),'Missing finalized registration');
         if (compatible) check(await view(ledger,'jury_enrolled',id)===true,'Missing finalized jury enrollment');
         job.registration = {hash:tx.hash,method,args};
+        if(atomic){
+          const {route,status}=await assignment(job);
+          check(route.jury===juries[job.index]&&(status==='assigned'||replay&&status==='consumed'),
+            'Unexpected single-ledger jury assignment');
+          Object.assign(job,{route,status});
+          job.row.jury=route.jury;
+          active.set(id,job);
+        }
       }
       registered = queue.splice(0,ids.length);
+      if(atomic)registered=[];
       return;
     }
     if (op==='reserve') {
@@ -144,7 +158,7 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
       return;
     }
     if (op==='judge') {
-      check(!pair && active.has(first.id) && !first.wait && same(first.route,route),'Vote route changed');
+      check(ids.length===1 && active.has(first.id) && !first.wait && same(first.route,route),'Vote route changed');
       first.wait = launch(first,action).catch(error => {
         first.failed = true; // Keep this unresolved slot occupied, including on timeout.
         Object.assign(first.row,{status:'pending',reason:safeError(error)});
@@ -165,8 +179,8 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
         check(same(current.route,job.route) && (current.status==='assigned' || (replay && current.status==='consumed')),
           'Changed assignment before import');
       }
-      const method = next.length?'advance_juries':pair?'accept_pair':'accept_jury';
-      const args = next.length?[ids,evidence(ids),next,evidence(next),[],[],[]]:pair?[ids,evidence(ids)]:first.args;
+      const method = atomic?'accept_batch':next.length?'advance_juries':pair?'accept_pair':'accept_jury';
+      const args = next.length?[ids,evidence(ids),next,evidence(next),[],[],[]]:pair||atomic?[ids,evidence(ids)]:first.args;
       const tx = await ledgerWrite(method,args);
       for (const id of ids) await imported(active.get(id),tx.hash,{method,args});
     } else {
@@ -205,13 +219,22 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
       } else if (reserved.length && count()) {
         await commit({op:'assign',ids:reserved.slice(0,Math.min(2,count()))});
       } else {
-        const done = live.filter(job => job.verdict).slice(0,2);
+        let done = live.filter(job => job.verdict).slice(0,atomic?juries.length:2);
         const waiting = live.filter(job => !job.failed && !job.verdict);
+        if(atomic&&done.length&&waiting.length){
+          // Coalesce nearby votes without making a slow jury block the others.
+          let timer;
+          try{
+            await Promise.race([Promise.all(waiting.map(t=>t.wait)),
+              new Promise(resolve=>{timer=setTimeout(resolve,8000);})]);
+          }finally{clearTimeout(timer);}
+          done=live.filter(job=>job.verdict);
+        }
         if (done.length) {
           await commit({op:'advance',ids:done.map(t => t.id),next:reserved.slice(0,done.length)});
         } else if (!signal?.aborted && queue.length && (count() || (waiting.length && !reserved.length))) {
           // Prepare at most one pair ahead while other juries are waiting.
-          await commit({op:'register',ids:queue.slice(0,2)});
+          await commit({op:'register',ids:queue.slice(0,atomic?juries.length:2)});
         } else if (waiting.length) {
           await Promise.race(waiting.map(t => t.wait));
         } else break;

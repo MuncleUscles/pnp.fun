@@ -4,7 +4,7 @@ import {abi} from 'genlayer-js';
 import {digest} from '../src/security.mjs';
 import {settleJuryDecision} from '../github/jury-settlement.mjs';
 import {finishJuryClaim} from '../github/jury-finish.mjs';
-import {JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {FAST_JURY_LEDGER_HASH,JURY_LEDGER_HASH} from '../src/open-research.mjs';
 
 const [ledger,pool,sender,jury,peer,wallet] = [...'a23456'].map(n => '0x'+n.repeat(40));
 const juries = [jury,peer], chainId = 61999, id = 'proof-a', policy = digest('fixture');
@@ -399,6 +399,34 @@ for(const accept of [true,false])test('worker handoff verifies paired registrati
   assert.equal(result.status,accept?'credited':'rejected');
   assert.equal(f.calls.merged,Number(accept));
   assert.deepEqual(f.report.juryRegistration,f.event.registration);
+});
+for(const accept of [true,false])test('atomic handoff uses the registration snapshot and settles with fresh reads, accepted='+accept,async()=>{
+  const f=finishedFixture(accept),{ctx,event,views,receipts}=f;
+  const {verifier}=ctx.problem.deployment;
+  ctx.problem.deployment.codeHash=FAST_JURY_LEDGER_HASH;
+  ctx.jury.pool=null;
+  views.get_upgrade_state.current_code_hash=FAST_JURY_LEDGER_HASH;
+  views.get_config.verifier=verifier;
+  views.jury_config={juries};
+  for(const r of [event.review.route,views.jury_assignment,views.result])delete r.pool;
+  const {evidenceJSON}=event.claim;
+  Object.assign(event,{index:0,jury,registration:{hash:event.registration.hash,method:'register_and_assign',args:[[evidenceJSON]]}});
+  event.review.importCall={method:'accept_batch',args:[[id],[evidenceJSON]]};
+  receipts.set(event.registration.hash,{...receipt(event.registration.hash,ledger,event.registration),from_address:verifier});
+  receipts.set(importTx,receipt(importTx,ledger,event.review.importCall));
+  ctx.native=async()=>assert.fail('registration already supplied the current record');
+  let snapshots=0;
+  const read=f.client.readContract;
+  f.client.readContract=async req=>{
+    if(req.functionName==='jury_settlement')snapshots++;
+    return read(req);
+  };
+  const result=await f.finish();
+  assert.equal(result.complete,true);
+  assert.equal(result.status,accept?'credited':'rejected');
+  assert.equal(f.calls.merged,Number(accept));
+  assert.equal(f.report.jurySettlement.pool,null);
+  assert.ok(snapshots>=2);
 });
 test('a tampered or unfunded handoff stops before settlement',async()=>{
   for(const change of [f=>f.report.walletIntake.submitted=false,

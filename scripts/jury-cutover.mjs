@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Read-only, Verified Ethereum only. No account, private endpoint or signing API.
-// node scripts/jury-cutover.mjs PATH_TO_TRUSTED_TRACK_MAIN [POOL JURY1 JURY2 JURY3 JURY4]
+// node scripts/jury-cutover.mjs [--single] PATH_TO_TRUSTED_TRACK_MAIN [POOL JURY1 JURY2 JURY3 JURY4]
+// --single requires four juries without a pool, or no addresses for a preview.
 // Exit 0 = preview only, 1 = invalid input/read, 2 = blocked or moving snapshot.
 // Recheck under the executor lock before each phase. A preview never authorizes
 // broadcast, adoption of an outstanding registration or activation.
@@ -8,7 +9,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import {isAddress} from 'viem';
-import {assertOpenConfiguration,assertOpenUpgradeState,loadOpenProblem,openNativeConfiguration,JURY_LEDGER_HASH,reviewedLedgerBytes,
+import {assertOpenConfiguration,assertOpenUpgradeState,loadOpenProblem,openNativeConfiguration,JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,reviewedLedgerBytes,
  parseProblemJSON,readProblemFile,sha256,stableJSON,validateOpenRecordOrigin} from '../src/open-research.mjs';
 import {isHash} from '../src/problem.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
@@ -22,6 +23,7 @@ const LEDGER='0x10092e065ea4cdbc29be45fc832e987b12192899',PAGE=64,INDEX=16,MAX=2
 const HASH=Object.freeze({
  serial:'ec167785a2121827871821ae0aaec3e4719d9e577e797faeeceb7a5c93843205',
  ledger:JURY_LEDGER_HASH,
+ single:FAST_JURY_LEDGER_HASH,
  pool:'3988f9be78192776aa7ad4456af3157d471af7d819dfdbf84b52f47148bc3333',
  jury:'1b526797df7dd95e09e11bd782ce5b65cbdcd5a17b59821c6d35de12dc672ae4',
 });
@@ -34,8 +36,9 @@ export function loadCutover(directory){
  const problem=loadOpenProblem(directory),{deployment:d,descriptor}=problem;
  need(d.protocolVersion===6&&lower(d.contract)===LEDGER&&d.problem==='verified-ethereum'&&
   d.repository==='MuncleUscles/verified-ethereum'&&descriptor.protocol.repository==='MuncleUscles/pnp.fun'&&
-  d.protocolCommit===descriptor.protocol.commit&&[HASH.serial,HASH.ledger].includes(d.codeHash),'unexpected deployment or protocol');
+  d.protocolCommit===descriptor.protocol.commit&&[HASH.serial,HASH.ledger,HASH.single].includes(d.codeHash),'unexpected deployment or protocol');
  const sources={serial:readProblemFile(root,'contracts/research_v6.py',524288),
+  single:reviewedLedgerBytes({...d,codeHash:HASH.single},root),
   ledger:reviewedLedgerBytes({...d,codeHash:HASH.ledger},root),pool:readProblemFile(root,'contracts/jury_pool.py'),
   jury:execFileSync('python3',['-I','scripts/build_jury_pilot.py','--compatible','--emit','jury'],
    {cwd:root,env:{PATH:process.env.PATH},maxBuffer:524288})};
@@ -136,21 +139,21 @@ export function publicReader(){
 
 // A binding view is insufficient on its own. Pin exact source bytes as well
 // as membership, jury order and executor before the one-time configuration.
-async function checkRoster(reader,roster,d,intake){
- need(roster.length===5&&roster.every(a=>isAddress(a)&&!/^0x0{40}$/.test(a)),'expected pool and four jury addresses');
+async function checkRoster(reader,roster,d,intake,single){
+ need(roster.length===(single?4:5)&&roster.every(a=>isAddress(a)&&!/^0x0{40}$/.test(a)),'expected pool and four jury addresses for pooled mode, four for single');
  const all=[...roster,d.executor,d.upgrader,d.verifier,d.contract,intake.contract];
  need(new Set(all.map(lower)).size===all.length,'distinct roles, juries and contracts required');
- const [pool,...juries]=roster.map(lower),executor=lower(d.executor);
- need(await reader.code(pool)===HASH.pool&&same(await reader.view(pool,'members'),[LEDGER])&&
+ const [pool,...juries]=single?[null,...roster.map(lower)]:roster.map(lower),executor=lower(d.executor);
+ if(!single)need(await reader.code(pool)===HASH.pool&&same(await reader.view(pool,'members'),[LEDGER])&&
   await reader.view(pool,'get_executor')===executor,'pool identity mismatch');
  for(const jury of juries)
   need(await reader.code(jury)===HASH.jury&&same(await reader.view(jury,'binding'),{ledger:LEDGER,executor}),'jury identity mismatch');
- return {pool,juries};
+ return single?{juries}:{pool,juries};
 }
 
 // Bound every preview to the next phase. Only the contract knows the credit
 // order, so estimate the remaining writes and plan one cursor step at a time.
-function preview({history,stable,roster,cutover,holds,executor}){
+function preview({history,stable,roster,cutover,holds,executor,single}){
  const {records,counts,unresolved,badCards}=history,blockers=[];
  const block=message=>{blockers.push(message);};
  const held=holds?.held??{},indexed=cutover?.indexed_records??0,credits=cutover?.indexed_credits??0;
@@ -158,7 +161,7 @@ function preview({history,stable,roster,cutover,holds,executor}){
  // Assumes the current records drain without additional credits. A hold
  // advances its blocked cursor separately. Never issue calls from this count.
  const indexCallsIfDrained=Math.ceil((records-indexed+(counts.credited??0)-credits)/INDEX);
- const forecast={writesIfDrained:{deploy:roster||cutover?0:5,upgrade_code:cutover?0:1,
+ const forecast={writesIfDrained:{deploy:roster||cutover?0:single?4:5,upgrade_code:cutover?0:1,
   configure_juries:cutover?.configured?0:1,index_jury_history:indexCallsIfDrained,
   enable:cutover?.enabled?0:1,pauseAfterBatch:1},blockers,preview:[]};
  if(!stable)block('History changed during the scan. Recheck under the executor lock.');
@@ -169,12 +172,13 @@ function preview({history,stable,roster,cutover,holds,executor}){
  const write=(role,method,args)=>forecast.preview.push({role,address:LEDGER,method,args});
  if(!roster){
   if(cutover){block('Supply and verify the existing roster.');return forecast;}
-  forecast.preview=[{deploy:'pool',codeHash:HASH.pool,args:[executor,[LEDGER]]},
+  forecast.preview=[...(single?[]:[{deploy:'pool',codeHash:HASH.pool,args:[executor,[LEDGER]]}]),
    ...Array.from({length:4},(_,i)=>({deploy:'jury',slot:i,codeHash:HASH.jury,args:[LEDGER,executor]}))];
  }else if(!cutover){
-  write('upgrader','upgrade_code',[{sourceSha256:HASH.ledger},HASH.ledger]);
+  const hash=single?HASH.single:HASH.ledger;
+  write('upgrader','upgrade_code',[{sourceSha256:hash},hash]);
  }else if(!cutover.configured){
-  write('upgrader','configure_juries',[roster.pool,roster.juries]);
+  write('upgrader','configure_juries',single?[roster.juries]:[roster.pool,roster.juries]);
  }else if(holds.blocked){
   block('Reconcile the blocked registration and verify its original journal before any serial hold.');
  }else if(indexCallsIfDrained){
@@ -203,8 +207,9 @@ async function progress(view,history,roster){
  return {cutover,holds};
 }
 
-export async function audit({problem,intake},reader,addresses=[]){
+export async function audit({problem,intake},reader,addresses=[],single=false){
  const d=problem.deployment,view=(method,args)=>reader.view(d.contract,method,args);
+ need(typeof single==='boolean'&&[HASH.serial,single?HASH.single:HASH.ledger].includes(d.codeHash),'wrong ledger mode');
  need(await reader.chain()===61999,'wrong chain');
  need(await reader.code(d.contract)===d.codeHash&&await reader.code(intake.contract)===intake.codeHash,'live code mismatch');
  need(same(await reader.view(intake.contract,'get_config'),intake.config),'wallet intake binding mismatch');
@@ -214,28 +219,30 @@ export async function audit({problem,intake},reader,addresses=[]){
  const migration=await view('get_migration'),p=d.pagedPredecessor;
  need(migration?.configured===true&&migration.complete===true&&migration.next_page===p?.pages&&
   migration.head===p.root&&same(migration.predecessor,p),'incomplete predecessor migration');
- const roster=addresses.length?await checkRoster(reader,addresses,d,intake):null;
+ const roster=addresses.length?await checkRoster(reader,addresses,d,intake,single):null;
  const before=await view('get_federation_state');
  need(typeof before?.state_revision==='string'&&/^[0-9]+$/.test(before.state_revision),'missing history revision');
  const rows=await readHistory(view,before.research_records);
  const history=inventory(problem,rows);
- const current=d.codeHash===HASH.ledger?await progress(view,history,roster):{};
+ const current=d.codeHash!==HASH.serial?await progress(view,history,roster):{};
  const after=await view('get_federation_state');
  need(same(state,await view('get_upgrade_state'))&&same(config,await view('get_config')),'ledger changed during inspection');
  if(current.cutover)need(same(current,await progress(view,history,roster)),'cutover changed during inspection');
  const stable=same(before,after);
- const plan=preview({history,stable,roster,...current,executor:lower(d.executor)});
+ const plan=preview({history,stable,roster,...current,executor:lower(d.executor),single});
  const report={readOnly:true,track:d.problem,contract:d.contract,chainId:d.chainId,worker:d.protocolCommit,codeHashes:HASH,
-  ledgerCode:d.codeHash,codeRevision:state.code_revision,policy:config.policy,intake:intake.contract,
+  single,ledgerCode:d.codeHash,codeRevision:state.code_revision,policy:config.policy,intake:intake.contract,
   roles:{upgrader:d.upgrader,executor:d.executor,verifier:d.verifier},stable,
   revisions:[before.state_revision,after.state_revision],history,roster,...current,...plan};
  return {...report,reportHash:sha256(report)};
 }
 
 async function main(args){
- need([1,6].includes(args.length)&&args.every(x=>!x.startsWith('-')),'expected trusted track path and optional pool with four juries');
+ const single=args[0]==='--single';
+ if(single)args=args.slice(1);
+ need([1,single?5:6].includes(args.length)&&args.every(x=>!x.startsWith('-')),'expected trusted track path and optional reviewed roster');
  const [track,...roster]=args;
- const result=await audit(loadCutover(track),publicReader(),roster);
+ const result=await audit(loadCutover(track),publicReader(),roster,single);
  console.log(JSON.stringify(result,null,2));
  if(result.blockers.length)process.exitCode=2;
 }

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {abi} from 'genlayer-js';
 import {digest} from '../src/security.mjs';
-import {verifyFinalizedJuryDecision} from '../github/jury-authority.mjs';
+import {FAST_JURY_LEDGER_HASH,JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {verifyFinalizedJuryDecision,verifyJuryAppealOrigin} from '../github/jury-authority.mjs';
 
 const [ledger,pool,sender,jury,peer,wallet]=['1','2','3','4','5','6'].map(c=>'0x'+c.repeat(40));
 const juries=[jury,peer],policy=digest('formal'),id='proof-a',chainId=61999;
@@ -62,6 +63,97 @@ function fixture(method='accept_jury',accept=true){
  };
  return {input,views,judge,ready,client,reads,run:()=>verifyFinalizedJuryDecision({client,...input})};
 }
+
+function fastFixture(count=4,accept=true){
+ const f=fixture('accept_jury',accept),{input,views}=f;
+ input.pool=null;
+ input.juries.push(...['7','8'].map(n=>'0x'+n.repeat(40)));
+ for(const r of [input.route,views.jury_assignment,views.result])delete r.pool;
+ views.get_upgrade_state={current_code_hash:FAST_JURY_LEDGER_HASH};
+ views.jury_config={juries:[...input.juries]};
+ const keys=['proof-a','proof-b','proof-c','proof-d'].slice(0,count);
+ const values=keys.map((key,i)=>{
+  if(i===0)return input.evidenceJSON;
+  const c={...input.claim,pr:23+i,wallet:'0x'+digest(key).slice(0,40),head:digest(key+'head').slice(0,40),
+   submission_path:'research/submissions/'+key+'.json',submission_hash:digest(key+'submission')};
+  const {pr,wallet,head,submission_hash}=c;
+  return JSON.stringify({...JSON.parse(input.evidenceJSON),id:key,pr,wallet,head,submission_hash,
+   github_author_id:22+i,claim_digest:digest(c),statement_hash:digest(key+'statement'),
+   bundle_hash:digest(key+'artifact'),artifact_hash:digest(key+'artifact'),proposition_hash:digest(key+'prop'),
+   artifact_path:'research/artifacts/'+key+'.json'});
+ });
+ input.importCall={method:'accept_batch',args:[keys,values]};
+ f.ready.data.calldata.raw=call(input.importCall);
+ return f;
+}
+
+test('single-ledger imports bind one to four witnesses with no pool reads and preserve negative votes',async()=>{
+ for(const count of [1,2,3,4]){
+  const accept=count!==3,f=fastFixture(count,accept);
+  if(!accept)f.views.get.status='rejected';
+  assert.deepEqual(await f.run(),{id,route:f.input.route,judgeTx,importTx,status:accept?'provisional':'rejected',
+   deadlineSeconds:1777000000,accept});
+  assert.deepEqual(f.reads,['binding','result','get_upgrade_state','jury_settlement']);
+ }
+});
+
+test('a single-ledger appeal revalidates the code, enrollment and original ordered import',async()=>{
+ const f=fastFixture(3);
+ Object.assign(f.views.get,{status:'challenged',round:1,challenges:[{}]});
+ const appeal=()=>verifyJuryAppealOrigin({client:f.client,...f.input});
+ assert.deepEqual(await appeal(),{id,round:1,judgeTx,importTx});
+ await assert.rejects(f.run(),/round-zero decision/);
+ f.views.get_upgrade_state.current_code_hash=JURY_LEDGER_HASH;
+ await assert.rejects(appeal(),/jury code/);
+ f.views.get_upgrade_state.current_code_hash=FAST_JURY_LEDGER_HASH;
+ f.views.jury_enrolled=false;
+ await assert.rejects(appeal(),/unenrolled/);
+});
+
+test('single-ledger mode requires explicit null, the reviewed build, exact roster and a pool-free route',async()=>{
+ for(const change of [
+  f=>delete f.input.pool,f=>f.input.pool='',f=>f.input.pool=pool,
+  f=>f.views.get_upgrade_state.current_code_hash=JURY_LEDGER_HASH,f=>delete f.views.get_upgrade_state,
+  f=>f.views.jury_config.pool=null,f=>f.views.jury_config.juries.reverse(),
+  f=>f.input.route.pool=null,f=>f.views.result.pool=pool,f=>f.views.jury_assignment.pool=null,
+  f=>f.views.binding.executor=peer,f=>f.judge.consensus_data.validators=[],
+  f=>f.ready.from_address=wallet,f=>f.ready.statusName='ACCEPTED',
+ ]){
+  const f=fastFixture();
+  change(f);
+  await assert.rejects(f.run(),undefined,String(change));
+ }
+ const pooled=fixture();
+ pooled.input.importCall={method:'accept_batch',args:[[id],[pooled.input.evidenceJSON]]};
+ pooled.ready.data.calldata.raw=call(pooled.input.importCall);
+ await assert.rejects(pooled.run(),/import method/);
+});
+
+test('even finalized calldata cannot substitute malformed or conflicting single-ledger import columns',async()=>{
+ for(const mutate of [
+  a=>a[0].reverse(),a=>a[1].reverse(),a=>a[1].pop(),a=>a.push([]),
+  a=>a.forEach(c=>c.shift()),a=>a.forEach(c=>c.push(c[0])),a=>a.forEach(c=>c[2]=c[3]),
+  a=>a[1][0]+=' ',a=>a[1][1]=other(a[0][1]),a=>a[1][1]+=' '.repeat(65536),
+  ...['wallet','pr','github_author_id','claim_digest','statement_hash','bundle_hash','artifact_hash',
+   'proposition_hash','artifact_path'].map(k=>a=>{
+    a[1][1]=JSON.stringify({...JSON.parse(a[1][1]),[k]:JSON.parse(a[1][0])[k]});
+   }),
+  a=>a[1][2]=JSON.stringify({...JSON.parse(a[1][2]),contract:pool}),
+  a=>a[1][2]=JSON.stringify({...JSON.parse(a[1][2]),policy:digest('other policy')}),
+ ]){
+  const f=fastFixture();
+  mutate(f.input.importCall.args);
+  f.ready.data.calldata.raw=call(f.input.importCall);
+  await assert.rejects(f.run(),undefined,String(mutate));
+ }
+ const f=fastFixture();
+ f.input.importCall.args.forEach(c=>c.reverse());
+ await assert.rejects(f.run(),/method|calldata/);
+ const g=fastFixture();
+ g.input.importCall={method:'accept_jury',args:[id,g.input.evidenceJSON]};
+ g.ready.data.calldata.raw=call(g.input.importCall);
+ await assert.rejects(g.run(),/batch import/);
+});
 
 for(const method of ['accept_jury','accept_pair','advance_juries']){
  test(method+' validates both receipts and preserves provisional status even past the deadline',async()=>{

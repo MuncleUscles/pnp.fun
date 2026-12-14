@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {abi} from 'genlayer-js';
 import {digest} from '../src/security.mjs';
-import {expireJuryIfStale} from '../github/jury-expiry.mjs';
+import {FAST_JURY_LEDGER_HASH,JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {expireJuryIfStale,verifyJuryRegistration} from '../github/jury-expiry.mjs';
 
 const [ledger,pool,sender,jury,peer,wallet] = [...'a23456'].map(n => '0x'+n.repeat(40));
 const juries = [jury,peer], chainId = 61999, id = 'proof-a', policy = digest('fixture');
 const head = 'a'.repeat(40), base = 'b'.repeat(40), tree = 'd'.repeat(40);
 const judgeTx = '0x'+digest('judge'), importTx = '0x'+digest('import'), releaseHash = '0x'+digest('release');
-const pr = 23, repository = 'fixture/formal', branch = 'research';
+const pr = 23, branch = 'research';
 const verifier = '0x'+'7'.repeat(40), registrationHash = '0x'+digest('registration');
 const deadline = 1_777_000_000;
 function receipt(hash,address,{method,args}) {
@@ -18,7 +19,7 @@ function receipt(hash,address,{method,args}) {
     data:{calldata:{raw:abi.calldata.encode({method,args})}}};
 }
 
-function fixture(pair=false) {
+function fixture(pair=false,repository='fixture/formal') {
   const accept = true;
   const identity = {policy,problem:'verified-ethereum',repository,branch};
   const fields = {...identity,pr,contract:ledger,wallet,head,base,submission_hash:digest('submission'),protocol_commit:tree};
@@ -88,6 +89,111 @@ function fixture(pair=false) {
   };
   return {options,item,views,github,report,event,receipts,calls,run:(extra={}) => expireJuryIfStale({...options,...extra})};
 }
+
+function fastFixture() {
+  const repository='MuncleUscles/verified-ethereum';
+  const f=fixture(false,repository),{options,views,event,receipts,report}=f;
+  const slots=[peer,'0x'+'8'.repeat(40),jury,'0x'+'9'.repeat(40)];
+  Object.assign(options,{pool:null,juries:slots,rehearsal:false,deployment:{
+    protocolVersion:6,chainId,repository,contract:ledger,verifier,executor:sender,codeHash:FAST_JURY_LEDGER_HASH,
+  }});
+  report.juryCanary=digest('canary');
+  for(const r of [event.review.route,views.jury_assignment,views.result])delete r.pool;
+  views.jury_config={juries:[...slots]};
+  views.get_upgrade_state={current_code_hash:FAST_JURY_LEDGER_HASH};
+  const keys=['proof-b','proof-c',id,'proof-d'];
+  const witnesses=keys.map((key,i)=>{
+    if(key===id)return event.claim.evidenceJSON;
+    const fields={pr:24+i,wallet:'0x'+digest(key).slice(0,40),head:digest(key+'head').slice(0,40),
+      submission_hash:digest(key+'submission')};
+    const claim={...event.claim.claim,...fields,submission_path:'research/submissions/'+key+'.json'};
+    return JSON.stringify({...JSON.parse(event.claim.evidenceJSON),...fields,id:key,github_author_id:23+i,
+      claim_digest:digest(claim),artifact_path:'research/artifacts/'+key+'.json',statement_hash:digest(key+'statement'),
+      artifact_hash:digest(key+'artifact'),bundle_hash:digest(key+'artifact'),proposition_hash:digest(key+'proposition')});
+  });
+  Object.assign(event,{index:2,jury,registration:{hash:registrationHash,method:'register_and_assign',args:[witnesses]}});
+  event.review.importCall={method:'accept_batch',args:[keys.slice(2),witnesses.slice(2)]};
+  receipts.set(registrationHash,receipt(registrationHash,ledger,event.registration));
+  receipts.set(importTx,receipt(importTx,ledger,event.review.importCall));
+  return f;
+}
+
+test('one atomic registration can finish in subsets and expiry recovers only the original receipts',async()=>{
+  const f=fastFixture();
+  assert.deepEqual(await verifyJuryRegistration(f.options),f.views.get);
+  assert.equal(await f.run(),true);
+  assert.equal(f.views.get.status,'expired');
+  assert.equal(f.report.juryExpiry.pin.pool,null);
+  assert.deepEqual(f.report.juryExpiry.pin.registration,f.event.registration);
+  assert.equal(await f.run(),true);
+  assert.equal(f.calls.tx.length,1);
+  f.views.get_upgrade_state.current_code_hash=JURY_LEDGER_HASH;
+  await assert.rejects(f.run(),/code or configuration/);
+  f.views.get_upgrade_state.current_code_hash=FAST_JURY_LEDGER_HASH;
+  f.receipts.delete(registrationHash);
+  await assert.rejects(f.run());
+  assert.equal(f.calls.tx.length,1);
+});
+
+test('fast registration binds the verifier, exact batch, index, slot and finalized code',async()=>{
+  for(const change of [
+    f=>delete f.options.pool,f=>f.options.pool=pool,f=>f.options.client.getChainId=async()=>1,
+    f=>f.views.get_config.verifier=sender,f=>f.views.get_config.executor=verifier,
+    f=>f.views.get_upgrade_state.current_code_hash=JURY_LEDGER_HASH,
+    f=>f.views.jury_config.pool=null,f=>f.views.jury_config.juries.reverse(),
+    f=>f.views.jury_enrolled=false,f=>f.views.jury_assignment.status='assigned',
+    f=>f.views.get.digest=digest('other evidence'),
+    f=>f.event.index=0,f=>delete f.event.index,f=>f.event.index='2',f=>f.event.jury=peer,
+    f=>f.event.review.route.jury=peer,f=>f.event.review.route.pool=null,
+    f=>f.event.registration.args[0].reverse(),f=>f.event.registration.args[0][0]+=' ',
+    f=>f.receipts.get(registrationHash).from_address=sender,
+    f=>f.receipts.get(registrationHash).statusName='ACCEPTED',
+    f=>f.receipts.get(registrationHash).chainId=1,
+  ]){
+    const f=fastFixture();
+    change(f);
+    await assert.rejects(verifyJuryRegistration(f.options),undefined,String(change));
+    await assert.rejects(f.run(),undefined,String(change));
+    assert.deepEqual(f.calls.tx,[]);
+  }
+});
+
+test('a finalized registration cannot supply duplicate claims or an import from a different batch',async()=>{
+  for(const change of [
+    f=>f.event.registration.method='register_jury_pair',
+    f=>f.event.registration.args.push([]),
+    f=>f.event.registration.args[0].splice(0,1,f.event.registration.args[0][1]),
+    f=>f.event.registration.args[0].push(f.event.claim.evidenceJSON),
+    f=>f.event.registration.args[0][2]+=' ',
+    f=>f.event.review.importCall.args[0].reverse(),
+    f=>f.event.review.importCall.args.forEach(c=>c.reverse()),
+    f=>f.event.review.importCall.args[1][1]+=' ',
+    f=>f.event.review.importCall.method='accept_pair',
+    f=>f.event.registration.args[0][3]=JSON.stringify({...JSON.parse(f.event.registration.args[0][3]),wallet}),
+  ]){
+    const f=fastFixture();
+    change(f);
+    f.receipts.set(registrationHash,receipt(registrationHash,ledger,f.event.registration));
+    f.receipts.set(importTx,receipt(importTx,ledger,f.event.review.importCall));
+    await assert.rejects(verifyJuryRegistration(f.options),undefined,String(change));
+    await assert.rejects(f.run(),undefined,String(change));
+    assert.deepEqual(f.calls.tx,[]);
+  }
+});
+
+test('the deployment mode and current fast configuration remain pinned across durable saves',async()=>{
+  const f=fastFixture();
+  f.options.deployment.codeHash=JURY_LEDGER_HASH;
+  await assert.rejects(f.run(),/Compatible jury deployment/);
+  for(const change of [
+    h=>h.views.get_upgrade_state.current_code_hash=JURY_LEDGER_HASH,h=>h.views.jury_config.juries.reverse(),
+    h=>h.event.index=0,h=>h.report.juryRegistration={...h.event.registration,hash:judgeTx},
+  ]){
+    const h=fastFixture();
+    await assert.rejects(h.run({save:async()=>{await h.options.save();change(h);}}));
+    assert.deepEqual(h.calls.tx,[]);
+  }
+});
 
 for (const pair of [false,true]) test('expires only the verified original jury registration, pair='+pair,async () => {
   const f = fixture(pair);
