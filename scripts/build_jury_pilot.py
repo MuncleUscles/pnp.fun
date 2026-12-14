@@ -107,7 +107,7 @@ def compatible_ledger(ledger, shared, code):
     return ledger, shared + "\n\n" + (code / "cutover.inc").read_text()
 
 
-def build(directory, *, compatible=False):
+def build(directory, *, compatible=False, emit=None):
     raw = (CONTRACTS / "research_v6.py").read_bytes()
     if hashlib.sha256(raw).hexdigest() != PIN:
         raise ValueError("review the V6 changes before building the jury pilot")
@@ -169,6 +169,10 @@ def checked_vote(material: dict, v: dict) -> dict:
         self.votes[key] = json.dumps(result, sort_keys=True)
         return result
 '''
+    if emit:
+        import sys
+        sys.stdout.buffer.write({"ledger": ledger, "jury": jury}[emit].encode())
+        return
     directory.mkdir(parents=True, exist_ok=True)
     for name, value in [("ledger", ledger), ("jury", jury)]:
         compile(value, name, "exec")
@@ -179,6 +183,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compatible", action="store_true", help="build the opt-in V6 in-place experiment")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--emit", choices=["ledger", "jury"], help="write only the requested source to stdout")
     args = parser.parse_args()
+    if args.emit and args.out:
+        parser.error("--emit cannot write to a directory")
     destination = args.out or ROOT / ".data" / ("jury-compatible" if args.compatible else "jury-pilot")
-    build(destination, compatible=args.compatible)
+    build(destination, compatible=args.compatible, emit=args.emit)

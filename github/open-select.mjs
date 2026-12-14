@@ -350,7 +350,7 @@ export async function selectOpenRecoveryClaim({github,problem,commentId,readEvid
  // Never choose between contradictory archive entries for one original comment.
  if(matches.length!==1)return null;
  const report=await readEvidence(`reports/${matches[0].id}.json`);
- if(!report||report.completedAt||['credited','rejected','invalid','expired'].includes(report.status))return null;
+ if(!report||report.juryCanary||report.completedAt||['credited','rejected','invalid','expired'].includes(report.status))return null;
  if(automatic&&(report.operatorStop||releaseFailedRecently(report)))return null;
  let candidate;
  try{candidate=await readOpenRecoveryClaim({report,problem,commentId});}catch{return null;}
@@ -374,6 +374,9 @@ export function legacyRegistrationFence(report){
 export const REGISTRATION_WAIT_MS=150*60_000;
 
 export function eligibleOpenClaim({candidate,pr,deployment,canonicalHead,report,entries=[],explicit=false,baseEligible}){
+ // Paired registrations and independent votes belong to the jury recovery
+ // journal, including after a worker crash or a superseded PR.
+ if(report?.juryCanary)return false;
  if(entries.some(e=>e.id===candidate.id&&(terminalEntry(e)||(!explicit&&e.status==='credited'&&e.needsResume!==true))))return false;
  if(report){
   if(!exactOpenReport(candidate,report,deployment)||TERMINAL.has(report.status)||(report.status==='rejected'&&report.completedAt)||

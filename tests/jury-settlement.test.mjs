@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {abi} from 'genlayer-js';
 import {digest} from '../src/security.mjs';
 import {settleJuryDecision} from '../github/jury-settlement.mjs';
+import {finishJuryClaim} from '../github/jury-finish.mjs';
+import {JURY_LEDGER_HASH} from '../src/open-research.mjs';
 
 const [ledger,pool,sender,jury,peer,wallet] = [...'a23456'].map(n => '0x'+n.repeat(40));
 const juries = [jury,peer], chainId = 61999, id = 'proof-a', policy = digest('fixture');
@@ -20,7 +22,7 @@ function receipt(hash,address,{method,args}) {
 
 // Real V6 driver, independent jury proof, branch/check verifier and impact
 // reconciler. Only the operator's durable callbacks and service I/O are fake.
-function fixture(accept=true) {
+function fixture(accept=true,repository='fixture/formal') {
   const identity = {policy,problem:'verified-ethereum',repository,branch};
   const fields = {...identity,pr,contract:ledger,wallet,head,base,submission_hash:digest('submission'),protocol_commit:tree};
   const claim = {...fields,chainId,version:4,submission_path:'research/submissions/proof-a.json'};
@@ -361,4 +363,65 @@ test('a deferred impact window remains pending and uses the exact evidence witne
   assert.equal(f.report.impact.status,'provisional');
   assert.equal(f.report.completedAt,undefined);
   assert.equal(f.calls.tx.at(-1).method,'review_impact');
+});
+
+function finishedFixture(accept=true){
+  const repo='MuncleUscles/verified-ethereum', verifier='0x'+'7'.repeat(40);
+  const f=fixture(accept,repo),{event,report,github,views,receipts}=f;
+  const entry=event.claim,pin=digest('canary'),hash='0x'+digest('paired registration');
+  event.registration={method:'register_jury_pair',hash,args:[['{"id":"peer"}',entry.evidenceJSON]]};
+  receipts.set(hash,{...receipt(hash,ledger,event.registration),from_address:verifier});
+  Object.assign(report,{juryCanary:pin,walletIntake:{submitted:true},attestation:{evidence:'attestation'}});
+  Object.assign(views,{get_upgrade_state:{current_code_hash:JURY_LEDGER_HASH}});
+  const deployment={protocolVersion:6,chainId,repository:repo,contract:ledger,appId,verifierAppId,branch,
+    executor:sender,verifier,codeHash:JURY_LEDGER_HASH};
+  const basePr=github.pr;
+  github.pr=async()=>{const p=await basePr();return {...p,number:pr,user:{id:22},base:{...p.base,repo:{full_name:repo}}};};
+  github.request=async(path,{body})=>{
+    assert.equal(path,'/check-runs');
+    assert.equal(body.external_id,judgeTx);
+    return structuredClone(f.finalized);
+  };
+  const ctx={jury:{event,entry,pin,pool,juries},problem:{deployment,policyHash:policy},github,report,
+    candidate:{claim:entry.claim,id},reader:f.client,native:async name=>structuredClone(views[name]),save:f.options.save,
+    tx:async(...args)=>{
+      if(args[1]==='finalize')report.transactions['finalize-r0']={hash:'0x'+digest('final')};
+      return f.options.tx(...args);
+    },waitWindow:f.options.waitWindow,check:async()=>{},recordState:async()=>structuredClone(views.get),
+    completeContribution:async deferred=>{assert.equal(deferred,false);report.completedAt='done';await f.options.save();}};
+  return {...f,ctx,finish:()=>finishJuryClaim(ctx)};
+}
+
+for(const accept of [true,false])test('worker handoff verifies paired registration through terminal outcome, accepted='+accept,async()=>{
+  const f=finishedFixture(accept);
+  const result=await f.finish();
+  assert.equal(result.complete,true);
+  assert.equal(result.status,accept?'credited':'rejected');
+  assert.equal(f.calls.merged,Number(accept));
+  assert.deepEqual(f.report.juryRegistration,f.event.registration);
+});
+test('a tampered or unfunded handoff stops before settlement',async()=>{
+  for(const change of [f=>f.report.walletIntake.submitted=false,
+    f=>f.receipts.get(f.event.registration.hash).from_address=sender,
+    f=>f.event.registration.args[0].reverse(),f=>f.ctx.jury.pin=digest('different')]){
+    const f=finishedFixture();
+    change(f);
+    await assert.rejects(f.finish());
+    assert.equal(f.calls.merged,0);
+    assert.deepEqual(f.calls.tx,[]);
+  }
+});
+test('an open challenge cannot settle via the earlier independent vote',async()=>{
+  const f=finishedFixture();
+  const sent=[];
+  Object.assign(f.views.get,{status:'challenged',challenges:[{at:deadline-1}],round:1});
+  f.ctx.tx=async(stage,method,args)=>{
+    sent.push(method);
+    assert.equal(args[1],1);
+    if(method==='adjudicate')throw Error('interrupted appeal');
+  };
+  await assert.rejects(f.finish(),/interrupted appeal/);
+  assert.deepEqual(sent,['begin_adjudication','adjudicate']);
+  assert.equal(f.calls.merged,0);
+  assert.equal(f.report.juryOrigin.judgeTx,judgeTx);
 });

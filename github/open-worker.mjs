@@ -13,7 +13,7 @@ import {EvidenceChangedElsewhere,gitBlobSha,readEvidenceFile,serializeEvidenceFi
 import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
-import {verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
+import {verifyOpenCheckout,withPolicyGrace,juryLedgerDeployment} from '../src/open-research.mjs';
 import {legacyRegistrationFence,REGISTRATION_WAIT_MS,exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
@@ -29,6 +29,7 @@ import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {requiresSubmittedClaim} from '../src/hosted-lean.mjs';
 import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
+import {readOpenRecoveryClaim} from './open-select.mjs';
 import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
 import {nativeRatchetConfig} from './open-verify.mjs';
 
@@ -1092,7 +1093,7 @@ export async function drainElapsedCreditedImpacts({github,problem,native,executo
    const reportPath=`reports/${entry.id}.json`;
    const otherReport=(await loadReport(reportPath))?.data;
    const claim=otherReport?.claim?.claim;
-   if(!otherReport||otherReport.id!==entry.id||otherReport.commentId!==entry.commentId||otherReport.status!=='credited'||
+   if(!otherReport||otherReport.juryCanary||otherReport.id!==entry.id||otherReport.commentId!==entry.commentId||otherReport.status!=='credited'||
     otherReport.completedAt||otherReport.operatorStop||!claim||otherReport.contract!==d.contract||otherReport.chainId!==d.chainId||
     otherReport.repository!==d.repository||typeof otherReport.evidenceJSON!=='string'||
     !otherReport.transactions||typeof otherReport.transactions!=='object')continue;
@@ -1200,12 +1201,22 @@ async function main(){
    }catch{}
   }
  }
+ let archivedJury=false;
+ if(!candidate&&options.jury?.mode==='settle'){
+  const saved=(await getFile('reports/'+options.jury.entry.id+'.json'))?.data;
+  if(saved?.juryCanary!==options.jury.pin)throw Error('Missing enrolled jury report');
+  const recovered=await readOpenRecoveryClaim({report:saved,problem,commentId});
+  // Only release stale work or reconcile an already completed merge. The
+  // missing author comment may never initiate registration or a fresh merge.
+  candidate={...recovered,recoveryOnly:false,abandonOnly:false};
+  archivedJury=true;
+ }
  if(!candidate)candidate=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence:async file=>(await getFile(file))?.data});
  if(!candidate)throw Error('Original signed comment unavailable; no safely bound stale registration can be cleaned up');
  const {id,claim,createdAt,envelope}=candidate;
  verifyOpenCheckout(problem,protocolRoot);
  const pr=await serviceStep('GitHub pull request lookup',()=>github.pr(claim.pr));
- if(!candidate.recoveryOnly)requireClaimAuthor(candidate,comment,pr,d);
+ if(!candidate.recoveryOnly&&!archivedJury)requireClaimAuthor(candidate,comment,pr,d);
 
  async function getFile(file,options){
   return serviceStep('GitHub evidence read for '+file,()=>readEvidenceFile(github,file,options));
@@ -1294,6 +1305,18 @@ async function main(){
  }
  const reportPath=`reports/${id}.json`;
  const savedReport=(await loadReport(reportPath))?.data;
+ if(archivedJury&&!(pr.merged===true&&savedReport?.mergeIntent?.head===claim.head)&&
+  !await staleOpenRecoveryPR({github,candidate,pr,authorId:savedReport?.attestation?.evidence.github_author_id,deployment:d}))
+   throw Error('Missing original author comment on a current jury claim');
+ const jury=options.jury;
+ if(jury){
+  if(!juryLedgerDeployment(d)||candidate.recoveryOnly||claim.policy!==problem.policyHash||
+   !['arm','settle'].includes(jury.mode)||jury.entry?.id!==id||canonical(jury.entry.claim)!==canonical(claim)||
+   !/^[0-9a-f]{64}$/.test(jury.pin)||savedReport?.transactions?.register||
+   (jury.mode==='arm'&&(rawRetryHash||savedReport?.juryCanary||savedReport?.record||savedReport?.completedAt))||
+   (jury.mode==='settle'&&savedReport?.juryCanary!==jury.pin))
+    throw Error('Wrong jury route or incompatible serial history');
+ }else if(savedReport?.juryCanary)throw Error('Use the pinned jury journal for this claim');
  // The substitute carries the same id, comment time and signed envelope as the comment's claim.
  candidate=await releaseOnlyForFencedClaim({candidate,report:savedReport,retryHash:rawRetryHash,explicit:dispatchedCommentId(env)===commentId,
   selectRelease:()=>selectOpenRecoveryClaim({github,problem,commentId,readEvidence:async file=>(await getFile(file))?.data})});
@@ -1310,7 +1333,8 @@ async function main(){
  };
  if(!exactOpenReport(candidate,report,d)||!report.transactions||typeof report.transactions!=='object'||
   Array.isArray(report.transactions))throw Error('Report binding mismatch');
- if(terminal.has(report.status)||(report.status==='rejected'&&report.completedAt))throw Error('This exact claim has a terminal outcome');
+ const resumeExpiry=jury?.mode==='settle'&&report.status==='expired'&&!report.completedAt&&report.juryExpiry;
+ if((terminal.has(report.status)&&!resumeExpiry)||(report.status==='rejected'&&report.completedAt))throw Error('This exact claim has a terminal outcome');
  if(legacyRegistrationFence(report)){
   // Clear the obsolete fence before any save can add a receipt and hide its old signature.
   report.registrationPendingSince=Number.isFinite(Date.parse(report.updatedAt))?report.updatedAt:new Date().toISOString();
@@ -1343,6 +1367,11 @@ async function main(){
   }
  }
  const requestedRetry=rawRetryHash||undefined;
+ if(!jury&&juryLedgerDeployment(d)&&!report.transactions.register){
+  const cutover=await native('jury_cutover',[]);
+  if(cutover?.enabled!==false||Number(cutover.pending)!==0)
+   throw Error('Parallel review has the executor. Resume the jury workflow before new serial work.');
+ }
  if(requestedRetry&&!/^0x[a-f0-9]{64}$/.test(requestedRetry))throw Error('Invalid retry transaction hash');
  // Recheck at the signing boundary, including manually dispatched runs.
  // Know before the first save whether the tracker should describe a Lean stage.
@@ -1452,7 +1481,7 @@ async function main(){
  const pipeline=d.protocolVersion===6&&(options.pipeline??openPipelineEnabled(env))===true;
  let windowDeferred,creditPending=false;
  // Off unless OPEN_WORKER_ACT_ON_ACCEPTED is set. A retry and a recovery pass never use it.
- const actOnAccepted=pipeline&&typeof nativeAccepted==='function'&&(options.actOnAccepted??openActOnAcceptedEnabled(env))===true&&
+ const actOnAccepted=!jury&&pipeline&&typeof nativeAccepted==='function'&&(options.actOnAccepted??openActOnAcceptedEnabled(env))===true&&
   !requestedRetry&&!candidate.recoveryOnly;
  const creditAfterFinality=actOnAccepted&&/^(1|true|on)$/i.test(String(env.OPEN_WORKER_CREDIT_AFTER_FINALITY??'').trim());
  // A restart can first see the credited native record before the journal has its receipt.
@@ -1685,6 +1714,34 @@ async function main(){
   }else{
    throw Error('Contribution awaits a resolved contract decision');
   }
+ }
+ // The single-batch pilot never falls through to register/adjudicate or to
+ // the serial stale-claim cleanup. Failed handoffs remain in the outbox.
+ if(jury){
+  if(!walletSubmitted||!pr.user?.id)throw Error('Verified jury wallet and author required');
+  const attestation=report.attestation??await preverifiedOrRun({problem,candidate,github,authorId:pr.user.id,native,
+   env:{},run:()=>{throw Error('Jury admission requires a signed verification result');}});
+  const evidenceJSON=await openEvidenceJSON({attestation,problem,candidate,authorId:pr.user.id,cached:jury.entry.evidenceJSON});
+  if(attestation.evidence.evidence_kind!=='formal'||evidenceJSON!==jury.entry.evidenceJSON||
+   (report.evidenceJSON!==undefined&&report.evidenceJSON!==evidenceJSON))throw Error('Changed jury evidence');
+  if(jury.mode==='arm'){
+   await bindOpenRegistration({github,report,candidate,problem,expire:expireIfStale,save});
+   report.evidenceJSON=evidenceJSON;
+   report.attestation=attestation;
+   report.evidenceKind='formal';
+   await check('open-mathematics/evidence','success','Pinned Lean proof and signed submission verified',
+    JSON.stringify(attestation.evidence,null,2),digest(attestation.evidence));
+   if(!report.evidenceCheck?.id)throw Error('Jury requires a verifier check');
+   report.juryCanary=jury.pin;
+   await save();
+   return {id,status:'armed'};
+  }
+  if(!report.attestation||!report.evidenceCheck?.id||report.evidenceJSON!==evidenceJSON)
+   throw Error('Missing jury verifier binding');
+  const {finishJuryClaim}=await import('./jury-finish.mjs');
+  return finishJuryClaim({jury,problem,github,report,candidate,reader,native,save,requestedRetry,archivedJury,
+   tx:(stage,method,args,recoverOnly)=>tx(stage,executor,method,args,recoverOnly,{final:true}),
+   waitWindow,check,completeContribution,recordState,mergeJournal});
  }
  try{await processPrimary();}
  catch(error){

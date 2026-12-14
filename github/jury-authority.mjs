@@ -84,7 +84,11 @@ function checkVerdict(id,vote,stored){
  * Receipts and views are fetched afresh. A finalized import starts a challenge
  * window. The returned native status is never promoted to merge authorization.
  */
-export async function verifyFinalizedJuryDecision({client,...input}){
+export const verifyFinalizedJuryDecision=input=>verifyJuryHistory(input,false);
+// This result only authenticates the assignment and the original import.
+// A later round must have its own independent V6 receipt before a merge.
+export const verifyJuryAppealOrigin=input=>verifyJuryHistory(input,true);
+async function verifyJuryHistory({client,...input},appeal){
  const {chainId,ledger:target,pool:registry,sender:executor,juries:slots,policy,id,claim,evidenceJSON,
   route,judgeTx,importTx,importCall}=structuredClone(input);
  const ledger=address(target),pool=address(registry),sender=address(executor);
@@ -130,6 +134,17 @@ export async function verifyFinalizedJuryDecision({client,...input}){
   same(Object.keys(record.evidence).sort(),[...V6_HEADER_FIELDS,'verified_trunk_dependencies','provenance'].sort()),
   'Wrong compact evidence header');
  const deadline=Number(record.deadline);
+ if(appeal){
+  const round=Number(record.round),pending=record.status==='challenged';
+  check([1,2].includes(round)&&[round,String(round)].includes(record.round)&&
+   ['challenged','provisional','approved','rejected','credited'].includes(record.status)&&
+   !record.superseded&&Array.isArray(record.challenges)&&record.challenges.length===round&&
+   Array.isArray(record.challenge_reviews)&&record.challenge_reviews.length===round-Number(pending)&&
+   Number(record.adjudication_finished_round)===round-Number(pending)&&
+   Number.isSafeInteger(deadline)&&deadline>0,'Expected a recorded V6 challenge after import');
+  if(pending&&round===1)checkVerdict(id,verdict,record.verdict);
+  return {id,round,judgeTx,importTx};
+ }
  check(zero(record.round)&&zero(record.adjudication_started_round)&&zero(record.adjudication_finished_round)&&
   same(record.challenges,[])&&same(record.challenge_reviews,[])&&!record.superseded&&
   Number.isSafeInteger(deadline)&&deadline>0&&[deadline,String(deadline)].includes(record.deadline)&&

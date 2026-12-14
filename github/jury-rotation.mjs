@@ -5,7 +5,7 @@ import {isDeepStrictEqual as same} from 'node:util';
 import {digest} from '../src/security.mjs';
 import {juryWriter,planJuryGroups} from './jury-pipeline.mjs';
 import {runJuryStream} from './jury-stream.mjs';
-import {requireOpenRecord} from './open-worker.mjs';
+import {requireOpenRecord,claimHistoryBound} from './open-worker.mjs';
 
 const active = new Set();
 const format = 'jury-rotation-v1';
@@ -24,7 +24,7 @@ function check(ok,message) { if (!ok) throw Error(message); }
  * provisional notifications by ledger, claim and round.
  */
 export async function runJuryRotation({ledger,pool,juries,clients,compatible=false,claims,previous=null,
-  load,save,view,signal,onProvisional,onReconcile}) {
+  load,save,view,signal,onProvisional,onReconcile,beforeRegistration}) {
   check(Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
     [ledger,pool,...juries].every(address) && new Set([ledger,pool,...juries]).size===juries.length+2 &&
     typeof compatible==='boolean' && (previous===null || hash(previous)), 'Invalid jury rotation configuration');
@@ -41,11 +41,11 @@ export async function runJuryRotation({ledger,pool,juries,clients,compatible=fal
   check(!active.has(ledger),'Ledger rotation already active');
   active.add(ledger);
   try {
-    return await rotate({config,clients,claims:structuredClone(claims),previous,load,save,view,signal,onProvisional,onReconcile});
+    return await rotate({config,clients,claims:structuredClone(claims),previous,load,save,view,signal,onProvisional,onReconcile,beforeRegistration});
   } finally { active.delete(ledger); }
 }
 
-async function rotate({config,clients,claims,previous,load,save,view,signal,onProvisional,onReconcile}) {
+async function rotate({config,clients,claims,previous,load,save,view,signal,onProvisional,onReconcile,beforeRegistration}) {
   const {ledger,pool,juries,compatible} = config;
   const headKey = ledger+':stream:v1';
   const base = snapshot => ledger+':rotation:'+snapshot+':';
@@ -140,14 +140,15 @@ async function rotate({config,clients,claims,previous,load,save,view,signal,onPr
     if (value?.transactions?.operation?.receipt) receipts.set(key,digest(value));
     return value;
   }
-  const write = juryWriter({ledger,pool,juries,compatible,clients,
+  const historyBounds=new Map(ready.map(c=>[c.id,claimHistoryBound(JSON.parse(c.evidenceJSON).claim_comment_created_at)]));
+  const write = juryWriter({ledger,pool,juries,compatible,clients,historyBounds,
     load:async key => remember(scope(key),await load(scope(key))),
     save:async (key,value) => {
       await persist(scope(key),value);
       remember(scope(key),value);
     },
   });
-  const result = await runJuryStream({ledger,pool,juries,compatible,claims:ready,write,view,signal,
+  const result = await runJuryStream({ledger,pool,juries,compatible,claims:ready,write,view,signal,beforeRegistration,
     onProvisional:onProvisional && (event => onProvisional({...event,index:claims.findIndex(c => c.id===event.claim.id)})),
     onReconcile:onReconcile && (event => onReconcile({...event,index:claims.findIndex(c => c.id===event.claim.id)})),
     load:() => state.stream,

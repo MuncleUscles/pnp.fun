@@ -115,11 +115,26 @@ export function openContractSource(deployment){
  return deployment?.protocolVersion===6?'contracts/research_v6.py':'contracts/research_v5.py';
 }
 
+// A single reviewed track can opt into the storage-compatible V6 build.
+// Always regenerate from the trusted checkout. Never read a generated file
+// from a contributor directory or take a source path from deployment data.
+export const JURY_LEDGER_HASH='596a5626695ce0b6dba3905325a8d1a1548419de5bdbd9c65facc2f8741c5d95';
+export function juryLedgerDeployment(d){
+ return d?.repository==='MuncleUscles/verified-ethereum'&&d.protocolVersion===6&&
+  d.chainId===61999&&d.codeHash===JURY_LEDGER_HASH;
+}
+export function reviewedLedgerBytes(deployment,protocolRoot){
+ if(!juryLedgerDeployment(deployment))return fs.readFileSync(path.join(protocolRoot,openContractSource(deployment)));
+ const bytes=execFileSync('python3',['-I','scripts/build_jury_pilot.py','--compatible','--emit','ledger'],
+  {cwd:protocolRoot,env:{PATH:process.env.PATH},maxBuffer:524288});
+ need(sha256(bytes)===JURY_LEDGER_HASH,'parallel ledger build differs from the reviewed source');
+ return bytes;
+}
 export function verifyOpenCheckout(problem,protocolRoot){
  verifyPinnedTools(protocolRoot,problem.descriptor.protocol.commit);
  // After an in-place GenVM upgrade the deployment's codeHash names the upgraded
  // source; requireOpenConfiguration checks it against get_upgrade_state on chain.
- if(problem.deployment)need(sha256(fs.readFileSync(path.join(protocolRoot,openContractSource(problem.deployment))))===problem.deployment.codeHash,'deployed contract source mismatch');
+ if(problem.deployment)need(sha256(reviewedLedgerBytes(problem.deployment,protocolRoot))===problem.deployment.codeHash,'deployed contract source mismatch');
 }
 
 export const MAX_PRIOR_POLICIES=16;

@@ -92,7 +92,7 @@ function orderedIds(method, args) {
 // Bind a whole transition to one intent, including its ordered claim groups.
 // The caller holds the cross-process lock and pins the same plan on resume.
 // Only the nonce selection + broadcast is serialized for each account.
-export function juryWriter({ledger, pool, juries, clients, load, save, compatible = false}) {
+export function juryWriter({ledger, pool, juries, clients, load, save, compatible = false, historyBounds}) {
   if (typeof compatible !== 'boolean') throw Error('Explicit boolean compatible mode required');
   juries = structuredClone(juries);
   const pending = new Map(), active = new Set();
@@ -144,7 +144,11 @@ export function juryWriter({ledger, pool, juries, clients, load, save, compatibl
         pending.set(sender, run.catch(() => {}));
         return run;
       };
+      // An ordered call cannot predate its newest signed input. Leave
+      // unbounded recovery unchanged for fixtures without comment times.
+      const notBefore=Math.max(...ids.map(id=>historyBounds?.get(id)??0))||undefined;
       return await journaledTransaction({
+        notBefore,
         client, address, sender, method, args, independent: vote, transactions: journal.transactions,
         stage: 'operation', save: () => save(key, structuredClone(journal)), receiptForm: shortReceipt,
         recoverOnly: recoverOnly || prior != null,

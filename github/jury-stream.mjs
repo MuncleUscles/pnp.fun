@@ -21,7 +21,7 @@ const running = new Set();
  * Both callbacks must persist the handoff before resolving and deduplicate
  * on restart. No challenge wait or credit transaction occurs in this loop.
  */
-export async function runJuryStream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,onReconcile,compatible=false}) {
+export async function runJuryStream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,onReconcile,compatible=false,beforeRegistration}) {
   check(typeof compatible==='boolean','Explicit boolean compatible mode required');
   check([onProvisional,onReconcile].every(fn => fn===undefined || typeof fn==='function'),'Invalid stream callback');
   check(Array.isArray(juries) && juries.length>=2 && juries.length<=4 &&
@@ -33,11 +33,11 @@ export async function runJuryStream({ledger,pool,juries,claims,write,view,load,s
   const snapshot = structuredClone({ledger,pool,juries,claims,compatible});
   running.add(ledger);
   try {
-    return await stream({...snapshot,write,view,load,save,signal,onProvisional,onReconcile});
+    return await stream({...snapshot,write,view,load,save,signal,onProvisional,onReconcile,beforeRegistration});
   } finally { running.delete(ledger); }
 }
 
-async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,onReconcile,compatible}) {
+async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onProvisional,onReconcile,compatible,beforeRegistration}) {
   const {groups,held} = planJuryGroups({ledger,pool,claims});
   const rows = claims.map(({id}) => ({id,status:'queued'}));
   const jobs = new Map(groups.flat().map(claim => {
@@ -185,6 +185,9 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
 
   async function commit(entry) {
     check(journal.steps.length<jobs.size*5,'Stream work bound exceeded');
+    // A transient admission failure precedes any durable signing plan.
+    // Resume the same inputs and repeat these checks before the first send.
+    if(entry.op==='register'&&beforeRegistration)await beforeRegistration([...entry.ids]);
     journal.steps.push(entry);
     await save(key,structuredClone(journal));
     await step(entry);

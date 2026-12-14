@@ -1,4 +1,4 @@
-// Isolated rehearsal only. Require the compatible build's native round-zero
+// Require the compatible build's native round-zero
 // guard on release_unmerged. The original V6 accepts challenged claims and
 // cannot rule out a challenge arriving between preflight and execution.
 import {isDeepStrictEqual as same} from 'node:util';
@@ -9,6 +9,7 @@ import {expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {openClaimLive,staleOpenRecoveryPR} from './open-select.mjs';
 import {requireOpenRecord} from './open-worker.mjs';
 import {verifyFinalizedJuryDecision} from './jury-authority.mjs';
+import {juryLedgerDeployment} from '../src/open-research.mjs';
 
 const active = new Set();
 const zero = n => n===0 || n==='0';
@@ -33,12 +34,30 @@ async function exact(client,sender,address,{hash:txHash,method,args},independent
  * report under the executor lock. tx is the durable V6 journaled callback.
  * A prior intent means recovery only, even after a timeout. No GitHub writes.
  */
-export async function expireJuryIfStale({rehearsal,event,ledger,pool,juries,sender,verifier,policy,chainId,
+export async function verifyJuryRegistration({event,client,ledger,verifier}){
+  const {method,args}=event.registration;
+  const values=method==='register_jury_pair'?args?.[0]:args;
+  check(['register_jury','register_jury_pair'].includes(method)&&Array.isArray(args)&&args.length===1&&
+    Array.isArray(values)&&values.length===(method==='register_jury'?1:2)&&
+    values.includes(event.claim.evidenceJSON)&&new Set(values.map(s=>JSON.parse(s).id)).size===values.length&&
+    await client.getChainId()===61999,'Invalid jury registration or chain');
+  await exact(client,verifier,ledger,event.registration);
+}
+
+export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,juries,sender,verifier,policy,chainId,
   client,github,report,save,tx}) {
-  check(rehearsal===true && chainId===61999 && typeof save==='function' && typeof tx==='function' &&
+  const live=juryLedgerDeployment(deployment)&&deployment.contract.toLowerCase()===ledger&&
+    deployment.repository===github.repository&&deployment.verifier.toLowerCase()===verifier&&
+    deployment.executor.toLowerCase()===sender&&report.juryCanary;
+  check((rehearsal===true||live) && chainId===61999 && typeof save==='function' && typeof tx==='function' &&
     [ledger,verifier,sender].every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0{40}$/.test(a)) &&
     new Set([ledger,verifier,sender,pool,...juries]).size===4+juries.length,
-    'Isolated jury expiry rehearsal and distinct operators required');
+    'Compatible jury deployment or isolated rehearsal and distinct operators required');
+  if(live){
+    const state=normalize(await client.readContract({address:ledger,functionName:'get_upgrade_state',args:[],
+      transactionHashVariant:'latest-final'}));
+    check(state.current_code_hash===deployment.codeHash,'Unexpected jury expiry contract');
+  }
   const {claim:entry,review,registration} = structuredClone(event);
   const {id,claim,evidenceJSON} = entry;
   const {github_author_id:authorId} = JSON.parse(evidenceJSON);
