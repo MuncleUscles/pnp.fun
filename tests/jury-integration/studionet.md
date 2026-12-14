@@ -73,3 +73,28 @@ All eight verdicts were positive and provisional. Each pair differed in at least
 | Hidden start | 26,927 | 2, 2, 2 | 2, 1, 2 |
 
 The [test ledger was paused](https://explorer-studio.genlayer.com/tx/0x4cc98dbffdc758bad7f3ccdd3dbf9260a80ae1799891c6b8414287e4d96b3669) with zero credits. The timing margin is small relative to the variation between reviews. Estimate production capacity separately with sustained, overlapping batches, alternating control order, mixed verdicts, disputes and full settlement. Repeated same-path reviews would help distinguish ordinary validator variation from a systematic change in merit bands.
+
+## Six-claim settlement comparison
+
+These two modes use the four pinned proofs above and two trivial proofs in the same order. Each mode creates its own accounts and isolated ledger. The continuous mode also deploys two juries. Both modes exercise actual Studio transactions through final credits or rejections and a ten-second fixture challenge window. Lean and GitHub are fixtures. There are no real PR merges, production account signatures or track points. Allow up to 9 faucet test GEN, 32 signed envelopes and 1,100 requests **per arm**.
+
+Build the continuous ledger and store the four public extracts described above. These checks are offline.
+
+```sh
+python3 -I scripts/build_jury_fast.py --continuous
+node tests/jury-integration/studionet.mjs --check-control
+node tests/jury-integration/studionet.mjs --check-continuous
+node --test tests/jury-integration/continuous*.test.mjs tests/jury-integration/compare-continuous.test.mjs tests/jury-integration/studionet.test.mjs
+```
+
+The public hourly allowance was exhausted during settlement in the December 14 control. The incomplete sample is excluded. For a live run inject the dedicated quota credential into the benchmark process only via `ETHPQ_BENCHMARK_STUDIO_KEY`. It applies only to the fixed Studio RPC endpoint. The runner ignores the worker's `STUDIO_API_KEY`. Run one arm at a time and retain the independent event paths printed at startup.
+
+```sh
+node tests/jury-integration/studionet.mjs --run-studionet-control
+node tests/jury-integration/studionet.mjs --run-studionet-continuous
+node tests/jury-integration/compare-continuous.mjs CONTROL/events.jsonl CONTINUOUS/events.jsonl
+```
+
+The measured interval includes first-pass settlement. Both samples must then pass journal replay, independent receipt and points audits, and shutdown. A continuous run checks that intake is paused. The comparator rejects incomplete samples and different proof orders. It reports verdict, band and points differences. Its hourly rates extrapolate six cases only. Alternate the order across repeats and measure sustained traffic separately.
+
+Keys are ephemeral. Replay reopens the durable journal in the same process. This experiment cannot demonstrate recovery after process loss. If a submission response is uncertain, preserve the journal for reconciliation. Never resend a signed envelope or count a partially completed arm.

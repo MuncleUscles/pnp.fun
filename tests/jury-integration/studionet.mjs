@@ -1,5 +1,5 @@
 // One disposable, non-scoring experiment. No input accounts, target addresses,
-// network overrides or repository writes. Explicit --run-studionet[-fast|-math] only.
+// network overrides or repository writes. Explicit --run-studionet* only.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import {createStudioClient} from '../../src/studio-client.mjs';
 import {digest,validateClaim} from '../../src/security.mjs';
 import {acceptedOutcome,verifyFinalizedOutcome,verifyReceipt,verifyReceiptCall} from '../../src/studio.mjs';
 import {shortReceipt} from '../../github/receipt-form.mjs';
-import {retry,studioTransactionStatus} from '../../github/runtime.mjs';
+import {retry,studioEndpoint,studioTransactionStatus} from '../../github/runtime.mjs';
 import {juryWriter,planJuryGroups} from '../../github/jury-pipeline.mjs';
 import {runJuryStream} from '../../github/jury-stream.mjs';
 import {requireOpenRecord} from '../../github/open-worker.mjs';
@@ -21,11 +21,13 @@ import {attachMath} from './studionet-math.mjs';
 const root=path.resolve(import.meta.dirname,'../..');
 const endpoint='https://studio.genlayer.com/api';
 const option=process.argv[2];
+const trial=/^--(?:check|run-studionet)-(continuous|control)$/.exec(option)?.[1];
 const math=option==='--check-math'||option==='--run-studionet-math';
-const active=option==='--run-studionet'||option==='--run-studionet-fast'||option==='--run-studionet-math';
-const fast=math||option==='--check-fast'||option==='--run-studionet-fast';
-assert.ok(process.argv.length===3 && (active||option==='--check'||option==='--check-fast'||option==='--check-math'),
-  'Use --check or --run-studionet (append -fast or -math for the single-ledger experiment)');
+const active=option==='--run-studionet'||option==='--run-studionet-fast'||option==='--run-studionet-math'||
+  option==='--run-studionet-continuous'||option==='--run-studionet-control';
+const fast=!!trial||math||option==='--check-fast'||option==='--run-studionet-fast';
+assert.ok(process.argv.length===3 && (active||trial||option==='--check'||option==='--check-fast'||option==='--check-math'),
+  'Use --check or --run-studionet (optional suffix -fast, -math, -control or -continuous)');
 assert.equal(studionet.id,61999);
 assert.equal(studionet.rpcUrls.default.http[0],endpoint);
 const hashes={
@@ -38,7 +40,8 @@ if(fast){
   hashes.ledger='9e3336cb7dc5bbee4bbb3a025fed9c1f8c3a572a7ccd9c7210512385b38c85ce';
   delete hashes.pool;
 }
-const artifacts=fast?'.data/jury-fast':'.data/jury-compatible';
+if(trial)hashes.ledger='ba28ffcef55dc9ad17c459ff7f66496fd7e40d7b1e01b71c3208d95213bf223d';
+const artifacts=trial?'.data/jury-continuous':fast?'.data/jury-fast':'.data/jury-compatible';
 const code={};
 for(const [name,file] of Object.entries({serial:'contracts/research_v6.py',ledger:artifacts+'/ledger.py',
   ...(!fast&&{pool:'contracts/jury_pool.py'}),jury:artifacts+'/jury.py'})){
@@ -54,11 +57,13 @@ assert.equal(new Set(addresses).size,9);
 const clients=Object.fromEntries(actors.map((name,i)=>[name,createStudioClient({account:accounts[i],endpoint})]));
 const reader=clients.executor;
 const deployed=new Map();
+const mixed=trial?(await import('./continuous-fixtures.mjs')).mixedFixtures:null;
 function target(address){
   assert.ok(deployed.has(address),'Address outside the disposable deployment');
   return getAddress(address);
 }
 function fixtures(ledger){
+  if(trial)return mixed({ledger,verifier,executor,upgrader,owners:addresses.slice(3)});
   const result=JSON.parse(execFileSync(process.env.PYTHON || path.join(root,'.venv/bin/python'),
     ['-B',path.join(import.meta.dirname,'fixtures.py'),ledger,verifier,executor,upgrader,...addresses.slice(3)],
     {cwd:root,env:{PATH:process.env.PATH},encoding:'utf8'}));
@@ -93,6 +98,12 @@ function fixtures(ledger){
 }
 const stub='0x'+'1'.repeat(40);
 const sample=fixtures(stub);
+// The six-settlement arms can exceed the public hourly allowance. Do not
+// silently consume a worker credential or start an underfunded experiment.
+// Only the approved Studio RPC transport below receives the quota credential.
+const trialEndpoint=active&&trial?studioEndpoint({STUDIO_API_KEY:process.env.ETHPQ_BENCHMARK_STUDIO_KEY}):null;
+delete process.env.ETHPQ_BENCHMARK_STUDIO_KEY;
+if(active&&trial)assert.ok(trialEndpoint,'Mixed trial requires a dedicated Studio allowance');
 const sizes=sample.claims.map(x=>Buffer.byteLength(x.evidenceJSON));
 assert.deepEqual(planJuryGroups({ledger:stub,pool:'0x'+'2'.repeat(40),claims:sample.claims}).held,[]);
 assert.throws(()=>target(stub));
@@ -104,11 +115,20 @@ function log(event,details={}){
 }
 const transport=globalThis.fetch;
 const envelopes=new Set();
-let requests=0,next=0;
+let requests=0,next=0,cleanup=false;
 globalThis.fetch=async (input,init)=>{
-  assert.ok(active && (input instanceof Request?input.url:String(input))===endpoint,'Only public Studionet is allowed');
-  assert.ok(++requests<=1100,'Request budget exceeded');
-  const body=JSON.parse(init.body);
+  const url=input instanceof Request?input.url:String(input);
+  const history=trial&&url.startsWith('https://explorer-studio.genlayer.com/api/transactions?');
+  assert.ok(active && (url===endpoint||history),'Only public Studionet is allowed');
+  // Keep the last requests for pausing the disposable ledger on early exit.
+  assert.ok(requests<(trial==='continuous'&&!cleanup?1050:1100),'Request budget exceeded');
+  requests++;
+  if(history){
+    const params=new URL(url).searchParams;
+    assert.ok(!init.body&&(init.method??'GET')==='GET'&&deployed.has(params.get('address')?.toLowerCase())&&
+      [verifier,executor].includes(params.get('search')?.toLowerCase()));
+  }
+  const body=history?{method:'history'}:JSON.parse(init.body);
   assert.ok(!Array.isArray(body));
   if(body.method==='eth_sendRawTransaction'){
     const id=digest(body.params[0]);
@@ -118,10 +138,11 @@ globalThis.fetch=async (input,init)=>{
   const start=Math.max(Date.now(),next);
   next=start+(body.method==='gen_call'?1500:450);
   if(start>Date.now())await sleep(start-Date.now());
-  const r=await transport(input,{...init,redirect:'error',signal:AbortSignal.timeout(60000)});
+  const r=await transport(trialEndpoint&&!history?trialEndpoint:input,
+    {...init,redirect:'error',signal:AbortSignal.timeout(60000)});
   if(!r.ok)log('http',{method:body.method,status:r.status});
   const remaining=r.headers.get('x-ratelimit-remaining'),reset=r.headers.get('x-ratelimit-reset');
-  if(remaining&&reset&&Number(remaining)<=5&&Number(reset)>0&&Number(reset)<=60){
+  if(remaining&&reset&&Number(remaining)<=5&&Number(reset)>0&&Number(reset)<=(trial?3600:60)){
     next=Math.max(next,Date.now()+(Number(reset)+1)*1000);
     log('rate-wait',{method:body.method,bucket:r.headers.get('x-ratelimit-bucket'),remaining,reset});
   }
@@ -346,11 +367,34 @@ async function run(){
   log('comparison',{serialMs:a,streamMs:b,requests,transactions:recorded.size});
 }
 
-if(!active)log('offline',{sizes,hashes,requests,fast,math});
-else try{await run();}
+if(!active)log('offline',{sizes,hashes,requests,fast,math,trial});
+else try{
+  if(trial){
+    const {benchmark}=await import('./continuous-benchmark.mjs');
+    log('isolated',{trial,hashes,sizes,dir});
+    assert.equal(await reader.getChainId(),61999);
+    await fund('upgrader',3n);
+    await fund('executor',4n);
+    await fund('verifier',2n);
+    const name=trial==='control'?'serial':'ledger';
+    const ledger=await deploy(name,[JSON.stringify({...sample.config,initial_code_hash:hashes[name]})]);
+    const juries=trial==='control'?[]:await Promise.all([deploy('jury',[ledger,executor]),deploy('jury',[ledger,executor])]);
+    if(juries.length)await call('upgrader',ledger,'configure_juries',[juries]);
+    try{
+      if(juries.length)await call('upgrader',ledger,'set_jury_intake',[true]);
+      await benchmark({ledger,juries,verifier,executor,clients,claims:fixtures(ledger).claims,dir,log,sent});
+    }finally{
+      cleanup=true;
+      if(juries.length)await call('upgrader',ledger,'set_jury_intake',[false]);
+    }
+    if(juries.length)assert.equal((await view(ledger,'jury_cutover')).enabled,false);
+    log('finished',{trial,requests,transactions:recorded.size});
+  }else await run();
+}
 catch(error){
   // Never emit full SDK errors (signed calldata and raw transports may be included).
-  log('failure',{name:error.name,reason:String(error.shortMessage??error.message).split('\n')[0].slice(0,160),
-    code:error.code,requests,transactions:recorded.size});
+  const firstLine=String(error.shortMessage??error.message).split('\n')[0];
+  log('failure',{name:error.name,reason:firstLine.replace(/glk_[A-Za-z0-9._~-]+/g,'[redacted]').slice(0,160),
+    code:typeof error.code==='number'?error.code:undefined,requests,transactions:recorded.size});
   process.exitCode=1;
 }

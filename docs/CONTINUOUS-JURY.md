@@ -41,7 +41,7 @@ These are observed control windows. They do not measure the new worker's perform
 python3 -I scripts/build_jury_fast.py --continuous
 GENVM_VERSION=v0.2.16 genvm-lint check .data/jury-continuous/ledger.py
 pytest tests/direct/test_jury_fast.py -q
-node --test tests/jury-*.test.mjs tests/jury-integration/studionet.test.mjs
+node --test tests/jury-*.test.mjs tests/jury-integration/studionet.test.mjs tests/jury-integration/continuous*.test.mjs tests/jury-integration/compare-continuous.test.mjs
 ```
 
 The generated ledger SHA-256 is `ba28ffcef55dc9ad17c459ff7f66496fd7e40d7b1e01b71c3208d95213bf223d`. The juries use the same source as the earlier compatible build. A read-only preview is available with `node scripts/jury-cutover.mjs --continuous PATH_TO_TRUSTED_TRACK_MAIN`. Run only against a trusted track checkout. A preview is time-sensitive.
@@ -51,6 +51,8 @@ The mixed-workload test uses the observed credit/rejection sequence on each trac
 Before changing scoring, exercise the full worker with representative proofs and fault cases on an isolated deployment. Repeat paired windows with the same mix and include cold startup, timeouts, appeal processing, worker restarts and the final drain. Compare the change in unique durable credited and rejected IDs over total elapsed time across all invocations. Use the outbox completion times and evidence reports to reconcile retries. A successful invocation's new-decision count alone misses siblings completed before an error. Check credit conservation, divergence in verdicts and merit bands, unresolved backlog, time to settlement and Studio errors alongside throughput.
 
 ## Recovery boundaries
+
+The [six-claim settlement comparison](../tests/jury-integration/studionet.md#six-claim-settlement-comparison) requires matched proof digests, independently audited terminal receipts, balanced points, replay without new votes and successful shutdown. The December 14 control stopped on an hourly quota error before all six claims settled. It provides no throughput comparison.
 
 * A failed atomic registration stays pinned until intake is paused and all earlier work is settled. Retirement checks the full finalized failure, calldata, agreeing validator, empty assignments and prior accounting. The durable marker precedes disarming any report. No claim is automatically rejected or resubmitted.
 * A round-zero shard disagreement stays pinned. The original signer can use the existing retry request for the exact latest failed hash. The CLI and worker check the shard binding, unchanged evidence, original wallet and comment, empty result and finalized undetermined receipt. Only a fresh funded request permits one replacement on that shard. The journal retains the previous hashes. A timeout, a previous retry request or an ambiguous broadcast cannot authorize a new judgment. A challenge continues through the ledger appeal mechanism.
