@@ -1,10 +1,11 @@
-import { busyRead, studioRead } from './studio-overload.mjs';
+import { busyRead, readDelay, studioRead } from './studio-overload.mjs';
 import { boundedJSON } from '../src/bounded-json.mjs';
 
 const endpoint = 'https://explorer-studio.genlayer.com/api/transactions';
 const addressPattern = /^0x[0-9a-f]{40}$/i;
 const hashPattern = /^0x[0-9a-f]{64}$/i;
 const pageBytes = 32 * 1024 * 1024;
+const gatewayFailure = new WeakSet();
 
 // These filters intersect an exact address with the other full address. Studio's
 // explorer reads the same transaction table as its JSON-RPC endpoint.
@@ -18,7 +19,10 @@ export async function fetchHistoryPage({ address, sender, page, limit }) {
   if (!response.ok) {
     await response.body?.cancel();
     const message = `Studio history HTTP ${response.status}`;
-    throw [502, 503, 504].includes(response.status) ? busyRead(message) : Error(message);
+    if (![502, 503, 504].includes(response.status)) throw Error(message);
+    const error = busyRead(message);
+    if (!response.headers.has('retry-after')) gatewayFailure.add(error);
+    throw error;
   }
   return studioRead(() => boundedJSON(response, pageBytes, 'Studio history'));
 }
@@ -124,5 +128,20 @@ async function scanHistory(query, readPage, limit, restart) {
   return rows;
 }
 
-export const operatorHistory = (client, query) => client.readOperatorHistory
-  ? client.readOperatorHistory(query) : readOperatorHistory(query);
+export function operatorHistory(client, query) {
+  if (client.readOperatorHistory) return client.readOperatorHistory(query);
+  if (query.since === undefined || query.complete !== false) return readOperatorHistory(query);
+  // A fresh worker scan runs before the intent. One short pause for the
+  // entire scan, including any page-size fallback or pagination restart.
+  // Leave saved intents, custom clients and longer outages to journal recovery.
+  let retried = false;
+  return readOperatorHistory(query, async page => {
+    try { return await fetchHistoryPage(page); }
+    catch (error) {
+      if (retried || !gatewayFailure.has(error)) throw error;
+      retried = true;
+      await new Promise(resolve => setTimeout(resolve, readDelay(2500, error)));
+      return fetchHistoryPage(page);
+    }
+  });
+}
