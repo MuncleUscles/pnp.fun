@@ -1377,7 +1377,7 @@ async function main(){
     return readEvidence(file);
    }}),
   verifiedPlan:candidate=>verifiedPrimaryPlan({github,problem,candidate}),
-  handoff:selected=>deploymentSuccessor({github,problem,event,selected,env:process.env,readEvidence,
+  handoff:selected=>deploymentSuccessor({github,problem,event,selected,env:process.env,readEvidence,readComment:readOpenClaimComment,
    maxPulls:openQueuePageLimit(github.repository)*PAGE_SIZE}),
   scan:(excludeCommentIds,listPulls=primaryListing,until)=>selectOpenClaim({github,problem,eventName:'schedule',event:{},readEvidence,intake,pollIntake:false,
    excludeCommentIds,trace,...(until===undefined?{listPulls,skipCommentIds,skipResumableIds}:window.probe(until))}),

@@ -38,6 +38,7 @@ const queueQuery=`query($owner:String!,$name:String!,$branch:String!,$pr:Int!,$d
   pullRequests(states:OPEN,baseRefName:$branch,first:1){totalCount}
   pullRequest(number:$pr){
    number state isDraft mergeable baseRefName headRefOid
+   author{...on User{databaseId}}
    comments(first:100){pageInfo{hasNextPage} nodes{databaseId body createdAt updatedAt author{...on User{databaseId}}}}
   }
  }
@@ -51,7 +52,7 @@ function manifest(blob){
 
 // A new worker pin must still accept this signature on the same ledger and
 // intake. A direct comment lookup alone cannot prove the FIFO scan will see it.
-async function covered({github,problem,selected,event,head,maxPulls}){
+async function covered({github,problem,selected,event,head,maxPulls,automatic,readComment}){
  const {descriptor,root}=problem,{claim,commentId,createdAt}=selected;
  const [owner,name]=github.repository.split('/');
  const files={policy:descriptor.policy.path,deployment:'.open-math/open-deployment.json',wallet:'.open-math/wallet-intake.json'};
@@ -79,8 +80,17 @@ async function covered({github,problem,selected,event,head,maxPulls}){
  if(pr?.number!==claim.pr||pr.state!=='OPEN'||pr.isDraft!==false||pr.mergeable!=='MERGEABLE'||
     pr.headRefOid!==claim.head||pr.baseRefName!==claim.branch||pr.comments?.pageInfo?.hasNextPage!==false)return false;
  const comments=pr.comments.nodes.filter(c=>c.databaseId===commentId);
- return comments.length===1&&comments[0].body===event.comment.body&&comments[0].createdAt===createdAt&&
-  comments[0].updatedAt===createdAt&&comments[0].author?.databaseId===event.comment.user.id;
+ const c=comments[0];
+ if(comments.length!==1||c.createdAt!==createdAt||c.updatedAt!==createdAt)return false;
+ if(!automatic)return c.body===event.comment.body&&c.author?.databaseId===event.comment.user.id;
+ // A timer or a deployment has no signed event body. Re-parse the exact
+ // current comment from the page the next automatic scan can discover.
+ const author=c.author?.databaseId;
+ if(!positive(author)||author!==pr.author?.databaseId||!selected.envelope)return false;
+ const item=await readComment({problem,commentId,comment:{id:commentId,created_at:c.createdAt,updated_at:c.updatedAt,
+  user:{id:author},body:c.body,issue_url:'https://api.github.com/repos/'+github.repository+'/issues/'+pr.number}});
+ return item.id===selected.id&&item.commentId===commentId&&item.createdAt===createdAt&&
+  stableJSON(item.envelope)===stableJSON(selected.envelope)&&stableJSON(item.claim)===stableJSON(claim);
 }
 
 async function pendingDeployment(github,run,head){
@@ -109,7 +119,8 @@ export async function clearEvidence({readEvidence,selected,problem,allowAuditHol
   if(entry.needsResume===false&&['rejected','credited','invalid','expired'].includes(entry.status))continue;
   // The selector already excludes a dependency audit until explicit review.
   // Leave it untouched. Only a different, unregistered PR with an empty
-  // journal can coexist with a cold selection. Deployment handoff stays strict.
+  // journal can coexist with a cold selection or an untargeted timer/deployment.
+  // A contributor-triggered handoff stays strict.
   const audit=allowAuditHold&&entry.status==='dependency-audit-pending'&&entry.needsResume===false;
   if((!audit&&entry.status!=='verifying')||!positive(entry.pr)||!positive(entry.commentId)||entry.pr===selected.claim.pr||++checked>4)return false;
   const report=await readEvidence('reports/'+entry.id+'.json');
@@ -126,19 +137,23 @@ const localTree=root=>execFileSync('git',['rev-parse','HEAD:.open-math'],{cwd:ro
 
 // Under the executor lock only. The caller selected the original signed,
 // funded comment afresh. A missing, stale or ambiguous signal keeps the work.
-export async function deploymentSuccessor({github,problem,event,selected,env,readEvidence,maxPulls,
+export async function deploymentSuccessor({github,problem,event,selected,env,readEvidence,maxPulls,readComment,
  treeOf=localTree,now=Date.now}){
  try{
   const {repository}=github,{deployment:d}=problem,branch=problem.descriptor.configBranch;
-  if(env.GITHUB_JOB!=='process'||env.GITHUB_RUN_ATTEMPT!=='1'||env.GITHUB_EVENT_NAME!=='issue_comment'||
+  const automatic=!event?.action&&!event?.issue&&!event?.comment&&typeof readComment==='function'&&(
+   env.GITHUB_EVENT_NAME==='schedule'&&typeof event?.schedule==='string'&&event.schedule.trim()!==''&&!event.inputs||
+   env.GITHUB_EVENT_NAME==='workflow_dispatch'&&deploymentCatchup(event));
+  if(env.GITHUB_JOB!=='process'||env.GITHUB_RUN_ATTEMPT!=='1'||
      env.GITHUB_WORKFLOW_REF!==repository+'/'+researchPath+'@refs/heads/main'||!isCommit(env.GITHUB_SHA)||
      d.protocolVersion!==6||d.repository!==repository||branch!=='main'||event?.repository?.full_name!==repository||
-     !positive(Number(env.GITHUB_RUN_ID))||event.inputs||event.action!=='created'||!event.issue?.pull_request||!event.comment?.body?.startsWith('Open-Mathematics-Claim: ')||
-     !positive(event.comment.user?.id)||event.sender?.id!==event.comment.user.id||event.issue.user?.id!==event.comment.user.id||
-     !positive(selected?.commentId)||selected.commentId!==event.comment.id||selected.claim.pr!==event.issue.number||
-     event.comment.created_at!==selected.createdAt||event.comment.updated_at!==selected.createdAt||
+     !positive(Number(env.GITHUB_RUN_ID))||!positive(selected?.commentId)||
      selected.claim.repository!==repository||selected.claim.branch!==d.branch||
      selected.retryHash||selected.recoveryOnly||selected.claim.policy!==problem.policyHash)return;
+  if(!automatic&&(env.GITHUB_EVENT_NAME!=='issue_comment'||event.inputs||event.action!=='created'||!event.issue?.pull_request||!event.comment?.body?.startsWith('Open-Mathematics-Claim: ')||
+     !positive(event.comment.user?.id)||event.sender?.id!==event.comment.user.id||event.issue.user?.id!==event.comment.user.id||
+     selected.commentId!==event.comment.id||selected.claim.pr!==event.issue.number||
+     event.comment.created_at!==selected.createdAt||event.comment.updated_at!==selected.createdAt))return;
   if(!await trackConfigChanged({github,branch,tree:treeOf(problem.root)}))return;
   const head=await github.branchHead(branch);
   if(!isCommit(head)||head===env.GITHUB_SHA)return;
@@ -151,8 +166,8 @@ export async function deploymentSuccessor({github,problem,event,selected,env,rea
    Date.parse(r.created_at)<=now()&&now()-Date.parse(r.created_at)<24*3600_000);
   if(candidates.length!==1)return;
   const [run]=candidates;
-  if(!await covered({github,problem,event,selected,head,maxPulls}))return;
-  if(!await clearEvidence({readEvidence,selected,problem}))return;
+  if(!await covered({github,problem,event,selected,head,maxPulls,automatic,readComment}))return;
+  if(!await clearEvidence({readEvidence,selected,problem,allowAuditHold:automatic}))return;
   if(await github.branchHead(branch)===head&&await pendingDeployment(github,run,head))return run.id;
  }catch{/* This optimization never changes what ordinary selection may do. */}
 }

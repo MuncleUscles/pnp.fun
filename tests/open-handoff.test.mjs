@@ -83,6 +83,53 @@ test('a fresh covered auto claim yields only to a successful deployment gate wit
  assert.equal(f.calls.at(-1),'/actions/runs/20/jobs?per_page=5');
 });
 
+function automaticFixture(t,kind){
+ const f=fixture(t);
+ f.env.GITHUB_EVENT_NAME=kind;
+ f.args.event={repository:{full_name:repository},...(kind==='schedule'?{schedule:'*/15 * * * *'}:{inputs:{recover_run:'deployment'}})};
+ f.pr.author={databaseId:45};
+ f.selected.envelope={claim:f.selected.claim,signature:'signed original'};
+ f.args.readComment=async({comment,problem,commentId})=>{
+  assert.equal(problem,f.args.problem);
+  assert.equal(commentId,99);
+  assert.deepEqual(comment,{id:99,body,created_at:createdAt,updated_at:createdAt,user:{id:45},
+   issue_url:'https://api.github.com/repos/'+repository+'/issues/88'});
+  return structuredClone(f.selected);
+ };
+ return f;
+}
+
+for(const kind of ['schedule','workflow_dispatch'])test('a stale '+kind+' sweep hands fresh work to the exact pending deployment before Docker',async t=>{
+ const f=automaticFixture(t,kind);
+ const result=await selectReadyClaim({selectFirst:async()=>({selected:f.selected,fallback:false}),
+  handoff:f.check,plan:assert.fail,pending:assert.fail,scan:assert.fail});
+ assert.equal(result.successor,20);
+ assert.equal(f.calls.at(-1),'/actions/runs/20/jobs?per_page=5');
+ for(const change of [
+  x=>x.comment.body+='changed',x=>x.pr.author.databaseId++,x=>x.comment.updatedAt='edited',
+  x=>x.args.readComment=async()=>{throw Error('invalid signature');},
+  x=>x.args.readComment=async()=>({...x.selected,envelope:{...x.selected.envelope,signature:'changed'}}),
+  x=>x.args.readComment=async()=>({...x.selected,id:'different'}),
+  x=>x.selected.recoveryOnly=true,x=>x.selected.retryHash=sha(5),x=>x.env.GITHUB_RUN_ATTEMPT='2',
+  x=>x.process.status='in_progress',x=>x.gate.steps[0].conclusion='skipped',
+  x=>x.files.set('reports/'+x.selected.id+'.json',{transactions:{register:{}}}),
+  x=>x.index.entries.push({...scope,id:'another',status:'provisional',commentId:92,needsResume:true}),
+  x=>x.next.protocol.previousCommits=[sha(3)],x=>x.run.head_sha=sha(7),x=>x.pr.comments.pageInfo.hasNextPage=true,
+ ]){
+  const trial=automaticFixture(t,kind);change(trial);
+  assert.equal(await trial.check(),undefined,String(change));
+ }
+});
+
+test('no manual or targeted dispatch, recovery, rerun or spoofed timer can be handed off',async t=>{
+ for(const inputs of [undefined,{}, {recover_run:'123'},{recover_run:'deployment',comment_id:'99'},{recover_run:''},{comment_id:'99'}]){
+  const f=automaticFixture(t,'workflow_dispatch');f.args.event.inputs=inputs;
+  assert.equal(await f.check(),undefined);assert.deepEqual(f.calls,[]);
+ }
+ const f=automaticFixture(t,'schedule');f.args.event.inputs={comment_id:'99'};
+ assert.equal(await f.check(),undefined);assert.deepEqual(f.calls,[]);
+});
+
 test('a rotation may change only the two descriptor-bound manifest pins, preserving both policy hashes',async t=>{
  for(const [name,file,key] of [['deployment','open-deployment.json','protocolCommit'],['wallet','wallet-intake.json','clientCommit']]){
   for(const side of ['old','new']){
@@ -175,7 +222,7 @@ test('handoff precedes the first verifier wait and never takes a fallback or pin
  assert.deepEqual((await selectReadyClaim(normal)).plan,{needs_lean:true});
 });
 
-test('only the cold selector can pass a separate dependency audit with a confirmed empty journal',async t=>{
+test('only the cold selector and untargeted sweeps can pass a separate dependency audit with a confirmed empty journal',async t=>{
  const f=fixture(t);
  const entry={...scope,id:'pr-70-111111111111-222222222222',pr:70,commentId:10,status:'dependency-audit-pending',needsResume:false};
  f.index.entries.push(entry);
@@ -186,12 +233,17 @@ test('only the cold selector can pass a separate dependency audit with a confirm
  f.files.set(path,report);
  assert.equal(await allow(),true);
  assert.equal(await f.check(),undefined);
+ const auto=automaticFixture(t,'workflow_dispatch');
+ auto.args.readEvidence=f.args.readEvidence;
+ assert.equal(await auto.check(),20);
  for(const patch of [{transactions:{register:{intent:'sent'}}},{record:{}},{attestation:{}},{operatorStop:true},
   {temporaryFailure:true},{blockedConsensus:true},{status:'verifying'},{pr:88},{evidenceJSON:'{}'},{registrationPendingSince:createdAt}]){
   f.files.set(path,{...report,...patch});
   assert.equal(await allow(),false,JSON.stringify(patch));
+  assert.equal(await auto.check(),undefined,JSON.stringify(patch));
  }
  f.files.set(path,report);
  entry.needsResume=true;
  assert.equal(await allow(),false);
+ assert.equal(await auto.check(),undefined);
 });
