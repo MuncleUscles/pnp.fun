@@ -61,17 +61,28 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
   const record = async job => requireOpenRecord(await view(ledger,'get',job.id),job.claim.evidenceJSON,{protocolVersion:6});
   const count = () => juries.length-active.size;
   const prefix = (list,ids) => same(list.slice(0,ids.length),ids);
-  async function assignment(job) {
-    const {round,status,jury,context,...binding} = await view(ledger,'jury_assignment',job.id);
+  function checkedAssignment(job,value) {
+    const {round,status,jury,context,...binding} = value;
     check(same(binding,job.binding) && zero(round) && juries.includes(jury) && typeof context==='string' && hash.test(context) &&
       ['assigned','consumed','closed'].includes(status),'Unbound jury assignment');
     return {status,route:{...binding,jury,context,round:0}};
   }
+  const assignment=async job=>checkedAssignment(job,await view(ledger,'jury_assignment',job.id));
+  // Use one finalized snapshot per claim at each transition. Do not retain it
+  // across a vote, import, or recovery. The legacy pooled route is unchanged.
+  async function enrolledSnapshot(job) {
+    const s=await view(ledger,'jury_settlement',job.id);
+    check(s?.jury_enrolled===true&&same(s.jury_config,{juries})&&
+      same(Object.keys(s).sort(),['get','get_config','jury_assignment','jury_config','jury_enrolled']),
+      'Incomplete or changed single-ledger enrollment');
+    return {current:checkedAssignment(job,s.jury_assignment),
+      r:requireOpenRecord(s.get,job.claim.evidenceJSON,{protocolVersion:6})};
+  }
 
   async function unconsumed(job) {
-    const r=await record(job),current=await assignment(job);
+    const {r,current}=await enrolledSnapshot(job);
     check(current.status==='assigned' && same(current.route,job.route) && r.status==='submitted' &&
-      zero(r.round) && await view(ledger,'jury_enrolled',job.id)===true,
+      zero(r.round),
       'Assignment or record advanced before unsigned jury recovery');
   }
   async function launch(job,op) {
@@ -92,9 +103,10 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
   }
 
   async function imported(job,importTx,importCall) {
-    const current = await assignment(job);
+    const snapshot=atomic?await enrolledSnapshot(job):null;
+    const current = atomic?snapshot.current:await assignment(job);
     check(current.status==='consumed' && same(current.route,job.route),'Unconsumed jury assignment');
-    const r = await record(job);
+    const r = atomic?snapshot.r:await record(job);
     const initial = r.status==='provisional' && zero(r.round);
     if (initial) {
       check(zero(r.adjudication_finished_round) && r.verdict?.accept===job.verdict.accept &&
@@ -147,12 +159,13 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
       check(typeof tx?.hash==='string' && /^0x[0-9a-f]{64}$/i.test(tx.hash) && !/^0x0{64}$/i.test(tx.hash),
         'Missing finalized registration hash');
       for (const id of ids) {
-        const job = jobs.get(id), r = await record(job);
+        const job = jobs.get(id), snapshot=atomic?await enrolledSnapshot(job):null;
+        const r = atomic?snapshot.r:await record(job);
         check(replay || (r.status==='submitted' && zero(r.round)),'Missing finalized registration');
-        if (compatible) check(await view(ledger,'jury_enrolled',id)===true,'Missing finalized jury enrollment');
+        if (compatible&&!atomic) check(await view(ledger,'jury_enrolled',id)===true,'Missing finalized jury enrollment');
         job.registration = {hash:tx.hash,method,args};
         if(atomic){
-          const {route,status}=await assignment(job);
+          const {route,status}=snapshot.current;
           check(route.jury===juries[job.index]&&(status==='assigned'||replay&&status==='consumed'),
             'Unexpected single-ledger jury assignment');
           Object.assign(job,{route,status});

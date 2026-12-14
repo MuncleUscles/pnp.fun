@@ -210,3 +210,34 @@ test('an advanced assignment cannot be freshly imported on an unsigned replay',a
  await assert.rejects(run(),/advanced before unsigned/);
  assert.equal(f.h.calls.filter(c=>c.method==='accept_batch').length,0);
 });
+
+test('one fresh combined ledger read per atomic claim at admission and after import',async()=>{
+ const f=fixture(),claims=entries('abcd'),store=await f.open({pool:null});
+ f.h.hooks.atomic=true;
+ await store.prepare({claims});
+ const views=[];
+ const view=(address,method,...args)=>{
+  views.push(method);
+  return f.h.options.view(address,method,...args);
+ };
+ assert.ok((await f.run(store,{pool:null,view})).drained);
+ assert.equal(views.filter(m=>m==='jury_settlement').length,8);
+ assert.equal(views.filter(m=>['get','jury_enrolled'].includes(m)).length,0);
+ assert.equal(views.length,26);
+});
+
+test('an atomic snapshot missing its enrollment or changing the roster cannot start votes',async()=>{
+ for(const change of [s=>delete s.jury_enrolled,s=>s.jury_enrolled=false,s=>s.jury_config.juries.reverse(),
+  s=>s.get.digest='wrong',s=>delete s.jury_assignment]){
+  const f=fixture(),claims=entries('ab'),store=await f.open({pool:null});
+  f.h.hooks.atomic=true;
+  await store.prepare({claims});
+  const view=async(address,method,...args)=>{
+   const s=await f.h.options.view(address,method,...args);
+   if(method==='jury_settlement')change(s);
+   return s;
+  };
+  await assert.rejects(f.run(store,{pool:null,view}));
+  assert.deepEqual(f.h.calls.map(c=>c.method),['register_and_assign']);
+ }
+});

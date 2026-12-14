@@ -130,6 +130,12 @@ function harness(input, slots=juries) {
     }
     const r = rows.get(args.at(-1));
     if (!r && method==='jury_assignment') return {};
+    if (method==='jury_settlement') {
+      assert.equal(address,ledger);
+      assert.equal(hooks.atomic,true);
+      return structuredClone({get:r.record,get_config:{},jury_assignment:r.assignment,
+        jury_config:{juries:slots},jury_enrolled:hooks.enrolled(args[0])});
+    }
     assert.equal(address,method==='reservation'?pool:method==='result'?r.assignment.jury:ledger);
     return structuredClone({reservation:r.reservation,result:r.result,jury_assignment:r.assignment,get:r.record}[method]);
   }
