@@ -101,10 +101,54 @@ test('incomplete deployment, reused jury, invalid receipt, missing vote and part
   }
 });
 test('entry point requires explicit opt-in and does not allow network, signer or contract parameters',()=>{
-  for(const args of [[],['--run'],['--run-studionet','--address','0x1234'],['--rpc','http://example.test']]){
+  for(const args of [[],['--run'],['--run-studionet','--address','0x1234'],['--rpc','http://example.test'],
+    ['--run-studionet-math','--key','abc'],['--run-studionet-fast','--address','0x1234']]){
     const p=spawnSync(process.execPath,['studionet.mjs',...args],{cwd:import.meta.dirname,encoding:'utf8'});
     assert.notEqual(p.status,0);
     assert.match(p.stderr,/Use --check or --run-studionet/);
+    assert.equal(p.stdout,'');
+  }
+});
+test('paired comparison separates merit band changes from verdict changes',()=>{
+  const events=example(true);
+  events[0].math=true;
+  const arms=events.filter(e=>e.event==='measured');
+  for(const arm of arms){
+    arm.decisions=[true,true,false,false];
+    arm.bands=arm.decisions.map(accept=>({novelty:accept?2:0,significance:1,reusability:2}));
+  }
+  arms[1].bands[0].novelty='2';
+  arms[1].bands[1].significance=2;
+  arms[1].decisions[2]=true;
+  assert.throws(()=>report(events));
+  arms[1].bands[2].novelty=1;
+  const {paired}=report(events);
+  assert.deepEqual(paired.map(x=>x.decisionChanged),[false,false,true,false]);
+  assert.deepEqual(paired.map(x=>x.bandsChanged),[false,true,true,false]);
+});
+test('acceptance timing is observed separately and must fall between send and finality',()=>{
+  const events=example(true);
+  const index=events.findIndex(e=>e.event==='sent'&&e.label==='judge');
+  const {at,hash,label}=events[index];
+  const observation={event:'accepted',at:new Date(Date.parse(at)+50).toISOString(),hash,label};
+  events.splice(index+1,0,observation);
+  const [a,b]=report(events).stream.phases.filter(x=>x.method==='judge');
+  assert.equal(a.acceptedMs-a.sentMs,50);
+  assert.equal(a.acceptedToFinalizedMs,a.finalizedMs-a.acceptedMs);
+  assert.equal(b.acceptedMs,null);
+  events.splice(index+2,0,observation);
+  assert.throws(()=>report(events));
+  events.splice(index+2,1);
+  observation.label='accept_batch';
+  assert.throws(()=>report(events));
+});
+test('math fixtures reject changed or uncredited reports before writing',()=>{
+  const payload={proof:'{}',formal_statement:'trivial',verification:'verified',evidence_kind:'formal'};
+  for(const [status,pr] of [['pending','614'],['credited','614'],['credited','1']]){
+    const input=JSON.stringify({status,evidenceJSON:JSON.stringify(payload)});
+    const p=spawnSync(process.execPath,['studionet-math.mjs','--store',pr],{cwd:import.meta.dirname,encoding:'utf8',input});
+    assert.notEqual(p.status,0);
+    assert.match(p.stderr,/AssertionError/);
     assert.equal(p.stdout,'');
   }
 });

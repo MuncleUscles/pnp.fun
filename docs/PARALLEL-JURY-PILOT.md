@@ -4,14 +4,17 @@ This experiment targets the formal research queue. It exercises two to four juri
 
 ## Status on 14 December 2026
 
-**Hold production activation.** The first two [public Studionet trials](../tests/jury-integration/studionet.md) measured four independent, deliberately trivial negative cases each. Both stopped the timer at finalized provisional decisions. These experiments exclude GitHub, challenges, merging and credit.
+**Hold production activation.** The first two [public Studionet trials](../tests/jury-integration/studionet.md) measured four independent, deliberately trivial negative cases each. A third used four previously credited public mathematics proofs with synthetic identities, rewritten descriptions and an empty ledger. All three stopped the timer at finalized provisional decisions. These experiments exclude GitHub, challenges, merging and credit.
 
 | Variant | Serial V6 | Parallel | Parallel writes |
 | --- | ---: | ---: | ---: |
 | Separate reservation pool | 165.789 s | 420.145 s | 13 |
 | Single ledger with atomic admission | 142.620 s | 168.114 s | 6 |
+| Atomic admission, larger mathematical proofs | 214.300 s | 208.405 s | 6 |
 
-The second version overlapped all four jury waits. Its registration, last jury result and final import each waited for separate finality. An invalid fourth witness reverted the entire registration in the public trial. Each trial used isolated test accounts, a fresh ledger and the same four fixture sizes. These small samples leave the throughput of a continuous queue and the rate of successful settlement unknown.
+The second version overlapped all four jury waits. Its registration, last jury result and final import each waited for separate finality. An invalid fourth witness reverted the entire registration in the public trial. Each trial used isolated test accounts, a fresh ledger and matched fixture sizes within each pair.
+
+The larger batch saved 5.895 seconds. Both arms accepted all four contributions. Each pair differed on at least one merit dimension. Repeated serial controls are needed to distinguish ordinary review variation from any effect of the new path. No credit was awarded. A four-claim local worker fixture uses 26 finalized reads through admission and import, plus history reads, transaction polling and journal writes. Until end-to-end testing demonstrates a sustained gain with acceptable review consistency, keep V6 in service.
 
 ## Single-track worker rehearsal
 

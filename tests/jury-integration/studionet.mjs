@@ -1,5 +1,5 @@
 // One disposable, non-scoring experiment. No input accounts, target addresses,
-// network overrides or repository writes. Explicit --run-studionet[-fast] only.
+// network overrides or repository writes. Explicit --run-studionet[-fast|-math] only.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -16,14 +16,16 @@ import {retry,studioTransactionStatus} from '../../github/runtime.mjs';
 import {juryWriter,planJuryGroups} from '../../github/jury-pipeline.mjs';
 import {runJuryStream} from '../../github/jury-stream.mjs';
 import {requireOpenRecord} from '../../github/open-worker.mjs';
+import {attachMath} from './studionet-math.mjs';
 
 const root=path.resolve(import.meta.dirname,'../..');
 const endpoint='https://studio.genlayer.com/api';
 const option=process.argv[2];
-const active=option==='--run-studionet'||option==='--run-studionet-fast';
-const fast=option==='--check-fast'||option==='--run-studionet-fast';
-assert.ok(process.argv.length===3 && (active||option==='--check'||option==='--check-fast'),
-  'Use --check or --run-studionet (append -fast for the single-ledger experiment)');
+const math=option==='--check-math'||option==='--run-studionet-math';
+const active=option==='--run-studionet'||option==='--run-studionet-fast'||option==='--run-studionet-math';
+const fast=math||option==='--check-fast'||option==='--run-studionet-fast';
+assert.ok(process.argv.length===3 && (active||option==='--check'||option==='--check-fast'||option==='--check-math'),
+  'Use --check or --run-studionet (append -fast or -math for the single-ledger experiment)');
 assert.equal(studionet.id,61999);
 assert.equal(studionet.rpcUrls.default.http[0],endpoint);
 const hashes={
@@ -62,20 +64,23 @@ function fixtures(ledger){
     {cwd:root,env:{PATH:process.env.PATH},encoding:'utf8'}));
   result.config.freeze_on_deploy=false;
   result.claims=result.claims.slice(0,4);
+  if(math)attachMath(result);
   // Exercise different payload sizes. These synthetic reflexivity statements
   // are deliberately trivial, suited to testing consensus on negative decisions.
   for(const [i,item] of result.claims.entries()){
     const {id,claim}=item;
     assert.equal(id,'s'+(i+1));
     assert.equal(claim.repository,'fixture/open-research');
-    validateClaim(claim,{domain:'jury.localhost',chainId:61999,contract:ledger,policy:result.config.policy,branch:'research'});
+    validateClaim(claim,{problem:result.config.problem,domain:'jury.localhost',chainId:61999,contract:ledger,policy:result.config.policy,branch:'research'});
     const e=JSON.parse(item.evidenceJSON);
-    const bundle=JSON.parse(e.proof);
-    bundle.definitions=Array.from({length:[0,40,120,240][i]},(_,j)=>
-      'def sample'+i+'offset'+j+' (n : Nat) : Nat := n + '+(j+1)).join('\n');
-    e.proof=JSON.stringify(bundle,null,2)+'\n';
-    e.artifact_hash=digest('closure:'+e.proof);
-    e.bundle_hash=digest(e.proof);
+    if(!math){
+      const bundle=JSON.parse(e.proof);
+      bundle.definitions=Array.from({length:[0,40,120,240][i]},(_,j)=>
+        'def sample'+i+'offset'+j+' (n : Nat) : Nat := n + '+(j+1)).join('\n');
+      e.proof=JSON.stringify(bundle,null,2)+'\n';
+      e.artifact_hash=digest('closure:'+e.proof);
+      e.bundle_hash=digest(e.proof);
+    }
     assert.equal(e.claim_digest,digest(claim));
     assert.equal(e.wallet,claim.wallet);
     assert.equal(e.pr,claim.pr);
@@ -150,6 +155,8 @@ function sent(role,label,hash,id){
 }
 async function receipt(hash,role,expected,release){
   const label=expected.method;
+  // Observe acceptance during the parallel arm too. Preserve finality barriers.
+  if(!expected.rollback&&['register_and_assign','judge','accept_batch'].includes(label))release??=()=>{};
   const deadline=Date.now()+600000;
   do{
     const tx=await retry(()=>reader.getTransaction({hash}));
@@ -300,7 +307,7 @@ async function measure(name,ledger,run){
   log('start',{name,ledger,claims:claims.map(c=>c.claim)});
   await run(ledger,claims);
   const elapsedMs=Date.now()-start;
-  const decisions=[];
+  const decisions=[],bands=[];
   for(const {id,evidenceJSON} of claims){
     const r=requireOpenRecord(await view(ledger,'get',id),evidenceJSON,{protocolVersion:6});
     assert.equal(r.status,'provisional');
@@ -308,13 +315,15 @@ async function measure(name,ledger,run){
     assert.equal(typeof r.verdict.accept,'boolean');
     assert.ok(Number(r.deadline)>0);
     decisions.push(r.verdict.accept);
+    const {novelty,significance,reusability}=r.verdict;
+    bands.push({novelty,significance,reusability});
   }
   assert.equal((await view(ledger,'get_points',addresses[3])).total_awarded,'0');
-  log('measured',{name,ledger,elapsedMs,decisions});
+  log('measured',{name,ledger,elapsedMs,decisions,bands});
   return elapsedMs;
 }
 async function run(){
-  log('disposable',{hashes,sizes,dir,fast});
+  log('disposable',{hashes,sizes,dir,fast,math});
   assert.equal(await reader.getChainId(),61999);
   await fund('upgrader',3n);
   await fund('executor',4n);
@@ -337,7 +346,7 @@ async function run(){
   log('comparison',{serialMs:a,streamMs:b,requests,transactions:recorded.size});
 }
 
-if(!active)log('offline',{sizes,hashes,requests,fast});
+if(!active)log('offline',{sizes,hashes,requests,fast,math});
 else try{await run();}
 catch(error){
   // Never emit full SDK errors (signed calldata and raw transports may be included).

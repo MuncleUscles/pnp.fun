@@ -4,18 +4,33 @@ import fs from 'node:fs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {getAddress} from 'viem';
 import {digest} from '../../src/security.mjs';
+import {rpcRateLimit} from '../../src/rpc-errors.mjs';
 import {createStudioClient,decodeStudioCalldata} from '../../src/studio-client.mjs';
 import {verifyFinalizedOutcome,verifyReceipt} from '../../src/studio.mjs';
 import {requireOpenRecord} from '../../github/open-worker.mjs';
 import {verifyJuryRegistration} from '../../github/jury-expiry.mjs';
 import {verifyFinalizedJuryDecision} from '../../github/jury-authority.mjs';
+import {retry} from '../../github/runtime.mjs';
 import {report} from './studionet-report.mjs';
 
 assert.equal(process.argv.length,3,'Pass one events.jsonl path');
 const events=fs.readFileSync(process.argv[2],'utf8').trim().split('\n').map(line=>JSON.parse(line));
 const stats=report(events);
 const client=createStudioClient({endpoint:'https://studio.genlayer.com/api'});
-assert.equal(await client.getChainId(),61999);
+let pauses=0;
+async function readOnly(fn){
+  for(;;){
+    try{return await retry(fn);}
+    catch(error){
+      const limit=rpcRateLimit(error);
+      if(!limit||limit.window||!(limit.retryAfterSeconds<=60)||++pauses>6)throw error;
+      const seconds=Math.max(15,limit.retryAfterSeconds+1);
+      console.log(JSON.stringify({event:'readback-backoff',seconds}));
+      await wait(seconds*1000);
+    }
+  }
+}
+assert.equal(await readOnly(()=>client.getChainId()),61999);
 const select=type=>events.filter(e=>e.event===type);
 const ledger=select('deployed').find(e=>e.name==='ledger').address;
 const control=select('deployed').find(e=>e.name==='serial').address;
@@ -27,8 +42,10 @@ let readCount=0;
 for(const {label,receipt:stamp} of select('finalized')){
   assert.match(stamp.hash,/^0x[0-9a-f]{64}$/i);
   await wait(600);
-  const tx=await client.getTransaction({hash:stamp.hash});
-  ++readCount;
+  const tx=await readOnly(()=>{
+    ++readCount;
+    return client.getTransaction({hash:stamp.hash});
+  });
   assert.equal(tx.hash,stamp.hash);
   assert.equal(tx.to_address.toLowerCase(),stamp.to_address.toLowerCase());
   assert.equal(tx.from_address.toLowerCase(),stamp.from_address.toLowerCase());
@@ -65,14 +82,20 @@ for(const {label,receipt:stamp} of select('finalized')){
 }
 assert.equal(records.size,8);
 async function view(address,functionName,...args){
-  await wait(2800);
-  ++readCount;
-  return client.readContract({address:getAddress(address),functionName,args,transactionHashVariant:'latest-final'});
+  return readOnly(async()=>{
+    await wait(3500);
+    ++readCount;
+    return client.readContract({address:getAddress(address),functionName,args,transactionHashVariant:'latest-final'});
+  });
 }
 for(const {target,id,raw} of records.values()){
   const record=requireOpenRecord(await view(target,'get',id),raw,{protocolVersion:6});
   const arm=select('measured').find(e=>e.ledger===target);
   assert.equal(record.verdict.accept,arm.decisions[Number(id[1])-1]);
+  if(arm.bands){
+    const {novelty,significance,reusability}=record.verdict;
+    assert.deepEqual({novelty,significance,reusability},arm.bands[Number(id[1])-1]);
+  }
   assert.equal(record.status,'provisional');
   assert.equal(record.credited_points,'0');
 }
@@ -106,7 +129,7 @@ if(stats.variant==='single-ledger'){
   const {executor:sender,verifier,policy}=await view(ledger,'get_config');
   const start=select('start').find(e=>e.ledger===ledger);
   const readonly={
-    getChainId:()=>client.getChainId(),
+    getChainId:()=>readOnly(()=>client.getChainId()),
     getTransaction:({hash})=>receipts.get(hash),
     readContract:({address,functionName,args})=>view(address,functionName,...args),
   };

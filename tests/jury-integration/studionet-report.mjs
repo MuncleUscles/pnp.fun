@@ -18,11 +18,14 @@ export function report(events){
   assert.deepEqual(deployed.map(e=>e.name).sort(),expected);
   distinct(deployed.map(e=>e.address),expected.length);
   const all=select('sent');
+  const accepted=select('accepted');
   const results=select('finalized');
   assert.equal(results.length,all.length);
   assert.equal(all.length,last.transactions);
   distinct(all.map(e=>e.hash),all.length);
   distinct(results.map(e=>e.receipt.hash),all.length);
+  distinct(accepted.map(e=>e.hash),accepted.length);
+  assert.ok(accepted.every(e=>all.some(a=>a.hash===e.hash&&a.label===e.label)));
   const probes=select('verified-rollback');
   assert.equal(probes.length,first.fast?1:0);
   const probe=probes[0];
@@ -42,8 +45,10 @@ export function report(events){
     assert.equal(r.txExecutionResultName,rollback?'FINISHED_WITH_ERROR':'FINISHED_WITH_RETURN');
     assert.equal(r.execution_result,rollback?'ERROR':'SUCCESS');
     assert.equal(r.leader_only,false);
+    const observed=accepted.find(a=>a.hash===e.hash);
+    if(observed)assert.ok(!rollback&&time(observed)>=time(e)&&time(observed)<=time(f));
     return {...e,sent:time(e),end:time(f),to:r.to_address.toLowerCase(),created:Date.parse(r.created_at),
-      voted:Number(r.last_vote_timestamp)*1000};
+      accepted:observed?time(observed):null,voted:Number(r.last_vote_timestamp)*1000};
   });
   assert.equal(calls.filter(c=>c.label.startsWith('deploy-')).length,expected.length);
   assert.deepEqual(calls.filter(c=>!c.label.startsWith('deploy-')&&c.role==='upgrader').map(c=>c.label),
@@ -51,7 +56,7 @@ export function report(events){
   for(const d of deployed) assert.ok(calls.some(c=>c.label==='deploy-'+d.name&&c.to===d.address&&c.hash===d.hash));
   assert.equal(select('measured').length,2);
   assert.equal(select('start').length,2);
-  const stats={variant:first.fast?'single-ledger':'reservation-pool',sizes:first.sizes,hashes:first.hashes,
+  const stats={variant:first.fast?'single-ledger':'reservation-pool',math:first.math===true,sizes:first.sizes,hashes:first.hashes,
     rollback:probe?.hash,ratePauses:select('rate-wait').length};
   for(const name of ['serial','stream']){
     const serial=name==='serial',label=serial?'adjudicate':'judge';
@@ -62,6 +67,13 @@ export function report(events){
     assert.ok(stop.elapsedMs>0&&time(stop)>=time(start)+stop.elapsedMs-100);
     assert.equal(stop.decisions.length,4);
     assert.ok(stop.decisions.every(value=>typeof value==='boolean'));
+    if(stop.bands||first.math){
+      assert.equal(stop.bands.length,4);
+      for(const [i,b] of stop.bands.entries()){
+        assert.deepEqual(Object.keys(b).sort(),['novelty','reusability','significance']);
+        for(const n of Object.values(b))assert.ok([0,1,2,3,'0','1','2','3'].includes(n)&&(!stop.decisions[i]||Number(n)>0));
+      }
+    }
     const interval=c=>c.sent>=time(start)&&c.end<=time(stop);
     const ops=calls.filter(interval);
     const votes=ops.filter(c=>c.label===label);
@@ -82,12 +94,26 @@ export function report(events){
     // Ignore sub-second differences when timestamps have been rounded down.
     if(votes.every(v=>Number.isFinite(v.created)&&v.voted>v.created))
       pendingThroughVotePeak=Math.max(...votes.map(v=>votes.filter(c=>c.created<=v.created&&v.created<c.voted).length));
+    const lastVote=Math.max(...votes.map(v=>v.voted)),lastReview=Math.max(...votes.map(v=>v.end));
     stats[name]={writes:ops.length,accepts:stop.decisions.filter(Boolean).length,rejections:stop.decisions.filter(v=>!v).length,
       entryToProvisionalMs:stop.elapsedMs,entryToLastReceiptMs:Math.max(...ops.map(c=>c.end))-time(start),
       firstVoteSentMs:votes[0].sent-time(start),
-      reviewSpanMs:Math.max(...votes.map(v=>v.end))-votes[0].sent,
-      pendingPeak,pendingThroughVotePeak,reviewHashes:votes.map(c=>c.hash)};
+      reviewSpanMs:lastReview-votes[0].sent,
+      lastReviewToProvisionalMs:time(start)+stop.elapsedMs-lastReview,
+      lastVoteToProvisionalMs:pendingThroughVotePeak===null?null:time(start)+stop.elapsedMs-lastVote,
+      pendingPeak,pendingThroughVotePeak,reviewHashes:votes.map(c=>c.hash),
+      // These timestamps are observations at the client. A missed ACCEPTED
+      // poll stays null even when the network returns a last-vote timestamp.
+      phases:ops.map(c=>({method:c.label,id:c.id,sentMs:c.sent-time(start),
+        acceptedMs:c.accepted===null?null:c.accepted-time(start),finalizedMs:c.end-time(start),
+        acceptedToFinalizedMs:c.accepted===null?null:c.end-c.accepted}))};
   }
+  const [serial,stream]=['serial','stream'].map(n=>select('measured').find(e=>e.name===n));
+  stats.paired=serial.decisions.map((value,i)=>{
+    const a=serial.bands?.[i],b=stream.bands?.[i];
+    return {id:'s'+(i+1),serial:value,stream:stream.decisions[i],decisionChanged:value!==stream.decisions[i],
+      serialBands:a,streamBands:b,bandsChanged:a&&b?Object.keys(a).some(k=>Number(a[k])!==Number(b[k])):null};
+  });
   return stats;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
