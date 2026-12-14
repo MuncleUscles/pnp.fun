@@ -25,7 +25,7 @@ function elapsed(record) {
  * after verifying the original jury registration. Native appeals and retries
  * remain separate. A deferred window, credit or impact needs another pass.
  */
-export async function settleJuryDecision({event,client,chainId,ledger,pool,juries,sender,policy,
+export async function settleJuryDecision({event,client,chainId,ledger,ledgerHash,pool,juries,sender,policy,
   appId,verifierAppId,github,report,save,publishFinalCheck,expireIfStale,tx,waitWindow,deferWindow=true,wait}) {
   const entry = structuredClone(event.claim);
   const {id,claim,evidenceJSON} = entry;
@@ -56,7 +56,7 @@ export async function settleJuryDecision({event,client,chainId,ledger,pool,jurie
       'Changed jury settlement identity or unknown merge history');
   }
   unchanged();
-  const proofInput = {chainId,ledger,pool,juries:pin.juries,sender,policy,id,claim,evidenceJSON,...review};
+  const proofInput = {chainId,ledger,ledgerHash,pool,juries:pin.juries,sender,policy,id,claim,evidenceJSON,...review};
 
   // Immutable calls are cached only for this pass. A failed verification
   // exits the pass. Configuration, assignment, enrollment, the record and

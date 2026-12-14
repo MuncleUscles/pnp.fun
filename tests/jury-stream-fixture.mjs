@@ -23,6 +23,8 @@ function harness(input, slots=juries) {
   const calls = [], storage = new Map(), rows = new Map(), hooks = {};
   const load = key => structuredClone(storage.get(key));
   const save = (key,value) => storage.set(key,structuredClone(value));
+  const active = jury => [...rows.values()].filter(r => r.assignment.jury===jury && r.assignment.status==='assigned')
+    .map(r => r.assignment.key);
   function register(witness) {
     const e = JSON.parse(witness);
     assert.ok(!rows.has(e.id));
@@ -62,7 +64,10 @@ function harness(input, slots=juries) {
         const {id}=JSON.parse(witness);
         const r=rows.get(id);
         delete r.binding.pool;
-        const jury=slots.find(j=>![...rows.values()].some(t=>t.assignment.jury===j));
+        const jury=hooks.continuous ?
+          slots.find(j=>!active(j).length) ?? slots.find(j=>active(j).length===1) :
+          slots.find(j=>![...rows.values()].some(t=>t.assignment.jury===j));
+        assert.ok(jury,'no available jury');
         r.assignment={...r.binding,jury,status:'assigned',round:0,context:digest('context '+id)};
       });
       case 'register_jury_pair': case 'register_pair': return a.forEach(register);
@@ -123,8 +128,13 @@ function harness(input, slots=juries) {
   }
   async function view(address,method,...args) {
     if (method==='jury_config') return hooks.atomic?{juries:slots}:{pool,juries:slots};
+    if (method==='jury_capacity' && hooks.continuous) {
+      assert.equal(address,ledger);
+      return {depth:2,active:Object.fromEntries(slots.map(j=>[j,active(j)])),pendingLimit:32};
+    }
     if (method==='jury_enrolled') {
       assert.equal(address,ledger);
+      if (hooks.continuous && !rows.has(args[0])) return false;
       assert.ok(rows.has(args[0]),'enrollment checked before finalized registration');
       return hooks.enrolled(args[0]);
     }

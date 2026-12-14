@@ -13,7 +13,7 @@ import {EvidenceChangedElsewhere,gitBlobSha,readEvidenceFile,serializeEvidenceFi
 import {StudioAuthority,StudioAuthorityV6} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
-import {verifyOpenCheckout,withPolicyGrace,juryLedgerDeployment} from '../src/open-research.mjs';
+import {verifyOpenCheckout,withPolicyGrace,juryLedgerDeployment,CONTINUOUS_JURY_LEDGER_HASH} from '../src/open-research.mjs';
 import {legacyRegistrationFence,REGISTRATION_WAIT_MS,exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
@@ -1048,6 +1048,59 @@ const BLOB_SHA=/^[a-f0-9]{40}$/;
 const openIndexWrites=new Map();
 export function forgetOpenIndexWrites(){openIndexWrites.clear();}
 
+// A single Actions executor can now arm, reject and settle independent
+// claims concurrently. Serialize index read + report write + index CAS.
+// The outer lock still guards against other processes. Never hold this
+// queue across voting, settlement, or a GitHub tracking comment.
+const indexTails=new Map();
+function withIndexWriter(repository,fn){
+ const result=(indexTails.get(repository)??Promise.resolve()).then(fn);
+ const done=result.catch(()=>{}).finally(()=>{
+  if(indexTails.get(repository)===done)indexTails.delete(repository);
+ });
+ indexTails.set(repository,done);
+ return result;
+}
+
+// A runner can stop after writing the terminal report but before indexing
+// it. Repair only that one row, under the same CAS as a normal save. Never
+// re-execute the claim just to make its completed report discoverable.
+export async function confirmJuryIndex({github,problem,report}){
+ const {deployment:d}=problem;
+ const {id,commentId,claim:envelope}=report,claim=envelope?.claim;
+ if(d.codeHash!==CONTINUOUS_JURY_LEDGER_HASH||!juryLedgerDeployment(d)||github.repository!==d.repository||
+    !report.juryCanary||!report.completedAt||!['credited','rejected','expired'].includes(report.status)||
+    report.record?.status!==report.status||!claim||report.pr!==claim.pr||report.head!==claim.head||
+    report.repository!==d.repository||report.contract!==d.contract||report.chainId!==d.chainId||!positiveId(commentId)||
+    digest(claim)!==report.record.evidence?.claim_digest||typeof report.evidenceJSON!=='string'||
+    digest(report.evidenceJSON)!==report.record.digest||JSON.parse(report.evidenceJSON).claim_comment_id!==commentId||
+    id!=='pr-'+claim.pr+'-'+claim.head.slice(0,12)+'-'+digest(claim).slice(0,12)||
+    !/^pr-[1-9][0-9]*-[0-9a-f]{12}-[0-9a-f]{12}$/.test(id))throw Error('Expected authenticated terminal jury report');
+ return withIndexWriter(d.repository,async()=>{
+  const file='index.json',path='reports/'+id+'.json';
+  const existing=await readEvidenceFile(github,file);
+  const index=existing?.data;
+  if(!Array.isArray(index?.entries))throw Error('Missing jury evidence index');
+  const entry=clean(openIndexEntry({report,problem,claim,id,commentId}));
+  const matches=e=>e.id===id&&openIndexScope(e,d);
+  const rows=index.entries.filter(matches);
+  if(rows.length===1&&canonical(rows[0])===canonical(entry))return true;
+  if(rows.length>1||rows.some(e=>e.head!==claim.head||e.commentId!==commentId||
+     Date.parse(e.updatedAt)>Date.parse(report.updatedAt)||
+     ['credited','rejected','expired','invalid'].includes(e.status)&&e.status!==report.status))
+   throw new EvidenceChangedElsewhere();
+  const saved=await readEvidenceFile(github,path);
+  if(!saved||canonical(saved.data)!==canonical(report))throw new EvidenceChangedElsewhere();
+  index.entries=[entry,...index.entries.filter(e=>!matches(e))];
+  const bytes=serializeEvidenceFile(file,index);
+  openIndexWrites.delete(d.repository+'#evidence');
+  const result=await github.request('/contents/'+file,{method:'PUT',body:{
+   branch:'evidence',message:'Reconcile completed jury index',sha:existing.sha,content:bytes.toString('base64')}});
+  if(result?.content?.sha!==gitBlobSha(bytes)||result.content.path!==file)throw new EvidenceChangedElsewhere();
+  return true;
+ });
+}
+
 const impactElapsed=(impact,now)=>now>Number(impact?.deadline)*1000+1500;
 
 // Every call of a claim names its signed comment (register) or the id derived from
@@ -1165,6 +1218,46 @@ export function createOpenOperatorClients(d,env=process.env,observeRpc){
  return {verifier,executor,reader,native,nativeAccepted,rpc};
 }
 
+export const isolatedJuryRejection=result=>result?.ok===false&&!result.code&&
+ /^Proof verifier rejected: Isolated verifier rejected:/.test(result.error);
+
+// The continuous worker can publish an isolated verifier rejection without
+// entering the serial executor. No checkpoint is written on a miss, an audit
+// hold or changed evidence. This route has no signer, recovery or impact drain.
+export async function recordJuryRejection({env,problem,selected,candidate,pr,github,reader,native,intake,
+ report,savedReport,getFile,save,check,fetchPreverify=fetchVerifiedPreverifyArtifact}){
+ const {canaryJob}=await import('./jury-canary.mjs');
+ const d=problem.deployment,{id,claim,commentId}=candidate;
+ if(!canaryJob(env)||!juryLedgerDeployment(d)||d.codeHash!==CONTINUOUS_JURY_LEDGER_HASH||
+    github.repository!==d.repository||candidate.recoveryOnly||candidate.retryHash||!selected||
+    canonical(candidate)!==canonical(selected)||claim.policy!==problem.policyHash||savedReport||
+    !exactOpenReport(candidate,report,d)||report.status!=='verifying'||canonical(report.transactions)!=='{}'||
+    pr.state!=='open'||pr.merged!==false||pr.draft===true||pr.mergeable===false||
+    pr.head?.sha!==claim.head||pr.base?.ref!==claim.branch)
+  throw Error('Expected a new signed claim on the continuous jury route');
+ const index=(await getFile('index.json'))?.data;
+ if(!Array.isArray(index?.entries)||index.entries.some(e=>openIndexScope(e,d)&&(e.id===id||e.commentId===commentId)))
+  throw Error('Cannot reject a claim with existing evidence');
+ await requireOpenNative(problem,reader);
+ const state=await native('jury_cutover',[]);
+ if(state?.configured!==true||state.enabled!==true||await native('jury_enrolled',[id])!==false||
+    canonical(await native('jury_assignment',[id]))!=='{}')
+  throw Error('Jury intake paused or claim already enrolled');
+ if(!await authorizeWalletWork({intake,candidate,report}))throw Error('Missing finalized wallet request');
+ const cached=await fetchPreverify({github,problem,candidate,authorId:pr.user.id});
+ if(!isolatedJuryRejection(cached))
+  throw Error('Expected an exact signed isolated verifier rejection');
+ // Rebind after the artifact lookup and before the first durable write.
+ const current=await github.bindAuthor(candidate.envelope,{commentId,createdAt:candidate.createdAt});
+ if(current.user?.id!==pr.user.id||current.state!=='open'||current.merged!==false||current.draft===true||
+    current.mergeable===false||current.base?.ref!==claim.branch||current.head?.sha!==claim.head||
+    !await openClaimLive({github,claim,pr:current})||await github.branchHead('main')!==env.GITHUB_SHA)
+  throw Error('Jury rejection inputs changed');
+ invalidateUnregisteredOpenReport(report);
+ await recordOpenFailure({report,error:Error(cached.error),save,check});
+ return {id,commentId,status:report.status};
+}
+
 let nextClaimOptions;
 export function executeOpenClaim(options={}){
  nextClaimOptions=options;
@@ -1182,6 +1275,10 @@ async function main(){
  const rawRetryHash=options.retryHash??env.REVIEW_RETRY_HASH;
  const commentText=String(rawCommentId??''),commentId=Number(commentText);
  if(!/^[1-9][0-9]*$/.test(commentText)||!positiveId(commentId))throw Error('Selected signed claim comment ID required');
+ const rejectOnly=Object.hasOwn(options,'juryRejection');
+ if(rejectOnly&&(!options.juryRejection||options.jury||options.expectPreverifyRejection!==true||rawRetryHash||
+   !options.clients?.reader||typeof options.clients.native!=='function'||options.clients.verifier||options.clients.executor))
+  throw Error('Jury rejection requires read-only clients and no retry');
  const {verifier,executor,reader,native,nativeAccepted}=options.clients||createOpenOperatorClients(d,env);
  // The previous policy is acceptable for registration only while the chain's grace window is open.
  const problem=Object.hasOwn(loaded,'gracePolicy')?loaded:await withPolicyGrace(loaded,(method,args)=>native(method,args));
@@ -1284,6 +1381,10 @@ async function main(){
  // GitHub still holds it, else a fresh read. A refused write (another tool wrote the index
  // since) drops that base, reads afresh, applies this change again and retries once.
  async function updateIndex(apply){
+  if(d.codeHash===CONTINUOUS_JURY_LEDGER_HASH)return withIndexWriter(d.repository,()=>writeIndex(apply));
+  return writeIndex(apply);
+ }
+ async function writeIndex(apply){
   const key=typeof github.repository==='string'&&github.repository?github.repository+'#evidence':null;
   for(let retried=false;;retried=true){
    const last=key&&openIndexWrites.get(key);
@@ -1367,6 +1468,8 @@ async function main(){
   }
  }
  const requestedRetry=rawRetryHash||undefined;
+ if(rejectOnly)return recordJuryRejection({env,problem,selected:options.juryRejection,candidate,pr,github,reader,native,
+  intake:options.intake,report,savedReport,getFile,save,check});
  if(!jury&&juryLedgerDeployment(d)&&!report.transactions.register){
   const cutover=await native('jury_cutover',[]);
   if(cutover?.enabled!==false||Number(cutover.pending)!==0)

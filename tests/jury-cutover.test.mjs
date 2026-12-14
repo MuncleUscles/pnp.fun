@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {audit,inventory,readHistory} from '../scripts/jury-cutover.mjs';
 import {migrationSeed} from '../src/open-v6-migration.mjs';
-import {JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,openNativeConfiguration,sha256} from '../src/open-research.mjs';
+import {JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,CONTINUOUS_JURY_LEDGER_HASH,openNativeConfiguration,sha256} from '../src/open-research.mjs';
 
 const addr=n=>'0x'+String(n).padStart(40,'0');
 const roster=[11,12,13,14,15].map(addr);
@@ -56,8 +56,19 @@ function fixture({compatible=false,configured=false}={}){
    return structuredClone(views[method]);
   },
  };
- return {rows,record,views,codes,reader,problem,run:(addresses,single)=>audit({problem,intake},reader,addresses,single)};
+ return {rows,record,views,codes,reader,problem,run:(addresses,single,continuous)=>audit({problem,intake},reader,addresses,single,continuous)};
 }
+
+test('continuous preview requires a drained ledger and a distinct reviewed source',async()=>{
+ const f=fixture(),juries=roster.slice(1);
+ const preview=await f.run(juries,true,true);
+ assert.equal(preview.preview[0].args[1],CONTINUOUS_JURY_LEDGER_HASH);
+ await assert.rejects(f.run(roster,false,true),/mode/);
+ f.rows[0]=f.record(1,'submitted');
+ const active=await f.run(juries,true,true);
+ assert.deepEqual(active.preview,[]);
+ assert.ok(active.blockers.some(b=>b.includes('existing serial work')));
+});
 
 test('one-ledger deployment preview cannot select a pool or the pooled upgrade',async()=>{
  const f=fixture(),juries=roster.slice(1);

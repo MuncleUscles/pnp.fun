@@ -4,7 +4,7 @@ import {abi} from 'genlayer-js';
 import {digest} from '../src/security.mjs';
 import {settleJuryDecision} from '../github/jury-settlement.mjs';
 import {finishJuryClaim} from '../github/jury-finish.mjs';
-import {FAST_JURY_LEDGER_HASH,JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {CONTINUOUS_JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,JURY_LEDGER_HASH} from '../src/open-research.mjs';
 
 const [ledger,pool,sender,jury,peer,wallet] = [...'a23456'].map(n => '0x'+n.repeat(40));
 const juries = [jury,peer], chainId = 61999, id = 'proof-a', policy = digest('fixture');
@@ -452,14 +452,17 @@ for(const accept of [true,false])test('worker handoff verifies paired registrati
   assert.equal(f.calls.merged,Number(accept));
   assert.deepEqual(f.report.juryRegistration,f.event.registration);
 });
-for(const accept of [true,false])test('atomic handoff uses the registration snapshot and settles with fresh reads, accepted='+accept,async()=>{
+for(const continuous of [false,true])for(const accept of [true,false])
+test('atomic handoff uses the registration snapshot and settles with fresh reads, continuous='+continuous+', accepted='+accept,async()=>{
   const f=finishedFixture(accept),{ctx,event,views,receipts}=f;
   const {verifier}=ctx.problem.deployment;
-  ctx.problem.deployment.codeHash=FAST_JURY_LEDGER_HASH;
+  ctx.problem.deployment.codeHash=continuous?CONTINUOUS_JURY_LEDGER_HASH:FAST_JURY_LEDGER_HASH;
   ctx.jury.pool=null;
-  views.get_upgrade_state.current_code_hash=FAST_JURY_LEDGER_HASH;
+  views.get_upgrade_state.current_code_hash=ctx.problem.deployment.codeHash;
   views.get_config.verifier=verifier;
-  views.jury_config={juries};
+  // The refilling ledger can route registration index zero to another slot.
+  if(continuous)ctx.jury.juries=[peer,jury];
+  views.jury_config={juries:ctx.jury.juries};
   for(const r of [event.review.route,views.jury_assignment,views.result])delete r.pool;
   const {evidenceJSON}=event.claim;
   Object.assign(event,{index:0,jury,registration:{hash:event.registration.hash,method:'register_and_assign',args:[[evidenceJSON]]}});

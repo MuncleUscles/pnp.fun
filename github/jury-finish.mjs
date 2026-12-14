@@ -24,7 +24,7 @@ export async function finishJuryClaim({jury,problem,github,report,candidate,read
  need(juryLedgerDeployment(d)&&same(event.claim,entry)&&same(claim,candidate.claim)&&candidate.id===id&&
   report.juryCanary===jury.pin&&report.evidenceJSON===evidenceJSON&&report.walletIntake?.submitted===true&&
   report.evidenceCheck?.externalId===digest(report.attestation.evidence),'Missing authenticated jury handoff');
- const base={event,ledger,pool,juries,sender,verifier,policy,chainId,client:reader,github,report,save,tx};
+ const base={event,ledger,ledgerHash:d.codeHash,pool,juries,sender,verifier,policy,chainId,client:reader,github,report,save,tx};
  const current=(await verifyJuryRegistration(base))??
   requireOpenRecord(await native('get',[id]),evidenceJSON,{protocolVersion:6});
  const round=Number(current.round);
@@ -68,7 +68,7 @@ export async function finishJuryClaim({jury,problem,github,report,candidate,read
   // An imported vote is never authority for a challenged claim. Authenticate
   // both original receipts, then require a fresh native V6 review and window.
   need(!archivedJury,'Appealed claim needs original author binding');
-  const origin=await verifyJuryAppealOrigin({client:reader,ledger,pool,juries,sender,chainId,policy,
+  const origin=await verifyJuryAppealOrigin({client:reader,ledger,ledgerHash:d.codeHash,pool,juries,sender,chainId,policy,
    id,claim,evidenceJSON,...event.review});
   need(origin.round===round&&!report.juryExpiry&&!report.transactions.expire,'Changed jury challenge');
   if(report.juryOrigin)need(same(report.juryOrigin,event.review),'Changed initial vote');

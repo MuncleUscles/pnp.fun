@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Read-only, Verified Ethereum only. No account, private endpoint or signing API.
-// node scripts/jury-cutover.mjs [--single] PATH_TO_TRUSTED_TRACK_MAIN [POOL JURY1 JURY2 JURY3 JURY4]
+// node scripts/jury-cutover.mjs [--single|--continuous] PATH_TO_TRUSTED_TRACK_MAIN [POOL JURY1 JURY2 JURY3 JURY4]
 // --single requires four juries without a pool, or no addresses for a preview.
 // Exit 0 = preview only, 1 = invalid input/read, 2 = blocked or moving snapshot.
 // Recheck under the executor lock before each phase. A preview never authorizes
@@ -9,7 +9,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {setTimeout as wait} from 'node:timers/promises';
 import {isAddress} from 'viem';
-import {assertOpenConfiguration,assertOpenUpgradeState,loadOpenProblem,openNativeConfiguration,JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,reviewedLedgerBytes,
+import {assertOpenConfiguration,assertOpenUpgradeState,loadOpenProblem,openNativeConfiguration,JURY_LEDGER_HASH,FAST_JURY_LEDGER_HASH,CONTINUOUS_JURY_LEDGER_HASH,reviewedLedgerBytes,
  parseProblemJSON,readProblemFile,sha256,stableJSON,validateOpenRecordOrigin} from '../src/open-research.mjs';
 import {isHash} from '../src/problem.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
@@ -24,6 +24,7 @@ const HASH=Object.freeze({
  serial:'ec167785a2121827871821ae0aaec3e4719d9e577e797faeeceb7a5c93843205',
  ledger:JURY_LEDGER_HASH,
  single:FAST_JURY_LEDGER_HASH,
+ continuous:CONTINUOUS_JURY_LEDGER_HASH,
  pool:'3988f9be78192776aa7ad4456af3157d471af7d819dfdbf84b52f47148bc3333',
  jury:'1b526797df7dd95e09e11bd782ce5b65cbdcd5a17b59821c6d35de12dc672ae4',
 });
@@ -36,9 +37,10 @@ export function loadCutover(directory){
  const problem=loadOpenProblem(directory),{deployment:d,descriptor}=problem;
  need(d.protocolVersion===6&&lower(d.contract)===LEDGER&&d.problem==='verified-ethereum'&&
   d.repository==='MuncleUscles/verified-ethereum'&&descriptor.protocol.repository==='MuncleUscles/pnp.fun'&&
-  d.protocolCommit===descriptor.protocol.commit&&[HASH.serial,HASH.ledger,HASH.single].includes(d.codeHash),'unexpected deployment or protocol');
+  d.protocolCommit===descriptor.protocol.commit&&[HASH.serial,HASH.ledger,HASH.single,HASH.continuous].includes(d.codeHash),'unexpected deployment or protocol');
  const sources={serial:readProblemFile(root,'contracts/research_v6.py',524288),
   single:reviewedLedgerBytes({...d,codeHash:HASH.single},root),
+  continuous:reviewedLedgerBytes({...d,codeHash:HASH.continuous},root),
   ledger:reviewedLedgerBytes({...d,codeHash:HASH.ledger},root),pool:readProblemFile(root,'contracts/jury_pool.py'),
   jury:execFileSync('python3',['-I','scripts/build_jury_pilot.py','--compatible','--emit','jury'],
    {cwd:root,env:{PATH:process.env.PATH},maxBuffer:524288})};
@@ -153,7 +155,7 @@ async function checkRoster(reader,roster,d,intake,single){
 
 // Bound every preview to the next phase. Only the contract knows the credit
 // order, so estimate the remaining writes and plan one cursor step at a time.
-function preview({history,stable,roster,cutover,holds,executor,single}){
+function preview({history,stable,roster,cutover,holds,executor,single,continuous}){
  const {records,counts,unresolved,badCards}=history,blockers=[];
  const block=message=>{blockers.push(message);};
  const held=holds?.held??{},indexed=cutover?.indexed_records??0,credits=cutover?.indexed_credits??0;
@@ -167,6 +169,7 @@ function preview({history,stable,roster,cutover,holds,executor,single}){
  if(!stable)block('History changed during the scan. Recheck under the executor lock.');
  if(badCards.length)block('Incomplete prior cards.');
  if(cutover?.enabled||cutover?.pending)block('Pause intake and drain enrolled claims before cutover.');
+ if(continuous&&(unresolved.length||Object.keys(held).length))block('Finish existing serial work before continuous admission.');
  if(outstanding.some(c=>!c.possibleSerialHold)||unresolved.length>4)block('Reconcile active claims and appeals on their original route.');
  if(blockers.length)return forecast;
  const write=(role,method,args)=>forecast.preview.push({role,address:LEDGER,method,args});
@@ -175,7 +178,7 @@ function preview({history,stable,roster,cutover,holds,executor,single}){
   forecast.preview=[...(single?[]:[{deploy:'pool',codeHash:HASH.pool,args:[executor,[LEDGER]]}]),
    ...Array.from({length:4},(_,i)=>({deploy:'jury',slot:i,codeHash:HASH.jury,args:[LEDGER,executor]}))];
  }else if(!cutover){
-  const hash=single?HASH.single:HASH.ledger;
+  const hash=continuous?HASH.continuous:single?HASH.single:HASH.ledger;
   write('upgrader','upgrade_code',[{sourceSha256:hash},hash]);
  }else if(!cutover.configured){
   write('upgrader','configure_juries',single?[roster.juries]:[roster.pool,roster.juries]);
@@ -207,9 +210,10 @@ async function progress(view,history,roster){
  return {cutover,holds};
 }
 
-export async function audit({problem,intake},reader,addresses=[],single=false){
+export async function audit({problem,intake},reader,addresses=[],single=false,continuous=false){
  const d=problem.deployment,view=(method,args)=>reader.view(d.contract,method,args);
- need(typeof single==='boolean'&&[HASH.serial,single?HASH.single:HASH.ledger].includes(d.codeHash),'wrong ledger mode');
+ need(typeof single==='boolean'&&typeof continuous==='boolean'&&(!continuous||single)&&
+  [HASH.serial,continuous?HASH.continuous:single?HASH.single:HASH.ledger].includes(d.codeHash),'wrong ledger mode');
  need(await reader.chain()===61999,'wrong chain');
  need(await reader.code(d.contract)===d.codeHash&&await reader.code(intake.contract)===intake.codeHash,'live code mismatch');
  need(same(await reader.view(intake.contract,'get_config'),intake.config),'wallet intake binding mismatch');
@@ -229,20 +233,20 @@ export async function audit({problem,intake},reader,addresses=[],single=false){
  need(same(state,await view('get_upgrade_state'))&&same(config,await view('get_config')),'ledger changed during inspection');
  if(current.cutover)need(same(current,await progress(view,history,roster)),'cutover changed during inspection');
  const stable=same(before,after);
- const plan=preview({history,stable,roster,...current,executor:lower(d.executor),single});
+ const plan=preview({history,stable,roster,...current,executor:lower(d.executor),single,continuous});
  const report={readOnly:true,track:d.problem,contract:d.contract,chainId:d.chainId,worker:d.protocolCommit,codeHashes:HASH,
-  single,ledgerCode:d.codeHash,codeRevision:state.code_revision,policy:config.policy,intake:intake.contract,
+  single,continuous,ledgerCode:d.codeHash,codeRevision:state.code_revision,policy:config.policy,intake:intake.contract,
   roles:{upgrader:d.upgrader,executor:d.executor,verifier:d.verifier},stable,
   revisions:[before.state_revision,after.state_revision],history,roster,...current,...plan};
  return {...report,reportHash:sha256(report)};
 }
 
 async function main(args){
- const single=args[0]==='--single';
+ const continuous=args[0]==='--continuous',single=continuous||args[0]==='--single';
  if(single)args=args.slice(1);
  need([1,single?5:6].includes(args.length)&&args.every(x=>!x.startsWith('-')),'expected trusted track path and optional reviewed roster');
  const [track,...roster]=args;
- const result=await audit(loadCutover(track),publicReader(),roster,single);
+ const result=await audit(loadCutover(track),publicReader(),roster,single,continuous);
  console.log(JSON.stringify(result,null,2));
  if(result.blockers.length)process.exitCode=2;
 }

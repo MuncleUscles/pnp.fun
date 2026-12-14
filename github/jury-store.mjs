@@ -39,7 +39,7 @@ function checkedBytes(file,doc) {
  * to runJuryRotation. Call ack(key) only once the settlement journal is durable.
  */
 export async function openJuryStore({github,repository,chainId,ledger,pool,juries,verifier,executor,
-  policy,protocolSha,assertLock}) {
+  policy,protocolSha,assertLock,continuous=false,maxClaims}) {
   check(typeof repository==='string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/.test(repository) &&
     !['.','..'].includes(repository.split('/')[1]) && github?.repository===repository &&
     typeof github.request==='function' && typeof assertLock==='function','Expected locked GitHub repository');
@@ -49,7 +49,10 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
   const addresses = [ledger,...(pool===null?[]:[pool]),verifier,executor,...juries];
   check(addresses.every(a => typeof a==='string' && /^0x[0-9a-f]{40}$/.test(a) && !/^0x0+$/.test(a)) &&
     new Set(addresses).size===addresses.length,'Expected distinct lowercase jury addresses');
-  const pin = {repository,chainId,ledger,pool,juries,verifier,executor,policy,protocolSha};
+  check(typeof continuous==='boolean'&&(!continuous||pool===null&&Number.isSafeInteger(maxClaims)&&
+    maxClaims>=1&&maxClaims<=32),'Invalid continuous jury store limits');
+  const pin = {repository,chainId,ledger,pool,juries,verifier,executor,policy,protocolSha,
+    ...(continuous?{continuous,maxClaims}:{})};
   const config = {ledger,pool,juries,compatible:true,signers:[verifier,executor],notify:true};
   const headKey = ledger+':stream:v1';
   const base = snapshot => ledger+':rotation:'+snapshot+':';
@@ -138,6 +141,86 @@ export async function openJuryStore({github,repository,chainId,ledger,pool,jurie
   // enqueue can leave an unreferenced blob, never a partial delivery.
   await locked();
   let root = await read('root');
+  if(continuous){
+    // Both workers fence the same root. The continuous namespace has no
+    // automatic reset: an invocation may only extend its original prefix.
+    const streamKey=ledger+':continuous:v1',outboxKey=ledger+':outbox:v1',retiredKey=ledger+':retired:v1';
+    const storageKey=key=>{
+      check(typeof key==='string'&&key.startsWith(ledger+':')&&
+        (key===streamKey||key===outboxKey||key===retiredKey||
+         /^cycle:(?:judge:[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}|(?:register|advance):(?:[0-9]|[12][0-9]|3[01]))$/.test(key.slice(ledger.length+1))),
+        'Wrong continuous journal key');
+      return key===streamKey?'root':key;
+    };
+    async function unpack(doc){
+      if(!doc)return null;
+      check(Array.isArray(doc.claims)&&doc.claims.length<=maxClaims&&doc.claims.every(hash)&&
+        new Set(doc.claims).size===doc.claims.length,'Invalid continuous claim pointers');
+      const claims=[];
+      for(const token of doc.claims){
+        const entry=await read('claim:'+token);
+        check(entry&&digest(entry)===token,'Missing pinned jury witness');
+        validateEntry(entry);
+        claims.push(entry);
+      }
+      return {...doc,claims};
+    }
+    let current=await unpack(root);
+    const load=key=>exclusive(async()=>structuredClone(key===streamKey?current:await read(storageKey(key))));
+    async function save(key,input){
+      const doc=structuredClone(input);
+      return exclusive(async()=>{
+        const slot=storageKey(key);
+        check(cache.has(slot),'Missing continuous journal write base');
+        check(!await read(retiredKey),'Retired continuous jury journal');
+        if(key===retiredKey){
+          const last=current?.steps?.at(-1);
+          check(last?.op==='register'&&same(doc,{ids:last.ids,snapshot:digest(current)})&&
+           !await read(ledger+':cycle:register:'+(current.claims.length-last.ids.length)),
+           'Cannot retire a started or changed jury group');
+          await put(slot,doc,true);
+          return;
+        }
+        if(key===streamKey){
+          const claims=doc.claims;
+          check(Array.isArray(claims)&&claims.length<=maxClaims&&new Set(claims.map(e=>e.id)).size===claims.length&&
+            Array.isArray(doc.steps)&&(!current||same(doc.steps.slice(0,current.steps.length),current.steps))&&
+            doc.identity?.ledger===ledger&&doc.identity.pool===null&&same(doc.identity.juries,juries)&&
+            doc.identity.maxClaims===maxClaims&&(!current||same(doc.identity,current.identity)&&
+             same(claims.slice(0,current.claims.length),current.claims)),'Changed continuous jury prefix');
+          const pointers=[];
+          for(const [i,entry] of claims.entries()){
+            if(current&&i<current.claims.length){pointers.push(root.claims[i]);continue;}
+            validateEntry(entry);
+            const token=digest(entry);
+            await put('claim:'+token,entry,true);
+            pointers.push(token);
+          }
+          const next={...doc,claims:pointers};
+          await put(slot,next);
+          current=doc;root=next;
+          return;
+        }
+        check(current,'Missing continuous admission journal');
+        if(key!==outboxKey){
+          const op=doc.identity,prior=await read(slot);
+          const register=op?.method==='register_and_assign',judge=op?.method==='judge';
+          const first=current.claims.findIndex(c=>c.id===op?.ids?.[0]);
+          const stage=(judge?'judge':register?'register':'advance')+':'+first+(judge?':'+op.ids[0]:'');
+          check(exact(doc,'identity','transactions')&&op?.ledger===ledger&&op.pool===null&&
+            same(op.juries,juries)&&op.compatible===true&&hash(op.argsDigest)&&
+            op.sender===(register?verifier:executor)&&first>=0&&op.stage===stage&&
+            Array.isArray(op.ids)&&op.ids.length>0&&op.ids.length<=juries.length&&
+            op.ids.every(k=>current.claims.some(c=>c.id===k))&&
+            (judge?op.ids.length===1&&juries.includes(op.address)&&key===ledger+':cycle:judge:'+op.ids[0]:
+             (register||op.method==='accept_batch')&&op.address===ledger&&key===ledger+':cycle:'+stage)&&
+            (!prior||same(prior.identity,op)),'Transition outside continuous admission');
+        }
+        await put(slot,doc);
+      });
+    }
+    return {load,save};
+  }
   if (root===null) root = {prepared:null,head:null,outbox:[]};
   check((exact(root,'prepared','head','outbox') ||
     (exact(root,'prepared','head','outbox','retired') && root.retired===true)) &&

@@ -10,7 +10,7 @@ import {openClaimLive,staleOpenRecoveryPR} from './open-select.mjs';
 import {requireOpenRecord} from './open-worker.mjs';
 import {checkFastImport,fastWitnessKeys,verifyFinalizedJuryDecision,verifyJuryAppealOrigin} from './jury-authority.mjs';
 import {juryCandidate} from './parallel-jury.mjs';
-import {FAST_JURY_LEDGER_HASH,juryLedgerDeployment} from '../src/open-research.mjs';
+import {FAST_JURY_LEDGER_HASH,CONTINUOUS_JURY_LEDGER_HASH,singleJuryLedger,juryLedgerDeployment} from '../src/open-research.mjs';
 
 const active = new Set();
 const zero = n => n===0 || n==='0';
@@ -31,18 +31,21 @@ async function exact(client,sender,address,{hash:txHash,method,args},independent
     'Unexpected jury transaction calldata');
 }
 
-function registrationShape({registration,claim:entry,index,jury,review},ledger,pool,juries){
+function registrationShape({registration,claim:entry,index,jury,review},ledger,pool,juries,ledgerHash){
   const {method,args}=registration;
   check((pool===null||address(pool)) && same(registration,{hash:registration.hash,method,args}) &&
     hash(registration.hash) && Array.isArray(args) && args.length===1,'Invalid jury registration or pool');
   if(pool===null){
     check(method==='register_and_assign','Expected atomic jury registration');
     const ids=fastWitnessKeys(args[0],entry,ledger,juries);
-    check(Number.isSafeInteger(index)&&ids[index]===entry.id&&
-      (jury===undefined||jury===juries[index]),'Wrong ordered jury registration');
+    // The refilling ledger assigns each ID to the least occupied shard.
+    // Bind its route to the finalized assignment below, never to a free-slot guess.
+    const assigned=ledgerHash===CONTINUOUS_JURY_LEDGER_HASH?review?.route?.jury:juries[index];
+    check(Number.isSafeInteger(index)&&ids[index]===entry.id&&juries.includes(assigned)&&
+      (jury===undefined||jury===assigned),'Wrong ordered jury registration');
     const {binding}=juryCandidate(entry,ledger,null);
     if(review){
-      check(same(review.route,{...binding,jury:juries[index],context:review.route.context,round:0}),
+      check(same(review.route,{...binding,jury:assigned,context:review.route.context,round:0}),
         'Wrong registered jury slot');
       checkFastImport(review.importCall,entry,ledger,juries);
       const imported=review.importCall.args[1];
@@ -58,17 +61,17 @@ function registrationShape({registration,claim:entry,index,jury,review},ledger,p
     new Set(values.map(s=>JSON.parse(s).id)).size===values.length,'Invalid single or paired jury registration');
 }
 
-async function fastConfiguration(view,juries){
-  check((await view('get_upgrade_state'))?.current_code_hash===FAST_JURY_LEDGER_HASH&&
+async function fastConfiguration(view,juries,ledgerHash){
+  check(singleJuryLedger(ledgerHash)&&(await view('get_upgrade_state'))?.current_code_hash===ledgerHash&&
     same(await view('jury_config'),{juries}),'Unexpected single-ledger jury code or configuration');
 }
 
 // On the atomic route a single finalized snapshot checks both configuration
 // and the worker's next record. A subsequent settlement still re-reads both.
-export async function verifyJuryRegistration({event,client,ledger,verifier,pool,juries,sender,policy}){
+export async function verifyJuryRegistration({event,client,ledger,verifier,pool,juries,sender,policy,ledgerHash=FAST_JURY_LEDGER_HASH}){
   const saved=structuredClone(event);
   const slots=structuredClone(juries);
-  registrationShape(saved,ledger,pool,slots);
+  registrationShape(saved,ledger,pool,slots,ledgerHash);
   check(await client.getChainId()===61999,'Invalid jury registration chain');
   await exact(client,verifier,ledger,saved.registration);
   let current;
@@ -79,7 +82,7 @@ export async function verifyJuryRegistration({event,client,ledger,verifier,pool,
     const view=async (functionName,...args)=>normalize(await client.readContract({
       address:ledger,functionName,args,transactionHashVariant:'latest-final',
     }));
-    check((await view('get_upgrade_state'))?.current_code_hash===FAST_JURY_LEDGER_HASH,
+    check(singleJuryLedger(ledgerHash)&&(await view('get_upgrade_state'))?.current_code_hash===ledgerHash,
       'Unexpected single-ledger registration code');
     const {id,claim,evidenceJSON}=saved.claim;
     const snapshot=await view('jury_settlement',id);
@@ -107,8 +110,9 @@ export async function verifyJuryRegistration({event,client,ledger,verifier,pool,
 export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,juries,sender,verifier,policy,chainId,appealRound=0,
   client,github,report,save,tx}) {
   const fast=pool===null;
+  const ledgerHash=deployment?.codeHash??FAST_JURY_LEDGER_HASH;
   const live=juryLedgerDeployment(deployment)&&deployment.contract.toLowerCase()===ledger&&
-    (deployment.codeHash===FAST_JURY_LEDGER_HASH)===fast&&
+    singleJuryLedger(deployment.codeHash)===fast&&
     deployment.repository===github.repository&&deployment.verifier.toLowerCase()===verifier&&
     deployment.executor.toLowerCase()===sender&&report.juryCanary;
   check((rehearsal===true||live) && chainId===61999 && typeof save==='function' && typeof tx==='function' &&
@@ -126,7 +130,7 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
   const {id,claim,evidenceJSON} = entry;
   const {github_author_id:authorId} = JSON.parse(evidenceJSON);
   const {route,judgeTx,importTx,importCall} = review;
-  registrationShape(snapshot,ledger,pool,juries);
+  registrationShape(snapshot,ledger,pool,juries,ledgerHash);
   check(same(review,{route,judgeTx,importTx,importCall}) && same(importCall,{method:importCall.method,args:importCall.args}),
     'Invalid jury review or import');
   check([0,1,2].includes(appealRound),'Invalid jury release round');
@@ -164,7 +168,7 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
   async function registrationProof() {
     check(await client.getChainId()===61999 && (await view('get_config')).verifier?.toLowerCase()===verifier,
       'Wrong jury registration verifier');
-    if(fast)await fastConfiguration(view,pin.juries);
+    if(fast)await fastConfiguration(view,pin.juries,ledgerHash);
     await exact(client,verifier,ledger,registration);
     if(appealRound)await exact(client,sender,ledger,{hash:appealTx,method:'adjudicate',args:[id,appealRound,evidenceJSON]},true);
   }
@@ -197,7 +201,7 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
         },
       };
       const verify=appealRound?verifyJuryAppealOrigin:verifyFinalizedJuryDecision;
-      const proof=await verify({client:reader,ledger,pool,juries:pin.juries,sender,policy,chainId,
+      const proof=await verify({client:reader,ledger,pool,juries:pin.juries,sender,policy,chainId,ledgerHash,
         id,claim,evidenceJSON,route,judgeTx,importTx,importCall});
       check(!appealRound || proof.round===appealRound,'Changed jury appeal before release');
       check(['provisional','approved'].includes(before.status),'Only active jury records can expire');
@@ -226,7 +230,7 @@ export async function expireJuryIfStale({rehearsal,deployment,event,ledger,pool,
     const {status,round,...assignment} = await view('jury_assignment',id);
     check(status==='consumed' && zero(round) && same({...assignment,round:0},route) &&
       await view('jury_enrolled',id)===true,'Unbound jury release');
-    if(fast)await fastConfiguration(view,pin.juries);
+    if(fast)await fastConfiguration(view,pin.juries,ledgerHash);
     const current = await readRecord();
     bound();
     check(same(report.juryExpiry,intent) &&

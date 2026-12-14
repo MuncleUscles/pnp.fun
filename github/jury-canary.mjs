@@ -4,12 +4,13 @@ import {isDeepStrictEqual as same} from 'node:util';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {GitHub,latestCheck} from '../src/github.mjs';
 import {digest} from '../src/security.mjs';
-import {juryLedgerDeployment,verifyOpenCheckout,readProblemFile,parseProblemJSON,sha256,FAST_JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {juryLedgerDeployment,verifyOpenCheckout,readProblemFile,parseProblemJSON,sha256,singleJuryLedger,CONTINUOUS_JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {juryResources,serializeEvidenceWrites} from './jury-resources.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {loadWorkflowOpenProblem,selectOpenClaim,lazyOpenPullRequests,withChainPolicyGrace,openQueuePageLimit,
  readOpenClaimComment,requireClaimAuthor,openClaimLive} from './open-select.mjs';
 import {createOpenOperatorClients,createOpenPriorCache,executeOpenClaim,openEvidenceJSON,
- prepareOpenPriorContext,safeError} from './open-worker.mjs';
+ prepareOpenPriorContext,safeError,confirmJuryIndex} from './open-worker.mjs';
 import {requireOpenNative} from './open-verify.mjs';
 import {readEvidenceFile,serializeEvidenceFile,gitBlobSha} from './evidence-file.mjs';
 import {fetchVerifiedPreverifyArtifact} from './preverify-cache.mjs';
@@ -34,13 +35,17 @@ export function canaryDeployment(problem,manifest){
  const {pool,juries}=manifest;
  const protocolSha=problem.descriptor.protocol.commit,ledger=d.contract.toLowerCase();
  const verifier=d.verifier.toLowerCase(),executor=d.executor.toLowerCase();
+ const continuous=d.codeHash===CONTINUOUS_JURY_LEDGER_HASH;
+ const limits=continuous?{version:2,maxClaims:manifest.maxClaims,depth:2}:{version:1,maxClaims:4};
  need(juryLedgerDeployment(d)&&ledger===expectedLedger&&d.branch==='research'&&d.protocolCommit===protocolSha&&
   d.policyHash===policy&&Array.isArray(juries)&&juries.length===4&&
-  same(manifest,{version:1,ledger,pool,juries,policy,protocolSha,maxClaims:4}),'Expected reviewed one-batch jury configuration');
- need((pool===null)===(d.codeHash===FAST_JURY_LEDGER_HASH),'Wrong reservation mode for reviewed ledger source');
+  Number.isSafeInteger(limits.maxClaims)&&limits.maxClaims>=2&&limits.maxClaims<=32&&
+  same(manifest,{...limits,ledger,pool,juries,policy,protocolSha}),'Expected reviewed bounded jury configuration');
+ need((pool===null)===singleJuryLedger(d.codeHash),'Wrong reservation mode for reviewed ledger source');
  const addresses=[ledger,verifier,executor,d.upgrader.toLowerCase(),...(pool===null?[]:[pool]),...juries];
  need(addresses.every(address)&&new Set(addresses).size===addresses.length,'Invalid jury addresses');
- return {repository:track,ledger,pool,juries:[...juries],policy,chainId:61999,protocolSha,verifier,executor};
+ return {repository:track,ledger,pool,juries:[...juries],policy,chainId:61999,protocolSha,verifier,executor,
+  ...(continuous?{continuous,maxClaims:limits.maxClaims}:{})};
 }
 
 export function canaryJob(env){
@@ -54,7 +59,15 @@ export async function inspectRoster({config,view,code,ledgerHash}){
  const {ledger,pool,juries,executor}=config;
  need(await code(ledger)===ledgerHash,'Changed jury ledger code');
  if(pool===null){
-  need(ledgerHash===FAST_JURY_LEDGER_HASH&&same(await view(ledger,'jury_config'),{juries}),'Wrong single-ledger jury roster');
+  need(singleJuryLedger(ledgerHash)&&(ledgerHash===CONTINUOUS_JURY_LEDGER_HASH)===!!config.continuous&&
+   same(await view(ledger,'jury_config'),{juries}),'Wrong single-ledger jury roster');
+  if(config.continuous){
+   const cap=await view(ledger,'jury_capacity');
+   need(same(await view(ledger,'jury_serial_holds'),{held:{},blocked:''}),'Serial holds must be drained before continuous intake');
+   need(Number(cap.depth)===2&&Number(cap.pendingLimit)===32&&
+    same(Object.keys(cap.active).sort(),[...juries].sort())&&
+    juries.every(j=>Array.isArray(cap.active[j])&&cap.active[j].length<=2),'Wrong continuous jury capacity');
+  }
  }else{
   need(await code(pool)===poolHash&&same(await view(ledger,'jury_config'),{pool,juries})&&
    same(await view(pool,'members'),[ledger])&&await view(pool,'get_executor')===executor,'Wrong finalized jury pool');
@@ -63,7 +76,8 @@ export async function inspectRoster({config,view,code,ledgerHash}){
   need(await code(jury)===juryHash&&same(await view(jury,'binding'),{ledger,executor}),'Changed jury code or binding');
  }
  const state=await view(ledger,'jury_cutover');
- need(state?.configured===true&&typeof state.enabled==='boolean'&&/^(0|[1-4])$/.test(String(state.pending)),
+ need(state?.configured===true&&typeof state.enabled==='boolean'&&
+  /^(0|[1-9][0-9]?)$/.test(String(state.pending))&&Number(state.pending)<=(config.maxClaims??4),
   'Unexpected jury enrollment');
  return state;
 }
@@ -252,7 +266,10 @@ async function main(){
  verifyOpenCheckout(problem,root);
  const config=canaryDeployment(problem,parseProblemJSON(readProblemFile(problem.root,'.open-math/jury-canary.json')));
  const github=new GitHub({repository:d.repository,token:env.GITHUB_TOKEN});
- const clients=createOpenOperatorClients(d,env),intake=walletIntake(problem,clients.reader);
+ const rawClients=createOpenOperatorClients(d,env);
+ const clients=config.continuous?juryResources(rawClients,config.ledger):rawClients;
+ if(config.continuous)serializeEvidenceWrites(github);
+ const intake=walletIntake(problem,clients.reader);
  const view=(address,method,...args)=>read(clients.reader,address,method,args);
  const code=async address=>{
   const b64=await clients.executor.request({method:'gen_getContractCode',params:[address]});
@@ -283,7 +300,8 @@ async function main(){
   await store.save(key,journal);
   const op=journal.identity,hash=journal.transactions?.operation?.hash;
   if(op?.method!=='judge'||!hash||announced.has(hash))return;
-  const entry=(await store.rotation()).claims.find(c=>c.id===op.ids[0]);
+  const plan=config.continuous?await store.load(ledger+':continuous:v1'):await store.rotation();
+  const entry=plan.claims.find(c=>c.id===op.ids[0]);
   need(entry,'Unrecognized jury vote');
   const result=await github.request('/check-runs',{method:'POST',body:{name:'open-mathematics/studio-review',
    head_sha:entry.claim.head,status:'completed',conclusion:'neutral',external_id:hash,
@@ -291,6 +309,21 @@ async function main(){
     title:'Follow the independent Studio review',summary:'Review transaction '+hash+'. You can appeal during the native appeal window.'}}});
   need(result.app?.id===d.appId,'Wrong Studio review publisher');
   announced.add(hash);
+ }
+ if(config.continuous){
+  const {runContinuousCanary}=await import('./jury-coordinator.mjs');
+  const {createPreparedJuryQueue}=await import('./jury-prepared.mjs');
+  const queue=createPreparedJuryQueue({...context,capacity:8,lookahead:24});
+  const result=await runContinuousCanary({config,clients,store:{...store,save},view,queue,readReport,current,
+   verifyIndex:report=>confirmJuryIndex({github,problem:loaded,report}),
+   arm:(entry,pin)=>work('arm',entry,pin),finish:(entry,pin,event)=>work('settle',entry,pin,event),
+   reject:item=>executeOpenClaim({env,github,problem:loaded,clients:{reader:clients.reader,native:clients.native},
+    intake,commentId:item.commentId,juryRejection:item,expectPreverifyRejection:true}),
+   checkEntry:(entry,report,pin)=>recheck({...context,entry,report,pin}),
+   disarm:(entry,pin)=>disarmReport({github,entry,pin}),wait:sleep});
+  console.log('Continuous jury result',JSON.stringify(result));
+  if(result.pending||result.unresolved)throw Error('Resume the pinned continuous jury journal');
+  return;
  }
  for(let pass=0;pass<4;pass++){
   await current();

@@ -11,6 +11,31 @@ const zero = n => n===0 || n==='0';
 const hash = /^[0-9a-f]{64}$/;
 const running = new Set();
 
+function checkedAssignment(job,value,juries) {
+  const {round,status,jury,context,...binding} = value;
+  check(same(binding,job.binding) && zero(round) && juries.includes(jury) && typeof context==='string' && hash.test(context) &&
+    ['assigned','consumed','closed'].includes(status),'Unbound jury assignment');
+  return {status,route:{...binding,jury,context,round:0}};
+}
+
+// Re-read at each transition. Do not retain a snapshot across a vote, import or recovery.
+export async function readSingleJury({ledger,juries,view},job) {
+  const s=await view(ledger,'jury_settlement',job.id);
+  check(s?.jury_enrolled===true&&same(s.jury_config,{juries})&&
+    same(Object.keys(s).sort(),['get','get_config','jury_assignment','jury_config','jury_enrolled']),
+    'Incomplete or changed single-ledger enrollment');
+  return {current:checkedAssignment(job,s.jury_assignment,juries),
+    r:requireOpenRecord(s.get,job.claim.evidenceJSON,{protocolVersion:6})};
+}
+
+export function checkedJuryResult(job,result) {
+  const {verdict,round,...binding} = result;
+  check(zero(round) && same({...binding,round:0},job.route) && typeof verdict?.accept==='boolean' &&
+    ['novelty','significance','reusability'].every(k => [0,1,2,3,'0','1','2','3'].includes(verdict[k])) &&
+    Array.isArray(verdict.evidence_refs) && verdict.evidence_refs.includes(job.id),'Unbound finalized jury result');
+  return verdict;
+}
+
 /**
  * One pinned snapshot per journal namespace. write must be a single shared
  * juryWriter, view(address,method,...args) must use finalized state, and
@@ -61,23 +86,8 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
   const record = async job => requireOpenRecord(await view(ledger,'get',job.id),job.claim.evidenceJSON,{protocolVersion:6});
   const count = () => juries.length-active.size;
   const prefix = (list,ids) => same(list.slice(0,ids.length),ids);
-  function checkedAssignment(job,value) {
-    const {round,status,jury,context,...binding} = value;
-    check(same(binding,job.binding) && zero(round) && juries.includes(jury) && typeof context==='string' && hash.test(context) &&
-      ['assigned','consumed','closed'].includes(status),'Unbound jury assignment');
-    return {status,route:{...binding,jury,context,round:0}};
-  }
-  const assignment=async job=>checkedAssignment(job,await view(ledger,'jury_assignment',job.id));
-  // Use one finalized snapshot per claim at each transition. Do not retain it
-  // across a vote, import, or recovery. The legacy pooled route is unchanged.
-  async function enrolledSnapshot(job) {
-    const s=await view(ledger,'jury_settlement',job.id);
-    check(s?.jury_enrolled===true&&same(s.jury_config,{juries})&&
-      same(Object.keys(s).sort(),['get','get_config','jury_assignment','jury_config','jury_enrolled']),
-      'Incomplete or changed single-ledger enrollment');
-    return {current:checkedAssignment(job,s.jury_assignment),
-      r:requireOpenRecord(s.get,job.claim.evidenceJSON,{protocolVersion:6})};
-  }
+  const assignment=async job=>checkedAssignment(job,await view(ledger,'jury_assignment',job.id),juries);
+  const enrolledSnapshot=job=>readSingleJury({ledger,juries,view},job);
 
   async function unconsumed(job) {
     const {r,current}=await enrolledSnapshot(job);
@@ -95,11 +105,7 @@ async function stream({ledger,pool,juries,claims,write,view,load,save,signal,onP
     const tx = await write({...op,address:jury,method:'judge',args:job.args,...(verifyUnsent&&{verifyUnsent}),
       recoverOnly:op.recoverOnly || job.status!=='assigned' || !same(before,{})});
     job.judgeTx = tx.hash;
-    const {verdict,round,...binding} = await view(jury,'result',job.id);
-    check(zero(round) && same({...binding,round:0},job.route) && typeof verdict?.accept==='boolean' &&
-      ['novelty','significance','reusability'].every(k => [0,1,2,3,'0','1','2','3'].includes(verdict[k])) &&
-      Array.isArray(verdict.evidence_refs) && verdict.evidence_refs.includes(job.id),'Unbound finalized jury result');
-    job.verdict = verdict;
+    job.verdict = checkedJuryResult(job,await view(jury,'result',job.id));
   }
 
   async function imported(job,importTx,importCall) {

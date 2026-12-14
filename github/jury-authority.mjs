@@ -2,7 +2,7 @@
 import {isDeepStrictEqual as same} from 'node:util';
 import {abi} from 'genlayer-js';
 import {MERIT_BAND_CURVE} from '../src/open-policy-v7.mjs';
-import {FAST_JURY_LEDGER_HASH} from '../src/open-research.mjs';
+import {FAST_JURY_LEDGER_HASH,singleJuryLedger} from '../src/open-research.mjs';
 import {digest} from '../src/security.mjs';
 import {normalize,verifyReceipt} from '../src/studio.mjs';
 import {requireOpenRecord,V6_HEADER_FIELDS} from './open-worker.mjs';
@@ -78,14 +78,16 @@ async function transaction(client,sender,hash,destination,method,args){
   if(Object.hasOwn(tx,field)&&tx[field]!==undefined)
    check([61999,'61999'].includes(tx[field]),'Wrong receipt chain');
  }
- verifyReceipt(tx,{hash,address:destination,method,args,independent:method==='judge'});
+ verifyReceipt(tx,{hash,address:destination,method,args,independent:['judge','adjudicate','review_impact'].includes(method)});
  // verifyReceipt binds the method and arguments. Also reject extra kwargs,
  // duplicate keys or ambiguous method aliases in the original wire encoding.
  const raw=tx.data.calldata.raw;
  check((raw instanceof Uint8Array||Array.isArray(raw)&&raw.every(n=>Number.isInteger(n)&&n>=0&&n<=255))&&
   ['','method'].some(field=>Buffer.from(raw).equals(abi.calldata.encode({[field]:method,args}))),
   'Unexpected jury calldata');
+ return tx;
 }
+export {transaction as verifyJuryTransaction};
 
 function checkVerdict(id,vote,stored){
  const fields=['novelty','significance','reusability'];
@@ -119,7 +121,7 @@ export const verifyFinalizedJuryDecision=input=>verifyJuryHistory(input,false);
 export const verifyJuryAppealOrigin=input=>verifyJuryHistory(input,true);
 async function verifyJuryHistory({client,...input},appeal){
  const {chainId,ledger:target,pool:registry,sender:executor,juries:slots,policy,id,claim,evidenceJSON,
-  route,judgeTx,importTx,importCall}=structuredClone(input);
+  route,judgeTx,importTx,importCall,ledgerHash=FAST_JURY_LEDGER_HASH}=structuredClone(input);
  const fast=registry===null,ledger=address(target),pool=fast?null:address(registry),sender=address(executor);
  check(Array.isArray(slots)&&slots.length>=2&&slots.length<=4,'Expected two to four juries');
  const juries=slots.map(address);
@@ -146,7 +148,7 @@ async function verifyJuryHistory({client,...input},appeal){
  await transaction(client,sender,importTx,ledger,importCall.method,importCall.args);
  const {verdict,round:voteRound,...result}=await view(jury,'result',id);
  check(zero(voteRound)&&same({...result,round:0},route),'Wrong finalized jury result route');
- if(fast)check((await view(ledger,'get_upgrade_state'))?.current_code_hash===FAST_JURY_LEDGER_HASH,
+ if(fast)check(singleJuryLedger(ledgerHash)&&(await view(ledger,'get_upgrade_state'))?.current_code_hash===ledgerHash,
   'Unexpected single-ledger jury code');
  // The final read binds every mutable input to one finalized ledger state.
  // Never cache this snapshot across checks or reconstruct it from older calls.

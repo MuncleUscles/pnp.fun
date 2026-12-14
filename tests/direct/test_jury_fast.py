@@ -33,9 +33,12 @@ class SingleLedger(Chain):
 
 @pytest.fixture(scope="module")
 def fast_sources(tmp_path_factory):
-    path = tmp_path_factory.mktemp("fast")
+    return build_sources(tmp_path_factory.mktemp("fast"))
+
+
+def build_sources(path, continuous=False):
     builder = runpy.run_path("scripts/build_jury_fast.py")
-    builder["build"](path / "upgrade")
+    builder["build"](path / "upgrade", continuous=continuous)
     (path / "ledger.py").write_bytes(Path("contracts/research_v6.py").read_bytes())
     (path / "jury.py").write_bytes((path / "upgrade" / "jury.py").read_bytes())
     return path
@@ -48,11 +51,167 @@ def original(fast_sources, direct_vm, direct_deploy, direct_alice, direct_bob, d
 
 @pytest.fixture
 def live(original):
-    c = original
+    return start(original)
+
+
+def start(c):
     upgrade(c)
     c.configure()
     switch(c, True)
     return c
+
+
+@pytest.fixture(scope="module")
+def continuous_sources(tmp_path_factory):
+    return build_sources(tmp_path_factory.mktemp("continuous"), continuous=True)
+
+
+@pytest.fixture
+def continuous(continuous_sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_charlie):
+    return start(SingleLedger(continuous_sources, direct_vm, direct_deploy, direct_alice, direct_bob,
+                              direct_charlie, jury_count=4))
+
+
+def test_available_does_not_reserve_and_rechecks_prior_content_and_active_peers(continuous):
+    c = continuous
+    one, two = c.item(1), c.item(2)
+    assert c.main.jury_available(raw(one))
+    assert c.main.jury_available(raw(one))
+    assert c.main.jury_cutover()["pending"] == 0
+    c.admit(one)
+    assert not c.main.jury_available(raw(one))
+    for field in ("statement_hash", "wallet", "pr", "github_author_id", "artifact_hash"):
+        assert not c.main.jury_available(raw({**two, field: one[field]})), field
+    assert c.main.jury_available(raw(two))
+    assert not c.main.jury_available(raw({**two, "policy": digest("different policy")}))
+    assert c.main.jury_cutover()["pending"] == 1
+
+
+def test_continuous_two_shards_limit_each_call_but_allow_four_active(
+        continuous_sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_charlie):
+    c = start(SingleLedger(continuous_sources, direct_vm, direct_deploy, direct_alice, direct_bob,
+                           direct_charlie, jury_count=2))
+    work = [c.item(i) for i in range(1, 5)]
+    with c.vm.expect_revert("insufficient free juries"):
+        c.admit(*work)
+    c.admit(*work[:2])
+    c.admit(*work[2:])
+    assert all(len(ids) == 2 for ids in c.main.jury_capacity()["active"].values())
+    with c.vm.expect_revert("distinct keys"):
+        c.main.accept_batch([e["id"] for e in work], [raw(e) for e in work])
+
+
+def test_continuous_two_per_shard_refill_out_of_order_then_appeal_and_drain(continuous):
+    c = continuous
+    items = [c.item(i) for i in range(1, 10)]
+    first, second = c.admit(*items[:4]), c.admit(*items[4:8])
+    assert [a["jury"] for a in first] == [a["jury"] for a in second] == c.juries
+    expected = {jury: [first[i]["key"], second[i]["key"]] for i, jury in enumerate(c.juries)}
+    assert c.main.jury_capacity() == {"depth": 2, "active": expected, "pendingLimit": 32}
+    with c.vm.expect_revert("insufficient free juries"):
+        c.admit(items[8])
+    later, earlier, fresh = items[5], items[1], items[8]
+    with c.vm.expect_revert("finalized jury result"):
+        c.accept(later)
+    c.vote(later)
+    with c.vm.expect_revert("already recorded"):
+        c.vote(later)
+    with c.vm.expect_revert("finalized jury result"):
+        c.accept(earlier)
+    assert c.accept(later)["award"] == "225"
+    assert c.main.jury_assignment(earlier["id"]) == first[1]
+    assert c.admit(fresh)[0]["jury"] == c.juries[1]
+    # Expiring the other slot never releases the newly admitted assignment.
+    c.main.release_unmerged(earlier["id"], STALE)
+    assert c.main.jury_capacity()["active"][c.juries[1]] == [fresh["id"]]
+    assert switch(c, False)["pending"] == 8
+    with c.vm.expect_revert("single-ledger jury intake"):
+        c.admit(c.item(10))
+    for e in reversed(items):
+        if e not in (later, earlier):
+            c.vote(e)
+            c.accept(e)
+    assert all(not ids for ids in c.main.jury_capacity()["active"].values())
+    c.main.challenge(later["id"], "A conflicting claim already addresses this proposition.")
+    c.main.begin_adjudication(later["id"], 1)
+    judge6(c.main, c.vm, c.executor, later, accept=False, upheld=True)
+    after_deadline(c.main, c.vm, *(e["id"] for e in items if e != earlier))
+    assert c.main.finalize(later["id"], 1)["status"] == "rejected"
+    assert c.main.get_points(later["wallet"])["total_awarded"] == "0"
+    for e in items:
+        if e not in (later, earlier):
+            credit = merge6(c.main, c.vm, c.executor, e)
+            assert credit["status"] == "credited" and credit == merge6(c.main, c.vm, c.executor, e)
+            assert c.main.get_points(e["wallet"])["points"] == "225"
+    totals = c.main.get_points(later["wallet"])
+    assert totals["points"] == totals["total_reserved_points"] == "0"
+    assert totals["total_awarded"] == totals["total_award_budgets"] == str(7 * 225)
+    assert c.main.jury_cutover()["pending"] == 0
+    assert c.main.index_jury_history(16)["indexed_credits"] == 7
+
+
+@pytest.mark.parametrize("field,error", [
+    ("wallet", "earlier related claim"), ("pr", "earlier related claim"),
+    ("proposition_hash", "earlier related claim"), ("artifact_path", "earlier related claim"),
+    ("artifact_hash", "prior review of exact content"),
+])
+def test_continuous_refill_retains_conflicts_after_import(continuous, field, error):
+    c = continuous
+    prior = c.item(1)
+    c.admit(prior)
+    c.vote(prior)
+    c.accept(prior)
+    with c.vm.expect_revert(error):
+        c.admit(c.item(2, **{field: prior[field]}))
+
+
+def test_continuous_settlement_backpressure_is_distinct_from_shard_capacity(continuous):
+    c = continuous
+    work = [c.item(i) for i in range(1, 33)]
+    for i in range(0, 32, 4):
+        batch = work[i:i + 4]
+        c.admit(*batch)
+        for item in batch:
+            c.vote(item)
+        c.main.accept_batch([e["id"] for e in batch], [raw(e) for e in batch])
+    assert not any(c.main.jury_capacity()["active"].values())
+    assert c.main.jury_cutover()["pending"] == 32
+    with c.vm.expect_revert("settle pending jury claims first"):
+        c.admit(c.item(33))
+    # Expiry releases the active wallet/PR locks and exactly one pending
+    # position. The original content and ID can never be drawn again.
+    c.main.release_unmerged(work[0]["id"], STALE)
+    next_item = c.item(33, wallet=work[0]["wallet"], pr=work[0]["pr"])
+    assert c.admit(next_item)[0]["key"] == next_item["id"]
+    assert c.main.jury_cutover()["pending"] == 32
+
+
+@pytest.mark.parametrize("field", ["wallet", "pr"])
+def test_continuous_adopted_serial_predecessor_holds_peer(
+        continuous_sources, direct_vm, direct_deploy, direct_alice, direct_bob, direct_charlie, field):
+    c = SingleLedger(continuous_sources, direct_vm, direct_deploy, direct_alice, direct_bob,
+                     direct_charlie, jury_count=4)
+    held = c.register("held", 1)
+    upgrade(c)
+    c.configure()
+    c.main.index_jury_history(16)
+    adopt(c, held)
+    switch(c, True)
+    later = c.item(2, **{field: held[field]})
+    with c.vm.expect_revert("earlier related claim"):
+        c.admit(later)
+    settle_serial(c, held)
+    assert c.admit(later)[0]["key"] == later["id"]
+
+
+@pytest.mark.parametrize("field", ["wallet", "pr"])
+def test_continuous_pause_holds_peer_against_serial_admission(continuous, field):
+    c = continuous
+    active = c.item(1)
+    c.admit(active)
+    switch(c, False)
+    with c.vm.expect_revert("earlier related claim"):
+        c.register("serial", 2, **{field: active[field]})
 
 
 def test_fast_no_pool_reads_four_slots_out_of_order_then_drain(live):
