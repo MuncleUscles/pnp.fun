@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {clearEvidence,deploymentCatchup,deploymentSuccessor} from '../github/open-handoff.mjs';
-import {selectReadyClaim} from '../github/open-select.mjs';
+import {recoverySelectionEvent,selectOpenClaimOrQueue,selectReadyClaim} from '../github/open-select.mjs';
 import {sha256} from '../src/problem.mjs';
 import {gitBlobSha} from '../github/evidence-file.mjs';
 
@@ -119,6 +119,23 @@ for(const kind of ['schedule','workflow_dispatch'])test('a stale '+kind+' sweep 
   const trial=automaticFixture(t,kind);change(trial);
   assert.equal(await trial.check(),undefined,String(change));
  }
+});
+
+test('a deployment with no saved work can hand off the actual FIFO fallback, but a recovery keeps it',async t=>{
+ const f=automaticFixture(t,'workflow_dispatch');
+ const trigger=await recoverySelectionEvent(f.github,f.env.GITHUB_EVENT_NAME,f.args.event);
+ assert.equal(trigger.eventName,'push');
+ const selectFirst=()=>selectOpenClaimOrQueue({...trigger,select:async()=>null,scan:async()=>f.selected});
+ assert.equal((await selectFirst()).fallback,true);
+ const opts={selectFirst,handoff:f.check,dispatch:f.args.event,plan:async()=>({needs_lean:true}),pending:async()=>false,scan:assert.fail};
+ assert.equal((await selectReadyClaim(opts)).successor,20);
+ for(const inputs of [{recover_run:'49'},{comment_id:'99'},{recover_run:'deployment',comment_id:'99'},{}]){
+  const blocked=await selectReadyClaim({...opts,dispatch:{inputs},handoff:assert.fail});
+  assert.equal(blocked.selected,f.selected);
+  assert.equal(blocked.fallback,true);
+ }
+ f.files.set('reports/'+f.selected.id+'.json',{transactions:{register:{intent:'sent'}}});
+ assert.equal((await selectReadyClaim(opts)).selected,f.selected);
 });
 
 test('no manual or targeted dispatch, recovery, rerun or spoofed timer can be handed off',async t=>{

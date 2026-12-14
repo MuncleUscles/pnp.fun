@@ -1114,7 +1114,7 @@ async function earlierVerified({selected,scan,verifiedPlan,fresh,now}){
  * poll: true while the claim should stay held. `stale(claim)` is true once the claim
  * can no longer be processed (its pull request moved or closed).
  */
-export async function selectReadyClaim({selectFirst,scan,plan,pending,handoff,preferVerified=false,verifiedPlan,fresh,awaiting=async()=>false,stale=async()=>false,
+export async function selectReadyClaim({selectFirst,scan,plan,pending,handoff,dispatch,preferVerified=false,verifiedPlan,fresh,awaiting=async()=>false,stale=async()=>false,
  wait=delay,now=Date.now,capMs=PREVERIFY_WAIT_CAP_MS,pollMs=PREVERIFY_POLL_MS,log=console}){
  const started=now();
  // The run list is read before the plan: a run that ends in between has already
@@ -1126,9 +1126,10 @@ export async function selectReadyClaim({selectFirst,scan,plan,pending,handoff,pr
  const done=(item,extra={})=>({...item,waitedMs:now()-started,...extra});
  const dropped=new Set();
  let round=await selectFirst();
- // Check only the freshly selected trigger, before waiting for a verifier
- // or building under the lock. A fallback may be a recovery and always runs.
- if(handoff&&round.selected&&!round.fallback){
+ // Only a pure deployment dispatch reaches fresh FIFO work via a synthetic
+ // push fallback. Keep all other fallbacks, including failed-run recovery.
+ // The successor check still rejects any saved report or uncertain journal.
+ if(handoff&&round.selected&&(!round.fallback||deploymentCatchup(dispatch))){
   const successor=await handoff(round.selected);
   if(successor)return done({successor,commentId:round.selected.commentId});
  }
@@ -1369,6 +1370,7 @@ async function main(){
  const skipCommentIds=new Set(),skipResumableIds=new Set();
  const {selected,fallback,plan,passed,preceded,successor,commentId}=await selectReadyClaim({
   selectFirst:selectQueued,preferVerified,
+  dispatch:process.env.GITHUB_EVENT_NAME==='workflow_dispatch'?event:undefined,
   // Require the same absence of unresolved registration or settlement
   // work that a deployment handoff requires, including partial saves.
   fresh:(item,until)=>item.claim.policy===problem.policyHash&&clearEvidence({problem,selected:item,allowAuditHold:true,
