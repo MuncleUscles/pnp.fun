@@ -342,6 +342,99 @@ def test_norm_proof_fails_closed_on_unrecognised_outcomes():
     assert not prove_norm_identity(outcome, outcome)
 
 
+# Exact-limit vector and mutation controls contributed by cloudtrain16
+# (cloudtrain16/falcon-norm-checks @ 3ff7a6c), who reproduced the
+# successful-return lemma on an independent 569-byte two-product
+# kernel: original true; threshold shift 15 -> 14, q multiplier
+# 12289 -> 12290, reversal shift 64 -> 65 and final comparison
+# tightened by one all false; 6,453 differential calls agreed with an
+# integer oracle on revm. Scope note, as cloudtrain16 stated: those
+# results cover the proposed return-pair routine only, the stock
+# local run hit their 2 GiB process-group cap, and there is no
+# official verdict. The cases below pin the same boundary and
+# mutation constants at this suite's unit gates; they do not rerun
+# cloudtrain16's kernel and no checker limit is changed.
+
+def test_cloudtrain_exact_limit_vector():
+    # 5833**2 + 102**2 + 17**2 + 12**2 is exactly the norm limit:
+    # the inclusive comparison must still accept it, one more must
+    # not, and the tightened-by-one comparison must reject it.
+    terms = (5833, 102, 17, 12)
+    assert all(term <= HALF for term in terms)
+    exact = sum(term * term for term in terms)
+    assert exact == 34034726
+    total = z3.BitVec('cloudtrain_total', 256)
+    neg2, neg1 = (z3.BitVecVal(2 ** 256 - 2, 256),
+                  z3.BitVecVal(2 ** 256 - 1, 256))
+    for bound, accepted in ((exact, True), (exact - 1, False)):
+        flag = z3.If(z3.ULE(total, bound), neg2, neg1)
+        threshold = _threshold(flag)
+        assert threshold is not None
+        assert threshold[1:] == (bound, True)
+        at_exact = z3.simplify(z3.substitute(
+            flag, (total, z3.BitVecVal(exact, 256))))
+        assert at_exact.eq(neg2 if accepted else neg1)
+    # One past the limit is rejected by the unmutated bound.
+    flag = z3.If(z3.ULE(total, exact), neg2, neg1)
+    past = z3.simplify(z3.substitute(
+        flag, (total, z3.BitVecVal(exact + 1, 256))))
+    assert past.eq(neg1)
+
+
+def test_cloudtrain_mutation_constants_fail_closed():
+    proof, _ = _packed_y()
+    off = 1028
+    proof.evaluator.byte_terms[off] = z3.BitVec(f'cd_{off}', 8)
+    proof.evaluator.byte_terms[off + 1] = z3.BitVec(f'cd_{off+1}', 8)
+    # q multiplier 12289 -> 12290: the biased s2 slot no longer
+    # normalises (the unmutated slot does).
+    good_slot = padd(pconst(HALF + BIAS_K), padd(
+        patom(('lane', off)), pscale(patom(('bit', 301)), -Q)))
+    assert proof._slot_form(good_slot) is not None
+    mutated_q = padd(pconst(HALF + BIAS_K), padd(
+        patom(('lane', off)), pscale(patom(('bit', 302)), -(Q + 1))))
+    assert proof._slot_form(mutated_q) is None
+    # Threshold shift 15 -> 14: the packed range flag lives in bit
+    # 15 of each lane; reading bit 14 flags a canonical lane whose
+    # bit 14 is set, so the mutated flag is not the range gate.
+    lane = z3.BitVec('cloudtrain_lane', 16)
+    # Packed range test: bias 32768 - Q sets bit 15 exactly on
+    # non-canonical lanes.
+    packed = lane | ((lane & z3.BitVecVal(32767, 16))
+                     + z3.BitVecVal(32768 - Q, 16))
+    for shift, is_gate in ((15, True), (14, False)):
+        flagged = (packed & z3.BitVecVal(1 << shift, 16)) != 0
+        canonical_flagged = z3.And(
+            z3.ULE(lane, LANE_MAX), flagged)
+        solver = z3.SolverFor('QF_BV')
+        solver.add(canonical_flagged)
+        # Bit 15 is clear on every canonical lane (sat only for the
+        # mutated shift, e.g. lane 16384).
+        assert (solver.check() == z3.unsat) == is_gate
+    # Reversal shift 64 -> 65: the mulmod rotation piece whose two
+    # rotation offsets differ by 64 expands; shifting one offset by
+    # one more bit is not recognised.
+    def slot(i):
+        return padd(pconst(LANE_MAX + BIAS_K),
+                    pscale(patom(('Y', ('t', i))), -1))
+    poly = {}
+    for i in range(16):
+        poly = padd(poly, pscale(slot(i), 2 ** (16 * i)))
+    x = z3.BitVec('cloudtrain_biased_complement', 256)
+    proof.evaluator.memo[x.get_id()] = poly
+    assert PERM_K2 == (1 << 224) + (1 << 160)
+    good_piece = S.simp(S.s_mulmod(
+        x & z3.BitVecVal(M64_MASK, 256), z3.BitVecVal(PERM_K2, 256),
+        z3.BitVecVal(MOD_2_256_1, 256)) & z3.BitVecVal(NM64_MASK, 256))
+    assert proof.evaluator._expand_mulmod_concat(good_piece) is not None
+    mutated_shift = (1 << 225) + (1 << 160)
+    bad_piece = S.simp(S.s_mulmod(
+        x & z3.BitVecVal(M64_MASK, 256),
+        z3.BitVecVal(mutated_shift, 256),
+        z3.BitVecVal(MOD_2_256_1, 256)) & z3.BitVecVal(NM64_MASK, 256))
+    assert proof.evaluator._expand_mulmod_concat(bad_piece) is None
+
+
 if __name__ == '__main__':
     test_biased_lane_identity_by_coefficients()
     test_packed_flag_pair_shape()
@@ -354,4 +447,6 @@ if __name__ == '__main__':
     test_threshold_flag_orientations()
     test_biased_slot_forms()
     test_norm_proof_fails_closed_on_unrecognised_outcomes()
-    print('11 norm factoring regression tests passed')
+    test_cloudtrain_exact_limit_vector()
+    test_cloudtrain_mutation_constants_fail_closed()
+    print('13 norm factoring regression tests passed')
