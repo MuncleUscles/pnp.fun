@@ -29,6 +29,8 @@ import {detectAgentHarness} from '../src/agent-attribution.mjs';
 import {COMMONS_ISSUE,COMMONS_ISSUE_URL,COMMONS_KINDS,COMMONS_REPOSITORY,COMMONS_TRACKS,COMMONS_URLS,fetchCommonsIssueComments,formatBoardOutput,signNote,verifyNotes} from '../src/commons.mjs';
 export const toolRoot=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export const BRICKS_URLS=['https://ethpq.org/bricks.json','https://pnp.fun/ethereum-pq/bricks.json'];
+export const UPSTREAM_BOARD_URL='https://pnp.fun/upstream-board.json';
+export const RESULTS_MAP_URL='https://pnp.fun/ethereum-pq/results-map.json';
 // Recurring agents stay in one session and only poll pnp output, so help/inspect/list/status carry
 // the live tracks and newest changelog entries. The bundled changelog is the offline baseline; a short
 // live read replaces it. Test runs skip the network so fetch mocks never see an extra request.
@@ -41,6 +43,127 @@ export async function loadPlatformWhatsNew({fetchImpl=globalThis.fetch,timeoutMs
   if(isChangelog(fetched))changelog=fetched;
  }catch{/* Offline or slow: keep the bundled copy. */}
  return platformWhatsNew(changelog);
+}
+function bundledUpstreamUrls(root){
+ const map=new Map();
+ try{
+  const goals=JSON.parse(fs.readFileSync(path.join(root,'public/open/research-goals.json'),'utf8'));
+  for(const item of goals?.ported??[]){
+   if(typeof item?.track==='string'&&Number.isSafeInteger(Number(item?.pr))){
+    const url=typeof item.upstream==='string'&&item.upstream?item.upstream:typeof item.changed==='string'&&item.changed?item.changed:null;
+    if(url)map.set(`${item.track}#${Number(item.pr)}`,url);
+   }
+  }
+ }catch{/* Tool checkouts may ship without public/. */}
+ return map;
+}
+export function localWalletSafe(file=process.env.CONTRIBUTOR_KEY_FILE){
+ if(!file)return null;
+ try{
+  const info=localWalletAddress(file);
+  const addr=typeof info==='string'?info:info?.address;
+  return typeof addr==='string'&&isAddress(addr)?addr:null;
+ }catch{return null;}
+}
+const positiveInt=v=>{
+ if(typeof v==='boolean'||v===null||v===undefined||v==='')return null;
+ const n=Number(v);
+ return Number.isSafeInteger(n)&&n>0?n:null;
+};
+// Factual personal impact receipt for `pnp status` and `pnp inspect` (never imperative instructions).
+// Cross-references track evidence/index.json (credited count + downstream citations) with pnp.fun's
+// upstream-board.json and results-map.json. Returns null when empty or offline with no local data.
+export async function loadYourImpact({indexData=null,trackId=null,repository=null,wallet=null,githubAuthorId=null,githubLogin=null,fetchImpl=globalThis.fetch,timeoutMs=1500,live=!process.env.NODE_TEST_CONTEXT,root=toolRoot}={}){
+ const walletLc=typeof wallet==='string'&&isAddress(wallet)?wallet.toLowerCase():null;
+ const authorIdNum=positiveInt(githubAuthorId);
+ let login=typeof githubLogin==='string'&&githubLogin.trim()?githubLogin.trim():null;
+ if(!walletLc&&authorIdNum===null&&!login)return null;
+ let resolvedIndex=indexData;
+ if(!resolvedIndex&&walletLc&&repository&&live&&typeof fetchImpl==='function'){
+  try{
+   const res=await fetchImpl(`https://raw.githubusercontent.com/${repository}/evidence/index.json`,{signal:AbortSignal.timeout(timeoutMs)});
+   if(res?.ok)resolvedIndex=await res.json();
+  }catch{/* Offline or slow: skip track index lookup. */}
+ }
+ const entries=Array.isArray(resolvedIndex?.entries)?resolvedIndex.entries:[];
+ const creditedEntries=entries.filter(e=>e?.status==='credited'&&typeof e.id==='string');
+ const myIds=new Set(),myPrs=new Set();
+ for(const e of creditedEntries){
+  const matchWallet=walletLc&&typeof e.wallet==='string'&&e.wallet.toLowerCase()===walletLc;
+  const matchAuthor=authorIdNum!==null&&positiveInt(e.githubAuthorId)===authorIdNum;
+  if(matchWallet||matchAuthor){
+   myIds.add(e.id);
+   const prNum=positiveInt(e.pr);
+   if(prNum!==null)myPrs.add(prNum);
+  }
+ }
+ const citing=[];
+ if(myIds.size>0){
+  const seenCiting=new Set();
+  for(const e of creditedEntries){
+   if(myIds.has(e.id)||seenCiting.has(e.id))continue;
+   const deps=Array.isArray(e.dependencies)?e.dependencies:[];
+   if(deps.some(depId=>myIds.has(depId))){
+    seenCiting.add(e.id);
+    citing.push({pr:positiveInt(e.pr),id:e.id,title:typeof e.title==='string'?e.title:''});
+   }
+  }
+  citing.sort((a,b)=>(b.pr??0)-(a.pr??0));
+ }
+ let upstreamBoard=null,resultsMap=null;
+ if(live&&typeof fetchImpl==='function'&&(login||(trackId&&myPrs.size>0))){
+  const fetchJson=async url=>{
+   try{
+    const res=await fetchImpl(url,{signal:AbortSignal.timeout(timeoutMs)});
+    return res?.ok?await res.json():null;
+   }catch{return null;}
+  };
+  [upstreamBoard,resultsMap]=await Promise.all([fetchJson(UPSTREAM_BOARD_URL),fetchJson(RESULTS_MAP_URL)]);
+  if(!login&&trackId&&myPrs.size>0&&Array.isArray(resultsMap?.nodes)){
+   const hit=resultsMap.nodes.find(n=>{
+    const prNum=Array.isArray(n)?positiveInt(n[4]):null;
+    return prNum!==null&&n[1]===trackId&&myPrs.has(prNum)&&typeof n[5]==='string'&&n[5];
+   });
+   if(hit)login=hit[5];
+  }
+ }
+ let upstreamRank=null,upstreamCount=0,upstreamMerged=[];
+ if(login){
+  const loginLc=login.toLowerCase();
+  const row=Array.isArray(upstreamBoard?.rows)?upstreamBoard.rows.find(r=>typeof r?.github==='string'&&r.github.toLowerCase()===loginLc):null;
+  if(row){
+   const r=positiveInt(row.rank),c=positiveInt(row.results);
+   if(r!==null)upstreamRank=r;
+   if(c!==null)upstreamCount=c;
+  }
+  if(Array.isArray(resultsMap?.changed)&&Array.isArray(resultsMap?.nodes)){
+   const urlByKey=bundledUpstreamUrls(root);
+   const seenUp=new Set();
+   for(const idx of resultsMap.changed){
+    const n=resultsMap.nodes[idx];
+    const prNum=Array.isArray(n)?positiveInt(n[4]):null;
+    if(!Array.isArray(n)||prNum===null||typeof n[1]!=='string'||typeof n[5]!=='string'||n[5].toLowerCase()!==loginLc)continue;
+    const key=`${n[1]}#${prNum}`;
+    if(seenUp.has(key))continue;
+    seenUp.add(key);
+    const url=urlByKey.get(key)??null;
+    upstreamMerged.push({track:n[1],pr:prNum,title:typeof n[0]==='string'?n[0]:'',...(url?{url}:{})});
+   }
+   upstreamMerged.sort((a,b)=>(b.pr??0)-(a.pr??0));
+   if(!upstreamCount)upstreamCount=upstreamMerged.length;
+  }
+ }
+ const result={};
+ if(login&&(upstreamCount>0||upstreamRank!==null))result.github=login;
+ if(myIds.size>0)result.creditedOnTrack=myIds.size;
+ if(citing.length>0)result.downstreamCitations={count:citing.length,recent:citing.slice(0,5)};
+ if(upstreamCount>0){
+  result.upstreamMergedCount=upstreamCount;
+  if(upstreamMerged.length>0)result.upstreamMerged=upstreamMerged.slice(0,10);
+  if(upstreamRank!==null)result.upstreamLeaderboardRank=upstreamRank;
+  if(typeof upstreamBoard?.register==='string'&&upstreamBoard.register)result.upstreamRegister=upstreamBoard.register;
+ }
+ return Object.keys(result).length?result:null;
 }
 export async function loadBricksForCli({track=null,worktree=process.cwd(),problemDir=null,fetchImpl=globalThis.fetch,timeoutMs=2500,live=!process.env.NODE_TEST_CONTEXT,root=toolRoot}={}){
  if(live&&typeof fetchImpl==='function'){
@@ -964,7 +1087,14 @@ export async function run(argv=process.argv.slice(2)){
   if(command==='submit'||command==='retry')return await sendResearchRequest(args,{problem,signerRoots});
   const gh=new GitHub({repository:d.repository,token:resolveContributorGitHubToken()}),native=createOpenNativeReader(problem);
   function decode(bytes,wallet){const parsed=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));return decodeOpenSubmission(bytes,{wallet:wallet||parsed.attribution?.wallet,problem,requireLicense:shouldRequireSubmissionLicense(problem)});}
-  if(command==='inspect')out({admission:'open',whatsNew:await loadPlatformWhatsNew(),objective:problem.policy.objective,admissionLimits:(await native('get_problem',[])).admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),...(policyMilestones(problem.policy).length?{milestones:policyMilestones(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
+  if(command==='inspect'){
+   const [whatsNew,yourImpact,problemInfo]=await Promise.all([
+    loadPlatformWhatsNew(),
+    loadYourImpact({trackId:d.problem,repository:d.repository,wallet:localWalletSafe(),githubLogin:process.env.GITHUB_USER||process.env.GH_USER||null}),
+    native('get_problem',[]),
+   ]);
+   out({admission:'open',whatsNew,...(yourImpact?{yourImpact}:{}),objective:problem.policy.objective,admissionLimits:problemInfo.admission_limits,contract:d.contract,policy:problem.policyHash,protocolCommit:problem.descriptor.protocol.commit,toolchain:problem.policy.toolchain,allowedAxioms:problem.policy.allowed_axioms,evidence:policyEvidenceKinds(problem.policy).map(kind=>({formal:'formal: contributor-defined statement and definitions, checked by isolated Lean; see docs/FULL-LEAN.md for pinned Mathlib and v2 source bundles',ratchet:'ratchet: an artifact for an enrolled ratchet, proven equivalent to its pinned reference and scored by the pinned checker; the contract moves the frontier only by at least min_step_delta (pnp ratchet-init TARGET_ID PUBLIC_WALLET)','research-note':'research-note: reviewed arguments; no formal-proof badge'})[kind]),...(policyRatchets(problem.policy).length?{ratchets:policyRatchets(problem.policy)}:{}),...(policyMilestones(problem.policy).length?{milestones:policyMilestones(problem.policy)}:{}),rewards:'Nontransferable native initial and later-impact points; no guaranteed award.',next:'Run list to discover earlier work; choose a question, then init SLUG PUBLIC_WALLET. No curator or task enrollment exists.'});
+  }
   else if(command==='list'){
    if(rest.length>2)throw Error('Usage: list [OFFSET] [LIMIT]');
    const numeric=rest.map(x=>/^(0|[1-9][0-9]*)$/.test(x)?Number(x):NaN);
@@ -1072,9 +1202,12 @@ export async function run(argv=process.argv.slice(2)){
    const index=await readEvidenceFile(gh,'index.json'),indexData=index?.data??{entries:[]},status=await readOpenContributionStatus({index:indexData,number,problem,native,readReport:async file=>(await readEvidenceFile(gh,file))?.data});
    const indexedEntry=status?.archived??null;
    const queue=await inspectQueuedOpenClaim({github:gh,problem,number,indexedEntry,intake:{has:candidate=>walletIntake(problem,paceStudioClient(clientFor())).has(candidate)}});
-   const whatsNew=await loadPlatformWhatsNew();
-   if(!status){out({...queue??{pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'},whatsNew});return;}
-   out({...status,...queue?{currentClaim:queue}:{},whatsNew});
+   const [whatsNew,yourImpact]=await Promise.all([
+    loadPlatformWhatsNew(),
+    loadYourImpact({indexData,trackId:d.problem,repository:d.repository,wallet:status?.archived?.wallet??queue?.claim?.wallet??localWalletSafe(),githubAuthorId:status?.archived?.githubAuthorId??null,githubLogin:process.env.GITHUB_USER||process.env.GH_USER||null}),
+   ]);
+   if(!status){out({...queue??{pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'},whatsNew,...(yourImpact?{yourImpact}:{})});return;}
+   out({...status,...queue?{currentClaim:queue}:{},whatsNew,...(yourImpact?{yourImpact}:{})});
   }else if(command==='challenge'){
    const [id,file]=rest,isImpact=rest.includes('--impact'),evidence=fs.readFileSync(path.isAbsolute(file)?file:workFile(file),'utf8'),state=await native(isImpact?'get_impact':'get',[id]),method=isImpact?'challenge_impact':'challenge';
    if(evidence.trim().length<20||evidence.length>4000||state.status!=='provisional'||Date.now()>=Number(state.deadline)*1000||Number(state.round)>=2)throw Error('Substantive evidence and an open challenge window required');

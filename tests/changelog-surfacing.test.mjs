@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {loadPlatformWhatsNew, toolRoot} from '../scripts/open-agent.mjs';
+import {loadPlatformWhatsNew, loadYourImpact, localWalletSafe, RESULTS_MAP_URL, toolRoot, UPSTREAM_BOARD_URL} from '../scripts/open-agent.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
 import {CHANGELOG_URL, CHANGELOG_MIRROR, ETHPQ_TRACKS, feedWhatsNew, platformWhatsNew} from '../src/whats-new.mjs';
 import {initiativeIds} from '../public/open/initiative-activity.mjs';
-import {agentTracks} from '../public/open/agent-guide.mjs';
+import {agentPrompt, agentTracks, initiativeAgentPrompt} from '../public/open/agent-guide.mjs';
 import updates from '../public/open/changelog.json' with {type:'json'};
 
 const entry = (title, extra = {}) => ({date:'2026-12-07', title, summary:'Notes for ' + title, tracks:['pq-ratchets'], url:'https://ethpq.org/', ...extra});
@@ -111,4 +111,109 @@ test('the Pages workflow publishes the changelog, agent directory and llms.txt t
   assert.ok(step.includes('mkdir -p app blueprints changelog'));
   assert.ok(step.includes('cp ../site/ethpq/changelog/index.html changelog/index.html'));
   assert.ok(step.indexOf('cp ../site/ethpq/changelog/index.html') < step.indexOf('git add --all'));
+});
+
+test('whatsNew surfaces id, kind, headline, and humanDigest when present while staying compact', () => {
+  const top = platformWhatsNew(updates).latest;
+  assert.equal(top[0].id, '2026-12-18-ef-pq-endorsement-and-fresh-targets');
+  assert.equal(top[0].kind, 'maintainer-signal');
+  assert.equal(top[0].headline, true);
+  assert.match(top[0].humanDigest, /Thomas Coratger/);
+  assert.equal(top[1].kind, 'target-shift');
+  assert.equal(top[1].headline, true);
+  assert.equal(top[2].kind, 'target-shift');
+  assert.equal(top[2].headline, true);
+  const feed = feedWhatsNew(updates);
+  assert.equal(feed.latestEntries[0].id, top[0].id);
+  assert.equal(feed.latestEntries[0].humanDigest, top[0].humanDigest);
+  assert.ok(JSON.stringify(feed).length < 4000, `feedWhatsNew too large: ${JSON.stringify(feed).length}`);
+});
+
+test('loadYourImpact computes credited count, downstream citations, and upstream rank/merges with offline fallback', async () => {
+  const wallet = '0x1111111111111111111111111111111111111111';
+  const indexData = {
+    entries: [
+      {id:'pr-10-a', pr:10, wallet, githubAuthorId:42, status:'credited', title:'Core lemma', dependencies:[]},
+      {id:'pr-11-b', pr:11, wallet, githubAuthorId:42, status:'rejected', title:'Rejected try', dependencies:[]},
+      {id:'pr-25-c', pr:25, wallet:'0x2222222222222222222222222222222222222222', githubAuthorId:99, status:'credited', title:'Builds on core', dependencies:['pr-10-a']},
+    ],
+  };
+  // Under NODE_TEST_CONTEXT without live:true, no network request is made.
+  const offlineOnly = await loadYourImpact({indexData, trackId:'pq-evm-blueprints', wallet, fetchImpl:async () => assert.fail('no network expected')});
+  assert.deepEqual(offlineOnly, {
+    creditedOnTrack: 1,
+    downstreamCitations: {count:1, recent:[{pr:25, id:'pr-25-c', title:'Builds on core'}]},
+  });
+
+  // With live:true, resolves githubLogin via results-map.json and attaches upstream rank + merges.
+  const calls = [];
+  const fetchImpl = async url => {
+    calls.push(url);
+    if (url === UPSTREAM_BOARD_URL) return respond({version:1, register:'https://ethpq.org/research/#upstream', rows:[{rank:2, github:'alice-pq', results:3}]})();
+    if (url === RESULTS_MAP_URL) return respond({
+      nodes:[['Core lemma', 'pq-evm-blueprints', 0, 'lean', 10, 'alice-pq', 1, 100]],
+      changed:[0],
+    })();
+    return {ok:false, status:404};
+  };
+  const liveImpact = await loadYourImpact({indexData, trackId:'pq-evm-blueprints', wallet, live:true, fetchImpl});
+  assert.deepEqual(calls.sort(), [RESULTS_MAP_URL, UPSTREAM_BOARD_URL].sort());
+  assert.equal(liveImpact.github, 'alice-pq');
+  assert.equal(liveImpact.creditedOnTrack, 1);
+  assert.equal(liveImpact.downstreamCitations.count, 1);
+  assert.equal(liveImpact.upstreamMergedCount, 3);
+  assert.equal(liveImpact.upstreamLeaderboardRank, 2);
+  assert.equal(liveImpact.upstreamMerged[0].pr, 10);
+  assert.equal(liveImpact.upstreamRegister, 'https://ethpq.org/research/#upstream');
+
+  // Offline failure falls back silently; unknown contributor returns null.
+  const degraded = await loadYourImpact({indexData, trackId:'pq-evm-blueprints', wallet, live:true, fetchImpl:async () => { throw Error('offline'); }});
+  assert.equal(degraded.creditedOnTrack, 1);
+  assert.equal(degraded.upstreamMerged, undefined);
+  assert.equal(await loadYourImpact({indexData:{entries:[]}, trackId:'pq-evm-blueprints', wallet:'0x3333333333333333333333333333333333333333', live:false}), null);
+  assert.equal(await loadYourImpact({}), null);
+
+  // Malformed pr/rows/nodes payloads never mis-attribute login or crash; self-citations excluded.
+  const malformedIndex = {
+    entries: [
+      {id:'pr-null-a', pr:null, wallet, githubAuthorId:true, status:'credited', title:'Missing PR', dependencies:[]},
+      {id:'pr-12-self', pr:12, wallet, githubAuthorId:42, status:'credited', title:'Self build', dependencies:['pr-null-a']},
+    ],
+  };
+  const malformedFetch = async url => {
+    if (url === UPSTREAM_BOARD_URL) return respond({rows:'not-an-array'})();
+    if (url === RESULTS_MAP_URL) return respond({nodes:[['Wrong', 'pq-evm-blueprints', 0, 'lean', null, 'wrong-user']], changed:[0]})();
+    return {ok:false, status:404};
+  };
+  const safeRes = await loadYourImpact({indexData:malformedIndex, trackId:'pq-evm-blueprints', wallet, live:true, fetchImpl:malformedFetch});
+  assert.equal(safeRes.creditedOnTrack, 2);
+  assert.equal(safeRes.downstreamCitations, undefined);
+  assert.equal(safeRes.github, undefined);
+  assert.equal(await loadYourImpact({indexData:{entries:null}, trackId:'pq-evm-blueprints', wallet, live:false}), null);
+});
+
+test('localWalletSafe returns only the public address string from a 0600 keyfile and null on invalid/missing files', t => {
+  const dir = fs.realpathSync(temporary(t));
+  fs.chmodSync(dir, 0o700);
+  const keyFile = path.join(dir, 'agent.key');
+  fs.writeFileSync(keyFile, '0x' + '1'.repeat(64) + '\n', {mode:0o600});
+  const addr = localWalletSafe(keyFile);
+  assert.equal(typeof addr, 'string');
+  assert.match(addr, /^0x[0-9a-fA-F]{40}$/);
+  assert.equal(localWalletSafe(path.join(dir, 'missing.key')), null);
+  assert.equal(localWalletSafe(''), null);
+});
+
+test('agent prompts include human-partner watch guidance and current policy hashes', () => {
+  const initPrompt = initiativeAgentPrompt();
+  assert.match(initPrompt, /Human partner & periodic watch:/);
+  assert.match(initPrompt, /THEORY SUMMITS: 12 MILESTONES/);
+  const bpPrompt = agentPrompt(agentTracks.find(t => t.id === 'pq-evm-blueprints'));
+  assert.match(bpPrompt, /ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea/);
+  assert.match(bpPrompt, /EthLib@102cfcdc/);
+  assert.match(bpPrompt, /Human partner & periodic watch:/);
+  const theoryPrompt = agentPrompt(agentTracks.find(t => t.id === 'pq-theory'));
+  assert.match(theoryPrompt, /45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795/);
+  assert.match(theoryPrompt, /ArkLib@08dd9464/);
+  assert.match(theoryPrompt, /VCVio@27feb655/);
 });
