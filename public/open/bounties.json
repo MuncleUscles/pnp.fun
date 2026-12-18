@@ -1335,9 +1335,9 @@
         },
         {
           "id": "IV-D",
-          "title": "leanVM LeanVmGuest.lean statementPreimage <-> EIP-8288 dependencies(block) Conformance",
-          "shortTitle": "Agreement between the leanVM guest and EIP-8288",
-          "shortLine": "Both define what an aggregated block proof commits to. If they drift apart, a proof could attest to the wrong signatures.",
+          "title": "leanVM@1dc25498 (160-bit + One-Prover) Repo-Wide Bug-Hunting, formal/LIMITATIONS.md Closures & EIP-8288 Aggregation Conformance (leanEthereum/leanVM)",
+          "shortTitle": "leanVM bug-hunting and LIMITATIONS.md closures",
+          "shortLine": "#1: sweep leanVM#1013/#1185/#1194/#1203/#1187 across crates/ vs. Spec/ and Dec 14–17 overhaul. #2: close LIMITATIONS.md and EIP-8288 via verified-ethereum.",
           "targets": [
             "leanVM",
             "EIP-8288"
@@ -1346,13 +1346,21 @@
             "validators",
             "provers"
           ],
-          "priorityRank": 5,
-          "whyItMatters": "leanVM’s guest program and EIP-8288 each define what an aggregated block proof commits to. If the two drift apart, a valid-looking proof could attest to the wrong signatures; this proves they agree.",
+          "priorityRank": 2,
+          "priorityTag": "Runner-up",
+          "whyItMatters": "Per formal/LIMITATIONS.md, leanVM's Rust prover/verifier/signers (crates/) are tested against Lean (formal/Spec/, Security/Theorems.lean) rather than proved equal, and leanXMSS/leanSPHINCS signers + LeanDA lack Lean specs. The Dec 14–17 160-bit + one-prover overhaul (#1210, #1207, #1182, #1208, #1214, #1216, #1185, #1217) and EIP-8288 aggregation hold high-yield targets.",
+          "acceptanceCriteria": [
+            "#1 Bug-Hunting: generalize leanVM#1013 (StatementDigestBinds under-bound statement), #1185 (FFI slice length & child-count bounds), #1194 (linked-ELF wrapper boundary), #1203 (zkdsl_compiler jump-table scoping), and #1187 (machine-code return contracts / RetOutside) across crates/ vs. Spec/Security mismatches, Dec 14–17 overhaul surfaces (#1210 one-prover, #1207 recursive guest child-proof loop & WHIR query openings, #1182 160-bit params, #1208 expanded SPHINCS secret key, #1214 two-bus GKR, #1216 in-place L0 gathered NTT, capacity limits 16 children / 2^16 claims / 2048 XMSS / 512 SPHINCS, FFI/bindings #1185/#1217), and Spec/Security/Bridge + EIP-8288/8504 aggregation gaps.",
+            "#2 Closures & Conformance: prove formal/LIMITATIONS.md closures or recursive aggregation / EIP-8288 conformance theorems over Spec, Security, and Bridge types.",
+            "Strict Gate (Existential Bug Theorem + Structural Failure): for Lean bugs, state ∃ x : UpstreamType, UpstreamValid x ∧ UpstreamEntrypoint x ≠ UpstreamExpected x with zero submission-defined symbols in the statement (noSelfDefsInStatement: true) and keep the concrete witness local inside the proof body (let witness := ...; refine ⟨witness, ?_⟩; decide) with NO top-level ground ∧ conjunct (avoid match / if let inside theorem statements — Lean 4.36 generates B_<hash>.match_1 in the bundle namespace, tripping noSelfDefsInStatement) so IntakeProbe intros; decide does not reject real bugs as INTAKE_TRIVIAL; for pure unformalized Rust crates/ bugs, include a concrete crates/.../*.rs path and fenced rust #[test] reproducer. Structural / cross-function failure required: objective internal failure over upstream declarations (round-trip/codec collision, layer disagreement, invariant violation on isValid*, unreachable dead branch, or forged witness acceptance) — bare inequality against an unproved magic-number literal, stripped helper precondition, vacuous collision disjunct, or toy re-encoding = accept: false; one root defect = one award. Check leanEthereum/leanVM/pulls and issues first; submit strictly via MuncleUscles/verified-ethereum PRs — NEVER open issues or PRs directly on leanEthereum/leanVM."
+          ],
           "beneficiaries": [
-            "EF leanVM",
-            "EIP-8288 aggregation",
+            "EF leanVM (crates/, Spec/, Security/, Bridge/)",
+            "EIP-8288 / EIP-8504 aggregation",
             "Execution & consensus clients"
           ],
+          "goalId": "GoalLeanVM_BugHuntAndLimitations",
+          "track": "verified-ethereum",
           "blueprintNodes": [
             "EIPAA.GuestTo8288Bridge"
           ]
@@ -1464,7 +1472,7 @@
           "priorityRank": 1,
           "whyItMatters": "Stateless RLP/SSZ/ALU/gas/trie/SSTORE already passed 2.89M differential inputs, while stateful consensus/gossip, Hegota frame transactions, JSON-RPC/Engine/Builder/Beacon APIs, and ~1,600 touched SOUNDNESS.md rules still hold real gaps. Generalizing from EthLib#6386, #6399, #6390, #6588, #1344, and #6339/#6587/#6589 surfaces top-level bugs and upstream-ready proofs.",
           "acceptanceCriteria": [
-            "#1 Bug-Hunting: submit a runnable Lean decide/eval counterexample at a supported top-level protocol, verifier, or API entrypoint on valid parameters (no helper-only precondition stripping) generalizing EthLib#6386 (gossip vs. fork-choice), #6399/#6390 (empty-range/OOB/default-fallback ordering), #6588 (Snappy/RLP/SSZ/devp2p/reqresp/eth72 framing), or pq-evm-blueprints#1344 (EIP-8141/7702/blob RPC/Engine/Beacon/Builder APIs); or close remaining Hegota milestones such as ethlib-eip8151-ecrecover-optin-isolation-v2.",
+            "#1 Bug-Hunting: submit an Existential Bug Theorem (∃ x : UpstreamType, UpstreamValid x ∧ UpstreamEntrypoint x ≠ UpstreamExpected x; zero submission-defined symbols in statement via noSelfDefsInStatement: true; witness local inside proof body via let witness := ...; refine ⟨witness, ?_⟩; decide; NO top-level ground ∧ conjunct; avoid match / if let inside theorem statements (Lean 4.36 generates B_<hash>.match_1 in the bundle namespace, tripping noSelfDefsInStatement) — prevents IntakeProbe intros; decide INTAKE_TRIVIAL rejection) proving a structural / cross-function failure over upstream declarations (round-trip/codec collision, layer disagreement e.g. validateGossip vs processBlock, invariant violation on isValid*, unreachable dead branch, or forged witness acceptance — bare inequality against an unproved magic-number literal or stripped helper precondition = accept: false; one root defect = one award), generalizing EthLib#6386, #6399/#6390, #6588, or pq-evm-blueprints#1344; or close remaining Hegota milestones such as ethlib-eip8151-ecrecover-optin-isolation-v2.",
             "#2 Parallel Rule Characterization (SOUNDNESS.md): check ethereum/EthLib/pulls first to skip anything already open upstream, then use #6339 (PeerDAS matrix), #6587 (sync-committee error envelope), #6589 (block access-list membership), and #6504–#6534 as pattern templates to characterize uncharacterized sibling rules elsewhere in EthLib.",
             "Anti-spam & lint gate: submit strictly via MuncleUscles/pq-evm-blueprints PRs—NEVER file directly on ethereum/EthLib; satisfy ethlibLint: true (zero custom wrapper structs in theorem statements; no consensus-specs, execution-specs, or pyspec names/links in theorem statements)."
           ],
@@ -1493,7 +1501,7 @@
             "wallets",
             "validators"
           ],
-          "priorityRank": 2,
+          "priorityRank": 5,
           "whyItMatters": "M1-M4 (ADRS, H_msg, FORS, WOTS+C hypertree) are already proved over EthLib@7e6e4b91. Closing M5-v2 delivers a deployable EVM contract verified end-to-end against Sphincs.verify under honest gas meters so pre-Hegota L1 and L2 smart accounts can verify 7,804-byte leanSPHINCS signatures directly.",
           "acceptanceCriteria": [
             "Prove M5-v2 (leanSphincs_evm_processMessage_iff_verify under honest charge meters) exhibiting deployable EVM bytecode (code.size <= 24576, code[0]? != some 0xef) and gas bound G <= TX_MAX_GAS_LIMIT deciding Sphincs.verify on 7,804-byte pk || msg || sig calldata.",
@@ -1506,8 +1514,7 @@
             "Safe & ERC-4337 signature validators"
           ],
           "goalId": "LeanSphincsEvm_M1_AdrsEncodingMutation",
-          "track": "pq-evm-blueprints",
-          "priorityTag": "Runner-up"
+          "track": "pq-evm-blueprints"
         }
       ]
     }

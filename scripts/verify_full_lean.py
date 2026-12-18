@@ -25,10 +25,15 @@ sys.path.insert(0, str(ROOT / 'lean'))
 from problem_check import COMMIT, REPOSITORY, SLUG, require, sha, parse_policy, stable_json
 from open_check import bounded_file, namespace, MAX_BUNDLE
 from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, PRIOR_ETHLIB_COMMIT, LEGACY_ETHLIB_COMMIT,
-                              V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES, V7_MANIFEST_PINS,
-                              PRIOR_V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS, V7_EXTRA_REPO_PINS,
-                              PRIOR_V7_EXTRA_REPO_PINS, ALLOWED_AXIOMS,
-                              policy_limits, load_closure, assemble, theorem, module_plan,
+                              ARKLIB_COMMIT, PQ_THEORY_VCVIO_COMMIT, PQ_THEORY_VCVIO_PR1547_COMMIT,
+                              VERIFIED_ETHEREUM_LEANVM_COMMIT,
+                              V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES, PQ_THEORY_V7_LIBRARIES,
+                              VERIFIED_ETHEREUM_V7_LIBRARIES,
+                              V7_MANIFEST_PINS, PRIOR_V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS,
+                              PQ_THEORY_V7_MANIFEST_PINS, VERIFIED_ETHEREUM_V7_MANIFEST_PINS,
+                              V7_EXTRA_REPO_PINS, PRIOR_V7_EXTRA_REPO_PINS,
+                              VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS,
+                              ALLOWED_AXIOMS, policy_limits, load_closure, assemble, theorem, module_plan,
                               assemble_module, assemble_root_module)
 from full_lean.legacy_adapters import applied_adapters
 from full_lean.export import MAX_EXPORT, V7_MAX_EXPORT, unique, declaration_names, in_bundle_namespace
@@ -90,6 +95,10 @@ def policy_ethlib_lint(policy):
     return policy.get('ethlibLint') is True or policy.get('ethlib_lint') is True
 
 
+def policy_baseline_only_statement(policy):
+    return policy.get('baselineOnlyStatement') is True
+
+
 def policy_input(args):
     raw = bounded_file(args.policy, 65536)
     require(sha(raw) == args.policy_hash, 'Full Lean policy hash mismatch')
@@ -110,14 +119,22 @@ def policy_input(args):
             'Specify at most one of ethlibLint or ethlib_lint')
     ethlib_keys = ({'ethlibLint'} if has_ethlib_camel
                    else {'ethlib_lint'} if has_ethlib_snake else set())
+    has_allow_notes = version == 7 and 'allowResearchNotes' in policy
+    has_rust_repro = version == 7 and 'researchNoteRequireRustRepro' in policy
+    note_flag_keys = (({'allowResearchNotes'} if has_allow_notes else set())
+                      | ({'researchNoteRequireRustRepro'} if has_rust_repro else set()))
+    has_baseline_only = version == 7 and 'baselineOnlyStatement' in policy
+    baseline_only_keys = {'baselineOnlyStatement'} if has_baseline_only else set()
     has_milestones = version == 7 and 'milestones' in policy
     expected_keys = (base_keys | ({'libraries'} if version == 7 else set())
-                     | ({'image'} if has_image else set()) | no_self_keys | ethlib_keys
-                     | ({'milestones'} if has_milestones else set()))
+                     | ({'image'} if has_image else set()) | no_self_keys | ethlib_keys | note_flag_keys
+                     | baseline_only_keys | ({'milestones'} if has_milestones else set()))
     require(type(version) is int and version in (6, 7) and set(policy) == expected_keys,
             'Exact v6 or v7 policy required')
-    for key in no_self_keys | ethlib_keys:
+    for key in no_self_keys | ethlib_keys | note_flag_keys | baseline_only_keys:
         require(type(policy[key]) is bool, f'Boolean {key} policy flag required')
+    require(not (policy.get('allowResearchNotes') is False and policy.get('researchNoteRequireRustRepro') is True),
+            'Contradictory policy flags: researchNoteRequireRustRepro cannot be true when allowResearchNotes is false')
     if has_milestones:
         validate_policy_milestones(policy['milestones'])
     require(isinstance(policy['problem'], str) and SLUG.fullmatch(policy['problem'])
@@ -128,7 +145,9 @@ def policy_input(args):
             and policy['mathlib'] == {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
             'Pinned compiler, Mathlib, axioms and kernel pipeline required')
     if version == 7:
-        require(policy['libraries'] in (V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES), 'Pinned v7 upstream libraries required')
+        require(policy['libraries'] in (V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES,
+                                        PQ_THEORY_V7_LIBRARIES, VERIFIED_ETHEREUM_V7_LIBRARIES),
+                'Pinned v7 upstream libraries required')
         if has_image:
             require(isinstance(policy['image'], str) and IMAGE_V7.fullmatch(policy['image']),
                     'Pinned v7 Docker image digest required')
@@ -705,6 +724,31 @@ def verify(args):
                 baseline_cmd = ('cd /opt/full-lean; exec lake env sh -eu -c '
                                 '\'export LEAN_PATH="$LEAN_PATH:/opt/extra-lean/lib"; '
                                 'exec lean --run /trusted/full_lean/ExportBaseline.lean /input/baseline-plan.json\'')
+            elif policy['libraries'] == PQ_THEORY_V7_LIBRARIES:
+                pin_check = (
+                    f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {ARKLIB_COMMIT}; '
+                    f'test "$(git -C /opt/vcvio rev-parse HEAD^1)" = {PQ_THEORY_VCVIO_COMMIT}; '
+                    f'test "$(git -C /opt/vcvio rev-parse HEAD^2)" = {PQ_THEORY_VCVIO_PR1547_COMMIT}; '
+                    + ''.join(
+                        f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
+                        for pkg, rev in PQ_THEORY_V7_MANIFEST_PINS
+                    )
+                )
+            elif policy['libraries'] == VERIFIED_ETHEREUM_V7_LIBRARIES:
+                pin_check = (
+                    f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {VERIFIED_ETHEREUM_LEANVM_COMMIT}; '
+                    + ''.join(
+                        f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
+                        for pkg, rev in VERIFIED_ETHEREUM_V7_MANIFEST_PINS
+                    )
+                    + ''.join(
+                        f'test "$(git -C {repo_dir} rev-parse HEAD)" = {rev}; '
+                        for repo_dir, rev in VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS
+                    )
+                )
+                baseline_cmd = ('cd /opt/full-lean; exec lake env sh -eu -c '
+                                '\'export LEAN_PATH="$LEAN_PATH:/opt/extra-lean/lib"; '
+                                'exec lean --run /trusted/full_lean/ExportBaseline.lean /input/baseline-plan.json\'')
             else:
                 pin_check = (
                     f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {ETHLIB_COMMIT}; '
@@ -727,6 +771,7 @@ def verify(args):
         audit_plan = {
             **({'policy_version': version, 'bundle_hash': root['bundle_hash']} if version >= 7 else {}),
             **({'no_self_defs_in_statement': True} if policy_no_self_defs(policy) else {}),
+            **({'baseline_only_statement': True} if policy_baseline_only_statement(policy) else {}),
             'theorem': theorem(root), 'primitives': PRIMITIVES, 'dependencies': dependency_plans,
             'direct': [{'id': pin['id'], 'theorem': theorem(artifacts[pin['id']])} for pin in direct],
         }

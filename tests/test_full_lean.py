@@ -16,7 +16,12 @@ sys.path[:0] = [str(ROOT / 'lean'), str(ROOT / 'scripts')]
 from problem_check import sha, stable_json
 from full_lean.bundle import (
     parse_bundle, load_closure, assemble, theorem, ALLOWED_AXIOMS, MATHLIB_COMMIT, PRIOR_ETHLIB_COMMIT, LEGACY_ETHLIB_COMMIT,
-    V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES, V7_MANIFEST_PINS, PRIOR_V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS,
+    ARKLIB_COMMIT, PQ_THEORY_VCVIO_COMMIT, PQ_THEORY_VCVIO_PR1547_COMMIT,
+    VERIFIED_ETHEREUM_LEANVM_COMMIT,
+    V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES, PQ_THEORY_V7_LIBRARIES,
+    VERIFIED_ETHEREUM_V7_LIBRARIES,
+    V7_MANIFEST_PINS, PRIOR_V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS, PQ_THEORY_V7_MANIFEST_PINS,
+    VERIFIED_ETHEREUM_V7_MANIFEST_PINS, VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS,
     V7_EXTRA_REPO_PINS, PRIOR_V7_EXTRA_REPO_PINS,
     lint_ethlib_source, require_ethlib_contributing, strip_lean_comments_and_strings,
 )
@@ -955,9 +960,15 @@ class FullLeanDataTests(unittest.TestCase):
             self.assertNotIn('libraries', res_v6['full_kernel'])
             self.assertNotIn('export_closure_hash', res_v6)
 
-            # Reviewed prior Dec 7 8-library (EthLib@7e6e4b91) and legacy 4-library (EthLib@212d502f)
-            # v7 policies remain valid while tampered commits still fail closed.
-            for expected_libs, fname in ((PRIOR_V7_LIBRARIES, 'prior-v7-policy.json'), (LEGACY_V7_LIBRARIES, 'legacy-v7-policy.json')):
+            # Reviewed prior Dec 7 8-library (EthLib@7e6e4b91), legacy 4-library (EthLib@212d502f),
+            # and pq-theory Wave 2 (ArkLib@08dd9464aa25 + VCVio@27feb655+#1547@60ceac56) v7 policies
+            # remain valid while tampered commits still fail closed.
+            for expected_libs, fname in (
+                (PRIOR_V7_LIBRARIES, 'prior-v7-policy.json'),
+                (LEGACY_V7_LIBRARIES, 'legacy-v7-policy.json'),
+                (PQ_THEORY_V7_LIBRARIES, 'pq-theory-v7-policy.json'),
+                (VERIFIED_ETHEREUM_V7_LIBRARIES, 'verified-ethereum-v7-policy.json'),
+            ):
                 alt_policy = copy.deepcopy(policy)
                 alt_policy['libraries'] = copy.deepcopy(expected_libs)
                 alt_file = root_dir / fname
@@ -1023,6 +1034,137 @@ class FullLeanDataTests(unittest.TestCase):
                 self.assertIn(f'.lake/packages/{pkg} rev-parse HEAD)" = {rev}', prior_baseline_cmds[0])
             for repo_dir, rev in PRIOR_V7_EXTRA_REPO_PINS:
                 self.assertIn(f'git -C {repo_dir} rev-parse HEAD)" = {rev}', prior_baseline_cmds[0])
+
+            # pq-theory Wave 2 tracks (ArkLib@08dd9464aa25 + VCVio@27feb655+#1547@60ceac56) verify
+            # against PQ_THEORY_V7_MANIFEST_PINS and /opt/vcvio merge parents without EthLib/leansphincs.
+            pq_file = root_dir / 'pq-theory-v7-policy.json'
+            pq_args = copy.copy(args)
+            pq_args.policy = str(pq_file)
+            pq_args.policy_hash = sha(pq_file.read_bytes())
+            pq_args.syntax_only = False
+            pq_baseline_cmds = []
+            orig_export, orig_run, orig_env = verifier.export_candidate, verifier.run_container, os.environ.get('TRUSTED_LEAN_IMAGE')
+            os.environ['TRUSTED_LEAN_IMAGE'] = pinned_image
+            try:
+                def fake_pq_export(items, image, stage_dir, deadline, maximum=None, policy_version=6, check_kernels=True):
+                    stage_dir.mkdir(parents=True, exist_ok=True)
+                    out = stage_dir / 'proof.ndjson'; out.write_bytes(b'{"meta":{}}\n')
+                    src, imps = assemble(items, policy_version=policy_version)
+                    return out, src, imps
+                def fake_pq_run(directory, image, command, output, deadline, maximum=verifier.MAX_LOG, writable=False, trusted_code=False, policy_version=6):
+                    if output.name == 'modules.frames':
+                        script = (directory / 'run.sh').read_text()
+                        with open(output, 'wb') as out:
+                            for line in script.splitlines():
+                                if line.startswith('emit '):
+                                    data = b'{"meta":{}}\n' if line.split()[1].endswith('.ndjson') else b'olean'
+                                    out.write(line.split()[1].encode() + b' ' + str(len(data)).encode() + b'\n' + data)
+                    elif output.name == 'baseline.ndjson':
+                        pq_baseline_cmds.append(command[-1])
+                        output.write_bytes(b'{}')
+                    elif output.name == 'audit.json':
+                        output.write_text(json.dumps({
+                            'formal_statement': 'theorem : True',
+                            'statement_hash': '1' * 64,
+                            'definition_closure_hash': '2' * 64,
+                            'canonical_semantics': {'version': 1, 'type': '3' * 64, 'definitions': [], 'levelParams': []},
+                            'axioms': [],
+                            'proof_body_uses': ['dep-0'],
+                            'declaration_axioms': {},
+                            'export_closure_hash': '4' * 64,
+                            'dependency_statement_hashes': {'dep-0': '5' * 64},
+                            'dependency_export_closure_hashes': {'dep-0': '6' * 64},
+                        }))
+                verifier.export_candidate = fake_pq_export
+                verifier.run_container = fake_pq_run
+                pq_res = verifier.verify(pq_args)
+            finally:
+                verifier.export_candidate = orig_export
+                verifier.run_container = orig_run
+                if orig_env is None: os.environ.pop('TRUSTED_LEAN_IMAGE', None)
+                else: os.environ['TRUSTED_LEAN_IMAGE'] = orig_env
+            self.assertEqual(pq_res['full_kernel']['libraries'], PQ_THEORY_V7_LIBRARIES)
+            self.assertEqual(len(pq_baseline_cmds), 1)
+            self.assertIn(f'git -C /opt/full-lean rev-parse HEAD)" = {ARKLIB_COMMIT}', pq_baseline_cmds[0])
+            self.assertIn(f'git -C /opt/vcvio rev-parse HEAD^1)" = {PQ_THEORY_VCVIO_COMMIT}', pq_baseline_cmds[0])
+            self.assertIn(f'git -C /opt/vcvio rev-parse HEAD^2)" = {PQ_THEORY_VCVIO_PR1547_COMMIT}', pq_baseline_cmds[0])
+            self.assertNotIn(verifier.ETHLIB_COMMIT, pq_baseline_cmds[0])
+            self.assertNotIn('leansphincs', pq_baseline_cmds[0])
+            for pkg, rev in PQ_THEORY_V7_MANIFEST_PINS:
+                self.assertIn(f'.lake/packages/{pkg} rev-parse HEAD)" = {rev}', pq_baseline_cmds[0])
+
+            # verified-ethereum Wave 2 tracks (leanVM@1dc254984ed1 + Kraken@6930e39c + Mathlib/VCVio/PolyFun/CompPoly)
+            # verify against VERIFIED_ETHEREUM_V7_MANIFEST_PINS and VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS
+            # with /opt/extra-lean/lib on LEAN_PATH and without EthLib/leansphincs.
+            ve_file = root_dir / 'verified-ethereum-v7-policy.json'
+            ve_args = copy.copy(args)
+            ve_args.policy = str(ve_file)
+            ve_args.policy_hash = sha(ve_file.read_bytes())
+            ve_args.syntax_only = False
+            ve_baseline_cmds = []
+            orig_export, orig_run, orig_env = verifier.export_candidate, verifier.run_container, os.environ.get('TRUSTED_LEAN_IMAGE')
+            os.environ['TRUSTED_LEAN_IMAGE'] = pinned_image
+            try:
+                def fake_ve_export(items, image, stage_dir, deadline, maximum=None, policy_version=6, check_kernels=True):
+                    stage_dir.mkdir(parents=True, exist_ok=True)
+                    out = stage_dir / 'proof.ndjson'; out.write_bytes(b'{"meta":{}}\n')
+                    src, imps = assemble(items, policy_version=policy_version)
+                    return out, src, imps
+                def fake_ve_run(directory, image, command, output, deadline, maximum=verifier.MAX_LOG, writable=False, trusted_code=False, policy_version=6):
+                    if output.name == 'modules.frames':
+                        script = (directory / 'run.sh').read_text()
+                        with open(output, 'wb') as out:
+                            for line in script.splitlines():
+                                if line.startswith('emit '):
+                                    data = b'{"meta":{}}\n' if line.split()[1].endswith('.ndjson') else b'olean'
+                                    out.write(line.split()[1].encode() + b' ' + str(len(data)).encode() + b'\n' + data)
+                    elif output.name == 'baseline.ndjson':
+                        ve_baseline_cmds.append(command[-1])
+                        output.write_bytes(b'{}')
+                    elif output.name == 'audit.json':
+                        output.write_text(json.dumps({
+                            'formal_statement': 'theorem : True',
+                            'statement_hash': '1' * 64,
+                            'definition_closure_hash': '2' * 64,
+                            'canonical_semantics': {'version': 1, 'type': '3' * 64, 'definitions': [], 'levelParams': []},
+                            'axioms': [],
+                            'proof_body_uses': ['dep-0'],
+                            'declaration_axioms': {},
+                            'export_closure_hash': '4' * 64,
+                            'dependency_statement_hashes': {'dep-0': '5' * 64},
+                            'dependency_export_closure_hashes': {'dep-0': '6' * 64},
+                        }))
+                verifier.export_candidate = fake_ve_export
+                verifier.run_container = fake_ve_run
+                ve_res = verifier.verify(ve_args)
+            finally:
+                verifier.export_candidate = orig_export
+                verifier.run_container = orig_run
+                if orig_env is None: os.environ.pop('TRUSTED_LEAN_IMAGE', None)
+                else: os.environ['TRUSTED_LEAN_IMAGE'] = orig_env
+            self.assertEqual(ve_res['full_kernel']['libraries'], VERIFIED_ETHEREUM_V7_LIBRARIES)
+            self.assertEqual(len(ve_baseline_cmds), 1)
+            self.assertIn(f'git -C /opt/full-lean rev-parse HEAD)" = {VERIFIED_ETHEREUM_LEANVM_COMMIT}', ve_baseline_cmds[0])
+            self.assertIn('/opt/extra-lean/lib', ve_baseline_cmds[0])
+            self.assertNotIn(verifier.ETHLIB_COMMIT, ve_baseline_cmds[0])
+            self.assertNotIn('leansphincs', ve_baseline_cmds[0])
+            for pkg, rev in VERIFIED_ETHEREUM_V7_MANIFEST_PINS:
+                self.assertIn(f'.lake/packages/{pkg} rev-parse HEAD)" = {rev}', ve_baseline_cmds[0])
+            for repo_dir, rev in VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS:
+                self.assertIn(f'git -C {repo_dir} rev-parse HEAD)" = {rev}', ve_baseline_cmds[0])
+            ve_src, ve_imps = assemble([{
+                'bundle_hash': 'e' * 64,
+                'bundle': {
+                    'version': 2,
+                    'imports': ['Spec.Schemes.LeanXmss', 'Security.Theorems', 'Bridge.SphincsAsm.Statement.X64', 'Fast.Keccak', 'Elf.X64', 'RustcIngest.Generate', 'Kraken.Basic'],
+                    'source': 'theorem result : True := trivial\n',
+                    'theorem': 'result',
+                    'dependencies': [],
+                },
+            }], policy_version=7)
+            self.assertIn('Spec.Schemes.LeanXmss', ve_imps)
+            self.assertIn('Security.Theorems', ve_imps)
+            self.assertIn('Bridge.SphincsAsm.Statement.X64', ve_imps)
 
     def test_no_self_defs_in_statement_rejects_candidate_type_defs_and_allows_proof_helpers_and_deps(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1157,6 +1299,87 @@ class FullLeanDataTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Boolean|at most one'):
                     verifier.policy_input(types.SimpleNamespace(
                         policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
+
+    def test_baseline_only_statement_rejects_dependency_defs_in_statement_while_allowing_dep_lemmas_in_proof(self):
+        with tempfile.TemporaryDirectory() as temp:
+            inp = Path(temp)
+            dep_hash = 'c' * 64
+            root_hash = 'd' * 64
+            dep_prefix = 'B_' + dep_hash
+            root_prefix = 'B_' + root_hash
+            dep_thm = dep_prefix + '.Contribution.result'
+            root_thm = root_prefix + '.Contribution.result'
+
+            base = Fixture(); ty, proof = base.base()
+            prop = base.expr('sort', 0)
+            for ax in ALLOWED_AXIOMS:
+                base.rows.append({'axiom': {'name': base.name(ax), 'levelParams': [], 'type': ty, 'isUnsafe': False}})
+
+            dep = copy.deepcopy(base)
+            dep_def = dep_prefix + '.CreditedDef'
+            dep.rows.append({'def': {'name': dep.name(dep_def), 'levelParams': [], 'type': prop,
+                                     'value': ty, 'hints': 'abbrev', 'safety': 'safe', 'all': []}})
+            dep.thm(dep_thm, ty, proof)
+
+            def write_plan_files(cand_fixture):
+                for fname, rows in [('baseline.ndjson', base.rows), ('dependency-0.ndjson', dep.rows), ('candidate.ndjson', cand_fixture.rows)]:
+                    (inp / fname).write_text(''.join(json.dumps(r) + '\n' for r in rows))
+
+            def make_plan(**extra):
+                return {
+                    'policy_version': 7,
+                    'bundle_hash': root_hash,
+                    'theorem': root_thm,
+                    'primitives': [],
+                    'dependencies': [{'id': 'dep-0', 'bundle_hash': dep_hash, 'theorem': dep_thm, 'file': 'dependency-0.ndjson', 'ancestors': []}],
+                    'direct': [{'id': 'dep-0', 'theorem': dep_thm}],
+                    **extra,
+                }
+
+            # Case 1: Candidate statement uses ONLY baseline `True`, while proof body uses credited dependency lemma `dep_thm`.
+            ok_cand = copy.deepcopy(dep)
+            ok_cand.thm(root_thm, ty, ok_cand.const(dep_thm))
+            write_plan_files(ok_cand)
+            report_ok = audit_driver.run(make_plan(baseline_only_statement=True), base=inp)
+            self.assertEqual(report_ok['proof_body_uses'], ['dep-0'])
+
+            # Case 2: Candidate statement references credited dependency `def` (`B_<dep>.CreditedDef`).
+            # Allowed under no_self_defs_in_statement=True, but REJECTED under baseline_only_statement=True.
+            dep_def_stmt_cand = copy.deepcopy(dep)
+            dep_def_stmt_cand.thm(root_thm, dep_def_stmt_cand.const(dep_def), dep_def_stmt_cand.const(dep_thm))
+            write_plan_files(dep_def_stmt_cand)
+            self.assertEqual(audit_driver.run(make_plan(no_self_defs_in_statement=True), base=inp)['proof_body_uses'], ['dep-0'])
+            with self.assertRaisesRegex(ValueError, 'baseline_only_statement.*CreditedDef'):
+                audit_driver.run(make_plan(baseline_only_statement=True), base=inp)
+
+            # Non-boolean baseline_only_statement fails closed.
+            with self.assertRaisesRegex(ValueError, 'Boolean baseline_only_statement'):
+                audit_driver.run(make_plan(baseline_only_statement='yes'), base=inp)
+
+            # policy_input validates baselineOnlyStatement boolean flag.
+            base_pol = {
+                'version': 7, 'problem': 'post-quantum-signatures',
+                'repository': 'MuncleUscles/post-quantum-signatures', 'branch': 'research',
+                'objective': 'Formal post-quantum signature security bounds over EthLib.',
+                'toolchain': 'lean4:4.36.0', 'allowed_axioms': ALLOWED_AXIOMS, 'admission': 'open',
+                'notes': 'Isolated serialized proof validation with pinned EthLib.',
+                'mathlib': {'repository': 'leanprover-community/mathlib4', 'commit': MATHLIB_COMMIT},
+                'libraries': copy.deepcopy(V7_LIBRARIES),
+                'checker': 'serialized-kernels-v1',
+            }
+            for extra, expected in [({'baselineOnlyStatement': True}, True),
+                                    ({'baselineOnlyStatement': False}, False),
+                                    ({}, False)]:
+                pf = inp / 'pol-baseline.json'
+                pf.write_text(json.dumps({**base_pol, **extra}, indent=2) + '\n')
+                _, loaded = verifier.policy_input(types.SimpleNamespace(
+                    policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
+                self.assertIs(verifier.policy_baseline_only_statement(loaded), expected)
+            pf = inp / 'bad-pol-baseline.json'
+            pf.write_text(json.dumps({**base_pol, 'baselineOnlyStatement': 'true'}, indent=2) + '\n')
+            with self.assertRaisesRegex(ValueError, 'Boolean baselineOnlyStatement'):
+                verifier.policy_input(types.SimpleNamespace(
+                    policy=str(pf), policy_hash=sha(pf.read_bytes()), repository=base_pol['repository']))
 
     def test_ethlib_contributing_lint_and_policy_flag_parity(self):
         # Clean FullLean v2 bundle with docstrings, vector/array literals, primes, and kernel decide passes.

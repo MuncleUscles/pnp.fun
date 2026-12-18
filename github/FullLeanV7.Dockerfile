@@ -114,7 +114,7 @@ RUN mkdir -p /opt/full-lean && cd /opt/full-lean && git init \
     && (cd /opt/leanvm/formal/Statement && lake build Statement) \
     && (cd /opt/leanvm/formal/common && lake build Common) \
     && (cd /opt/leanvm/formal/lean_xmss && lake build LeanXmss XmssSecurity) \
-    && (cd /opt/leanvm/formal/lean_sphincs && lake build Sphincs FORS) \
+    && (cd /opt/leanvm/formal/lean_sphincs && lake build Sphincs LeanSphincs) \
     && (cd /opt/leanvm/formal/lean_da && lake build LeanDa PqDas) \
     && lake build \
          EthLib \
@@ -150,9 +150,10 @@ RUN mkdir -p /opt/riscv-zkvm && cd /opt/riscv-zkvm && git init \
     && sed -i 's#Pr\[= true | \(.*\)\]#Pr{let b ← \1}[b = true]#' /tmp/ots-formal/OptimalOTS/Model.lean \
     && sed -i 's/(given : G.Assignment)/(«given» : G.Assignment)/g; s/(given v)/(«given» v)/g' /tmp/ots-formal/OptimalOTS/Dag.lean \
     && mkdir -p /opt/extra-lean/lib/OptimalOTS /opt/extra-lean/lib/LeanVM/Facts \
-                /opt/extra-lean/lib/LeanVM/Parameters /opt/extra-lean/lib/LeanVM/Semantics \
+                /opt/extra-lean/lib/LeanVM/Parameters /opt/extra-lean/lib/LeanVM/Protocol \
+                /opt/extra-lean/lib/LeanVM/Semantics \
     && for item in /opt/leanvm/formal/lean_sphincs/.lake/build/lib/lean/Sphincs* \
-                   /opt/leanvm/formal/lean_sphincs/.lake/build/lib/lean/FORS* \
+                   /opt/leanvm/formal/lean_sphincs/.lake/build/lib/lean/LeanSphincs* \
                    /opt/leanvm/formal/lean_da/.lake/build/lib/lean/LeanDa* \
                    /opt/leanvm/formal/lean_da/.lake/build/lib/lean/PqDas* \
                    /opt/riscv-zkvm/.lake/build/lib/lean/RiscvZkvm*; do \
@@ -166,10 +167,12 @@ RUN mkdir -p /opt/riscv-zkvm && cd /opt/riscv-zkvm && git init \
              -o "/opt/extra-lean/lib/$mod.olean" -i "/opt/extra-lean/lib/$mod.ilean"; \
          done; \
          for mod in LeanVM/GetElemDecide LeanVM/KernelRfl \
-                    LeanVM/Parameters/Field LeanVM/Parameters/MulN LeanVM/Parameters/PowN \
+                    LeanVM/Parameters/Field LeanVM/Parameters/MulNBits LeanVM/Parameters/MulNPoly \
+                    LeanVM/Parameters/MulN LeanVM/Parameters/PowN \
                     LeanVM/Parameters/PohligHellman LeanVM/Parameters/Generator \
                     LeanVM/Parameters/Isa LeanVM/Parameters/Whir \
-                    LeanVM/Semantics/Lemmas LeanVM/Semantics/KeccakCells; do \
+                    LeanVM/Semantics/Lemmas LeanVM/Protocol/KeccakHash \
+                    LeanVM/Semantics/KeccakBytes LeanVM/Semantics/KeccakCells; do \
            lean -R /opt/leanvm/formal/lean_vm "/opt/leanvm/formal/lean_vm/$mod.lean" \
              -o "/opt/extra-lean/lib/$mod.olean" -i "/opt/extra-lean/lib/$mod.ilean"; \
          done; \
@@ -179,8 +182,8 @@ RUN mkdir -p /opt/riscv-zkvm && cd /opt/riscv-zkvm && git init \
  for dp, _, fns in os.walk(r, followlinks=True) for fn in fns if fn.endswith(\".olean\") \
  for rel, p in [(str(pathlib.Path(dp, fn).relative_to(r)), str(pathlib.Path(dp, fn).resolve()))]]; \
 req = [\"CompPoly/Fields/Binary/BF64.olean\", \"Statement/Theorems.olean\", \
-       \"Common/Indiff/Main.olean\", \"LeanXmss/Codec.olean\", \"XmssSecurity/Rpm.olean\", \
-       \"Sphincs/Security.olean\", \"FORS/Scheme/RandomOracle.olean\", \"LeanDa/End.olean\", \
+       \"Common/Indiff.olean\", \"LeanXmss/Codec.olean\", \"XmssSecurity/Rpm.olean\", \
+       \"Sphincs/Security.olean\", \"LeanSphincs/Model/SignatureScheme.olean\", \"LeanDa/End.olean\", \
        \"PqDas/Defs.olean\", \"LeanVM/Parameters/Field.olean\", \"OptimalOTS/WholeWords.olean\", \
        \"OptimalOTS/OracleAlgorithm.olean\", \"OptimalOTS/Riscv.olean\", \"RiscvZkvm/Rv64.olean\"]; \
 missing = [m for m in req if m not in seen]; \

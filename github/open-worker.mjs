@@ -17,6 +17,7 @@ import {EvidenceChangedElsewhere,gitBlobSha,readEvidenceFile,serializeEvidenceFi
 import {StudioAuthority,StudioAuthorityV6,verifyFinalizedOutcome} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
+import {PRIOR_V7_LIBRARIES} from '../src/full-lean.mjs';
 import {verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {legacyRegistrationFence,REGISTRATION_WAIT_MS,exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,openClaimStillMergeable,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
@@ -97,21 +98,53 @@ function cachedRelatedContributions(cached){
  catch{return undefined;}
 }
 
-// Only the merit objective changed in verified-ethereum#1038 and
-// pq-evm-blueprints#1159. A registered proof retains its signed policy identity.
+// Reviewed predecessor policies whose already-registered formal proofs may
+// finish settlement after a rotation without weakening verifier soundness:
+// - verified-ethereum#1038 & pq-evm-blueprints#1159: objective-only rotations.
+// - Wave 2 rotations (pq-theory#2133, verified-ethereum#3221, pq-evm-blueprints#3672):
+//   upgraded pinned v7 Lean libraries/images and merit objectives while keeping
+//   the same 6-checker Lean kernel rules; only finalized pre-rotation formal
+//   registrations verified under PRIOR_V7_LIBRARIES and the pinned pre-Wave-2
+//   image may settle.
 // Retained policy history alone does not establish equivalent proof rules.
-const objectiveOnlyPredecessor=new Map([
- ['70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90','4c12f3a1927907dc5b7c2f3e2a118f92573a3ccdfa3b9efb8fea01a349547e50'],
- ['dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04','77580ddfcdad10983a0187bbc05913dd7728cb05bf148fc46fa6c280e8c1b08b'],
+const PRE_WAVE2_V7_IMAGE='ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ba418ed153df7860f7e42dd2d1bac0f94513c6b27a8518174c01b3e24521de2b';
+const reviewedHistoricalPredecessor=new Map([
+ ['70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90',{policyHash:'4c12f3a1927907dc5b7c2f3e2a118f92573a3ccdfa3b9efb8fea01a349547e50'}],
+ ['dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04',{policyHash:'77580ddfcdad10983a0187bbc05913dd7728cb05bf148fc46fa6c280e8c1b08b'}],
+ ['45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795',{policyHash:'92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
+ ['760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7',{policyHash:'70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
+ ['ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',{policyHash:'dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
 ]);
+
+function cachedHasIntakeAutomation(cached){
+ try{
+  const parsed=JSON.parse(cached);
+  const ctx=typeof parsed?.context==='string'?JSON.parse(parsed.context):null;
+  return Boolean(ctx&&Object.hasOwn(ctx,'intake_automation'));
+ }catch{return false;}
+}
+
+export function formatIntakeAutomation(intake){
+ if(!intake||typeof intake!=='object'||intake.probe!=='available')return null;
+ const parts=intake.parts;
+ if(!parts||typeof parts!=='object'||!Number.isSafeInteger(parts.fallen)||!Number.isSafeInteger(parts.total)||parts.total<=0)return null;
+ const tactics=parts.by_tactic&&typeof parts.by_tactic==='object'
+  ?Object.keys(parts.by_tactic).filter(k=>parts.by_tactic[k]>0).sort()
+  :[];
+ const detail=tactics.length?` (${tactics.join(', ')})`:'';
+ return `${parts.fallen}/${parts.total} closed${detail}`.slice(0,160);
+}
 
 export async function openEvidenceJSON({attestation,problem,candidate,authorId,cached,relatedContributions=[]}){
  const {claim,id,commentId,createdAt}=candidate;
  const {evidence:e,submission:s}=await verifyOpenAttestation(attestation,{problem,claim,authorId,commentId,createdAt});
+ const intakeAutomation=e.evidence_kind==='formal'&&(cached===undefined||cachedHasIntakeAutomation(cached))
+  ?formatIntakeAutomation(e.intake):null;
  const context=JSON.stringify({
   title:s.title,novelty:s.novelty,prior_art:s.prior_art,dependencies:s.dependencies,
   attribution:s.attribution.contributions,limitations:s.limitations,
   scope_note:'Contribution scope and novelty are separate merit questions. A GitHub author may control multiple agent wallets.',
+  ...(intakeAutomation?{intake_automation:intakeAutomation}:{}),
  });
  if(context.length>12000)throw Error('Research context exceeds the contract limit');
  const evidenceJSON=JSON.stringify({
@@ -292,7 +325,8 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
  }
  // This marker comes only from this run's verified native decision and check
  // publication, never from a saved report. Stale-claim expiry still revokes it.
- const preserveFinalized=!registrationRejection&&finalizedCheck&&['approved','credited'].includes(report.record?.status);
+ // On ResearchV6 an approved claim stays 'provisional' on-chain until confirm_merge.
+ const preserveFinalized=!registrationRejection&&finalizedCheck&&!report.mergeCommit&&['approved','credited','provisional'].includes(report.record?.status);
  report.error=failure;
  report.temporaryFailure=temporaryResearchFailure(error);
  if(status==='invalid'&&!report.temporaryFailure&&!report.blockedConsensus&&error?.fatal!==true&&!FATAL_WORKER_ERROR_RE.test(failure)){
@@ -303,8 +337,10 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
  if((releaseOnly||releaseUnfinished(report))&&(!report.temporaryFailure||/^Ambiguous broadcast for journal stage /.test(String(error?.message))))
   report.releaseFailedAt=new Date().toISOString();
  if(preserveFinalized){
+  const nowIso=new Date().toISOString();
+  report.mergeFailedAt=nowIso;
   report.operationalErrors??=[];
-  report.operationalErrors.push({stage:'post-finalization',message:failure,at:new Date().toISOString(),
+  report.operationalErrors.push({stage:'post-finalization',message:failure,at:nowIso,
    finalizedCheck,recordStatus:report.record.status});
  }
  await save();
@@ -1201,6 +1237,7 @@ export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`re
   impact:report.impact?Object.fromEntries(['downstream','status','budget','band_points','paid_points','returned_points','allocations','reason'].map(key=>[key,report.impact[key]])):null,
   dependencies:report.record?.evidence?.dependencies||[],report:reportPath,run:report.run,updatedAt:report.updatedAt,commentId,
   ...(report.registrationPendingSince?{registrationPendingSince:report.registrationPendingSince}:{}),
+  ...(report.mergeFailedAt&&!report.completedAt&&!report.mergeCommit?{mergeFailedAt:report.mergeFailedAt}:{}),
   ...(creditDueAt!==undefined?{creditDueAt,...(report.transactions.merge.finalityDeferredAt?{creditFinalityDeferred:true}:{})}:{}),
   ...(cap.enabled&&positiveId(authorId)?{githubAuthorId:authorId}:{}),
   ...(cap.enabled&&prCreatedAt?{prCreatedAt}:{}),
@@ -1730,7 +1767,7 @@ async function main(){
   // The published check is also on GitHub, bound to the native receipt. A fresh pass
   // can publish it again. Only the durable intent allows recovery of a missing commit.
   finalizedCheck:async check=>{finalizedCheck=check;report.finalizedCheck=check;await save();},
-  record:async(_,sha)=>{report.mergeCommit=sha;await save();},
+  record:async(_,sha)=>{report.mergeCommit=sha;delete report.mergeFailedAt;await save();},
  };
  const completeContribution=(deferredImpact=false)=>completeOpenContribution({report,claim,native,save,github,problem,deferredImpact,readEvidence:async file=>(await getFile(file))?.data});
  async function recordState({settledImpact}={}){
@@ -1784,9 +1821,9 @@ async function main(){
  async function processPrimary(){
   const attestation=report.attestation||await serviceStep('isolated proof verification',freshClaim);
   report.evidenceKind=attestation.evidence?.evidence_kind||report.evidenceKind;
-  const previous=objectiveOnlyPredecessor.get(problem.policyHash);
+  const previous=reviewedHistoricalPredecessor.get(problem.policyHash);
   const historicProof=d.protocolVersion===6&&!candidate.recoveryOnly&&previous!==undefined&&
-   d.priorPolicyHashes?.includes(previous)&&attestation.evidence?.policy===previous&&
+   d.priorPolicyHashes?.includes(previous.policyHash)&&attestation.evidence?.policy===previous.policyHash&&
    attestation.evidence.evidence_kind==='formal'&&typeof report.evidenceJSON==='string'&&
    /^0x[0-9a-f]{64}$/.test(report.transactions.register?.hash);
   if(historicProof){
@@ -1810,9 +1847,18 @@ async function main(){
   }
   if(releaseOnly)savedRegisteredEvidence({report,candidate,deployment:d});
   else{
-   // Override only the expected signed identity, never the active verifier
-   // rules, merit objective, wallet intake, or claim registration policy.
-   const proofProblem=historicProof?{...problem,policyHash:previous}:problem;
+   // Override only the expected signed identity (and reviewed pre-rotation v7
+   // library/image pins when settling a finalized Wave 2 predecessor), never the
+   // active verifier rules, merit objective, wallet intake, or claim registration policy.
+   const proofProblem=historicProof?{
+    ...problem,
+    policyHash:previous.policyHash,
+    policy:previous.libraries||previous.image!==undefined?{
+     ...problem.policy,
+     ...(previous.libraries?{libraries:previous.libraries}:{}),
+     ...(previous.image!==undefined?{image:previous.image}:{}),
+    }:problem.policy,
+   }:problem;
    report.evidenceJSON=await openEvidenceJSON({attestation,problem:proofProblem,candidate,authorId:pr.user.id,cached:report.evidenceJSON,relatedContributions});
   }
   report.attestation=attestation;

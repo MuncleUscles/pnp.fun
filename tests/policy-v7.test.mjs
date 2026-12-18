@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FULL_LEAN,FORMAL_SUMMARY_FORMAT,LEGACY_V7_LIBRARIES,PRIOR_V7_LIBRARIES,V7_LIBRARIES,estimateBundleRisks,formalBundleSummary,fullLeanLimits,policyNoSelfDefsInStatement,validateFormalBundleSummary,validateFullLeanBundle} from '../src/full-lean.mjs';
+import {FULL_LEAN,FORMAL_SUMMARY_FORMAT,LEGACY_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,PRIOR_V7_LIBRARIES,V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,estimateBundleRisks,formalBundleSummary,fullLeanLimits,policyBaselineOnlyStatement,policyNoSelfDefsInStatement,validateFormalBundleSummary,validateFullLeanBundle} from '../src/full-lean.mjs';
 import {loadOpenProblem,validateOpenArtifactBytes,sha256,stableJSON} from '../src/open-research.mjs';
 import {formalBundleTemplate,formalReuseReference} from '../scripts/open-agent.mjs';
 import {resolveOpenDependencies,validateOpenResult,verifyOpenAttestation,writeOpenDependencyManifest} from '../github/open-verify.mjs';
@@ -47,9 +47,10 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
  assert.equal(fullLeanLimits(7).maxClosure,2097152);
  assert.equal(fullLeanLimits(7).maxClosureImports,96);
  assert.deepEqual(fullLeanLimits(7).prefixes,[
-  'Mathlib.','EthLib.','VCVio.','QuantumFoundations.','PolyFun.',
+  'Mathlib.','EthLib.','VCVio.','ArkLib.','QuantumFoundations.','PolyFun.',
   'CompPoly.','FastFields.','Statement.','Common.','LeanXmss.','XmssSecurity.',
   'Sphincs.','FORS.','LeanDa.','PqDas.','LeanVM.','OptimalOTS.','RiscvZkvm.',
+  'Spec.','Security.','Bridge.','Fast.','Elf.','RustcIngest.','Kraken.',
   'PnpTrunk.',
  ]);
 
@@ -59,6 +60,7 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
    'Mathlib.Data.Nat.Basic',
    'EthLib.Cryptography.Proofs.Xmss.Unforgeability.MultiKey',
    'VCVio.OracleComp.QueryBound',
+   'ArkLib.Data.CodingTheory.Basic',
    'QuantumFoundations.Basic',
    'PolyFun.Basic',
    'CompPoly.Fields.Binary.BF64',
@@ -82,6 +84,7 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
 
  const sixteen=Array.from({length:16},(_,i)=>`EthLib.Mod${i}`);
  assert.equal(validateFullLeanBundle({...b,imports:sixteen,dependencies:[]},{policyVersion:7}).imports.length,16);
+ assert.equal(validateFullLeanBundle({...b,imports:['Spec.LeanVm','Spec.Schemes.LeanXmss','Security.Theorems','Bridge.SphincsAsm.Statement.X64','Fast.Keccak','Elf.X64','RustcIngest.Generate','Kraken.Basic'],dependencies:[]},{policyVersion:7}).imports.length,8);
  assert.throws(()=>validateFullLeanBundle({...b,imports:[...sixteen,'EthLib.Mod16'],dependencies:[]},{policyVersion:7}),/sixteen/);
  assert.throws(()=>validateFullLeanBundle({...b,dependencies:[...b.dependencies,{id:`pr-9-${'a'.repeat(12)}-${'b'.repeat(12)}`,bundle_hash:hash('9')}]},{policyVersion:7}),/eight direct/);
  for(const bad of ['EthLib','PnpTrunk','Statement','OptimalOTS','Lean.Expr','System.IO','Extern.C','Cslib.Basic','Batteries.Data.List']){
@@ -122,9 +125,10 @@ test('loadOpenProblem and CLI helpers accept exact v7 policy pins (including pq-
  const proof=json(ethlibBundle),bh=sha256(proof);
  assert.equal(formalReuseReference({evidence_kind:'formal',proof,bundle_hash:bh},{policyVersion:7}).theorem,`B_${bh}.Contribution.result`);
 
- // Existing deployed v7/v8 policies with the reviewed Dec 7 8-library EthLib@7e6e4b91 baseline
- // and the initial 4-library EthLib@212d502f baseline stay valid.
- for(const pinnedLibs of [PRIOR_V7_LIBRARIES,LEGACY_V7_LIBRARIES]){
+ // Existing deployed v7/v8 policies with the reviewed Dec 7 8-library EthLib@7e6e4b91 baseline,
+ // the initial 4-library EthLib@212d502f baseline, the pq-theory Wave 2 baseline, and the
+ // verified-ethereum Wave 2 baseline stay valid.
+ for(const pinnedLibs of [PRIOR_V7_LIBRARIES,LEGACY_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES]){
   const priorPolicy=v7Policy({libraries:structuredClone(pinnedLibs)}),priorBytes=json(priorPolicy);
   fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),priorBytes);
   fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
@@ -149,7 +153,7 @@ test('loadOpenProblem and CLI helpers accept exact v7 policy pins (including pq-
   const pLoaded=loadOpenProblem(dir,{requireDeployment:false});
   assert.equal(policyNoSelfDefsInStatement(pLoaded.policy),expected);
  }
- for(const badFlags of [{noSelfDefsInStatement:'yes'},{noSelfDefsInStatement:true,no_self_defs_in_statement:true}]){
+ for(const badFlags of [{noSelfDefsInStatement:'yes'},{noSelfDefsInStatement:true,no_self_defs_in_statement:true},{baselineOnlyStatement:'yes'}]){
   const pol=v7Policy(badFlags),bytes=json(pol);
   fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),bytes);
   fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
@@ -159,6 +163,21 @@ test('loadOpenProblem and CLI helpers accept exact v7 policy pins (including pq-
    policy:{path:'.open-math/open-policy.json',sha256:sha256(bytes)},
   }));
   assert.throws(()=>loadOpenProblem(dir,{requireDeployment:false}),/boolean|at most one/);
+ }
+
+ // Optional baselineOnlyStatement boolean flag defaults to false and validates strictly.
+ assert.equal(policyBaselineOnlyStatement(v7Policy()),false);
+ for(const [flagObj,expected] of [[{baselineOnlyStatement:true},true],[{baselineOnlyStatement:false},false]]){
+  const pol=v7Policy(flagObj),bytes=json(pol);
+  fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),bytes);
+  fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
+   schemaVersion:5,id:'post-quantum-signatures',repository:pol.repository,
+   branch:'research',configBranch:'main',
+   protocol:{repository:'MuncleUscles/pnp.fun',commit:commit('1')},
+   policy:{path:'.open-math/open-policy.json',sha256:sha256(bytes)},
+  }));
+  const pLoaded=loadOpenProblem(dir,{requireDeployment:false});
+  assert.equal(policyBaselineOnlyStatement(pLoaded.policy),expected);
  }
 
  const withStmtDef=estimateBundleRisks({

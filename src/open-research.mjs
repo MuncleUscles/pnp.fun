@@ -8,9 +8,9 @@ import {digest,validateClaim} from './security.mjs';
 import {validateProvenance} from './submission.mjs';
 import {readProblemFile,parseProblemJSON,sha256,stableJSON,isHash,isCommit} from './problem.mjs';
 import {validateOpenPredecessor,openLedgerPolicies} from './open-snapshot.mjs';
-import {FULL_LEAN,isReviewedV7Libraries,policyEthlibLint,policyNoSelfDefsInStatement,validateFullLeanBundle} from './full-lean.mjs';
+import {FULL_LEAN,isReviewedV7Libraries,policyBaselineOnlyStatement,policyEthlibLint,policyNoSelfDefsInStatement,validateFullLeanBundle} from './full-lean.mjs';
 import {assertEthlibContributingCompliance} from './ethlib-lint.mjs';
-export {policyEthlibLint,policyNoSelfDefsInStatement};
+export {policyBaselineOnlyStatement,policyEthlibLint,policyNoSelfDefsInStatement};
 import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
 import {MILESTONE_LIMIT,milestoneAdditions,milestoneRetirements,policyMilestoneConfigs,policyMilestones,policyRetiredMilestoneIds,validateMilestoneConfig,validateMilestones,validatePolicyMilestones} from './open-policy-v7.mjs';
 export {MILESTONE_LIMIT,milestoneAdditions,milestoneRetirements,policyMilestoneConfigs,policyMilestones,policyRetiredMilestoneIds,validateMilestoneConfig,validateMilestones};
@@ -61,9 +61,16 @@ export function loadOpenProblem(directory,{requireDeployment=true}={}){
  const hasEthlibSnake=libraries&&Object.hasOwn(policy,'ethlib_lint');
  need(!(hasEthlibCamel&&hasEthlibSnake),'specify at most one of ethlibLint or ethlib_lint');
  const ethlibKey=hasEthlibCamel?'ethlibLint':hasEthlibSnake?'ethlib_lint':null;
- need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(noSelfKey?[noSelfKey]:[]),...(ethlibKey?[ethlibKey]:[]),...(hasRatchets?['ratchets']:[]),...(hasMilestones?['milestones']:[])])&&(modern||policy.version===5),'exact open policy required');
+ const hasAllowResearchNotes=libraries&&Object.hasOwn(policy,'allowResearchNotes');
+ const hasResearchNoteRequireRustRepro=libraries&&Object.hasOwn(policy,'researchNoteRequireRustRepro');
+ const hasBaselineOnlyStatement=libraries&&Object.hasOwn(policy,'baselineOnlyStatement');
+ need(exact(policy,['version','problem','repository','branch','objective','toolchain','allowed_axioms','admission','notes',...(modern?['mathlib','checker']:[]),...(libraries?['libraries']:[]),...(hasImage?['image']:[]),...(noSelfKey?[noSelfKey]:[]),...(ethlibKey?[ethlibKey]:[]),...(hasAllowResearchNotes?['allowResearchNotes']:[]),...(hasResearchNoteRequireRustRepro?['researchNoteRequireRustRepro']:[]),...(hasBaselineOnlyStatement?['baselineOnlyStatement']:[]),...(hasRatchets?['ratchets']:[]),...(hasMilestones?['milestones']:[])])&&(modern||policy.version===5),'exact open policy required');
  if(noSelfKey)need(typeof policy[noSelfKey]==='boolean',`${noSelfKey} must be a boolean`);
  if(ethlibKey)need(typeof policy[ethlibKey]==='boolean',`${ethlibKey} must be a boolean`);
+ if(hasAllowResearchNotes)need(typeof policy.allowResearchNotes==='boolean','allowResearchNotes must be a boolean');
+ if(hasResearchNoteRequireRustRepro)need(typeof policy.researchNoteRequireRustRepro==='boolean','researchNoteRequireRustRepro must be a boolean');
+ if(hasBaselineOnlyStatement)need(typeof policy.baselineOnlyStatement==='boolean','baselineOnlyStatement must be a boolean');
+ need(!(policy.allowResearchNotes===false&&policy.researchNoteRequireRustRepro===true),'contradictory policy flags: researchNoteRequireRustRepro cannot be true when allowResearchNotes is false');
  need(policy.problem===descriptor.id&&policy.repository===descriptor.repository&&policy.branch===descriptor.branch&&policy.admission==='open','policy identity or admission mismatch');
  need(str(policy.objective,30,2000)&&str(policy.notes,30,2000)&&policy.toolchain===(modern?FULL_LEAN.toolchain:'lean4:4.19.0')&&stableJSON(policy.allowed_axioms)===stableJSON(modern?FULL_LEAN.axioms:['propext','Quot.sound']),'objective, pinned Lean and axiom policy required');
  if(modern)need(exact(policy.mathlib,['repository','commit'])&&policy.mathlib.repository==='leanprover-community/mathlib4'&&policy.mathlib.commit===FULL_LEAN.mathlibCommit&&(v8||policy.checker===FULL_LEAN.checker),'reviewed Mathlib and serialized proof checker pins required');
@@ -370,7 +377,32 @@ export async function requireOpenConfiguration(problem,read){
  return config;
 }
 
-export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint=false}={}){
+export function policyAllowResearchNotes(policy){
+ return policy?.allowResearchNotes!==false;
+}
+export function policyResearchNoteRequireRustRepro(policy){
+ return Boolean(policy&&policy.researchNoteRequireRustRepro===true);
+}
+export function currentArtifactValidationOptions(policy){
+ return {
+  policyVersion:policy?.version,
+  ethlibLint:policyEthlibLint(policy),
+  researchNoteRequireRustRepro:policyResearchNoteRequireRustRepro(policy),
+ };
+}
+const RUST_CRATE_PATH=/\bcrates\/[A-Za-z0-9_./-]+\.rs\b/;
+const RUST_TEST_FENCE=/```rust\b(?:(?!```)[\s\S])*?#\[test\](?:(?!```)[\s\S])*?```/;
+export function assertResearchNoteRustRepro(text){
+ const hasPath=RUST_CRATE_PATH.test(text);
+ const hasTest=RUST_TEST_FENCE.test(text);
+ if(hasPath&&hasTest)return;
+ const missing=[];
+ if(!hasPath)missing.push('crates/.../*.rs path');
+ if(!hasTest)missing.push('fenced rust #[test] code block');
+ need(false,`research-note bug reports on this track require a concrete crates/.../*.rs path and a fenced rust #[test] reproducer (missing ${missing.join(' and ')})`);
+}
+
+export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint=false,researchNoteRequireRustRepro=false}={}){
  need(bytes instanceof Uint8Array&&['formal','research-note','ratchet'].includes(kind),'artifact bytes and evidence kind required');
  if(kind==='ratchet'){
   // Raw ratchet artifacts are data for the isolated checker; only their hash and a bounded summary go on chain.
@@ -391,8 +423,9 @@ export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint
   const b=parseProblemJSON(bytes,'Submission artifact JSON');
   if(b.version===2){validateFullLeanBundle(b,{policyVersion:leanPolicyVersion({version:policyVersion}),ethlibLint});return text;}
   need(exact(b,['version','definitions','statement','proof','dependencies'])&&b.version===1&&Array.isArray(b.definitions)&&b.definitions.length<=8&&typeof b.statement==='string'&&b.statement===b.statement.trim()&&Buffer.byteLength(b.statement)>0&&Buffer.byteLength(b.statement)<=4000&&typeof b.proof==='string'&&b.proof.startsWith('by\n')&&Buffer.byteLength(b.proof)<=12000&&Array.isArray(b.dependencies)&&b.dependencies.length<=4,'bounded exact formal bundle required; run check for expression validation');
- }else if(kind==='research-note'&&ethlibLint){
-  assertEthlibContributingCompliance(text,{kind:'markdown',prefix:'Open research: '});
+ }else if(kind==='research-note'){
+  if(ethlibLint)assertEthlibContributingCompliance(text,{kind:'markdown',prefix:'Open research: '});
+  if(researchNoteRequireRustRepro)assertResearchNoteRustRepro(text);
  }
  return text;
 }
