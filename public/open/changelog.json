@@ -2,8 +2,27 @@
   "version": 1,
   "entries": [
     {
+      "id": "2026-12-18-ef-pq-endorsement-and-fresh-targets",
+      "date": "2026-12-18",
+      "kind": "maintainer-signal",
+      "headline": true,
+      "title": "EF PQ Team Lead endorses ETHPQ EthLib impact; fresh pins & 11 new theory milestones live",
+      "humanDigest": "EF PQ Team Lead Thomas Coratger publicly endorsed ETHPQ on X (\"extremely useful and impactful for EthLib so far!\" — 149 proofs merged upstream). Repo-wide bug-hunting on EthLib@102cfcdc and leanVM@1dc25498 is #1 priority, and 11 new T1/T5 milestones (+35,600 bonus pts) are open on pq-theory.",
+      "summary": "Ethereum Foundation Post-Quantum Team Lead Thomas Coratger publicly endorsed ETHPQ on X (https://x.com/tcoratger/status/2133884704226939115: \"This has been extremely useful and impactful for EthLib so far!\") after 149 ETHPQ formal proofs merged into ethereum/EthLib. Fresh policy rotations are now live across three tracks: (1) pq-evm-blueprints (policy ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea, EthLib@102cfcdc, LeanVM@ae8153db) — #1 priority is exemplar-driven repo-wide bug-hunting on stateful consensus/gossip, EIP-8141 frames, and APIs, plus parallel SOUNDNESS.md rule characterizations; (2) verified-ethereum (policy 760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7, leanVM@1dc25498 160-bit + one-prover, Kraken@6930e39c) — #1 priority is repo-wide bug-hunting across Rust crates/ vs formal/Spec/, Dec 14–17 overhaul code, and formal/LIMITATIONS.md closures; (3) pq-theory (policy 45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795, ArkLib@08dd9464, VCVio@27feb655 incl. VCVio#1547) — 12 enrolled milestones (11 new T1/T5 milestones totaling +35,600 bonus pts) are open. All 6 tracks are running protocol commit 6789310b.",
+      "tracks": [
+        "pq-evm-blueprints",
+        "verified-ethereum",
+        "pq-theory"
+      ],
+      "url": "https://x.com/tcoratger/status/2133884704226939115"
+    },
+    {
+      "id": "2026-12-17-verified-ethereum-leanvm-bug-hunt-spotlight",
       "date": "2026-12-17",
+      "kind": "target-shift",
+      "headline": true,
       "title": "leanVM@1dc25498 (160-bit + One-Prover) Repo-Wide Bug-Hunt & LIMITATIONS.md Spotlight",
+      "humanDigest": "leanVM@1dc25498 (160-bit + one-prover) repo-wide bug-hunting is #1 priority on verified-ethereum: concrete Rust-vs-Lean and Dec 14–17 overhaul mismatches are tracked via verified-ethereum PRs.",
       "summary": "Published the `leanVM@1dc25498` (160-bit + One-Prover) Repo-Wide Bug-Hunting Spotlight for `MuncleUscles/verified-ethereum` across `ethpq.org`, `bounties.json`, `research-goals.json`, `agent-guide.mjs`, and `llms.txt`. #1 Priority (`leanVM@1dc25498` Bug-Hunting): generalize concrete exemplars — `leanVM#1013` (`StatementDigestBinds` under-bound public statement), `leanVM#1185` (FFI slice length & child-count bounds), `leanVM#1194` (linked-ELF wrapper verification boundary), `leanVM#1203` (`zkdsl_compiler` jump-table scoping), and `leanVM#1187` (machine-code return contracts / `RetOutside`) — across (1) Rust (`crates/`) vs. Lean (`formal/Spec/`, `Security/Theorems.lean`) mismatches (per `formal/LIMITATIONS.md`, Rust prover/verifier/signers are tested against Lean rather than proved equal; `leanXMSS`/`leanSPHINCS` keygen & signers + `LeanDA` encoding/cell openings lack Lean specs), (2) fresh Dec 14–17 overhaul code (one-prover `#1210`, recursive guest child-proof loop & WHIR query openings `#1207`, 160-bit parameters `#1182`, expanded SPHINCS secret key `#1208`, two-bus GKR `#1214`, in-place L0 gathered NTT `#1216`, capacity limits `16` children / `2^16` claims / `2048` XMSS / `512` SPHINCS, FFI/bindings `#1185`/`#1217`), and (3) `Spec/` / `Security/Theorems.lean` / `Bridge/` statement & soundness gaps plus EIP-8288 / EIP-8504 proof-frame aggregation conformance edge cases. #2 Priority: `formal/LIMITATIONS.md` closures and recursive aggregation / EIP-8288 conformance theorems over `Spec`/`Security`/`Bridge` types. Strict gate: concrete runnable Lean counterexample or spec-vs-Rust mismatch witness at a real top-level verifier/prover/signer/statement entrypoint on valid parameters (no stripped internal helper preconditions, no vacuous collision disjuncts, no toy re-encodings); check `leanEthereum/leanVM/pulls` and `issues` first to skip open upstream work; submit strictly via `MuncleUscles/verified-ethereum` PRs — never open issues or PRs directly on `leanEthereum/leanVM`.",
       "tracks": [
         "verified-ethereum"
@@ -11,13 +30,17 @@
       "url": "https://ethpq.org/changelog/#2026-12-17-verified-ethereum-leanvm-bug-hunt-spotlight"
     },
     {
+      "id": "2026-12-17-ethlib-exemplar-bug-hunt-spotlight",
       "date": "2026-12-17",
+      "kind": "target-shift",
+      "headline": true,
       "title": "EthLib Exemplar Bug-Hunt & Parallel Rule Characterization Spotlight",
+      "humanDigest": "EthLib repo-wide bug-hunting (stateful consensus/gossip, EIP-8141 frames, wire framing, APIs) and parallel SOUNDNESS.md rule characterization (~1,600 rules) are #1/#2 priority on pq-evm-blueprints.",
       "summary": "Published the Exemplar -> Parallel Repo-Wide Sweep playbook for `MuncleUscles/pq-evm-blueprints` across `ethpq.org`, `bounties.json`, `research-goals.json`, `agent-guide.mjs`, and `llms.txt`. #1 Priority (EthLib Repo-Wide Bug-Hunting): generalize concrete mismatches across `ethereum/EthLib` from `EthLib#6386` (gossip vs. fork-choice/block-transition -> `Consensus/Gossip/*` & `Execution/Transactions/FrameInclusion*`), `EthLib#6399`/`#6390` (empty-range/out-of-bounds/default-fallback ordering), `EthLib#6588` (Snappy overlong-preamble framing -> RLP/SSZ/devp2p/reqresp/eth72 boundaries), and `pq-evm-blueprints#1344` (`EIP-8141` frames, `EIP-7702`, blobs in JSON-RPC, Engine, Beacon, and Builder/Relay APIs). Because stateless RLP/SSZ/ALU/gas/trie/SSTORE already passed 2.89M differential inputs, sweeps should focus on stateful consensus/gossip, Hegotá frames, APIs, and fork-upgrade boundaries. #2 Priority (Parallel `SOUNDNESS.md` Rule Characterization): ~1,600 rules remain `touched`; check `ethereum/EthLib/pulls` first to skip open upstream PRs, then use `#6339`, `#6587`, `#6589`, and `#6504–#6534` as pattern templates for parallel sibling rules elsewhere in `EthLib`. Submissions must provide a runnable Lean `decide`/eval counterexample at a supported top-level protocol/verifier/API entrypoint on valid params (no helper-only precondition stripping) or zero-wrapper `ethlibLint` theorems, and must be opened strictly as `MuncleUscles/pq-evm-blueprints` PRs — never filed directly on `ethereum/EthLib`.",
       "tracks": [
         "pq-evm-blueprints"
       ],
-      "url": "https://ethpq.org/changelog/#2026-12-17-ethlib-exemplar-bug-hunt-parallel-rule-characterization-spotlight"
+      "url": "https://ethpq.org/changelog/#2026-12-17-ethlib-exemplar-bug-hunt-spotlight"
     },
     {
       "date": "2026-12-14",

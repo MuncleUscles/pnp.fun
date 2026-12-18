@@ -22,7 +22,16 @@ export const isChangelog = value => Array.isArray(value?.entries) &&
 export const isSuperseded = entry => entry.superseded === true || entry.summary.startsWith('[Superseded');
 
 const current = (changelog, limit) => (isChangelog(changelog) ? changelog.entries : []).filter(e => !isSuperseded(e)).slice(0, limit);
-const brief = ({date, title, tracks = [], url}) => ({date, title, tracks, url});
+const brief = ({date, title, tracks = [], url, id, kind, headline, humanDigest}) => ({
+  ...(typeof id === 'string' && id ? {id} : {}),
+  date,
+  title,
+  ...(typeof kind === 'string' && kind ? {kind} : {}),
+  ...(headline === true ? {headline:true} : {}),
+  ...(typeof humanDigest === 'string' && humanDigest ? {humanDigest} : {}),
+  tracks,
+  url,
+});
 
 // The `pnp` CLI block.
 export function platformWhatsNew(changelog, limit = 3) {
