@@ -4,7 +4,7 @@ import {collectContributionArchive} from './contribution-archive.mjs';
 import {writePublishedStandings} from './published-standings.mjs';
 import {withContributionHistory,publishedArchive} from '../public/open/contribution-pages.mjs';
 import {initiativeProgress,progressMarkup} from '../public/open/initiative-progress.mjs';
-import {initiativeHeadline,publishInitiativePages,ethpqPage,ethpqAppShell,redirect, trackIconSvg} from './initiative-pages.mjs';
+import {initiativeHeadline,initiativeSummaryMetrics,publishInitiativePages,ethpqPage,ethpqAppShell,redirect, trackIconSvg} from './initiative-pages.mjs';
 import {creditedRecords} from '../public/open/research-figures.mjs';
 import {poolAmount,researchBounty} from '../public/open/external-rewards.mjs';
 import {execFileSync} from 'node:child_process';
@@ -263,11 +263,24 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
   return `<li${initiativeIds.includes(id)?'':' class="pnp-only"'}><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
  }).join('\n');
+ const metrics = initiativeSummaryMetrics({snapshot: initiativeActivity});
+ const initiativeLead = [
+  [metrics.changedUpstreamCount, 'changed upstream', {plural: 'changed upstream', href: 'https://ethpq.org/research/#upstream'}],
+  [metrics.settledGoalsCount, 'solved problem'],
+ ];
  const template=fs.readFileSync(path.join(rendererRoot,'public/open/index.html'),'utf8');
  const html=template.replace('<!-- track resources -->', resources)
                     .replace('<!-- initiative headline -->', initiativeHeadline)
                     .replace(/<!-- track icon ([a-z0-9-]+) -->/g, (_, id) => trackIconSvg(id))
-                    .replace('<!-- initiative activity -->', activityMarkup(initiativeActivity))
+                    .replace('<!-- proof strip upstream -->', metrics.changedUpstreamCount.toLocaleString('en-US'))
+                    .replace('<!-- proof strip gas cut -->', `−${metrics.maxGasCutPct}%`)
+                    .replace('<!-- proof strip proofs -->', `${metrics.proofsCount.toLocaleString('en-US')}+`)
+                    .replace('<!-- solved gas cut -->', `${metrics.maxGasCutPct}%`)
+                    .replace('<!-- solved ethlib merged -->', metrics.ethlibMergedCount.toLocaleString('en-US'))
+                    .replaceAll('<!-- solved upstream total -->', metrics.changedUpstreamCount.toLocaleString('en-US'))
+                    .replace('<!-- initiative upstream -->', String(metrics.changedUpstreamCount))
+                    .replace('<!-- initiative solved -->', String(metrics.settledGoalsCount))
+                    .replace('<!-- initiative activity -->', activityMarkup(initiativeActivity, initiativeLead))
                     .replace('<!-- agent track options -->', agentTracks.map(track => `<option value="${track.id}">${track.name}</option>`).join(''))
                     .replace('<!-- agent prompt -->', agentPrompt()).replace('<!-- agent apps -->', agentAppsMarkup(agentPrompt(),'open-in')).replace('src="app.js"', `src="app.js?v=${commit}"`)
                     .replace('href="style.css"', `href="style.css?v=${commit}"`);
