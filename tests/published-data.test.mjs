@@ -271,3 +271,21 @@ test('only a push skips the ledger reads, and the deploy never takes files from 
  assert.doesNotMatch(yaml,/download-artifact|gh run download|actions: write/);
  assert.doesNotMatch(fs.readFileSync('github/fetch-last-deploy.mjs','utf8'),/archive_download_url|\/artifacts/);
 });
+
+test('fetchLastDeploy accepts contribution-archive.json above 8 MiB (up to 64 MiB) and still rejects oversized files',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'last-deploy-big-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const publishAt='2026-12-18T22:00:00Z',fileAt='Fri, 18 Dec 2026 22:00:05 GMT';
+ const github={request:async route=>route.includes('/jobs')
+  ? {jobs:[{steps:[{name:'Publish pnp.fun',conclusion:'success',started_at:publishAt}]}]}
+  : {workflow_runs:[{id:99,head_branch:'main',head_sha:'a'.repeat(40)}]}};
+ const bigBuf=Buffer.alloc(18*1024*1024,0x20);
+ const ok=await fetchLastDeploy({destination:path.join(dir,'ok'),github,runId:'100',names:['contribution-archive.json'],
+  request:async()=>({ok:true,status:200,headers:new Headers({'last-modified':fileAt}),arrayBuffer:async()=>bigBuf})});
+ assert.equal(ok.kept,true);
+ assert.equal(ok.files,1);
+ const tooBig=await fetchLastDeploy({destination:path.join(dir,'too-big'),github,runId:'100',names:['contribution-archive.json'],
+  request:async()=>({ok:true,status:200,headers:new Headers({'last-modified':fileAt}),arrayBuffer:async()=>Buffer.alloc(65*1024*1024)})});
+ assert.equal(tooBig.kept,false);
+ assert.match(tooBig.reason,/larger than expected/);
+});

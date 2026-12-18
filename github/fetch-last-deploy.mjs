@@ -17,8 +17,10 @@ import {otherTrackContracts} from '../public/open/problem-directory.mjs';
 const SITE='https://pnp.fun';
 const WORKFLOW='pages.yml';
 const PUBLISH_STEP='Publish pnp.fun';
-const FILE_LIMIT=8*1024*1024;
+const FILE_LIMIT=16*1024*1024;
+const ARCHIVE_LIMIT=64*1024*1024;
 const MAX_DEPLOY_SKEW_MS=5*60*1000;
+const fileLimitFor=name=>name==='contribution-archive.json'?ARCHIVE_LIMIT:FILE_LIMIT;
 const RUNS_PER_PAGE=10, MAX_RUN_PAGES=3;
 
 export const publishedNames=(trackIds=Object.keys(otherTrackContracts))=>[
@@ -60,18 +62,25 @@ export async function lastPublishStarted({github,runId}){
 export async function fetchLastDeploy({destination,github,runId,request=fetch,names=publishedNames()}){
  const latest=await lastPublish({github,runId});
  if(latest===null)return {kept:false,reason:'no earlier deploy is on record'};
- const files=[];let minModified,maxModified;
- for(const name of names){
-  const response=await request(SITE+'/'+name,{redirect:'error',signal:AbortSignal.timeout(20000)});
-  if(response.status===404)continue; // The build decides whether it can do without this file.
-  if(!response.ok)return {kept:false,reason:name+' returned HTTP '+response.status};
+ const fetched=await Promise.all(names.map(async name=>{
+  const timeoutMs=name==='contribution-archive.json'?45000:20000;
+  const response=await request(SITE+'/'+name,{redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
+  if(response.status===404)return {name,missing:true};
+  if(!response.ok)return {name,error:name+' returned HTTP '+response.status};
   const stamp=Date.parse(response.headers.get('last-modified')??'');
-  if(!Number.isFinite(stamp))return {kept:false,reason:name+' carries no modification time'};
+  if(!Number.isFinite(stamp))return {name,error:name+' carries no modification time'};
+  const body=Buffer.from(await response.arrayBuffer());
+  if(body.length>fileLimitFor(name))return {name,error:name+' is larger than expected'};
+  return {name,stamp,body};
+ }));
+ const files=[];let minModified,maxModified;
+ for(const item of fetched){
+  if(item.missing)continue; // The build decides whether it can do without this file.
+  if(item.error)return {kept:false,reason:item.error};
+  const {name,stamp,body}=item;
   minModified=minModified===undefined?stamp:Math.min(minModified,stamp);
   maxModified=maxModified===undefined?stamp:Math.max(maxModified,stamp);
   if(maxModified-minModified>MAX_DEPLOY_SKEW_MS)return {kept:false,reason:'the CDN served files from two different deploys'};
-  const body=Buffer.from(await response.arrayBuffer());
-  if(body.length>FILE_LIMIT)return {kept:false,reason:name+' is larger than expected'};
   if(name==='problem.json'){
    let site;
    try{site=JSON.parse(body.toString('utf8'));}
