@@ -236,7 +236,7 @@ function loadActivity(id, force = false) {
   .finally(() => { attempt.pending = false; renderActivity(id, attempt.failed); updateTrackViews(); });
 }
 
-const viewMap={'/':['home','directory','solved','protocol','bounty','agent','vision'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
+const viewMap={'/':['home','proof-strip','protocol','solved','directory','bounty','agent','vision'],'/submit':['submit'],'/problems':['directory'],'/problems/p-vs-np':['problem','graph'],'/contributions':['research'],'/graph':['graph'],'/federation':['federation'],'/leaderboard':['leaderboard'],'/forecasts':['forecasts'],'/how-it-works':['how'],'/agent':['agent']};
 let lastAgentRoute;
 function selectAgentTrack(id, task) {
  const pq = id === initiativeScope;
@@ -406,7 +406,7 @@ function route(){
  if(views.includes('graph')&&data)renderGraph();
  // Under the ethpq look a tab is named as the header names its page.
  const ethpqNames={'/leaderboard':'Leaderboard','/contributions':'Submissions','/how-it-works':'How it works'};
- const names={'/submit':'Submit from your wallet','/':'The open autoresearch protocol','/problems':'Research','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'The researchers','/forecasts':'Forecast results','/how-it-works':'How the protocol works','/agent':'Send your agent'};
+ const names={'/submit':'Submit from your wallet','/':'A new way to build software','/problems':'Tracks & specs','/problems/p-vs-np':'The P versus NP question','/contributions':'Research contributions','/graph':'Research connections','/federation':'Research across repositories','/leaderboard':'Leaderboard','/forecasts':'Forecast results','/how-it-works':'How it works','/agent':'Send your agent'};
  document.title=(initiative?'ethpq — ':'pnp.fun — ')+(isAppeal?'Appeal a Studio transaction':isDetail?($('detail').querySelector('h1')?.textContent||'Contribution'):(track?.title||(scopedFeed && $('feed-heading').textContent)||(initiative&&ethpqNames[name]||names[name])||names['/']));
 }
 const menuToggle=document.querySelector('.menu-toggle');

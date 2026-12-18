@@ -119,7 +119,7 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   assert.equal(home.split('<table class="frontier-table">').length - 1, 1);
   assert.ok(home.indexOf('<div id="frontier"') > home.indexOf('id="record"') && home.indexOf('<div id="frontier"') < home.indexOf('class="proof-solved"'));
   const words = home.slice(home.indexOf('<main')).replace(/<table class="frontier-table">[\s\S]*?<\/table>/, '').replace(/<(script|style|svg|textarea|math|pre)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-  assert.ok(words < 1450, words + ' words on the home page');
+  assert.ok(words < 1650, words + ' words on the home page');
   assert.ok(!home.includes('id="upstream"') && !home.includes('upstream-rows'), 'the home page only flags upstream changes on the map');
   // Under the map, the first places of the upstream leaderboard: leading accounts (keeping ties up to 7), each with its count, and the way to the rest.
   const top = /<p class="upstream-top"><span>Most results changed upstream<\/span>(.*?)<a class="upstream-top-all" href="[^"]*#\/leaderboard\?track=ethereum-pq">Upstream leaderboard<\/a><\/p>/.exec(home);
@@ -176,7 +176,12 @@ test('the same build publishes the initiative for ethpq.org, pointing back at pn
   assert.ok(html.includes('<link rel="stylesheet" href="https://pnp.fun/style.css?v=abc123">'));
   assert.ok(html.includes('<script type="module" src="https://pnp.fun/initiative.js?v=abc123">'));
   assert.ok(html.includes('href="app/#/agent/pq-evm-blueprints"'), 'research pages are ethpq.org’s own copy of the app');
-  assert.equal(/href="https:\/\/pnp\.fun\/#\//.test(html), false);
+  // Only the bottom #software-model thesis section links out to pnp.fun/#/how-it-works; all ethpq research links stay on app/#/.
+  const withoutThesis = html.replace(/<section id="software-model"[\s\S]*?<\/section>/, '');
+  assert.equal(/href="https:\/\/pnp\.fun\/#\//.test(withoutThesis), false);
+  const thesis = /<section id="software-model"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+  assert.ok(thesis.includes('href="https://pnp.fun/#/how-it-works"') && thesis.includes('href="https://pnp.fun/"'), 'thesis section links out to pnp.fun');
+  assert.ok(html.indexOf('<section id="rewards"') < html.indexOf('<section id="software-model"') && html.indexOf('<section id="software-model"') < html.indexOf('<section id="questions"'));
   assert.ok(!html.includes('id="bounties"') && html.includes('href="#agent"'));
   assert.equal(/(href|src)="\/(?!\/)/.test(html), false);
   // ethpq.org is the page's address now: pnp.fun/ethereum-pq/ only sends visitors there.

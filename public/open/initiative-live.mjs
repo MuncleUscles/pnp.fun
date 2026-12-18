@@ -1,4 +1,4 @@
-import {activityMarkup, collectInitiativeActivity, publishedActivity} from './initiative-activity.mjs';
+import {activityMarkup, collectInitiativeActivity, initiativeTotals, publishedActivity} from './initiative-activity.mjs';
 import {
   ETHLIB_SOUNDNESS_RAW,
   LEANVM_LIMITATIONS_RAW,
@@ -69,7 +69,12 @@ export function followInitiativeActivity(readers) {
   ];
   const show = snapshot => {
     const markup = activityMarkup(snapshot, lead);
-    if (markup && supersedes(snapshot.checkedAt, panel.querySelector('time')?.dateTime)) panel.innerHTML = siteLinks(markup);
+    if (markup && supersedes(snapshot.checkedAt, panel.querySelector('time')?.dateTime)) {
+      panel.innerHTML = siteLinks(markup);
+      const proofsEl = document.querySelector('[data-proof-strip-proofs]');
+      const totals = initiativeTotals(snapshot);
+      if (proofsEl && totals?.proofs > 0) proofsEl.textContent = totals.proofs.toLocaleString('en-US') + '+';
+    }
   };
   async function refresh() {
     if (!inView || document.hidden || running || Date.now()-lastAttempt < 300000) return;

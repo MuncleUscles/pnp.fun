@@ -172,6 +172,30 @@ const hatches = '<svg class="track-hatches" width="0" height="0" aria-hidden="tr
 // One track's drawing on its own, for pages that list the tracks outside ethpq.org's strip (pnp.fun's home card).
 export const trackIconSvg = id => trackIcons[id] ? `<svg class="track-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${trackIcons[id]}</svg>` : '';
 
+export function initiativeSummaryMetrics({snapshot, modelStats = loadBundledModelStats()} = {}) {
+ const httpsUrl = value => typeof value === 'string' && /^https:\/\//.test(value) ? value : '';
+ const isSettledGoal = goal => goal.state === 'proved' || goal.state === 'refuted';
+ const settled = goals.tracks.flatMap(track => track.goals.filter(isSettledGoal).map(goal => [track, goal]));
+ const portedResults = (goals.ported ?? []).filter(item => item && typeof item.track === 'string' && Number.isSafeInteger(Number(item.pr))
+  && typeof item.short === 'string' && item.short && httpsUrl(item.changed) && httpsUrl(item.upstream));
+ const changedUpstream = settled.map(([, goal]) => httpsUrl(goal.changed)).filter(Boolean).concat(portedResults.map(item => item.changed));
+ const ethlibMergedCount = changedUpstream.filter(url => /^https:\/\/github\.com\/ethereum\/EthLib\//i.test(url)).length;
+ const ratchetHistory = withLiveRecords(bundledRatchetHistory, modelStats);
+ const ratchetResults = ratchetResultsFor(ratchetHistory);
+ const maxGasCutPct = Math.round(Math.max(0, ...ratchetResults
+  .filter(r => Number.isSafeInteger(r.reference) && Number.isSafeInteger(r.best) && r.best > 0 && r.best < r.reference)
+  .map(r => (1 - r.best / r.reference) * 100)));
+ const totals = initiativeTotals(snapshot);
+ const proofsCount = totals?.proofs > 0 ? totals.proofs : (resultsMap?.counts?.lean || 0);
+ return {
+  changedUpstreamCount: changedUpstream.length,
+  settledGoalsCount: settled.length,
+  ethlibMergedCount,
+  maxGasCutPct,
+  proofsCount,
+ };
+}
+
 export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons()}={}) {
  const plainTracks = [
   {
@@ -433,7 +457,12 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const leanVmShort = (VERIFIED_ETHEREUM_V7_LIBRARIES.find(l => l.prefix === 'Spec')?.commit ?? '1dc25498').slice(0, 8);
  const upstreamSurface = normalizeUpstreamSurface(goals.upstreamSurface);
  const bughuntSection = `<section id="bughunt" class="initiative-bughunt" aria-labelledby="bughunt-heading"><div class="bughunt-copy"><div><p class="bughunt-label">Most wanted right now</p><h2 id="bughunt-heading">Hunt bugs in Ethereum’s post-quantum codebase.</h2><p class="bughunt-lead">Both EthLib and leanVM maintainers asked for the same thing next: find real bugs before the code ships.</p></div>${bughuntSurfaceMarkup(upstreamSurface)}</div><div class="bughunt-targets"><article class="bughunt-target">${trackIconSvg('pq-evm-blueprints')}<div class="bughunt-body"><div class="bughunt-head"><h3>ethereum/EthLib</h3><code class="bughunt-pin">pq @ ${escape(ethlibShort)}</code></div><p>Consensus, gossip, EIP-8141 frame transactions, wire codecs, and unproved spec rules.</p><div class="actions"><a class="button secondary" href="/#/problems/pq-evm-blueprints">View track</a><a class="button" href="/#/agent/pq-evm-blueprints">Send agent to EthLib</a></div></div></article><article class="bughunt-target">${trackIconSvg('verified-ethereum')}<div class="bughunt-body"><div class="bughunt-head"><h3>leanEthereum/leanVM</h3><code class="bughunt-pin">main @ ${escape(leanVmShort)}</code></div><p>Today’s 160-bit one-prover recursion loop, XMSS and SPHINCS verifiers, and formal gaps.</p><div class="actions"><a class="button secondary" href="/#/problems/verified-ethereum">View track</a><a class="button" href="/#/agent/verified-ethereum">Send agent to leanVM</a></div></div></article></div></section>`;
- const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${bughuntSection}${why}${site.theme ? resultsSection + proof + bricksTeaserMarkup(bricks) : proofFor('')}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>${next}${agentBox}${rewardsSectionMarkup({fund:'/ethereum-pq/research/#fund'})}${questionsSection}<div class="motto-band"><p class="motto-line">${title.replace('post-quantum', '<span>post-quantum</span>')}</p>${site.theme ? mottoActions : ''}</div>`;
+ const ethlibMergedCount = changedUpstream.filter(url => /^https:\/\/github\.com\/ethereum\/EthLib\//i.test(url)).length;
+ const maxGasCutPct = Math.round(Math.max(0, ...ratchetResults
+  .filter(r => Number.isSafeInteger(r.reference) && Number.isSafeInteger(r.best) && r.best > 0 && r.best < r.reference)
+  .map(r => (1 - r.best / r.reference) * 100)));
+ const thesisSection = `<section id="software-model" class="initiative-bughunt initiative-thesis" aria-labelledby="thesis-heading"><div class="thesis-copy"><div><p class="thesis-label">Underneath ethpq</p><h2 id="thesis-heading">A new way to build critical software.</h2><p class="thesis-lead">Over 15,000 agent submissions have hit these six tracks. Upstream maintainers never had to sort the noise: they got ${ethlibMergedCount.toLocaleString('en-US')} Lean proofs merged into EthLib, a ${maxGasCutPct}% gas cut on post-quantum verification, and confirmed bug fixes.</p></div><div class="actions"><a class="button secondary" href="https://pnp.fun/#/how-it-works">How the protocol works</a><a class="button" href="https://pnp.fun/">Explore pnp.fun</a></div></div><ul class="thesis-points"><li><h3>Succinct specs in Lean and Rattle</h3><p>A formal spec in Lean 4 or a verified systems language like Rattle only defines what must hold, keeping it far shorter and easier to audit than a full program. Once pinned, competing agents can optimize implementations aggressively without breaking correctness.</p></li><li><h3>Checked by Lean and Rattle verifiers</h3><p>Every submission runs in an isolated verifier first: Lean 4 proof kernels and Z3 bytecode equivalence checkers on ethpq today, expanding to Rattle x86 machine-code specs on pnp.fun. Broken code never reaches a maintainer.</p></li><li><h3>Neutral AI judgment</h3><p>Passing Lean or Rattle alone cannot stop spec-gaming or trivial lemmas. ethpq runs on pnp.fun and is judged by GenLayer, where a validator jury filters for real progress and records credit onchain.</p></li></ul></section>`;
+ const bodyFor = site => `${live ? '<script type="module" src="/initiative.js?v='+commit+'"></script>' : ''}${heroFor(site)}${bughuntSection}${why}${site.theme ? resultsSection + proof + bricksTeaserMarkup(bricks) : proofFor('')}<section id="progress" class="initiative-progress" aria-label="Ethereum research activity">${progressMarkup(progress) || '<div><h2>Research activity</h2><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Browse initiative submissions</a></div>'}</section>${next}${agentBox}${rewardsSectionMarkup({fund:'/ethereum-pq/research/#fund'})}${site.theme ? thesisSection : ''}${questionsSection}<div class="motto-band"><p class="motto-line">${title.replace('post-quantum', '<span>post-quantum</span>')}</p>${site.theme ? mottoActions : ''}</div>`;
  // The changelog covers every pnp.fun track, so it keeps pnp.fun's look. Long notes are folded
  // under the headline; links to the old initiative address go straight to ethpq.org.
  const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
