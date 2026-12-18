@@ -1832,6 +1832,31 @@ class FullLeanV7StageModuleTests(unittest.TestCase):
         self.assertIn('fatal crash at exit', tail_fmt)
         self.assertLessEqual(len(tail_fmt), 2400)
 
+    def test_format_stderr_recognises_error_kind_form(self):
+        warnings = '/input/Candidate.lean:100:6: warning: `if_neg` has been deprecated\n'
+        err = '/input/Candidate.lean:200:6: error(lean.unknownIdentifier): Unknown identifier `Nat.testBit_eq_false_of_lt`\n'
+        formatted = verifier.format_stderr((warnings + err).encode('utf-8'))
+        self.assertIn('error(lean.unknownIdentifier): Unknown identifier', formatted)
+        self.assertIn('(1 earlier warning/info diagnostic(s) omitted)', formatted)
+        self.assertLessEqual(len(formatted), 2400)
+
+    def test_format_stderr_no_error_keeps_head_and_tail(self):
+        head = '/input/Candidate.lean:1:1: warning: first diagnostic\n'
+        tail = '/input/Candidate.lean:1191:4: warning: `push_neg` has been deprecated\n'
+        text = (head + 'filler\n' * 400 + tail).encode('utf-8')
+        formatted = verifier.format_stderr(text)
+        self.assertIn('first diagnostic', formatted)
+        self.assertIn('push_neg', formatted)
+        self.assertLessEqual(len(formatted), 2400)
+
+    def test_format_stderr_errors_only_preserves_first_error(self):
+        first = '/input/Candidate.lean:200:6: error(lean.unknownIdentifier): Unknown identifier `foo`\n'
+        second = '/input/Candidate.lean:300:6: error(lean.unknownIdentifier): Unknown identifier `bar`\n'
+        text = (first + 'x' * 2300 + '\n' + second).encode('utf-8')
+        formatted = verifier.format_stderr(text)
+        self.assertIn('Unknown identifier `foo`', formatted)
+        self.assertLessEqual(len(formatted), 2400)
+
 
 @unittest.skipUnless(os.environ.get('RUN_FULL_LEAN_DOCKER_TESTS') == '1', 'Set RUN_FULL_LEAN_DOCKER_TESTS=1 for actual six-kernel Docker tests')
 class FullLeanDockerTests(unittest.TestCase):
