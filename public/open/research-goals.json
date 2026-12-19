@@ -2021,6 +2021,38 @@
       "short": "The PeerDAS extended blob matrix has an exact computation condition and grid shape.",
       "upstream": "https://github.com/ethereum/EthLib/pull/6339",
       "changed": "https://github.com/ethereum/EthLib/commit/7734c82b193a68aa672ef8b63fb8db1be334f133"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3720,
+      "short": "enforce ChainConfig.Ordered in configOfJson.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6789",
+      "changed": "https://github.com/ethereum/EthLib/commit/b1889e7144358f3abc7a0ec5c7f99c5c71febed6",
+      "by": "ckxr5019290"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3725,
+      "short": "EIP-8141 pure-context callee gate characterizes the exact 17 Hegota precompiles excluding ECRECOVER.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6792",
+      "changed": "https://github.com/ethereum/EthLib/commit/e01e59681bcd8bafc31f57d379922995829e2a2c",
+      "by": "tood12"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3812,
+      "short": "Replaying an accepted attester slashing on its post-state fails with noneSlashed at every fork.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6794",
+      "changed": "https://github.com/ethereum/EthLib/commit/01216efa6641c99eb11f78493bb53a3f5247c7ea",
+      "by": "zuotu295"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3886,
+      "short": "Replaying an accepted consolidation request on its post-state is an exact no-op from Electra onward.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6795",
+      "changed": "https://github.com/ethereum/EthLib/commit/62bf933a1b64db72781db86749c03c5dd0ec99d2",
+      "by": "zuotu295"
     }
   ],
   "watching": [
@@ -2141,5 +2173,17 @@
         }
       ]
     }
-  ]
+  ],
+  "upstreamSurface": {
+    "checkedAt": "2026-12-19T10:36:56.922Z",
+    "ethlib": {
+      "fork": "pq",
+      "touched": 1842,
+      "characterized": 184
+    },
+    "leanvm": {
+      "commits7d": 52,
+      "openLimitations": 8
+    }
+  }
 }

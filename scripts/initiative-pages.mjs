@@ -307,6 +307,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   .concat(portedResults.map(item => ({track: item.track, pr: item.pr, href: item.changed})));
  // Who wrote a result, from the results map, and the leaderboard of results changed upstream that follows from it.
  const resultAuthors = authorsOf(resultsMap?.nodes);
+ for (const item of portedResults) { if (typeof item.by === 'string' && /^[A-Za-z0-9-]+$/.test(item.by) && !resultAuthors.has(`${item.track}#${item.pr}`)) resultAuthors.set(`${item.track}#${item.pr}`, item.by); }
  const authorLink = login => `<a class="upstream-by" href="https://github.com/${escape(login)}">@${escape(login)}</a>`;
  const upstreamRanks = upstreamBoard(changedUpstreamResults, resultAuthors, {asOf: typeof goals.transcribed === 'string' ? goals.transcribed : '', register: ethpq + 'research/#upstream'});
  const upstreamBoardHref = '/#/leaderboard?track=ethereum-pq';
