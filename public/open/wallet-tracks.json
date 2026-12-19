@@ -115,8 +115,11 @@
   },
   "rattle-json-ratchets": {
     "ledger": "0x2D956e2DDa1bd525E76bB66223e597CB91221c60",
-    "intake": "0xcc04f5FcB1C9564e18F36Aa63b7E0dFB27386f48",
-    "policy": "8b58ad7d1e01dcf6f3615d917f6ae9c21585d0a8f70db7c419f67882941c10c8",
-    "origin": "https://pnp.fun"
+    "intake": "0x20834f97BE9EAE829eEf4c8A838bA9F1DC8627aA",
+    "policy": "16536c98f988164e4e391f36fa08bbd364a2e76b01155ab9e809b90304b7e29a",
+    "origin": "https://pnp.fun",
+    "priorPolicyHashes": [
+      "8b58ad7d1e01dcf6f3615d917f6ae9c21585d0a8f70db7c419f67882941c10c8"
+    ]
   }
 }
