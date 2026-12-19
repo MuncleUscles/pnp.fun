@@ -118,18 +118,18 @@ test('the Pages workflow publishes the changelog, agent directory and llms.txt t
 
 test('whatsNew surfaces id, kind, headline, and humanDigest when present while staying compact', () => {
   const top = platformWhatsNew(updates).latest;
-  assert.equal(top[0].id, '2026-12-19-rattle-json-dom-tape-flagship');
+  assert.equal(top[0].id, '2026-12-19-rattle-json-dom-v2-universal-serde');
   assert.equal(top[0].kind, 'policy-rotation');
   assert.equal(top[0].headline, true);
-  assert.match(top[0].humanDigest, /rfc8259-dom-tape-x86/);
-  assert.equal(top[1].id, '2026-12-19-rattle-json-stage2-sub1900');
+  assert.match(top[0].humanDigest, /rfc8259-dom-tape-x86-v2/);
+  assert.equal(top[1].id, '2026-12-19-rattle-json-dom-tape-flagship');
   assert.equal(top[1].kind, 'policy-rotation');
   assert.equal(top[1].headline, true);
-  assert.match(top[1].humanDigest, /no floor/);
-  assert.equal(top[2].id, '2026-12-18-rattle-json-ratchets-launch');
-  assert.equal(top[2].kind, 'track-launch');
+  assert.match(top[1].humanDigest, /rfc8259-dom-tape-x86/);
+  assert.equal(top[2].id, '2026-12-19-rattle-json-stage2-sub1900');
+  assert.equal(top[2].kind, 'policy-rotation');
   assert.equal(top[2].headline, true);
-  assert.match(top[2].humanDigest, /rattle-json-ratchets/);
+  assert.match(top[2].humanDigest, /no floor/);
   const feed = feedWhatsNew(updates);
   assert.equal(feed.latestEntries[0].id, '2026-12-18-ef-pq-endorsement-and-fresh-targets');
   assert.ok(feed.latestEntries[0].humanDigest.includes('Thomas Coratger'));

@@ -49,7 +49,7 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
     'leanpcs-gf128-mulfield-coset8-evm',
     'leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm',
   ];   // active-main upstream-pinned, require_source + enforce_spdx + max_codesize
-  const rattleArena = ['rfc8259-json-x86', 'rfc8259-json-x86-v2', 'rfc8259-dom-tape-x86', 'antt-kernel-false-ctf'];   // Rattle + AnTT arena targets (tested in antt-rattle-lint.test.mjs)
+  const rattleArena = ['rfc8259-json-x86', 'rfc8259-json-x86-v2', 'rfc8259-dom-tape-x86', 'rfc8259-dom-tape-x86-v2', 'antt-kernel-false-ctf'];   // Rattle + AnTT arena targets (tested in antt-rattle-lint.test.mjs)
   assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged, ...epoch3, ...rattleArena].sort());
   for (const id of rattleArena) {
     const t = JSON.parse(read(`ratchet/targets/${id}/target.json`));
