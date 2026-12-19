@@ -7,17 +7,17 @@ import {agentTracks, initiativeAgentPrompt, platformGuide} from '../public/open/
 import {buildCodeOnlyRelayPayload, buildDomCodeOnlyRelayPayload, rattleArenaPage} from '../public/open/rattle-arena-page.mjs';
 import tracks from '../public/open/ethereum-pq.json' with {type:'json'};
 import updates from '../public/open/changelog.json' with {type:'json'};
-import goals from '../public/open/research-goals.json' with {type:'json'};
+import bundledGoals from '../public/open/research-goals.json' with {type:'json'};
 import bounties from '../public/open/bounties.json' with {type:'json'};
 import {goalBoardMarkup, boundsFigureMarkup, solvedMark, solvedWallMarkup, recordCutsMarkup, openProblems, byPriority, ratchetNames} from '../public/open/research-figures.mjs';
 import {researchBriefMarkup, researchTitle, researchDescription, ratchetResultsFor} from '../public/open/research-brief.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
 import {feedWhatsNew, isEthpqChangelogEntry} from '../src/whats-new.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
-import resultsMap from '../public/open/results-map.json' with {type:'json'};
+import bundledResultsMap from '../public/open/results-map.json' with {type:'json'};
 import {resultAuthors as authorsOf,upstreamBoard,leadingPlaces} from '../public/open/upstream-board.mjs';
 import selectedResults from '../public/open/selected-results.json' with {type:'json'};
-import resultTargets from '../public/open/result-targets.json' with {type:'json'};
+import bundledResultTargets from '../public/open/result-targets.json' with {type:'json'};
 import {resultsMapMarkup, resultsMapTips, exampleResultMarkup, mapDate} from '../public/open/results-map.mjs';
 import audiences from '../public/open/audiences.json' with {type:'json'};
 import bundledRatchetHistory from '../public/open/ratchet-history.json' with {type:'json'};
@@ -175,7 +175,7 @@ const hatches = '<svg class="track-hatches" width="0" height="0" aria-hidden="tr
 // One track's drawing on its own, for pages that list the tracks outside ethpq.org's strip (pnp.fun's home card).
 export const trackIconSvg = id => trackIcons[id] ? `<svg class="track-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${trackIcons[id]}</svg>` : '';
 
-export function initiativeSummaryMetrics({snapshot, modelStats = loadBundledModelStats()} = {}) {
+export function initiativeSummaryMetrics({snapshot, modelStats = loadBundledModelStats(), goals = bundledGoals, resultsMap = bundledResultsMap} = {}) {
  const httpsUrl = value => typeof value === 'string' && /^https:\/\//.test(value) ? value : '';
  const isSettledGoal = goal => goal.state === 'proved' || goal.state === 'refuted';
  const settled = goals.tracks.flatMap(track => track.goals.filter(isSettledGoal).map(goal => [track, goal]));
@@ -199,7 +199,7 @@ export function initiativeSummaryMetrics({snapshot, modelStats = loadBundledMode
  };
 }
 
-export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons(),rattleFeed=null,profileLabels={}}={}) {
+export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons(),resultsMap:liveMap=bundledResultsMap,resultTargets:liveTargets=bundledResultTargets,goals=bundledGoals,rattleFeed=null,profileLabels={}}={}) {
  const plainTracks = [
   {
    id:'post-quantum-signatures',
@@ -259,7 +259,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  ];
  // Each card ends on how many results its track has on the results map (the same file the map is drawn from), so the
  // two always agree. A track with none yet says so: "New track" while it is marked new.
- const trackResults = {}; for (const node of resultsMap.nodes) trackResults[node.track] = (trackResults[node.track] ?? 0) + 1;
+ const trackResults = {}; for (const node of liveMap.nodes) trackResults[node.track] = (trackResults[node.track] ?? 0) + 1;
  const trackCount = t => { const n = trackResults[t.id] ?? 0; return n ? `<span class="track-count"><b>${n.toLocaleString('en')}</b> ${n === 1 ? 'result' : 'results'}</span>` : `<span class="track-count is-new">${t.fresh ? 'New track' : 'No results yet'}</span>`; };
  const trackStrip = `<nav class="track-strip" aria-label="The six tracks">${hatches}${plainTracks.map(t => `<a id="track-${t.id}" href="/#/problems/${t.id}"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">${trackIcons[t.id]}</svg><span><strong>${escape(t.short)}</strong><span>${escape(t.line)}</span></span>${t.fresh ? '<em class="track-new">New</em>' : ''}${trackCount(t)}</a>`).join('')}</nav>`;
  const pqOptions = [
@@ -295,7 +295,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // Under the charts, every upstream-pinned target with its best record: what a visitor can pull and check.
  const frontier = frontierTableMarkup(frontierRows(bounties?.ratchets?.targets, ratchetHistory, ratchetNames));
  const proofFor = (example, charts = '') => `<section id="record" class="initiative-proof"><h2>Proved so far</h2>${cuts ? `<div class="proof-cuts"><h3>Gas records</h3><p class="fine">${charts ? 'Each step is a record, proved equal to its reference on every input.' : 'Each record is proved equal to its reference on every input.'}</p>${charts || cuts}<a class="text-link" href="/#/problems/pq-ratchets">Live records</a>${charts ? frontier : ''}</div>` : ''}<div class="proof-solved"><h3>${solvedMark}Solved: ${plural(settledGoals, 'problem')}</h3>${solvedWallMarkup(goals, figures)}<a class="text-link" href="/ethereum-pq/research/#solved">Read what each one shows</a></div>${example}</section>`;
- const proof = proofFor(exampleResultMarkup(selectedResults, resultsMap), cutCharts);
+ const proof = proofFor(exampleResultMarkup(selectedResults, liveMap), cutCharts);
  // Every merged result at once: where the work is aimed, and what builds on what.
  const httpsUrl = link => typeof link === 'string' && /^https:\/\/[^\s"<>]+$/.test(link) ? link : '';
  // Results merged upstream that settle no named goal, with the track pull request each came from.
@@ -306,7 +306,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const changedUpstreamResults = goals.tracks.flatMap(track => track.goals.filter(goal => isSettledGoal(goal) && goal.changed).map(goal => ({track: track.id, pr: goal.pr, href: goal.changed})))
   .concat(portedResults.map(item => ({track: item.track, pr: item.pr, href: item.changed})));
  // Who wrote a result, from the results map, and the leaderboard of results changed upstream that follows from it.
- const resultAuthors = authorsOf(resultsMap?.nodes);
+ const resultAuthors = authorsOf(liveMap?.nodes);
  for (const item of portedResults) { if (typeof item.by === 'string' && /^[A-Za-z0-9-]+$/.test(item.by) && !resultAuthors.has(`${item.track}#${item.pr}`)) resultAuthors.set(`${item.track}#${item.pr}`, item.by); }
  const authorLink = login => `<a class="upstream-by" href="https://github.com/${escape(login)}">@${escape(login)}</a>`;
  const upstreamRanks = upstreamBoard(changedUpstreamResults, resultAuthors, {asOf: typeof goals.transcribed === 'string' ? goals.transcribed : '', register: ethpq + 'research/#upstream'});
@@ -314,7 +314,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // Home page: the first places, under the map that lights their results.
  const upstreamLeaders = leadingPlaces(upstreamRanks);
  const upstreamTop = upstreamLeaders.length ? `<p class="upstream-top"><span>Most results changed upstream</span>${upstreamLeaders.map(row => `<span class="upstream-top-place">${authorLink(row.github)}<b>${row.results}</b></span>`).join('')}<a class="upstream-top-all" href="${upstreamBoardHref}">Upstream leaderboard</a></p>` : '';
- const resultsSection = helpsMarkup(audienceRows(audiences, resultsMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${resultsMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(resultsMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(resultsMap, {changed: changedUpstreamResults, href: '/ethereum-pq/research/#upstream'})}${upstreamTop}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
+ const resultsSection = helpsMarkup(audienceRows(audiences, liveMap, bounties), {research:'/ethereum-pq/research/'}) + `<section id="results" class="initiative-map" aria-labelledby="results-heading"><h2 id="results-heading">All results</h2><p class="map-lead">${liveMap.counts.results.toLocaleString('en-US')} merged results as of ${mapDate(liveMap)}, grouped by what they target. A line means one builds on another.</p>${resultsMapMarkup(liveMap, {changed: changedUpstreamResults, href: '/ethereum-pq/research/#upstream'})}${upstreamTop}<a class="text-link" href="/ethereum-pq/research/#targets">The targets as a table</a></section>`;
  // One problem, in plain words, then the way to the rest. The words come from bounties.json; a
  // top problem without them leaves the count and the links.
  const wanted = openList.find(({problem}) => problem.priorityRank === 1 && typeof problem.plainTitle === 'string' && typeof problem.plainLine === 'string');
@@ -333,7 +333,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  <p class="check-links"><a class="text-link" href="${consensus}">How validator consensus works on GenLayer</a><a class="text-link" href="/#/how-it-works?track=ethereum-pq">The full protocol and its limits</a><a class="text-link" href="/ethereum-pq/changelog/">Changelog</a><a class="text-link" href="/#/contributions?track=ethereum-pq&amp;season=1">Inspect submissions</a></p></div>`;
  // Every solved goal in a sentence is a long list, so the page shows the count by track and folds
  // the list. A goal takes the target of the result that settled it, so the page's filters reach it.
- const goalTarget = (track, goal) => resultTargets.tracks?.[track.id]?.[String(goal.pr)] ?? '';
+ const goalTarget = (track, goal) => liveTargets.tracks?.[track.id]?.[String(goal.pr)] ?? '';
  const settled = goals.tracks.flatMap(track => track.goals.filter(isSettledGoal).map(goal => [track, goal]));
  const solvedTargets = {};
  for (const [track, goal] of settled) { const name = goalTarget(track, goal); if (name) solvedTargets[name] = (solvedTargets[name] ?? 0) + 1; }
@@ -422,7 +422,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   [largestCut, (largestCut ?? 0).toFixed(1) + '×', 'largest gas cut'],
   [researchTotals?.contributors, wholeNumber(researchTotals?.contributors ?? 0), researchTotals?.contributors === 1 ? 'contributor' : 'contributors'],
  ].filter(([has]) => has).map(([, value, label]) => [value, label]);
- const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, lookup, headline: researchHeadline, history: ratchetHistory, flagship: flagshipMarkup({history: ratchetHistory, results: ratchetResults}), bricks: bricksLibraryMarkup(bricks), commonsStrip: commonsStripMarkup(commons), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
+ const researchBody = (live ? `<script type="module" src="/bricks-explorer.js?v=${commit}"></script><script type="module" src="/model-frontier.js?v=${commit}"></script>` : '') + researchBriefMarkup(bounties, {blueprints, parts: {process, solved, lookup, map: liveMap, watching: goals.watching, headline: researchHeadline, history: ratchetHistory, flagship: flagshipMarkup({history: ratchetHistory, results: ratchetResults}), bricks: bricksLibraryMarkup(bricks), commonsStrip: commonsStripMarkup(commons), modelFrontier: modelFrontierMarkup(modelStats), upstream: upstreamSection, solvedCount: settledGoals, solvedTargets, tracks: trackLines, keccakFigure: boundsFigureMarkup(goals.bounds['keccak-proving'], figures),
   sphincsFigure: boundsFigureMarkup(goals.bounds['post-quantum-signatures'], {...figures, track:'post-quantum-signatures', foldNote:true})}});
  // The home page answers three things for someone with an agent: why this matters, that it is
  // real, and what to do. What takes reading is on the research page.
@@ -541,7 +541,7 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  fs.writeFileSync(path.join(destination,'ethereum-pq/upstream-surface.json'),JSON.stringify(upstreamSurface)+'\n');
  // The map's tooltips read this on the first hover: every result's title, form, target and pull request.
  fs.mkdirSync(path.join(destination,'ethereum-pq'),{recursive:true});
- fs.writeFileSync(path.join(destination,'ethereum-pq/results-map.json'),JSON.stringify(resultsMapTips(resultsMap,Object.fromEntries(plainTracks.map(t => [t.id,t.short])),changedUpstreamResults))+'\n');
+ fs.writeFileSync(path.join(destination,'ethereum-pq/results-map.json'),JSON.stringify(resultsMapTips(liveMap,Object.fromEntries(plainTracks.map(t => [t.id,t.short])),changedUpstreamResults))+'\n');
  fs.writeFileSync(path.join(destination,'changelog.json'),JSON.stringify(updates,null,2)+'\n');
  fs.writeFileSync(path.join(destination,'ethpq/changelog.json'),JSON.stringify(ethpqUpdates,null,2)+'\n');
  // The upstream leaderboard, for the leaderboard page.

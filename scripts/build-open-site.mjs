@@ -25,6 +25,7 @@ import {loadPublishedData,PublishedDataUnavailable} from './published-data.mjs';
 import {buildAndWriteBricks} from './build-bricks-index.mjs';
 import {buildAndWriteModelStats} from './build-model-stats.mjs';
 import {buildAndWriteCommons} from './build-commons.mjs';
+import {buildResultsMap} from './build-results-map.mjs';
 // Keep the job credential outside the environment inherited by child processes.
 const commonsReadToken = (process.env.PNP_PROFILE_READ_TOKEN || process.env.GITHUB_TOKEN || '').trim();
 const profileRequest = releaseProfileRequest(process.env.PNP_PROFILE_READ_TOKEN);
@@ -263,7 +264,9 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
   return `<li${initiativeIds.includes(id)?'':' class="pnp-only"'}><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
  }).join('\n');
- const metrics = initiativeSummaryMetrics({snapshot: initiativeActivity});
+ const goalsPath = path.join(rendererRoot, 'public/open/research-goals.json');
+ const liveGoals = fs.existsSync(goalsPath) ? JSON.parse(fs.readFileSync(goalsPath, 'utf8')) : undefined;
+ const metrics = initiativeSummaryMetrics({snapshot: initiativeActivity, goals: liveGoals});
  const initiativeLead = [
   [metrics.changedUpstreamCount, 'changed upstream', {plural: 'changed upstream', href: 'https://ethpq.org/research/#upstream'}],
   [metrics.settledGoalsCount, 'solved problem'],
@@ -393,7 +396,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   const bricksIndex = buildAndWriteBricks({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, rendererRoot});
   const modelStats = buildAndWriteModelStats({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, bricksIndex, rendererRoot});
   const commons = await buildAndWriteCommons({destination, feeds: initiativeFeeds ?? trackActivity, trackConfigs, profileLabels, modelStats, rendererRoot, live: commonsLive, fetchImpl: commonsFetch, token: commonsReadToken, comments: commonsComments});
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats, commons, rattleFeed:trackActivity?.['rattle-json-ratchets'], profileLabels});
+  const {resultsMap, resultTargets} = buildResultsMap({feeds: initiativeFeeds ?? trackActivity, trackConfigs, profileLabels, bricksIndex, goals: liveGoals, rendererRoot});
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats, commons, resultsMap, resultTargets, goals: liveGoals, rattleFeed:trackActivity?.['rattle-json-ratchets'], profileLabels});
   // ethpq.org's copy of the app page. A local preview loads the site's files from its own server.
   fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
   fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
