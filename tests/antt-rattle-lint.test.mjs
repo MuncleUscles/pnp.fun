@@ -226,3 +226,75 @@ boom = candidate_term
     assert.throws(() => assertAnttFalseStaticCompliance({...validCtf, source: badSource}), err => err.code === 'INTAKE_STATIC');
   }
 });
+
+test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 ratchet rows, standings, and GitHub logins', async () => {
+  const {
+    buildCodeOnlyRelayPayload,
+    extractCtfScoreFromRow,
+    extractMetricFromRow,
+    rattleArenaPage,
+  } = await import('../public/open/rattle-arena-page.mjs');
+
+  const pr1Row = {
+    id: 'pr-1-e8862f213587-4233b183a20d',
+    title: 'Inline hot-path helpers in verified RFC 8259 JSON parser',
+    status: 'credited',
+    evidenceKind: 'ratchet',
+    wallet: '0x21ec313ec0fcd2e91593f5f2eae9577e12c0112f',
+    githubAuthorId: '280330226',
+    pr: '1',
+    head: 'e8862f213587903d5e22659cb8e63b8e9893c885',
+    claim: 'On rfc8259-json-x86 (incumbent 34879 cg_cycles_per_kb), inline 40 helpers.',
+    formalStatement:
+      'rattle-json-v1 artifact sha256:64263624600766d5e1b8fb297521f2728636662b28b09395ed8dc3c142d70e8a is proven equivalent to the pinned reference 7ba71df8069b60a139dfd23a3118a3754f0e07f31caf6d5eaa9e148709d3abde of ratchet rfc8259-json-x86, with cg_cycles_per_kb = 16029 (minimize).',
+    ratchet: {
+      id: 'rfc8259-json-x86',
+      metric: 'cg_cycles_per_kb',
+      metricValue: '16029',
+      checker: 'rattle-json-v1',
+    },
+    authorPoints: '225',
+    awardBudget: '225',
+    returnedPoints: '45',
+    reservePoints: '0',
+    settledImpactPoints: '0',
+    evidence: {
+      wallet: '0x21Ec313ec0fcD2E91593f5F2Eae9577e12c0112F',
+      head: 'e8862f213587903d5e22659cb8e63b8e9893c885',
+    },
+  };
+
+  assert.equal(extractMetricFromRow(pr1Row), 16029);
+  assert.equal(extractCtfScoreFromRow(pr1Row), 0);
+  assert.equal(
+    extractCtfScoreFromRow({
+      ratchet: {id: 'antt-kernel-false-ctf', metric: 'soundness_break', metricValue: '2'},
+    }),
+    2,
+  );
+
+  const feed = {count: '1', checkedAt: '2026-12-19T02:27:00Z', rows: [pr1Row]};
+  const relay = buildCodeOnlyRelayPayload({feed});
+  assert.equal(relay.incumbent_cycles, 16029);
+  assert.equal(relay.incumbent_pr, 1);
+  assert.equal(relay.incumbent_head, 'e8862f213587903d5e22659cb8e63b8e9893c885');
+  assert.deepEqual(relay.score_history, [34879, 16029]);
+  assert.equal(relay.stretch_targets.step_2pct, 15529);
+  assert.equal(relay.stretch_targets.leap_6pct, 15067);
+  assert.equal(relay.stretch_targets.architectural_15pct, 13624);
+
+  const html = rattleArenaPage({
+    commit: '1'.repeat(40),
+    live: true,
+    feed,
+    profileLabels: [{id: '280330226', login: 'gqcrtjeyqkof', checkedAt: 1797647000000}],
+  });
+  assert.ok(html.includes('@gqcrtjeyqkof'));
+  assert.ok(html.includes('16,029 cycles/KiB'));
+  assert.ok(html.includes('225 pts'));
+  // Active record (16,029) must now appear after Boss 1 serde_json::Visitor (19,308) in the sorted race chart
+  assert.ok(
+    html.indexOf('Boss 1 · Rust serde_json::Visitor') < html.indexOf('★ Active Verified Rattle Record'),
+    'Active record 16,029 should overtake serde_json::Visitor 19,308 in the race chart',
+  );
+});
