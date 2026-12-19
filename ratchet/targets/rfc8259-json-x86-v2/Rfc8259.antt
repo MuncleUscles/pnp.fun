@@ -1,0 +1,288 @@
+-- RFC 8259 (JSON Data Interchange Format) — Immutable AnTT Specification.
+-- Zero axioms, zero holes, zero tactics. Strict UTF-8 (RFC 8259 §8.1 via `Utf8.encode`),
+-- strict UTF-16 surrogate-pair decoding in `\uXXXX\uYYYY` escapes (lone surrogates rejected),
+-- and `MAX_DEPTH = 1024` (depth 0 allows scalars/strings; `[` and `{` consume 1 depth unit).
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8, encode
+from native.Bool use eqb, leb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub MAX_DEPTH : ℕ
+MAX_DEPTH = 1024
+
+-- Summary of a parsed RFC 8259 JSON document. Every JSON string token (both object member keys
+-- and string values) adds 1 to `strings` and its decoded UTF-8 byte count to `string_utf8_bytes`.
+pub record JsonSummary : Type 0 where
+  pub nulls : ℕ
+  pub bools : ℕ
+  pub numbers : ℕ
+  pub strings : ℕ
+  pub arrays : ℕ
+  pub objects : ℕ
+  pub string_utf8_bytes : ℕ
+
+abbrev pub empty_summary : JsonSummary
+empty_summary = record {
+  nulls = 0; bools = 0; numbers = 0; strings = 0; arrays = 0; objects = 0; string_utf8_bytes = 0;
+}
+
+abbrev pub add_summary : JsonSummary → JsonSummary → JsonSummary
+add_summary a b = record {
+  nulls = a.nulls + b.nulls; bools = a.bools + b.bools; numbers = a.numbers + b.numbers;
+  strings = a.strings + b.strings; arrays = a.arrays + b.arrays; objects = a.objects + b.objects;
+  string_utf8_bytes = a.string_utf8_bytes + b.string_utf8_bytes;
+}
+
+abbrev pub null_summary : JsonSummary
+null_summary = record empty_summary { nulls = 1 }
+abbrev pub bool_summary : JsonSummary
+bool_summary = record empty_summary { bools = 1 }
+abbrev pub number_summary : JsonSummary
+number_summary = record empty_summary { numbers = 1 }
+abbrev pub string_summary : ℕ → JsonSummary
+string_summary utf8_len = record empty_summary { strings = 1; string_utf8_bytes = utf8_len }
+abbrev pub array_summary : JsonSummary
+array_summary = record empty_summary { arrays = 1 }
+abbrev pub object_summary : JsonSummary
+object_summary = record empty_summary { objects = 1 }
+
+-- ---- Combinators & RFC 8259 §2 whitespace (0x20, 0x09, 0x0A, 0x0D only)
+abbrev pub bind_opt {ℓ κ} : {A : Type ℓ} {B : Type κ} → Option A → (A → Option B) → Option B
+bind_opt none _ = none
+bind_opt (some x) f = f x
+
+abbrev pub eq_bytes : List ℕ → List ℕ → Bool
+eq_bytes [] [] = true
+eq_bytes (x ∷ xs) (y ∷ ys) = eqb x y && eq_bytes xs ys
+eq_bytes _ _ = false
+
+abbrev pub strip_prefix : List ℕ → List ℕ → Option (List ℕ)
+strip_prefix [] xs = some xs
+strip_prefix (_ ∷ _) [] = none
+strip_prefix (p ∷ ps) (x ∷ xs) = cond (eqb p x) (strip_prefix ps xs) none
+
+abbrev pub is_ws : ℕ → Bool
+is_ws b = eqb b 0x20 || eqb b 0x09 || eqb b 0x0a || eqb b 0x0d
+
+abbrev pub skip_ws : List ℕ → List ℕ
+skip_ws [] = []
+skip_ws (b ∷ rest) = cond (is_ws b) (skip_ws rest) (b ∷ rest)
+
+-- ---- Numbers (RFC 8259 §6): [ minus ] int [ frac ] [ exp ]
+abbrev pub is_digit : ℕ → Bool
+is_digit b = leb b'0' b && leb b b'9'
+abbrev pub is_digit1_9 : ℕ → Bool
+is_digit1_9 b = leb b'1' b && leb b b'9'
+
+abbrev pub skip_digits : List ℕ → List ℕ
+skip_digits [] = []
+skip_digits (b ∷ rest) = cond (is_digit b) (skip_digits rest) (b ∷ rest)
+
+abbrev pub take_digits1 : List ℕ → Option (List ℕ)
+take_digits1 [] = none
+take_digits1 (b ∷ rest) = cond (is_digit b) (some (skip_digits rest)) none
+
+abbrev pub starts_with_digit : List ℕ → Bool
+starts_with_digit [] = false
+starts_with_digit (b ∷ _) = is_digit b
+
+abbrev pub parse_int : List ℕ → Option (List ℕ)
+parse_int [] = none
+parse_int (b ∷ rest) =
+    cond (eqb b b'0') (cond (starts_with_digit rest) none (some rest))
+      (cond (is_digit1_9 b) (some (skip_digits rest)) none)
+
+abbrev pub parse_frac : List ℕ → Option (List ℕ)
+parse_frac [] = some []
+parse_frac (b ∷ rest) = cond (eqb b b'.') (take_digits1 rest) (some (b ∷ rest))
+
+abbrev pub parse_exp : List ℕ → Option (List ℕ)
+parse_exp [] = some []
+parse_exp (b ∷ rest) =
+    cond (eqb b b'e' || eqb b b'E')
+      (elim rest [
+        | [] ↦ none
+        | s ∷ r2 ↦ cond (eqb s b'+' || eqb s b'-') (take_digits1 r2) (take_digits1 (s ∷ r2))
+      ]) (some (b ∷ rest))
+
+abbrev pub parse_number : List ℕ → Option (List ℕ)
+parse_number [] = none
+parse_number (b ∷ rest) =
+    bind_opt (parse_int (cond (eqb b b'-') rest (b ∷ rest))) λ r1. bind_opt (parse_frac r1) parse_exp
+
+-- ---- Strings & strict UTF-8 / UTF-16 surrogate decoding (RFC 8259 §7 & §8.1)
+abbrev pub is_scalar_bool : ℕ → Bool
+is_scalar_bool c = ltb c 0xd800 || (leb 0xe000 c && ltb c 0x11_0000)
+abbrev pub is_cont_byte : ℕ → Bool
+is_cont_byte b = leb 0x80 b && leb b 0xbf
+
+abbrev pub hex_val : ℕ → Option ℕ
+hex_val b =
+    cond (leb b'0' b && leb b b'9') (some (b - b'0'))
+      (cond (leb b'A' b && leb b b'F') (some (10 + (b - b'A')))
+        (cond (leb b'a' b && leb b b'f') (some (10 + (b - b'a'))) none))
+
+abbrev pub hex4 : ℕ → ℕ → ℕ → ℕ → Option ℕ
+hex4 a b c d =
+    bind_opt (hex_val a) λ va. bind_opt (hex_val b) λ vb.
+      bind_opt (hex_val c) λ vc. bind_opt (hex_val d) λ vd.
+        some (((va * 16 + vb) * 16 + vc) * 16 + vd)
+
+abbrev pub is_simple_escape : ℕ → Bool
+is_simple_escape b =
+    eqb b b'"' || eqb b b'\\' || eqb b b'/' || eqb b b'b'
+    || eqb b b'f' || eqb b b'n' || eqb b b'r' || eqb b b't'
+
+abbrev pub parse_low_surrogate : ℕ → List ℕ → Option (ℕ × List ℕ)
+parse_low_surrogate u (b0 ∷ b1 ∷ l1 ∷ l2 ∷ l3 ∷ l4 ∷ rest2) =
+    cond (eqb b0 b'\\' && eqb b1 b'u')
+      (bind_opt (hex4 l1 l2 l3 l4) λ v.
+        cond (leb 0xdc00 v && leb v 0xdfff)
+          (some (length (encode (0x1_0000 + (u - 0xd800) * 0x400 + (v - 0xdc00))), rest2)) none) none
+parse_low_surrogate _ _ = none
+
+abbrev pub parse_u_escape : List ℕ → Option (ℕ × List ℕ)
+parse_u_escape (h1 ∷ h2 ∷ h3 ∷ h4 ∷ rest) =
+    bind_opt (hex4 h1 h2 h3 h4) λ u.
+      cond (is_scalar_bool u) (some (length (encode u), rest))
+        (cond (leb 0xd800 u && leb u 0xdbff) (parse_low_surrogate u rest) none)
+parse_u_escape _ = none
+
+abbrev pub parse_escape : List ℕ → Option (ℕ × List ℕ)
+parse_escape [] = none
+parse_escape (b ∷ rest) =
+    cond (is_simple_escape b) (some (1, rest)) (cond (eqb b b'u') (parse_u_escape rest) none)
+
+abbrev pub take_utf8_2 : ℕ → List ℕ → Option (ℕ × List ℕ)
+take_utf8_2 b0 (b1 ∷ rest) =
+    let c = (b0 - 0xc0) * 0x40 + (b1 - 0x80) in
+    cond (is_cont_byte b1 && is_scalar_bool c && eq_bytes (encode c) [ b0, b1 ]) (some (2, rest)) none
+take_utf8_2 _ _ = none
+
+abbrev pub take_utf8_3 : ℕ → List ℕ → Option (ℕ × List ℕ)
+take_utf8_3 b0 (b1 ∷ b2 ∷ rest) =
+    let c = (b0 - 0xe0) * 0x1000 + (b1 - 0x80) * 0x40 + (b2 - 0x80) in
+    cond (is_cont_byte b1 && is_cont_byte b2 && is_scalar_bool c && eq_bytes (encode c) [ b0, b1, b2 ])
+      (some (3, rest)) none
+take_utf8_3 _ _ = none
+
+abbrev pub take_utf8_4 : ℕ → List ℕ → Option (ℕ × List ℕ)
+take_utf8_4 b0 (b1 ∷ b2 ∷ b3 ∷ rest) =
+    let c = (b0 - 0xf0) * 0x4_0000 + (b1 - 0x80) * 0x1000 + (b2 - 0x80) * 0x40 + (b3 - 0x80) in
+    cond (is_cont_byte b1 && is_cont_byte b2 && is_cont_byte b3 && is_scalar_bool c
+      && eq_bytes (encode c) [ b0, b1, b2, b3 ]) (some (4, rest)) none
+take_utf8_4 _ _ = none
+
+abbrev pub parse_unescaped : List ℕ → Option (ℕ × List ℕ)
+parse_unescaped [] = none
+parse_unescaped (b0 ∷ rest) =
+    cond (ltb b0 0x80)
+      (cond (leb 0x20 b0 && not (eqb b0 b'"') && not (eqb b0 b'\\')) (some (1, rest)) none)
+      (cond (leb 0xc2 b0 && leb b0 0xdf) (take_utf8_2 b0 rest)
+        (cond (leb 0xe0 b0 && leb b0 0xef) (take_utf8_3 b0 rest)
+          (cond (leb 0xf0 b0 && leb b0 0xf4) (take_utf8_4 b0 rest) none)))
+
+abbrev pub parse_string_body : ℕ → ℕ → List ℕ → Option (ℕ × List ℕ)
+parse_string_body zero _ _ = none
+parse_string_body (suc _) _ [] = none
+parse_string_body (suc fuel) acc (b ∷ rest) =
+    cond (eqb b b'"') (some (acc, rest))
+      (cond (eqb b b'\\') (bind_opt (parse_escape rest) λ p. parse_string_body fuel (acc + p.0) p.1)
+        (bind_opt (parse_unescaped (b ∷ rest)) λ p. parse_string_body fuel (acc + p.0) p.1))
+
+abbrev pub parse_string : List ℕ → Option (ℕ × List ℕ)
+parse_string [] = none
+parse_string (b ∷ rest) = cond (eqb b b'"') (parse_string_body (suc (length rest)) 0 rest) none
+
+abbrev pub parse_member_key : List ℕ → Option (JsonSummary × List ℕ)
+parse_member_key bytes =
+    bind_opt (parse_string bytes) λ kp.
+      elim (skip_ws kp.1) [
+        | [] ↦ none
+        | c ∷ rest ↦ cond (eqb c b':') (some (string_summary kp.0, skip_ws rest)) none
+      ]
+
+-- ---- Recursive JSON grammar (values, arrays, objects)
+abbrev mutual
+  pub parse_value : ℕ → ℕ → List ℕ → Option (JsonSummary × List ℕ)
+  parse_value zero _ _ = none
+  parse_value (suc fuel) depth bytes =
+      elim (skip_ws bytes) [
+        | [] ↦ none
+        | b ∷ rest ↦
+            cond (eqb b b'"') (bind_opt (parse_string (b ∷ rest)) λ sp. some (string_summary sp.0, sp.1))
+              (cond (eqb b b'[')
+                (elim depth [
+                  | zero ↦ none
+                  | suc d ↦
+                      elim (skip_ws rest) [
+                        | [] ↦ none
+                        | b1 ∷ after ↦
+                            cond (eqb b1 b']') (some (array_summary, after))
+                              (bind_opt (parse_value fuel d (b1 ∷ after)) λ vp.
+                                parse_array_rest fuel d (add_summary array_summary vp.0) vp.1)
+                      ]
+                ])
+                (cond (eqb b b'{')
+                  (elim depth [
+                    | zero ↦ none
+                    | suc d ↦
+                        elim (skip_ws rest) [
+                          | [] ↦ none
+                          | b1 ∷ after ↦
+                              cond (eqb b1 b'}') (some (object_summary, after))
+                                (bind_opt (parse_member_key (b1 ∷ after)) λ kp.
+                                  bind_opt (parse_value fuel d kp.1) λ vp.
+                                    parse_object_rest fuel d
+                                      (add_summary object_summary (add_summary kp.0 vp.0)) vp.1)
+                        ]
+                  ])
+                  (cond (eqb b b'n')
+                    (bind_opt (strip_prefix [ b'n', b'u', b'l', b'l' ] (b ∷ rest)) λ r. some (null_summary, r))
+                    (cond (eqb b b't')
+                      (bind_opt (strip_prefix [ b't', b'r', b'u', b'e' ] (b ∷ rest)) λ r. some (bool_summary, r))
+                      (cond (eqb b b'f')
+                        (bind_opt (strip_prefix [ b'f', b'a', b'l', b's', b'e' ] (b ∷ rest)) λ r. some (bool_summary, r))
+                        (bind_opt (parse_number (b ∷ rest)) λ r. some (number_summary, r)))))))
+      ]
+
+  pub parse_array_rest : ℕ → ℕ → JsonSummary → List ℕ → Option (JsonSummary × List ℕ)
+  parse_array_rest zero _ _ _ = none
+  parse_array_rest (suc fuel) d acc bytes =
+      elim (skip_ws bytes) [
+        | [] ↦ none
+        | b ∷ rest ↦
+            cond (eqb b b']') (some (acc, rest))
+              (cond (eqb b b',')
+                (bind_opt (parse_value fuel d (skip_ws rest)) λ vp.
+                  parse_array_rest fuel d (add_summary acc vp.0) vp.1) none)
+      ]
+
+  pub parse_object_rest : ℕ → ℕ → JsonSummary → List ℕ → Option (JsonSummary × List ℕ)
+  parse_object_rest zero _ _ _ = none
+  parse_object_rest (suc fuel) d acc bytes =
+      elim (skip_ws bytes) [
+        | [] ↦ none
+        | b ∷ rest ↦
+            cond (eqb b b'}') (some (acc, rest))
+              (cond (eqb b b',')
+                (bind_opt (parse_member_key (skip_ws rest)) λ kp.
+                  bind_opt (parse_value fuel d kp.1) λ vp.
+                    parse_object_rest fuel d (add_summary acc (add_summary kp.0 vp.0)) vp.1) none)
+      ]
+
+abbrev pub parse_summary : List ℕ → Option JsonSummary
+parse_summary bytes =
+    bind_opt (parse_value (suc (length bytes)) MAX_DEPTH bytes) λ res.
+      elim (skip_ws res.1) [ [] ↦ some res.0 | _ ∷ _ ↦ none ]
+
+abbrev pub MatchesSummary : Option JsonSummary → Option JsonSummary → Type 0
+MatchesSummary expected actual = actual ≡ expected
+
+abbrev pub ValidRfc8259 : List ℕ → JsonSummary → Type 0
+ValidRfc8259 bytes summary = IsUtf8 bytes × (parse_summary bytes ≡ some summary)

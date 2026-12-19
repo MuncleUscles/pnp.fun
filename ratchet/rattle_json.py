@@ -37,12 +37,34 @@ from ratchet.common import RatchetError, canonical, exact_keys, require, sha256_
 
 CHECKER = 'rattle-json-v1'
 TARGET_ID = 'rfc8259-json-x86'
+TARGET_V2_ID = 'rfc8259-json-x86-v2'
 METRIC = 'cg_cycles_per_kb'
 
 MAX_SOURCE_BYTES = 65536
 MAX_ANTT_FILES = 16
 MAX_ANTT_TOTAL_BYTES = 196608
 MAX_CANDIDATE_OBJECT_BYTES = 262144
+
+TARGET_SPECS = {
+    TARGET_ID: {
+        'baseline_value': 34879,
+        'min_step_delta': 500,
+        'hard_bound': 1500,
+        'max_source_bytes': MAX_SOURCE_BYTES,
+        'max_antt_files': MAX_ANTT_FILES,
+        'max_antt_total_bytes': MAX_ANTT_TOTAL_BYTES,
+        'max_candidate_object_bytes': MAX_CANDIDATE_OBJECT_BYTES,
+    },
+    TARGET_V2_ID: {
+        'baseline_value': 1899,
+        'min_step_delta': 25,
+        'hard_bound': 0,
+        'max_source_bytes': 131072,
+        'max_antt_files': 24,
+        'max_antt_total_bytes': 393216,
+        'max_candidate_object_bytes': 2097152,
+    },
+}
 PROCESS_MEMORY_LIMIT = '10GiB'
 COMPILE_THREADS = '4'
 STEP_TIMEOUT_SECONDS = 420
@@ -118,7 +140,9 @@ CONFORMANCE_VECTORS = (
 )
 
 
-def reference_hash():
+def reference_hash(target_id=TARGET_ID):
+    require(target_id in TARGET_SPECS, f'Unknown rattle-json-v1 target {target_id}')
+    spec = TARGET_SPECS[target_id]
     target_dir = Path(__file__).resolve().parent / 'targets' / TARGET_ID
     spec_file = target_dir / 'Rfc8259.antt'
     guar_file = target_dir / 'Guarantee.antt'
@@ -126,29 +150,30 @@ def reference_hash():
     guar_sha = sha256_hex(guar_file.read_bytes()) if guar_file.is_file() else 'missing'
     pin = {
         'checker': CHECKER,
-        'target': TARGET_ID,
+        'target': target_id,
         'metric': METRIC,
         'tool_pins': TOOL_PINS,
         'rfc8259_antt_sha256': rfc_sha,
         'guarantee_antt_sha256': guar_sha,
         'corpus': [{'name': n, 'bytes': b, 'sha256': h, 'expected': list(e)} for n, b, h, e in CORPUS_SPECS],
-        'max_source_bytes': MAX_SOURCE_BYTES,
-        'max_candidate_object_bytes': MAX_CANDIDATE_OBJECT_BYTES,
+        'max_source_bytes': spec['max_source_bytes'],
+        'max_candidate_object_bytes': spec['max_candidate_object_bytes'],
     }
     return sha256_hex(canonical(pin))
 
 
 def ratchet_config(target_id=TARGET_ID):
-    require(target_id == TARGET_ID, f'Unknown rattle-json-v1 target {target_id}')
+    require(target_id in TARGET_SPECS, f'Unknown rattle-json-v1 target {target_id}')
+    spec = TARGET_SPECS[target_id]
     return {
-        'id': TARGET_ID,
+        'id': target_id,
         'metric': METRIC,
         'direction': 'minimize',
-        'baseline_value': BASELINE_VALUE,
-        'min_step_delta': MIN_STEP_DELTA,
-        'hard_bound': HARD_BOUND,
+        'baseline_value': spec['baseline_value'],
+        'min_step_delta': spec['min_step_delta'],
+        'hard_bound': spec['hard_bound'],
         'checker': CHECKER,
-        'reference_hash': reference_hash(),
+        'reference_hash': reference_hash(target_id),
     }
 
 
@@ -206,10 +231,15 @@ def strip_rattle_comments_and_strings(text):
 
 
 def static_check_artifact(artifact):
+    target_id = artifact.get('target', TARGET_ID)
+    spec = TARGET_SPECS.get(target_id, TARGET_SPECS[TARGET_ID])
+    max_src = spec['max_source_bytes']
+    max_antt_files = spec['max_antt_files']
+    max_antt_bytes = spec['max_antt_total_bytes']
     source = artifact['source']
     require(isinstance(source, str), 'source must be a UTF-8 string')
     src_bytes = len(source.encode('utf-8'))
-    require(16 <= src_bytes <= MAX_SOURCE_BYTES, f'src/lib.rt must be 16..{MAX_SOURCE_BYTES} UTF-8 bytes')
+    require(16 <= src_bytes <= max_src, f'src/lib.rt must be 16..{max_src} UTF-8 bytes')
     require(DISALLOWED_CONTROL_RE.search(source) is None, 'ASCII control characters are forbidden')
     require(DECEPTIVE_UNICODE_RE.search(source) is None, 'Deceptive Unicode characters are forbidden')
     require('\t--' not in source, '`\\t--` is forbidden')
@@ -283,8 +313,8 @@ def static_check_artifact(artifact):
             require(re.search(r'(?:^|\n)[ \t]*(?:pub[ \t]+)?mod[ \t]+Prim\b', st) is None,
                     f'`mod Prim` forbidden in {section}/{rel}')
 
-    require(1 <= antt_files <= MAX_ANTT_FILES, f'Expected 1..{MAX_ANTT_FILES} AnTT files (got {antt_files})')
-    require(antt_bytes <= MAX_ANTT_TOTAL_BYTES, f'AnTT files exceed {MAX_ANTT_TOTAL_BYTES} bytes')
+    require(1 <= antt_files <= max_antt_files, f'Expected 1..{max_antt_files} AnTT files (got {antt_files})')
+    require(antt_bytes <= max_antt_bytes, f'AnTT files exceed {max_antt_bytes} bytes')
     return {'source_bytes': src_bytes, 'antt_files': antt_files, 'antt_bytes': antt_bytes}
 
 
@@ -339,10 +369,11 @@ def compile_and_prove_candidate(artifact, work_dir, exec_dir):
         raise RatchetError('Rattle proof / compilation failed: ' + detail)
 
     require(out_elf.is_file(), 'rattle verdict exited 0 without producing json_runner executable')
+    max_obj = TARGET_SPECS.get(artifact.get('target', TARGET_ID), TARGET_SPECS[TARGET_ID])['max_candidate_object_bytes']
     cand_obj = work_dir / 'build' / 'json_candidate.bodies'
     if cand_obj.is_file():
-        require(cand_obj.stat().st_size <= MAX_CANDIDATE_OBJECT_BYTES,
-                f'Candidate MIR/bodies size {cand_obj.stat().st_size} exceeds cap {MAX_CANDIDATE_OBJECT_BYTES}')
+        require(cand_obj.stat().st_size <= max_obj,
+                f'Candidate MIR/bodies size {cand_obj.stat().st_size} exceeds cap {max_obj}')
     elf_bytes = out_elf.read_bytes()
     require(elf_bytes[:4] == b'\x7fELF', 'Verified output is not a valid Linux ELF binary')
     out_elf.chmod(0o755)
@@ -508,10 +539,12 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir):
 
 
 def verify_bytes(raw):
-    artifact = strict_json(raw, 1024 * 1024)
+    artifact = strict_json(raw, 2 * 1024 * 1024)
     exact_keys(artifact, ('format', 'target', 'source', 'proofs'), optional=('specs',))
     require(artifact['format'] == CHECKER, f'Expected format {CHECKER}')
-    require(artifact['target'] == TARGET_ID, f'Expected target {TARGET_ID}')
+    target_id = artifact['target']
+    require(target_id in TARGET_SPECS, f'Expected target in {sorted(TARGET_SPECS)}')
+    spec = TARGET_SPECS[target_id]
     static_stats = static_check_artifact(artifact)
 
     corpus_dir = Path(os.environ.get('RATCHET_CORPUS_DIR', '/opt/rattle/corpus'))
@@ -529,11 +562,11 @@ def verify_bytes(raw):
 
     return {
         'checker': CHECKER,
-        'target': TARGET_ID,
+        'target': target_id,
         'metric': METRIC,
         'metric_value': metric_value,
-        'reference_hash': reference_hash(),
-        'baseline_value': BASELINE_VALUE,
+        'reference_hash': reference_hash(target_id),
+        'baseline_value': spec['baseline_value'],
         'bytecode_sha256': elf_sha256,
         'report': {
             **static_stats,

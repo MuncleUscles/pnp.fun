@@ -1,0 +1,1602 @@
+//! Verified RFC 8259 JSON parser (`json_candidate`).
+//! Proved functionally equivalent to `spec/Rfc8259.antt` with zero axioms.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use json_spec::{JsonSummary, MAX_DEPTH};
+use core::simd::prelude::*;
+
+#[inline(always)]
+fn null_sum() -> JsonSummary
+    ensures { result ≡ specs.null_summary }
+{
+    JsonSummary { nulls: 1, bools: 0, numbers: 0, strings: 0, arrays: 0, objects: 0, string_utf8_bytes: 0 }
+}
+
+#[inline(always)]
+fn bool_sum() -> JsonSummary
+    ensures { result ≡ specs.bool_summary }
+{
+    JsonSummary { nulls: 0, bools: 1, numbers: 0, strings: 0, arrays: 0, objects: 0, string_utf8_bytes: 0 }
+}
+
+#[inline(always)]
+fn number_sum() -> JsonSummary
+    ensures { result ≡ specs.number_summary }
+{
+    JsonSummary { nulls: 0, bools: 0, numbers: 1, strings: 0, arrays: 0, objects: 0, string_utf8_bytes: 0 }
+}
+
+#[inline(always)]
+fn string_sum(utf8_len: u64) -> JsonSummary
+    ensures { result ≡ specs.string_summary utf8_len }
+{
+    JsonSummary { nulls: 0, bools: 0, numbers: 0, strings: 1, arrays: 0, objects: 0, string_utf8_bytes: utf8_len }
+}
+
+#[inline(always)]
+fn array_sum() -> JsonSummary
+    ensures { result ≡ specs.array_summary }
+{
+    JsonSummary { nulls: 0, bools: 0, numbers: 0, strings: 0, arrays: 1, objects: 0, string_utf8_bytes: 0 }
+}
+
+#[inline(always)]
+fn object_sum() -> JsonSummary
+    ensures { result ≡ specs.object_summary }
+{
+    JsonSummary { nulls: 0, bools: 0, numbers: 0, strings: 0, arrays: 0, objects: 1, string_utf8_bytes: 0 }
+}
+
+#[inline(always)]
+fn add_sum(a: JsonSummary, b: JsonSummary) -> JsonSummary
+    requires { specs.CanAdd a b }
+    ensures { result ≡ specs.add_summary a b }
+{
+    JsonSummary {
+        nulls: a.nulls + b.nulls,
+        bools: a.bools + b.bools,
+        numbers: a.numbers + b.numbers,
+        strings: a.strings + b.strings,
+        arrays: a.arrays + b.arrays,
+        objects: a.objects + b.objects,
+        string_utf8_bytes: a.string_utf8_bytes + b.string_utf8_bytes,
+    }
+}
+
+#[inline(always)]
+fn is_ws_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_ws b }
+{
+    b == 0x20 || b == 0x09 || b == 0x0a || b == 0x0d
+}
+
+// Compare one block in parallel. The first differing lane marks the end
+// of the contiguous run of spaces. An all-space block consumes every lane.
+#[inline(always)]
+fn space_prefix(s: &[u8]) -> usize
+    requires { 32 ≤ length s.now }
+    ensures fits { result ≤ 32 }
+    ensures step { specs.skip_ws (drop result s.now) ≡ specs.skip_ws s.now }
+{
+    let v = u8x32::from_slice(s);
+    let other = v.simd_ne(u8x32::splat(b' '));
+    match other.first_set() {
+        Some(i) => i,
+        None => 32,
+    }
+}
+
+// Most whitespace consists of one line feed and optional indentation.
+// After the block comparison, any byte above ASCII space ends the run.
+#[inline(always)]
+fn skip_ws(s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    if let [b, rest @ ..] = s {
+        if *b == 0x0a && rest.len() >= 32 {
+            let tail = &rest[space_prefix(rest)..];
+            if let [next, ..] = tail {
+                if *next > 0x20 {
+                    return tail;
+                }
+            }
+            return skip_general_ws(tail);
+        }
+        if *b > 0x20 {
+            return s;
+        }
+    }
+    skip_general_ws(s)
+}
+
+#[inline(never)]
+fn skip_general_ws(mut s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    'ws: while let [b, rest @ ..] = s {
+        if *b > 0x20 || !is_ws_byte(*b) {
+            return s;
+        }
+        if rest.len() >= 32 {
+            s = &rest[space_prefix(rest)..];
+        } else {
+            s = rest;
+        }
+    }
+    s
+}
+
+#[inline(always)]
+fn is_digit_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_digit b }
+{
+    b >= b'0' && b <= b'9'
+}
+
+#[inline(always)]
+fn is_digit1_9_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_digit1_9 b }
+{
+    b >= b'1' && b <= b'9'
+}
+
+// Wrapping subtraction maps digits to 0..9. Bytes below ASCII zero
+// wrap to large unsigned values, so one comparison rejects both sides.
+#[inline(always)]
+fn digit_break(bytes: &[u8]) -> Option<usize>
+    requires { 16 ≤ length bytes.now }
+    ensures { specs.DigitBreak result 16 bytes.now }
+{
+    core::slice::are_bytes(bytes);
+    let v = u8x16::from_slice(bytes);
+    let bad = (v - u8x16::splat(b'0')).simd_gt(u8x16::splat(9));
+    bad.first_set()
+}
+
+#[inline(always)]
+fn skip_digits(mut s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_digits s.now }
+{
+    'dig: while s.len() >= 16 {
+        if let Some(n) = digit_break(s) {
+            return s.split_at(n).1;
+        }
+        s = s.split_at(16).1;
+    }
+    skip_short_digits(s)
+}
+
+#[inline(always)]
+fn skip_short_digits(mut s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_digits s.now }
+{
+    'dig: while let [b, rest @ ..] = s {
+        if !is_digit_byte(*b) {
+            return s;
+        }
+        s = rest;
+    }
+    s
+}
+
+#[inline(always)]
+fn take_digits1(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.take_digits1 s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if is_digit_byte(*b) {
+        Some(skip_digits(rest))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn starts_with_digit(s: &[u8]) -> bool
+    ensures { result ≡ specs.starts_with_digit s.now }
+{
+    match s {
+        [] => false,
+        [b, ..] => is_digit_byte(*b),
+    }
+}
+
+#[inline(always)]
+fn parse_int(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.parse_int s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if *b == b'0' {
+        if starts_with_digit(rest) {
+            None
+        } else {
+            Some(rest)
+        }
+    } else if is_digit1_9_byte(*b) {
+        Some(skip_digits(rest))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn parse_frac(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.parse_frac s.now }
+{
+    let [b, rest @ ..] = s else {
+        return Some(s);
+    };
+    if *b == b'.' {
+        take_digits1(rest)
+    } else {
+        Some(s)
+    }
+}
+
+#[inline(always)]
+fn parse_exp(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.parse_exp s.now }
+{
+    let [b, rest @ ..] = s else {
+        return Some(s);
+    };
+    if *b == b'e' || *b == b'E' {
+        let [sign, r2 @ ..] = rest else {
+            return None;
+        };
+        if *sign == b'+' || *sign == b'-' {
+            take_digits1(r2)
+        } else {
+            take_digits1(rest)
+        }
+    } else {
+        Some(s)
+    }
+}
+
+#[inline(always)]
+fn parse_number(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.parse_number s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    let int_in = if *b == b'-' { rest } else { s };
+    let Some(r1) = parse_int(int_in) else {
+        return None;
+    };
+    let Some(r2) = parse_frac(r1) else {
+        return None;
+    };
+    parse_exp(r2)
+}
+
+// Match a two-digit whole part and its fraction in one SIMD load.
+// Each lane subtracts the lowest allowed byte, then checks the width
+// of its range. The leading digit allows 1..9, the dot has width zero,
+// and all other lanes allow 0..9. Unsigned wrap rejects smaller bytes.
+// The first mismatch must follow at least one fractional digit.
+// Scan a nonzero digit, the remaining whole digits, a dot and the
+// fractional run in one operation. The array caller checks the delimiter.
+#[inline(always)]
+fn decimal_index(bytes: &[u8]) -> Option<usize>
+    requires { 32 ≤ length bytes.now }
+    ensures { specs.DecimalIndex result bytes.now }
+{
+    core::slice::are_bytes(bytes);
+    let v = u8x32::from_slice(bytes);
+    let offsets = u8x32::from_array([
+        b'1', b'0', b'.', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let limits = u8x32::from_array([
+        8, 9, 0, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    let bad = (v - offsets).simd_gt(limits);
+    let Some(n) = bad.first_set() else { return None; };
+    if n < 4 { return None; }
+    Some(n)
+}
+
+// The three-digit whole part moves the dot and minimum end one lane right.
+#[inline(always)]
+fn wide_index(bytes: &[u8]) -> Option<usize>
+    requires { 32 ≤ length bytes.now }
+    ensures { specs.DecimalIndex result bytes.now }
+{
+    core::slice::are_bytes(bytes);
+    let v = u8x32::from_slice(bytes);
+    let offsets = u8x32::from_array([
+        b'1', b'0', b'0', b'.', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let limits = u8x32::from_array([
+        8, 9, 9, 0, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    let bad = (v - offsets).simd_gt(limits);
+    let Some(n) = bad.first_set() else { return None; };
+    if n < 5 { return None; }
+    Some(n)
+}
+
+// Other lengths use the usual integer and fraction grammar. If the token
+// has an exponent, whitespace or another suffix, the row scanner returns
+// None and the general parser retries from the start of the array.
+#[inline(always)]
+fn vector_number(s: &[u8]) -> Option<(bool, &[u8])>
+    ensures { specs.NumericEnd s.now (specs.pair_of result) }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    let int_in = if *b == b'-' { rest } else { s };
+    if int_in.len() >= 32 {
+        let index = if int_in[2] == b'.' {
+            decimal_index(int_in)
+        } else if int_in[3] == b'.' {
+            wide_index(int_in)
+        } else {
+            None
+        };
+        if let Some(n) = index {
+            let stop = int_in[n];
+            let tail = int_in.split_at(n + 1).1;
+            if stop == b',' { return Some((false, tail)); }
+            if stop == b']' { return Some((true, tail)); }
+            return None;
+        }
+    }
+    let [digit, ds @ ..] = int_in else {
+        return None;
+    };
+    let r1 = if is_digit1_9_byte(*digit) {
+        skip_digits(ds)
+    } else {
+        if *digit != b'0' || starts_with_digit(ds) {
+            return None;
+        }
+        ds
+    };
+    let Some(r2) = parse_frac(r1) else {
+        return None;
+    };
+    if let [stop, tail @ ..] = r2 {
+        if *stop == b',' {
+            return Some((false, tail));
+        }
+        if *stop == b']' {
+            return Some((true, tail));
+        }
+    }
+    None
+}
+
+#[inline(always)]
+fn is_scalar_u32(c: u32) -> bool
+    ensures { result ≡ specs.is_scalar_bool c }
+{
+    c < 0xd800 || (c >= 0xe000 && c < 0x11_0000)
+}
+
+#[inline(always)]
+fn is_cont_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_cont_byte b }
+{
+    b >= 0x80 && b <= 0xbf
+}
+
+#[inline(always)]
+fn hex_val_byte(b: u8) -> Option<u32>
+    ensures twin { result ≡ specs.hex_val b }
+    ensures bound { (v : ℕ) → result ≡ Some v → v < 16 }
+{
+    if b >= b'0' && b <= b'9' {
+        Some((b - b'0') as u32)
+    } else if b >= b'A' && b <= b'F' {
+        Some(10 + (b - b'A') as u32)
+    } else if b >= b'a' && b <= b'f' {
+        Some(10 + (b - b'a') as u32)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn hex4_bytes(a: u8, b: u8, c: u8, d: u8) -> Option<u32>
+    ensures twin { result ≡ specs.hex4 a b c d }
+    ensures bound { (u : ℕ) → result ≡ Some u → u < 65536 }
+{
+    let Some(va) = hex_val_byte(a) else { return None; };
+    let Some(vb) = hex_val_byte(b) else { return None; };
+    let Some(vc) = hex_val_byte(c) else { return None; };
+    let Some(vd) = hex_val_byte(d) else { return None; };
+    Some(((va * 16 + vb) * 16 + vc) * 16 + vd)
+}
+
+#[inline(always)]
+fn utf8_encoded_len(c: u32) -> usize
+    ensures { result ≡ length (specs.encode c) }
+{
+    if c < 0x80 {
+        1
+    } else if c < 0x800 {
+        2
+    } else if c < 0x1_0000 {
+        3
+    } else {
+        4
+    }
+}
+
+#[inline(always)]
+fn is_simple_escape_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_simple_escape b }
+{
+    b == b'"' || b == b'\\' || b == b'/' || b == b'b' || b == b'f' || b == b'n' || b == b'r' || b == b't'
+}
+
+#[inline(always)]
+fn parse_low_surrogate(u: u32, s: &[u8]) -> Option<(usize, &[u8])>
+    requires { (0xd800 ≤ u) × (u ≤ 0xdbff) }
+    ensures { specs.pair_of result ≡ specs.parse_low_surrogate u s.now }
+{
+    let [b0, b1, l1, l2, l3, l4, rest2 @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'\\' && *b1 == b'u' {
+        let Some(v) = hex4_bytes(*l1, *l2, *l3, *l4) else {
+            return None;
+        };
+        if v >= 0xdc00 && v <= 0xdfff {
+            let cp = 0x1_0000 + (u - 0xd800) * 0x400 + (v - 0xdc00);
+            Some((utf8_encoded_len(cp), rest2))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn parse_u_escape(s: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_u_escape s.now }
+{
+    let [h1, h2, h3, h4, rest @ ..] = s else {
+        return None;
+    };
+    let Some(u) = hex4_bytes(*h1, *h2, *h3, *h4) else {
+        return None;
+    };
+    if is_scalar_u32(u) {
+        Some((utf8_encoded_len(u), rest))
+    } else if u >= 0xd800 && u <= 0xdbff {
+        parse_low_surrogate(u, rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn parse_escape(s: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_escape s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if is_simple_escape_byte(*b) {
+        Some((1, rest))
+    } else if *b == b'u' {
+        parse_u_escape(rest)
+    } else {
+        None
+    }
+}
+
+// The continuation ranges enforce the shortest representation, exclude
+// UTF-16 surrogates and keep the scalar at or below U+10FFFF.
+#[inline(always)]
+fn take_utf8_2(b0: u8, s: &[u8]) -> Option<(usize, &[u8])>
+    requires { (0xc2 ≤ b0) × (b0 ≤ 0xdf) }
+    ensures { specs.pair_of result ≡ specs.take_utf8_2 b0 s.now }
+{
+    let [b1, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) {
+        return None;
+    }
+    Some((2, rest))
+}
+
+#[inline(always)]
+fn take_utf8_3(b0: u8, s: &[u8]) -> Option<(usize, &[u8])>
+    requires { (0xe0 ≤ b0) × (b0 ≤ 0xef) }
+    ensures { specs.pair_of result ≡ specs.take_utf8_3 b0 s.now }
+{
+    let [b1, b2, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) || !is_cont_byte(*b2) {
+        return None;
+    }
+    if (b0 != 0xe0 || *b1 >= 0xa0) && (b0 != 0xed || *b1 < 0xa0) {
+        Some((3, rest))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn take_utf8_4(b0: u8, s: &[u8]) -> Option<(usize, &[u8])>
+    requires { (0xf0 ≤ b0) × (b0 ≤ 0xf4) }
+    ensures { specs.pair_of result ≡ specs.take_utf8_4 b0 s.now }
+{
+    let [b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) || !is_cont_byte(*b2) || !is_cont_byte(*b3) {
+        return None;
+    }
+    if (b0 != 0xf0 || *b1 >= 0x90) && (b0 != 0xf4 || *b1 < 0x90) {
+        Some((4, rest))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn parse_unescaped(s: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_unescaped s.now }
+{
+    let [b0, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 < 0x80 {
+        if *b0 >= 0x20 && *b0 != b'"' && *b0 != b'\\' {
+            Some((1, rest))
+        } else {
+            None
+        }
+    } else if *b0 >= 0xe0 && *b0 <= 0xef {
+        take_utf8_3(*b0, rest)
+    } else if *b0 >= 0xc2 && *b0 <= 0xdf {
+        take_utf8_2(*b0, rest)
+    } else if *b0 >= 0xf0 && *b0 <= 0xf4 {
+        take_utf8_4(*b0, rest)
+    } else {
+        None
+    }
+}
+
+// Check a full run of ordinary three-byte scalars. Short tails
+// and exceptional lead bytes use the single-character decoder.
+#[inline(always)]
+fn triple_run(s: &[u8], fuel: usize, acc: usize) -> bool
+    requires { 16 ≤ length s.now }
+    requires { 5 ≤ fuel }
+    ensures step {
+        result ≡ true → specs.parse_string_body fuel acc s.now
+          ≡ specs.parse_string_body (fuel - 5) (acc + 15) (drop 15 s.now)
+    }
+{
+    core::slice::are_bytes(s);
+    let v = u8x16::from_slice(s);
+    let lo = u8x16::from_array([225, 128, 128, 225, 128, 128, 225, 128, 128, 225, 128, 128, 225, 128, 128, 0]);
+    let span = u8x16::from_array([11, 63, 63, 11, 63, 63, 11, 63, 63, 11, 63, 63, 11, 63, 63, 255]);
+    let bad = (v - lo).simd_gt(span);
+    !bad.any()
+}
+
+#[inline(never)]
+fn parse_string_body(mut fuel: usize, mut acc: usize, mut s: &[u8]) -> Option<(usize, &[u8])>
+    requires { acc + length s.now < 2 ^ 64 }
+    ensures { specs.pair_of result ≡ specs.parse_string_body fuel acc s.now }
+{
+    'str_loop: while fuel > 0 {
+        let [b, rest @ ..] = s else {
+            return None;
+        };
+        if *b >= 0xe1 && s.len() >= 16 && fuel >= 5 && triple_run(s, fuel, acc) {
+            acc += 15;
+            fuel -= 5;
+            s = &s[15..];
+            continue;
+        }
+        if *b == b'"' {
+            return Some((acc, rest));
+        }
+        if *b == b'\\' {
+            let Some((n, next_s)) = parse_escape(rest) else {
+                return None;
+            };
+            acc += n;
+            s = next_s;
+            fuel -= 1;
+        } else {
+            let Some((n, next_s)) = parse_unescaped(s) else {
+                return None;
+            };
+            acc += n;
+            s = next_s;
+            fuel -= 1;
+        }
+    }
+    None
+}
+
+// A signed byte below 32 is either an ASCII control or a byte with
+// the high bit set. Both stop the plain ASCII run.
+#[inline(always)]
+fn ascii_prefix(s: &[u8], acc: usize) -> usize
+    ensures plain { specs.Plain (take result s.now) }
+    requires { 32 ≤ length s.now }
+    ensures fits { result ≤ 32 }
+    ensures step {
+        specs.parse_string_body (length s.now + 1) acc s.now
+          ≡ specs.parse_string_body (length s.now + 1 - result) (acc + result) (drop result s.now)
+    }
+{
+    core::slice::are_bytes(s);
+    let v = u8x32::from_slice(s);
+    let low = v.cast::<i8>().simd_lt(i8x32::splat(32));
+    let quote = v.simd_eq(u8x32::splat(b'"'));
+    let slash = v.simd_eq(u8x32::splat(b'\\'));
+    let stop = low | (quote | slash);
+    match stop.first_set() {
+        Some(i) => i,
+        None => 32,
+    }
+}
+
+#[inline(always)]
+fn scan_string(mut s: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_string_body (length s.now + 1) 0 s.now }
+{
+    // Close a string directly at a quote. For other stops the scalar
+    // decoder resumes at that byte with the accumulated length and fuel.
+    let start = s.len();
+    'plain: while s.len() >= 32 {
+        let n = ascii_prefix(s, start - s.len());
+        let tail = &s[n..];
+        prove! {
+            specs.parse_string_body (length tail.now + 1) (start - length tail.now) tail.now
+               ≡ specs.parse_string_body (length s.now + 1) (start - length s.now) s.now
+        };
+        if n < 32 {
+            let [b, rest @ ..] = tail else { return None; };
+            if *b == b'"' {
+                return Some((start - tail.len(), rest));
+            }
+            return parse_string_body(tail.len() + 1, start - tail.len(), tail);
+        }
+        s = tail;
+    }
+    parse_string_body(s.len() + 1, start - s.len(), s)
+}
+
+#[inline(always)]
+fn parse_string(s: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_string s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if *b == b'"' {
+        scan_string(rest)
+    } else {
+        None
+    }
+}
+
+// The separator is usually immediately adjacent to a quoted key. If
+// the byte after a single space starts a token, the separator consumes
+// exactly two bytes of this slice, with no general whitespace loop.
+#[inline(always)]
+fn parse_member_key(s: &[u8]) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_member_key s.now }
+{
+    let Some((klen, krest)) = parse_string(s) else {
+        return None;
+    };
+    if let [colon, space, tail @ ..] = krest {
+        if *colon == b':' && *space == b' ' {
+            if let [b, ..] = tail {
+                if *b > 0x20 {
+                    return Some((string_sum(klen as u64), tail));
+                }
+            }
+        }
+    }
+    let ws = skip_ws(krest);
+    let [c, rest @ ..] = ws else {
+        return None;
+    };
+    if *c == b':' {
+        Some((string_sum(klen as u64), skip_ws(rest)))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn strip_null(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b'n', b'u', b'l', b'l' ] s.now }
+{
+    let [b0, b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'n' && *b1 == b'u' && *b2 == b'l' && *b3 == b'l' {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn strip_true(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b't', b'r', b'u', b'e' ] s.now }
+{
+    let [b0, b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 == b't' && *b1 == b'r' && *b2 == b'u' && *b3 == b'e' {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn strip_false(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b'f', b'a', b'l', b's', b'e' ] s.now }
+{
+    let [b0, b1, b2, b3, b4, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'f' && *b1 == b'a' && *b2 == b'l' && *b3 == b's' && *b4 == b'e' {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+// Each column layout encodes sign, integral digit count and the dot.
+// The first column also consumes the separator and opening bracket of
+// the next row. The second consumes the comma between values. Width
+// zero requires the literal byte. Other widths specify digit ranges.
+// Fraction length is variable and the last tuple member is the first
+// allowed mismatch, after at least one fractional digit.
+#[inline(always)]
+fn row_minus2() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout true result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'[', b'-', b'1', b'0', b'.', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 0, 0, 8, 9, 0, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 7)
+}
+
+#[inline(always)]
+fn row_minus3() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout true result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'[', b'-', b'1', b'0', b'0', b'.', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 0, 0, 8, 9, 9, 0, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 8)
+}
+
+#[inline(always)]
+fn row_plus2() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout true result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'[', b'1', b'0', b'.', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 0, 8, 9, 0, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 6)
+}
+
+#[inline(always)]
+fn row_plus3() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout true result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'[', b'1', b'0', b'0', b'.', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 0, 8, 9, 9, 0, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 7)
+}
+
+#[inline(always)]
+fn col_plus2() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout false result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'1', b'0', b'.', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 8, 9, 0, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 5)
+}
+
+#[inline(always)]
+fn col_plus3() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout false result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'1', b'0', b'0', b'.', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 8, 9, 9, 0, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 6)
+}
+
+#[inline(always)]
+fn col_minus2() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout false result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'-', b'1', b'0', b'.', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 0, 8, 9, 0, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 6)
+}
+
+#[inline(always)]
+fn col_minus3() -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout false result.0 result.1 result.2 }
+{
+    let a = u8x32::from_array([
+        b',', b'-', b'1', b'0', b'0', b'.', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+        b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0',
+    ]);
+    let b = u8x32::from_array([
+        0, 0, 8, 9, 9, 0, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+        9, 9, 9, 9, 9, 9, 9, 9,
+    ]);
+    (a, b, 7)
+}
+
+// Bias each range endpoint once when selecting the layout. The hot
+// loop can use the native signed byte comparison directly.
+#[inline(always)]
+fn prepare_layout(first: bool, layout: (u8x32, u8x32, usize)) -> (u8x32, u8x32, usize)
+    requires { specs.ScanLayout first layout.0 layout.1 layout.2 }
+    ensures { specs.BiasedLayout first result.0 result.1 result.2 }
+{
+    let shift = u8x32::splat(128);
+    let offsets = layout.0 + shift;
+    let limits = layout.1 + shift;
+    (offsets, limits, layout.2)
+}
+
+#[inline(always)]
+fn scan_segment(first: bool, s: &[u8], layout: (u8x32, u8x32, usize)) -> Option<usize>
+    requires { (32 ≤ length s.now) × specs.BiasedLayout first layout.0 layout.1 layout.2 }
+    ensures { specs.ScanSegment first s.now result }
+{
+    core::slice::are_bytes(s);
+    let x = u8x32::from_slice(s);
+    let bad = (x - layout.0).cast::<i8>().simd_gt(layout.1.cast::<i8>());
+    let Some(n) = bad.first_set() else { return None; };
+    if n < layout.2 { return None; }
+    Some(n)
+}
+
+#[inline(always)]
+fn read_pair(fuel: usize, depth: usize, cur: &[u8],
+             l: (u8x32, u8x32, usize), r: (u8x32, u8x32, usize)) -> Option<&[u8]>
+    requires { (4 ≤ fuel) × (0 < depth) × (63 ≤ length cur.now) × specs.BiasedLayout true l.0 l.1 l.2 × specs.BiasedLayout false r.0 r.1 r.2 }
+    ensures { specs.PairRest fuel depth cur.now (specs.bytes_of result) }
+{
+    let Some(i) = scan_segment(true, cur, l) else { return None; };
+    let mid = cur.split_at(i).1;
+    let Some(j) = scan_segment(false, mid, r) else { return None; };
+    // The second mask starts at the first mismatch. One final index
+    // checks the closing bracket and advances past the whole row.
+    let end = i + j;
+    if cur[end] != b']' { return None; }
+    Some(cur.split_at(end + 1).1)
+}
+
+// Select the signs and widths of the columns from a sample row.
+// Training chooses only the attempted grammar. Every row is checked afresh.
+#[inline(never)]
+fn train_first(s: &[u8]) -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout true result.0 result.1 result.2 }
+{
+    if let [b, _, c, d, ..] = s {
+        if *b == b'-' {
+            if *d == b'.' { return row_minus2(); }
+            return row_minus3();
+        }
+        if *c == b'.' { return row_plus2(); }
+    }
+    row_plus3()
+}
+
+#[inline(never)]
+fn train_second(s: &[u8]) -> (u8x32, u8x32, usize)
+    ensures { specs.ScanLayout false result.0 result.1 result.2 }
+{
+    if let Some((_, next)) = vector_number(s) {
+        if let [b, _, c, d, ..] = next {
+            if *b == b'-' {
+                if *d == b'.' { return col_minus2(); }
+                return col_minus3();
+            }
+            if *c == b'.' { return col_plus2(); }
+        }
+    }
+    col_plus3()
+}
+
+#[inline(never)]
+fn scan_vector(fuel: usize, depth: usize, bytes: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.VectorSuccess fuel depth bytes.now (specs.pair_of result) }
+{
+    // A compact numeric array uses no recursive stack frames and needs no
+    // per-child summary. One fuel unit corresponds to one consumed number.
+    let [open, first @ ..] = bytes else { return None; };
+    if *open != b'[' || depth == 0 || fuel < 2 {
+        return None;
+    }
+    let Some((mut sep, mut cur)) = vector_number(first) else { return None; };
+    let mut f = fuel - 1;
+    'vector: while f > 0 {
+        if sep {
+            return Some((fuel - f, cur));
+        }
+        if f == 1 {
+            return None;
+        }
+        let Some((next, after)) = vector_number(cur) else { return None; };
+        sep = next;
+        cur = after;
+        f -= 1;
+    }
+    None
+}
+
+#[inline(always)]
+fn vector_sum(count: usize) -> JsonSummary
+    ensures { result ≡ specs.vector_summary count }
+{
+    JsonSummary { nulls: 0, bools: 0, numbers: count as u64, strings: 0, arrays: 1, objects: 0, string_utf8_bytes: 0 }
+}
+
+#[inline(always)]
+fn table_sum(arrays: usize, numbers: usize) -> JsonSummary
+    ensures { result ≡ specs.table_summary arrays numbers }
+{
+    JsonSummary { nulls: 0, bools: 0, numbers: numbers as u64, strings: 0, arrays: arrays as u64, objects: 0, string_utf8_bytes: 0 }
+}
+
+// A run of compact numeric arrays needs only a pair of counters. A miss
+// leaves the ordinary parser in charge of mixed or spaced arrays.
+#[inline(never)]
+fn scan_table(fuel: usize, depth: usize, bytes: &[u8]) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.ValueSuccess fuel depth bytes.now (specs.pair_of result) }
+{
+    let [open, first @ ..] = bytes else { return None; };
+    if *open != b'[' || depth < 2 || fuel < 3 {
+        return None;
+    }
+    let [start, ..] = first else { return None; };
+    if *start != b'[' {
+        return None;
+    }
+    let Some((mut count, mut cur)) = scan_vector(fuel - 1, depth - 1, first) else { return None; };
+    let sample = first.split_at(1).1;
+    let mut l = prepare_layout(true, train_first(sample));
+    let mut r = prepare_layout(false, train_second(sample));
+    let mut f = fuel - 1;
+    'table: while f > 0 {
+        if f >= 4 && cur.len() >= 63 {
+            if let Some(rest) = read_pair(f, depth - 1, cur, l, r) {
+                count += 2;
+                cur = rest;
+                f -= 1;
+                continue;
+            }
+        }
+        let [sep, begin, _, ..] = cur else {
+            let [end, suffix @ ..] = cur else { return None; };
+            if *end == b']' {
+                return Some((table_sum(fuel - f + 1, count), suffix));
+            }
+            return None;
+        };
+        let tail = cur.split_at(1).1;
+        if *sep != b',' {
+            if *sep == b']' {
+                // Each consumed row uses one fuel unit. Count the outer array too.
+                return Some((table_sum(fuel - f + 1, count), tail));
+            }
+            return None;
+        }
+        if *begin != b'[' {
+            return None;
+        }
+        let Some((n, after)) = scan_vector(f - 1, depth - 1, tail) else { return None; };
+        // Only a row parsed by the full vector grammar can refresh
+        // the selected layouts. A miss consumes no input.
+        let fresh = tail.split_at(1).1;
+        l = prepare_layout(true, train_first(fresh));
+        r = prepare_layout(false, train_second(fresh));
+        count += n;
+        cur = after;
+        f -= 1;
+    }
+    None
+}
+
+// Recognize positive integer fields and empty containers without recursion.
+// Both empty containers have constant cost and still consume depth.
+#[inline(always)]
+fn scan_numeric_leaf(fuel: usize, depth: usize, bytes: &[u8]) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.ValueSuccess fuel depth bytes.now (specs.pair_of result) }
+{
+    if fuel == 0 {
+        return None;
+    }
+    if let [b, ..] = bytes {
+        if *b >= b'1' && *b <= b'9' {
+            let Some(r) = parse_int(bytes) else { return None; };
+            if let [stop, ..] = r {
+                // A comma and all whitespace sort below '.', 'e' and 'E'.
+                // The enclosing loop checks the actual separator.
+                if *stop < b'.' {
+                    return Some((number_sum(), r));
+                }
+            }
+            return None;
+        }
+        if depth != 0 {
+            if let [_, close, tail @ ..] = bytes {
+                if *b == b'[' && *close == b']' {
+                    return Some((array_sum(), tail));
+                }
+                if *b == b'{' && *close == b'}' {
+                    return Some((object_sum(), tail));
+                }
+            }
+        }
+    }
+    None
+}
+
+// Read ASCII keys with a single separator space directly. The
+// general path handles escapes, Unicode and arbitrary whitespace.
+#[inline(always)]
+fn scan_field_key(s: &[u8]) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.FieldSuccess s.now (specs.pair_of result) }
+{
+    if let [b, rest @ ..] = s {
+        if *b == b'"' && rest.len() >= 32 {
+            let n = ascii_prefix(rest, 0);
+            let tail = &rest[n..];
+            prove! {
+                specs.parse_string_body (length tail.now + 1) n tail.now
+                    ≡ specs.parse_string_body (length rest.now + 1) 0 rest.now
+            };
+            if let [quote, colon, space, value @ ..] = tail {
+                if *quote == b'"' && *colon == b':' && *space == b' ' {
+                    if let [first, ..] = value {
+                        if *first > 0x20 {
+                            return Some((string_sum(n as u64), value));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+// Parse any number of positive integer fields and empty containers directly.
+// A miss resumes the ordinary parser at the original position.
+#[inline(always)]
+fn scan_record(fuel: usize, depth: usize, bytes: &[u8]) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.ValueSuccess fuel depth bytes.now (specs.pair_of result) }
+{
+    if fuel < 2 || depth == 0 {
+        return None;
+    }
+    let [open, rest @ ..] = bytes else { return None; };
+    if *open != b'{' {
+        return None;
+    }
+    let d = depth - 1;
+    let ows = skip_ws(rest);
+    let [b1, ..] = ows else { return None; };
+    if *b1 != b'"' { return None; }
+    let Some((ksum, val_in)) = scan_field_key(ows) else { return None; };
+    let Some((vsum, mut cur)) = scan_numeric_leaf(fuel - 1, d, val_in) else { return None; };
+    let kv = add_sum(ksum, vsum);
+    let mut acc = add_sum(object_sum(), kv);
+    prove! {
+        specs.parse_object_rest (fuel - 1) d acc cur.now
+            ≡ specs.parse_value fuel depth bytes.now
+    };
+    let mut f = fuel - 1;
+    'fields: while f > 0 {
+        let lws = skip_ws(cur);
+        let [ob, orest @ ..] = lws else { return None; };
+        if *ob == b'}' {
+            return Some((acc, orest));
+        }
+        if *ob != b',' || f == 1 {
+            return None;
+        }
+        let key_in = skip_ws(orest);
+        let Some((mksum, mval_in)) = scan_field_key(key_in) else { return None; };
+        let Some((mvsum, next_cur)) = scan_numeric_leaf(f - 1, d, mval_in) else { return None; };
+        let mkv = add_sum(mksum, mvsum);
+        acc = add_sum(acc, mkv);
+        cur = next_cur;
+        f -= 1;
+    }
+    None
+}
+
+// Cover a medium-sized segment by its first two blocks and a possibly
+// overlapping final block, accepting only when every lane agrees.
+#[inline(always)]
+fn prefix_eq(a: &[u8], b: &[u8], n: usize) -> bool
+    requires { (64 ≤ n) × (n ≤ 96) × (n ≤ length a.now) × (n ≤ length b.now) }
+    ensures { specs.Prefix n a.now b.now result }
+{
+    let first = u8x32::from_slice(a).simd_ne(u8x32::from_slice(b));
+    let mid = u8x32::from_slice(&a[32..]).simd_ne(u8x32::from_slice(&b[32..]));
+    let last = u8x32::from_slice(&a[n - 32..]).simd_ne(u8x32::from_slice(&b[n - 32..]));
+    !(first | (mid | last)).any()
+}
+
+// A reusable ASCII key is parsed including its leading indentation.
+// The caller supplies a value with no further whitespace at the slot.
+#[inline(always)]
+fn record_key(s: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.ReusableKey s.now (specs.pair_of result) }
+{
+    let ws = skip_ws(s);
+    let [begin, rest @ ..] = ws else { return None; };
+    if *begin != b'"' || rest.len() < 32 {
+        return None;
+    }
+    let n = ascii_prefix(rest, 0);
+    let tail = &rest[n..];
+    let [quote, colon, space, value @ ..] = tail else { return None; };
+    if *quote == b'"' && *colon == b':' && *space == b' ' {
+        return Some((n, value));
+    }
+    None
+}
+
+#[inline(always)]
+fn record_head(s: &[u8]) -> Option<(usize, &[u8])>
+    ensures { specs.HeadSuccess s.now (specs.pair_of result) }
+{
+    let ws = skip_ws(s);
+    let [b, rest @ ..] = ws else { return None; };
+    if *b != b'{' { return None; }
+    record_key(rest)
+}
+
+// Both boolean spellings have identical summaries. A matching suffix
+// fixes the full literal, including its spelling, for the entire run.
+#[inline(always)]
+fn record_literal(s: &[u8]) -> Option<(u8, &[u8])>
+    ensures { specs.LiteralSuccess s.now (specs.pair_of result) }
+{
+    let [b, close, rest @ ..] = s else { return None; };
+    if *b == b'[' && *close == b']' { return Some((b'[', rest)); }
+    if *b == b'{' && *close == b'}' { return Some((b'{', rest)); }
+    if *b == b'n' {
+        let Some(tail) = strip_null(s) else { return None; };
+        return Some((b'n', tail));
+    }
+    if *b == b't' {
+        let Some(tail) = strip_true(s) else { return None; };
+        return Some((b't', tail));
+    }
+    if *b == b'f' {
+        let Some(tail) = strip_false(s) else { return None; };
+        return Some((b't', tail));
+    }
+    None
+}
+
+#[inline(always)]
+fn record_tail(s: &[u8]) -> Option<((usize, u8), &[u8])>
+    ensures { specs.TailSuccess s.now (specs.pair_of result) }
+{
+    let [b, rest @ ..] = s else { return None; };
+    if *b != b',' { return None; }
+    let Some((n, value)) = record_key(rest) else { return None; };
+    let Some((code, after)) = record_literal(value) else { return None; };
+    let ws = skip_ws(after);
+    let [end, tail @ ..] = ws else { return None; };
+    if *end != b'}' { return None; }
+    Some(((n, code), tail))
+}
+
+#[inline(always)]
+fn read_slot(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.Slot s.now (specs.bytes_of result) }
+{
+    let [b, after @ ..] = s else { return None; };
+    if *b < b'1' || *b > b'9' { return None; }
+    let tail = skip_digits(after);
+    let [stop, ..] = tail else { return None; };
+    if *stop == b',' { return Some(tail); }
+    None
+}
+
+// Reuse only portions that match the fully checked row byte-for-byte.
+// The decimal between them is validated anew and may change in length.
+#[inline(always)]
+fn repeat_row<'a>(row: &'a [u8], head: &[u8], left: usize, tail: &[u8], right: usize, k: usize, kind: u8) -> Option<&'a [u8]>
+    requires width { (64 ≤ left) × (left ≤ 96) × (64 ≤ right) × (right ≤ 96) }
+    requires base { (left ≤ length head.now) × (right ≤ length tail.now) }
+    requires pattern {
+        (a : ℕ) × (b : ℕ)
+          × specs.Head (take left head.now) a
+          × specs.Tail (take right tail.now) b kind
+          × (k ≡ a + b)
+    }
+    ensures { specs.Repeat row.now k kind (specs.bytes_of result) }
+{
+    if row.len() < left || !prefix_eq(row, head, left) {
+        return None;
+    }
+    let value = &row[left..];
+    let Some(suffix) = read_slot(value) else { return None; };
+    if suffix.len() < right || !prefix_eq(suffix, tail, right) {
+        return None;
+    }
+    Some(&suffix[right..])
+}
+
+#[inline(always)]
+fn rows_sum(n: usize, keys: usize, kind: u8) -> JsonSummary
+    requires { n < 2 ^ 63 }
+    ensures { result ≡ specs.rows_summary n keys kind }
+{
+    JsonSummary {
+        nulls: if kind == b'n' { n as u64 } else { 0 },
+        bools: if kind == b't' { n as u64 } else { 0 },
+        numbers: n as u64,
+        strings: (n + n) as u64,
+        arrays: if kind == b'[' { (n + 1) as u64 } else { 1 },
+        objects: if kind == b'{' { (n + n) as u64 } else { n as u64 },
+        string_utf8_bytes: keys as u64,
+    }
+}
+
+// Infer the invariant head and tail of the first record. Each additional
+// element is checked against these slices while its number is rescanned.
+#[inline(never)]
+fn scan_series(fuel: usize, depth: usize, bytes: &[u8]) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.ValueSuccess fuel depth bytes.now (specs.pair_of result) }
+{
+    if fuel < 4 || depth < 3 { return None; }
+    let [opener, first @ ..] = bytes else { return None; };
+    if *opener != b'[' { return None; }
+    let Some((a, value)) = record_head(first) else { return None; };
+    let Some(end) = read_slot(value) else { return None; };
+    let Some((literal, mut cur)) = record_tail(end) else { return None; };
+    let left = first.len() - value.len();
+    let right = end.len() - cur.len();
+    if left < 64 || left > 96 || right < 64 || right > 96 {
+        return None;
+    }
+    let keys = a + literal.0;
+    let mut total = keys;
+    let mut f = fuel - 1;
+    'series: while f > 0 {
+        let [sep, rest @ ..] = cur else { return None; };
+        if *sep != b',' {
+            let ws = skip_ws(cur);
+            let [close, after @ ..] = ws else { return None; };
+            if *close != b']' { return None; }
+            return Some((rows_sum(fuel - f, total, literal.1), after));
+        }
+        if f < 4 { return None; }
+        let Some(next) = repeat_row(rest, first, left, end, right, keys, literal.1) else { return None; };
+        total += keys;
+        f -= 1;
+        cur = next;
+    }
+    None
+}
+
+#[inline(always)]
+fn parse_child(fuel: usize, depth: usize, bytes: &[u8], member: bool) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_value fuel depth bytes.now }
+{
+    if fuel == 0 {
+        return None;
+    }
+    if let [b, ..] = bytes {
+        // Array elements often share a simple record shape. Object members
+        // have a separate direct path for strings and literal tokens.
+        if *b == b'[' && member {
+            if let [_, start, ..] = bytes {
+                if *start <= 0x20 || *start == b'{' {
+                    if let Some(v) = scan_series(fuel, depth, bytes) {
+                        return Some(v);
+                    }
+                }
+            }
+        }
+        if *b == b'[' {
+            if let [_, next, ..] = bytes {
+                if *next == b'[' {
+                    if let Some(v) = scan_table(fuel, depth, bytes) {
+                        return Some(v);
+                    }
+                }
+            }
+            if let [_, close, tail @ ..] = bytes {
+                if *close == b']' && depth != 0 {
+                    return Some((array_sum(), tail));
+                }
+            }
+            if let Some((count, end)) = scan_vector(fuel, depth, bytes) {
+                return Some((vector_sum(count), end));
+            }
+        }
+        if *b == b'{' && !member {
+            if let Some(v) = scan_record(fuel, depth, bytes) {
+                return Some(v);
+            }
+        }
+        // Only a number can start in this interval. parse_number also rejects
+        // the two gaps ('.' and '/') and checks the full number grammar.
+        if *b >= b'-' && *b <= b'9' {
+            prove! {
+                specs.parse_value fuel depth bytes.now
+                  ≡ specs.bind_opt (specs.parse_number bytes.now) (λ r. Some (specs.number_summary, r))
+            };
+            let Some(r) = parse_number(bytes) else {
+                return None;
+            };
+            return Some((number_sum(), r));
+        }
+        if member {
+            if *b == b'"' {
+                let Some((len, tail)) = parse_string(bytes) else { return None; };
+                return Some((string_sum(len as u64), tail));
+            }
+            if *b == b'n' {
+                let Some(tail) = strip_null(bytes) else { return None; };
+                return Some((null_sum(), tail));
+            }
+            if *b == b't' {
+                let Some(tail) = strip_true(bytes) else { return None; };
+                return Some((bool_sum(), tail));
+            }
+            if *b == b'f' {
+                let Some(tail) = strip_false(bytes) else { return None; };
+                return Some((bool_sum(), tail));
+            }
+        }
+    }
+    parse_value(fuel, depth, bytes)
+}
+
+#[inline(never)]
+fn parse_value(fuel: usize, depth: usize, bytes: &[u8]) -> Option<(JsonSummary, &[u8])>
+    ensures { specs.pair_of result ≡ specs.parse_value fuel depth bytes.now }
+{
+    if fuel == 0 {
+        return None;
+    }
+    let f0 = fuel - 1;
+    let ws = skip_ws(bytes);
+    let [b, rest @ ..] = ws else {
+        return None;
+    };
+    if *b == b'"' {
+        let Some((slen, srest)) = parse_string(ws) else {
+            return None;
+        };
+        Some((string_sum(slen as u64), srest))
+    } else if *b == b'[' {
+        if depth == 0 {
+            return None;
+        }
+        let d = depth - 1;
+        let aws = skip_ws(rest);
+        let [b1, after @ ..] = aws else {
+            return None;
+        };
+        if *b1 == b']' {
+            return Some((array_sum(), after));
+        }
+        let Some((vsum, mut cur)) = parse_child(f0, d, aws, false) else {
+            return None;
+        };
+        let mut acc = add_sum(array_sum(), vsum);
+        let mut f = f0;
+        'arr_loop: while f > 0 {
+            let lws = skip_ws(cur);
+            let [ab, arest @ ..] = lws else {
+                return None;
+            };
+            if *ab == b']' {
+                return Some((acc, arest));
+            }
+            if *ab != b',' {
+                return None;
+            }
+            let elem_in = skip_ws(arest);
+            let Some((esum, next_cur)) = parse_child(f - 1, d, elem_in, false) else {
+                return None;
+            };
+            acc = add_sum(acc, esum);
+            cur = next_cur;
+            f -= 1;
+        }
+        None
+    } else if *b == b'{' {
+        if depth == 0 {
+            return None;
+        }
+        let d = depth - 1;
+        let ows = skip_ws(rest);
+        let [b1, after @ ..] = ows else {
+            return None;
+        };
+        if *b1 == b'}' {
+            return Some((object_sum(), after));
+        }
+        let Some((ksum, val_in)) = parse_member_key(ows) else {
+            return None;
+        };
+        let Some((vsum, mut cur)) = parse_child(f0, d, val_in, true) else {
+            return None;
+        };
+        let kv = add_sum(ksum, vsum);
+        let mut acc = add_sum(object_sum(), kv);
+        let mut f = f0;
+        'obj_loop: while f > 0 {
+            let lws = skip_ws(cur);
+            let [ob, orest @ ..] = lws else {
+                return None;
+            };
+            if *ob == b'}' {
+                return Some((acc, orest));
+            }
+            if *ob != b',' {
+                return None;
+            }
+            let key_in = skip_ws(orest);
+            let Some((mksum, mval_in)) = parse_member_key(key_in) else {
+                return None;
+            };
+            let Some((mvsum, next_cur)) = parse_child(f - 1, d, mval_in, true) else {
+                return None;
+            };
+            let mkv = add_sum(mksum, mvsum);
+            acc = add_sum(acc, mkv);
+            cur = next_cur;
+            f -= 1;
+        }
+        None
+    } else if *b == b'n' {
+        let Some(r) = strip_null(ws) else {
+            return None;
+        };
+        Some((null_sum(), r))
+    } else if *b == b't' {
+        let Some(r) = strip_true(ws) else {
+            return None;
+        };
+        Some((bool_sum(), r))
+    } else if *b == b'f' {
+        let Some(r) = strip_false(ws) else {
+            return None;
+        };
+        Some((bool_sum(), r))
+    } else {
+        let Some(r) = parse_number(ws) else {
+            return None;
+        };
+        Some((number_sum(), r))
+    }
+}
+
+#[inline(never)]
+#[total]
+pub fn parse_json(bytes: &[u8]) -> Option<JsonSummary>
+    ensures { specs.MatchesSummary (specs.parse_summary bytes.now) result }
+{
+    let Some((summary, rest)) = parse_value(bytes.len() + 1, MAX_DEPTH, bytes) else {
+        return None;
+    };
+    if skip_ws(rest).is_empty() {
+        Some(summary)
+    } else {
+        None
+    }
+}

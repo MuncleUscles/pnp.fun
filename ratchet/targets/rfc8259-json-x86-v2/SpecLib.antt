@@ -1,0 +1,214 @@
+-- Helper specifications for `json_candidate`,
+-- bridging Rattle `RefValue (List ℕ)` slice return types to `Rfc8259.antt`.
+
+pub from Rattle.json_spec.specs use
+    JsonSummary, MAX_DEPTH, MatchesSummary, SummaryBounded, ValidRfc8259,
+    add_summary, add_summary_bounded, all_grammar_bounds, array_summary, bind_opt,
+    bool_summary, empty_summary, encode_len_le4, encode_summary_le, eq_bytes,
+    hex4, hex_val, is_cont_byte, is_digit, is_digit1_9,
+    is_plain_ascii, is_scalar_bool, is_simple_escape, is_ws, little_endian,
+    null_summary, number_summary, object_summary, parse_array_rest_le, parse_escape,
+    parse_escape_le, parse_exp, parse_exp_le, parse_frac, parse_frac_le,
+    parse_int, parse_int_le, parse_low_surrogate, parse_low_surrogate_le, parse_member_key,
+    parse_member_key_le, parse_number, parse_number_le, parse_object_rest_le, parse_string,
+    parse_string_body, parse_string_body_le, parse_string_le, parse_summary, parse_array_rest, parse_object_rest, parse_u_escape, parse_value,
+    parse_u_escape_le, parse_unescaped, parse_unescaped_le, parse_value_le, plain_ascii_step,
+    plain_ascii_step4, plain_ascii_step_suc, skip_digits, skip_digits_le, skip_digits_step4,
+    skip_ws, skip_ws_le, skip_ws_step4, split_opt, starts_with_digit,
+    string_summary, strip_prefix, strip_prefix_le, summary_bytes, take_digits1,
+    take_digits1_le, take_utf8_2, take_utf8_2_le, take_utf8_3, take_utf8_3_le,
+    take_utf8_4, take_utf8_4_le, widen_summary_bounded
+pub from Rattle.core.specs.Text.Utf8 use encode
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌, ◌-◌
+from RattleOwnership.References use RefValue
+from std.List use List, ◌∷◌, [], zip_with, ◌++◌
+from std.Bool use Bool, cond, true, false
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from native.List use drop, take, replicate, length, get_or
+from Rattle.core.specs.Numbers.Simd use u8, i8, map, any, leading_unset
+from RattleIntegers.Integer use pos
+from native.Bool use ltb, eqb
+from std.Path use ◌≡◌
+
+abbrev pub DigitBreak : Option ℕ → ℕ → List ℕ → Type 0
+DigitBreak (some i) n s = (i < n) × (drop i s ≡ skip_digits s)
+DigitBreak none n s = skip_digits (drop n s) ≡ skip_digits s
+
+abbrev pub bytes_of : Option (RefValue (List ℕ)) → Option (List ℕ)
+bytes_of (some slice) = some slice.now
+bytes_of none = none
+
+abbrev pub pair_of : {A : Type 0} → Option (A × RefValue (List ℕ)) → Option (A × List ℕ)
+pair_of (some p) = some (p.0, p.1.now)
+pair_of none = none
+
+abbrev pub CanAdd : JsonSummary → JsonSummary → Type 0
+CanAdd a b =
+    (a.nulls + b.nulls < 2 ^ 64)
+    × (a.bools + b.bools < 2 ^ 64)
+    × (a.numbers + b.numbers < 2 ^ 64)
+    × (a.strings + b.strings < 2 ^ 64)
+    × (a.arrays + b.arrays < 2 ^ 64)
+    × (a.objects + b.objects < 2 ^ 64)
+    × (a.string_utf8_bytes + b.string_utf8_bytes < 2 ^ 64)
+
+abbrev pub vector_summary : ℕ → JsonSummary
+vector_summary n = record array_summary { numbers = n }
+
+abbrev pub DecimalIndex : Option ℕ → List ℕ → Type 0
+DecimalIndex none _ = Unit {0}
+DecimalIndex (some n) s =
+    (n < 32) × (bind_opt (parse_int s) parse_frac ≡ some (drop n s))
+
+abbrev pub lane_errors : List ℕ → List ℕ → List ℕ → List Bool
+lane_errors lo hi s = zip_with ltb hi (zip_with u8.sub (take 32 s) lo)
+
+abbrev pub Segment : Bool → List ℕ → ℕ → Type 0
+Segment first s n =
+    (s ≡ 44 ∷ drop 1 s)
+    × (cond first (drop 1 s ≡ 91 ∷ drop 2 s) (Unit {0}))
+    × (parse_number (drop (cond first 2 1) s) ≡ parse_exp (drop n s))
+
+abbrev pub ScanLayout : Bool → List ℕ → List ℕ → ℕ → Type 0
+ScanLayout first lo hi least =
+    (s : List ℕ) (n : ℕ) → 32 ≤ length s → ((i : ℕ) → get_or s i 0 < 256)
+    → least ≤ n → n < 32
+    → cond (any (lane_errors lo hi s)) (some (leading_unset (lane_errors lo hi s))) none ≡ some n
+    → Segment first s n
+
+abbrev pub biased_errors : List ℕ → List ℕ → List ℕ → List Bool
+biased_errors lo hi s =
+    zip_with i8.lt
+        (map (λ b. i8.from_number (pos b)) hi)
+        (map (λ b. i8.from_number (pos b)) (zip_with u8.sub (take 32 s) lo))
+
+abbrev pub BiasedLayout : Bool → List ℕ → List ℕ → ℕ → Type 0
+BiasedLayout first lo hi least =
+    (s : List ℕ) (n : ℕ) → 32 ≤ length s → ((i : ℕ) → get_or s i 0 < 256)
+    → least ≤ n → n < 32
+    → cond (any (biased_errors lo hi s)) (some (leading_unset (biased_errors lo hi s))) none ≡ some n
+    → Segment first s n
+
+abbrev pub ScanSegment : Bool → List ℕ → Option ℕ → Type 0
+ScanSegment _ _ none = Unit {0}
+ScanSegment first s (some n) = (n < 32) × Segment first s n
+
+abbrev pub PairRest : ℕ → ℕ → List ℕ → Option (List ℕ) → Type 0
+PairRest _ _ _ none = Unit {0}
+PairRest f d s (some t) =
+    (s ≡ 44 ∷ drop 1 s) × (drop 1 s ≡ 91 ∷ drop 2 s)
+    × (parse_value (f - 1) d (drop 1 s) ≡ some (vector_summary 2, t))
+
+abbrev pub NumericEnd : List ℕ → Option (Bool × List ℕ) → Type 0
+NumericEnd _ none = Unit {0}
+NumericEnd s (some r) = parse_number s ≡ some (cond r.0 93 44 ∷ r.1)
+
+abbrev pub VectorSuccess : ℕ → ℕ → List ℕ → Option (ℕ × List ℕ) → Type 0
+VectorSuccess _ _ _ none = Unit {0}
+VectorSuccess f d s (some p) = parse_value f d s ≡ some (vector_summary p.0, p.1)
+
+abbrev pub table_summary : ℕ → ℕ → JsonSummary
+table_summary arrays n = record array_summary { arrays = arrays; numbers = n }
+
+abbrev pub FieldSuccess : List ℕ → Option (JsonSummary × List ℕ) → Type 0
+FieldSuccess _ none = Unit {0}
+FieldSuccess s (some p) = parse_member_key s ≡ some p
+
+abbrev pub ValueSuccess : ℕ → ℕ → List ℕ → Option (JsonSummary × List ℕ) → Type 0
+ValueSuccess _ _ _ none = Unit {0}
+ValueSuccess f d s (some p) = parse_value f d s ≡ some p
+
+abbrev pub Prefix : ℕ → List ℕ → List ℕ → Bool → Type 0
+Prefix n s t true = take n s ≡ take n t
+Prefix _ _ _ false = Unit {0}
+
+abbrev pub Key : List ℕ → ℕ → Type 0
+Key p n = (x : List ℕ) → skip_ws x ≡ x →
+    (t : List ℕ) × (skip_ws (p ++ x) ≡ 34 ∷ t)
+      × (parse_member_key (34 ∷ t) ≡ some (string_summary n, x))
+
+abbrev pub ReusableKey : List ℕ → Option (ℕ × List ℕ) → Type 0
+ReusableKey _ none = Unit {0}
+ReusableKey s (some p) =
+    (q : List ℕ) × (s ≡ q ++ p.1) × Key q p.0
+
+abbrev pub Plain : List ℕ → Type 0
+Plain [] = Unit {0}
+Plain (x ∷ xs) = (is_plain_ascii x ≡ true) × Plain xs
+
+abbrev pub Head : List ℕ → ℕ → Type 0
+Head p n = (x : List ℕ) → skip_ws x ≡ x →
+    (t : List ℕ) × (u : List ℕ) × (skip_ws (p ++ x) ≡ 123 ∷ t)
+      × (skip_ws t ≡ 34 ∷ u)
+      × (parse_member_key (34 ∷ u) ≡ some (string_summary n, x))
+
+abbrev pub HeadSuccess : List ℕ → Option (ℕ × List ℕ) → Type 0
+HeadSuccess _ none = Unit {0}
+HeadSuccess s (some p) = (q : List ℕ) × (s ≡ q ++ p.1) × Head q p.0
+
+abbrev pub literal_summary : ℕ → JsonSummary
+literal_summary code = record empty_summary {
+   arrays = cond (eqb code 91) 1 0;
+   objects = cond (eqb code 123) 1 0;
+   bools = cond (eqb code 116) 1 0;
+   nulls = cond (eqb code 110) 1 0
+}
+
+abbrev pub Literal : List ℕ → ℕ → Type 0
+Literal p code = (x : List ℕ) →
+    (skip_ws (p ++ x) ≡ p ++ x)
+    × ((f d : ℕ) → 1 ≤ f → 1 ≤ d →
+        parse_value f d (p ++ x) ≡ some (literal_summary code, x))
+
+abbrev pub LiteralSuccess : List ℕ → Option (ℕ × List ℕ) → Type 0
+LiteralSuccess _ none = Unit {0}
+LiteralSuccess s (some p) = (q : List ℕ) × (s ≡ q ++ p.1) × Literal q p.0
+
+abbrev pub Tail : List ℕ → ℕ → ℕ → Type 0
+Tail p n code = (x : List ℕ) →
+    (u : List ℕ) × (v : List ℕ) × (w : List ℕ) × (arg : List ℕ)
+    × (p ++ x ≡ 44 ∷ u)
+    × (skip_ws u ≡ 34 ∷ v)
+    × (parse_member_key (34 ∷ v) ≡ some (string_summary n, arg))
+    × ((f d : ℕ) → 1 ≤ f → 1 ≤ d →
+        parse_value f d arg ≡ some (literal_summary code, w))
+    × (skip_ws w ≡ 125 ∷ x)
+
+abbrev pub TailSuccess : List ℕ → Option ((ℕ × ℕ) × List ℕ) → Type 0
+TailSuccess _ none = Unit {0}
+TailSuccess s (some p) = (q : List ℕ) × (s ≡ q ++ p.1) × Tail q p.0.0 p.0.1
+
+abbrev pub Slot : List ℕ → Option (List ℕ) → Type 0
+Slot _ none = Unit {0}
+Slot s (some r) =
+   (skip_ws s ≡ s) × (length r ≤ length s)
+   × ((f d : ℕ) → 0 < f → parse_value f d s ≡ some (number_summary, r))
+
+abbrev pub row_summary : ℕ → ℕ → JsonSummary
+row_summary k code = record (literal_summary code) {
+   objects = 1 + (literal_summary code).objects;
+   strings = 2; numbers = 1; string_utf8_bytes = k
+}
+
+abbrev pub rows_summary : ℕ → ℕ → ℕ → JsonSummary
+rows_summary count total code = record array_summary {
+   arrays = cond (eqb code 91) (count + 1) 1;
+   objects = cond (eqb code 123) (count + count) count;
+   bools = cond (eqb code 116) count 0;
+   nulls = cond (eqb code 110) count 0;
+   strings = count + count;
+   numbers = count; string_utf8_bytes = total
+}
+
+abbrev pub Row : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Row s k code r =
+    (k + length r ≤ length s)
+    × (length r < length s)
+    × ((f d : ℕ) → 3 ≤ f → 2 ≤ d →
+       parse_value f d (skip_ws s) ≡ some (row_summary k code, r))
+
+abbrev pub Repeat : List ℕ → ℕ → ℕ → Option (List ℕ) → Type 0
+Repeat _ _ _ none = Unit {0}
+Repeat s k code (some r) = Row s k code r

@@ -18,7 +18,14 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
         self.assertEqual(cfg_json['id'], 'rfc8259-json-x86')
         self.assertEqual(cfg_json['checker'], 'rattle-json-v1')
         self.assertEqual(cfg_json['direction'], 'minimize')
-        self.assertEqual(len(cfg_json['reference_hash']), 64)
+        self.assertEqual(cfg_json['reference_hash'], '7ba71df8069b60a139dfd23a3118a3754f0e07f31caf6d5eaa9e148709d3abde')
+
+        cfg_v2 = rattle_json.ratchet_config('rfc8259-json-x86-v2')
+        self.assertEqual(cfg_v2['id'], 'rfc8259-json-x86-v2')
+        self.assertEqual(cfg_v2['baseline_value'], 1899)
+        self.assertEqual(cfg_v2['min_step_delta'], 25)
+        self.assertEqual(cfg_v2['hard_bound'], 0)
+        self.assertEqual(len(cfg_v2['reference_hash']), 64)
 
         cfg_ctf = antt_false.ratchet_config()
         self.assertEqual(cfg_ctf['id'], 'antt-kernel-false-ctf')

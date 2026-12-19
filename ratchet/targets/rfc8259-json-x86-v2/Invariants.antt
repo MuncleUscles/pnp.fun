@@ -1,0 +1,126 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.json_candidate.crate.given {𝓁} as given
+use Rattle.json_candidate.specs as specs
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.List use List, ◌∷◌, [], ◌++◌
+from std.Bool use Bool, cond, true, false
+from native.Bool use eqb
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The fallback uses the same fuel. Only descent to a child consumes a unit.
+abbrev pub parse_value-size : ℕ → ℕ → RefValue (List ℕ) → ℕ
+parse_value-size fuel _ _ = fuel + fuel
+
+abbrev pub parse_child-size : ℕ → ℕ → RefValue (List ℕ) → Bool → ℕ
+parse_child-size fuel _ _ _ = fuel + fuel + 1
+
+abbrev pub skip_general_ws : given.skip_general_ws-given {0}
+skip_general_ws = record {
+  ws = λ now. specs.skip_ws now.s.now ≡ specs.skip_ws now.args.s.now;
+  ws-measure = λ now. length now.s;
+}
+
+abbrev pub skip_digits : given.skip_digits-given {0}
+skip_digits = record {
+  dig = λ now. specs.skip_digits now.s.now ≡ specs.skip_digits now.args.s.now;
+  dig-measure = λ now. length now.s;
+}
+
+abbrev pub skip_short_digits : given.skip_short_digits-given {0}
+skip_short_digits = record {
+  dig = λ now. specs.skip_digits now.s.now ≡ specs.skip_digits now.args.s.now;
+  dig-measure = λ now. length now.s;
+}
+
+abbrev pub scan_string : given.scan_string-given {0}
+scan_string = record {
+  plain = λ now.
+      (length now.s.now ≤ length now.args.s.now)
+      × (specs.parse_string_body (length now.s.now + 1) (length now.args.s.now - length now.s.now) now.s.now
+          ≡ specs.parse_string_body (length now.args.s.now + 1) 0 now.args.s.now);
+  plain-measure = λ now. length now.s;
+}
+
+abbrev pub parse_string_body : given.parse_string_body-given {0}
+parse_string_body = record {
+  str_loop = λ now.
+      (specs.parse_string_body now.fuel now.acc now.s.now
+        ≡ specs.parse_string_body now.args.fuel now.args.acc now.args.s.now)
+      × (now.acc + length now.s.now ≤ now.args.acc + length now.args.s.now)
+      × (now.args.acc + length now.args.s.now < 2 ^ 64);
+  str_loop-measure = λ now. now.fuel;
+}
+
+abbrev pub scan_vector : given.scan_vector-given {0}
+scan_vector = record {
+  vector = λ now.
+      (now.f < now.args.fuel)
+      × (specs.parse_array_rest now.f (now.args.depth - 1)
+          (specs.vector_summary (now.args.fuel - now.f)) (cond now.sep 93 44 ∷ now.cur.now)
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  vector-measure = λ now. now.f;
+}
+
+-- The consumed prefix bounds the number count. With the accumulated
+-- summary, finishing the outer array agrees with parsing the original input.
+abbrev pub scan_table : given.scan_table-given {0}
+scan_table = record {
+  table = λ now.
+      specs.BiasedLayout true now.l.0 now.l.1 now.l.2
+      × specs.BiasedLayout false now.r.0 now.r.1 now.r.2
+      × (now.f < now.args.fuel)
+      × (now.count + length now.cur.now ≤ length now.args.bytes.now)
+      × (specs.parse_array_rest now.f (now.args.depth - 1)
+          (specs.table_summary (now.args.fuel - now.f + 1) now.count) now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  table-measure = λ now. now.f;
+}
+
+abbrev pub scan_record : given.scan_record-given {0}
+scan_record = record {
+  fields = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (length now.cur.now ≤ length now.args.bytes.now)
+      × specs.SummaryBounded now.acc (length now.args.bytes.now - length now.cur.now)
+      × (specs.parse_object_rest now.f now.d now.acc now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  fields-measure = λ now. now.f;
+}
+
+abbrev pub parse_value : given.parse_value-given {0}
+parse_value = record {
+  arr_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (length now.cur.now ≤ length now.args.bytes.now)
+      × specs.SummaryBounded now.acc (length now.args.bytes.now - length now.cur.now)
+      × (specs.parse_array_rest now.f now.d now.acc now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  arr_loop-measure = λ now. now.f;
+  obj_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (length now.cur.now ≤ length now.args.bytes.now)
+      × specs.SummaryBounded now.acc (length now.args.bytes.now - length now.cur.now)
+      × (specs.parse_object_rest now.f now.d now.acc now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  obj_loop-measure = λ now. now.f;
+}
+
+abbrev pub scan_series : given.scan_series-given {0}
+scan_series = record {
+  series = λ now.
+      (now.f < now.args.fuel)
+      × (now.total + length now.cur.now ≤ length now.args.bytes.now)
+      × (now.args.fuel - now.f + length now.cur.now ≤ length now.args.bytes.now)
+      × (specs.parse_array_rest now.f (now.args.depth - 1)
+          (specs.rows_summary (now.args.fuel - now.f) now.total now.literal.1) now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  series-measure = λ now. now.f;
+}

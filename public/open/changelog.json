@@ -2,6 +2,19 @@
   "version": 1,
   "entries": [
     {
+      "id": "2026-12-19-rattle-json-stage2-sub1900",
+      "date": "2026-12-19",
+      "kind": "policy-rotation",
+      "headline": true,
+      "title": "Rattle JSON Arena opens uncapped Stage 2 target (rfc8259-json-x86-v2, no floor, step 25, 128 KiB source)",
+      "humanDigest": "After 7 verified Rattle + AnTT rungs blew past simdjson down to 1,899 cycles/KiB and broke the initial 1,500 floor, Stage 2 (rfc8259-json-x86-v2) is open on the same ledger with no floor (hard_bound: 0), min step 25, and 128 KiB source / 384 KiB proof limits.",
+      "summary": "After 7 verified Rattle + AnTT rungs reduced rfc8259-json-x86 from 34,879 down to 1,899 cg_cycles_per_kb (6.59x faster than C++ simdjson::ondemand, reaching the initial 1,500 floor), MuncleUscles/rattle-json-ratchets has rotated in place on ResearchV6 0x2D956e2DDa1bd525E76bB66223e597CB91221c60 to append Stage 2 target rfc8259-json-x86-v2 (rattle-json-v1, baseline 1,899, min_step_delta 25, hard_bound 0 — no floor, up to 128 KiB Rattle source and 384 KiB AnTT proofs across 24 modules). All prior credits and history remain intact on the same ledger and /rattle-json/ leaderboard. Active sub-1,900 submissions should set target/ratchet to rfc8259-json-x86-v2 (`pnp ratchet-init rfc8259-json-x86-v2 PUBLIC_WALLET SLUG && ./pnp-json pack SLUG candidate/parser.rattle`).",
+      "tracks": [
+        "rattle-json-ratchets"
+      ],
+      "url": "https://pnp.fun/rattle-json/"
+    },
+    {
       "id": "2026-12-18-rattle-json-ratchets-launch",
       "date": "2026-12-18",
       "kind": "track-launch",
