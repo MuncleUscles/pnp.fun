@@ -295,7 +295,10 @@ test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 
     extractCtfScoreFromRow,
     extractDomMetricFromRow,
     extractMetricFromRow,
+    mergeLiveArenaFeeds,
     rattleArenaPage,
+    rowFromEvidenceEntry,
+    rowFromSummaryItem,
   } = await import('../public/open/rattle-arena-page.mjs');
 
   const pr1Row = {
@@ -440,4 +443,65 @@ test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 
   );
   assert.ok(dualHtml.includes('14,200 ★') && dualHtml.includes('1,899 ★'));
   assert.ok(dualHtml.includes('DOM Tape · 14,200 cycles/KiB'));
+
+  // Zero-rebuild live auto-update feed merger: merges stale problem.json with live 1-RPC Studionet summary items + GitHub evidence/index.json
+  const liveChainPr16 = rowFromSummaryItem({
+    id: 'pr-16-dad04e03ce4d-cdd4498fcf4d',
+    record: {
+      status: 'credited',
+      credited_points: '325',
+      award_budget: '325',
+      impact_reserve: '65',
+      reserve_returned: '65',
+      reserve_settled: true,
+      evidence: {
+        id: 'pr-16-dad04e03ce4d-cdd4498fcf4d',
+        pr: 16,
+        head: 'dad04e03ce4d62ce9737046649c7e986b86b61e2',
+        wallet: '0x9749f3ae9865a4723105D4c518696aF6397A6067',
+        github_author_id: 2372232,
+        ratchet: {
+          id: 'rfc8259-json-x86-v2',
+          checker: 'rattle-json-v1',
+          metric: 'cg_cycles_per_kb',
+          metric_value: 1567,
+        },
+      },
+      prior_card: {
+        claim: 'Validated adjacent numeric rows at 1,567 cg_cycles_per_kb.',
+      },
+    },
+  });
+  const liveEvidencePr17 = rowFromEvidenceEntry(
+    {
+      id: 'pr-17-1cf2c5f2c455-c3661b2a2267',
+      pr: 17,
+      head: '1cf2c5f2c4554a475a18e37cf78cf71f5302f23d',
+      wallet: '0x9749f3ae9865a4723105D4c518696aF6397A6067',
+      githubAuthorId: 2372232,
+      title: 'Emit number and literal tokens directly for DOM container children',
+      status: 'credited',
+      points: '225',
+      awardBudget: '225',
+      reserveSettled: true,
+      reserveReturned: '45',
+    },
+    {
+      ratchet: {
+        id: 'rfc8259-dom-tape-x86',
+        checker: 'rattle-json-dom-v1',
+        metric: 'cg_cycles_per_kb',
+        metric_value: 11929,
+      },
+      summary: 'Direct child dispatch at 11,929 cycles/KiB.',
+    },
+  );
+  const mergedLive = mergeLiveArenaFeeds({
+    publishedFeed: {count: '5', rows: [pr1Row, pr2Row, pr3Row, pr9Row, {...domPr14Row, status: 'provisional'}]},
+    evidenceRows: [liveEvidencePr17],
+    chainRows: [{...domPr14Row, status: 'credited', authorPoints: '900'}, liveChainPr16],
+  });
+  assert.equal(mergedLive.count, '7');
+  assert.equal(buildDomCodeOnlyRelayPayload({feed: mergedLive}).incumbent_cycles, 11929);
+  assert.equal(buildCodeOnlyRelayPayload({feed: mergedLive}).incumbent_cycles, 1567);
 });
