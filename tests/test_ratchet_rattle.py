@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ratchet import antt_false, rattle_json
+from ratchet import antt_false, rattle_json, rattle_json_dom
 from ratchet.common import RatchetError
 import scripts.verify_ratchet as verify_ratchet
 
@@ -33,6 +33,13 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
         self.assertEqual(cfg_ctf['direction'], 'maximize')
         self.assertEqual(len(cfg_ctf['reference_hash']), 64)
 
+        cfg_dom = rattle_json_dom.ratchet_config()
+        self.assertEqual(cfg_dom['id'], 'rfc8259-dom-tape-x86')
+        self.assertEqual(cfg_dom['checker'], 'rattle-json-dom-v1')
+        self.assertEqual(cfg_dom['direction'], 'minimize')
+        self.assertEqual(len(cfg_dom['reference_hash']), 64)
+        self.assertEqual(len(rattle_json_dom.CORPUS_SPECS), 4)
+
     def test_verify_ratchet_docker_flags_keep_tmp_noexec_and_isolate_exec_tmpfs(self):
         evm_cmd = verify_ratchet.docker_command(Path('/tmp/in'), 'sha256:' + 'a' * 64, 'c1', checker='evm-equivalence-v1')
         self.assertIn('--tmpfs=/tmp:rw,noexec,nosuid,size=256m', evm_cmd)
@@ -48,6 +55,10 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
         self.assertIn('--cap-drop=ALL', rj_cmd)
         self.assertIn('--tmpfs=/tmp:rw,noexec,nosuid,size=1536m', rj_cmd)
         self.assertIn('--tmpfs=/run/rattle-bin:rw,exec,nosuid,nodev,mode=1777,size=64m', rj_cmd)
+
+        rjd_cmd = verify_ratchet.docker_command(Path('/tmp/in'), 'sha256:' + 'a' * 64, 'c4', checker='rattle-json-dom-v1')
+        self.assertIn('--tmpfs=/tmp:rw,noexec,nosuid,size=1536m', rjd_cmd)
+        self.assertIn('--tmpfs=/run/rattle-bin:rw,exec,nosuid,nodev,mode=1777,size=64m', rjd_cmd)
 
     def test_rattle_json_static_check_blocks_threat_model_exploits(self):
         good = {
@@ -102,6 +113,45 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
         delta = [b - a for a, b in zip(v1, v5)]
         # Ir=4000, l1=(0) + (400-40) + (0) = 360 -> *5 = 1800, ll=0+40+0=40 -> *50 = 2000, bm=80+20=100 -> *10 = 1000
         self.assertEqual(rattle_json.cg_virtual_cycles(delta), 4000 + 1800 + 2000 + 1000)
+
+    def test_rattle_json_dom_static_check_and_canonical_dom_tape_encoder(self):
+        good_dom = {
+            'format': 'rattle-json-dom-v1',
+            'target': 'rfc8259-dom-tape-x86',
+            'source': (
+                '#![targets("x86_64-linux")]\n#![total]\n'
+                'pub fn parse_dom_into(b: &[u8]) -> bool { let _ = b; false }\n'
+            ),
+            'proofs': {'Lib.antt': 'from RattleGenerated.Prelude use ThisTarget\nabbrev f {ℓ} (A : Type ℓ) : Type ℓ = A\n'},
+        }
+        stats = rattle_json_dom.static_check_artifact(good_dom)
+        self.assertEqual(stats['antt_files'], 1)
+
+        # Must require parse_dom_into (reject parse_json-only source and github_events fingerprint)
+        for bad in [
+            {**good_dom, 'source': good_dom['source'].replace('parse_dom_into', 'parse_json')},
+            {**good_dom, 'source': good_dom['source'].replace('#![total]\n', '')},
+            {**good_dom, 'source': good_dom['source'] + 'const K: &str = "pull_request_review_comment";\n'},
+        ]:
+            with self.assertRaises(RatchetError):
+                rattle_json_dom.static_check_artifact(bad)
+
+        # Verify independent Python canonical DOM tape encoder on all 31 RFC 8259 conformance vectors + mutated JSON
+        for idx, (payload, expected) in enumerate(rattle_json.CONFORMANCE_VECTORS):
+            dom = rattle_json_dom.encode_canonical_dom_tape(payload)
+            if expected is None:
+                self.assertIsNone(dom, f'vector #{idx} should fail')
+            else:
+                self.assertIsNotNone(dom, f'vector #{idx} should pass')
+                self.assertEqual(dom['summary'], expected, f'vector #{idx} summary')
+                decoded = rattle_json_dom.decode_dom_runner_stdout(dom['wire_bytes'])
+                rattle_json_dom.verify_decoded_dom_against_reference(decoded, dom, f'vector #{idx}')
+
+        import random
+        mut = rattle_json_dom.build_adversarial_mutated_payload(b'{"x": [1, true, "ok"]}', random.Random(42))
+        mut_dom = rattle_json_dom.encode_canonical_dom_tape(mut)
+        self.assertIsNotNone(mut_dom)
+        self.assertEqual(len(mut_dom['dom_sha256']), 64)
 
 
 if __name__ == '__main__':

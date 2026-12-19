@@ -1,0 +1,302 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Traits.Clone use Appends, Equal
+use Rattle.json_dom_candidate.crate.needs {𝓁} as needs
+use Rattle.json_dom_candidate.specs as specs
+from Rattle.json_dom_candidate.specs use
+    apply_exp_mag_bounds, can_push_digit_lt, encode_len_le4, parse_array_rest_le,
+    parse_escape_bytes_le, parse_exp_digits_bounds, parse_frac_digits_bounds,
+    parse_int_digits_bounds, parse_member_key_into_le, parse_number_dom_bounds,
+    parse_object_rest_le, parse_string_into_le, parse_unescaped_bytes_le, parse_value_le,
+    scan_exp_digits_bounds, scan_frac_digits_bounds, scan_int_digits_bounds, skip_ws_le,
+    take_exp_digits_bounds
+from native.List use drop, elements, length, lengths
+from std.List use List, append-nil, append_assoc, ◌++◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, subst, ◌∙◌, ◌≡◌
+
+pub appended : {old more new : List ℕ} → Appends Equal old more new → new ≡ old ++ more
+appended {old} {more} (copy, same, is) = is ∙ ap (old ++◌) (equal_clones more copy same)
+
+pub ruleset default_tactic = (
+  auto,
+  with_elements,
+  with_lists,
+  elements,
+  lengths,
+  append-nil,
+  append_assoc,
+  appended,
+  encode_len_le4,
+  skip_ws_le,
+  can_push_digit_lt,
+  scan_int_digits_bounds,
+  parse_int_digits_bounds,
+  scan_frac_digits_bounds,
+  parse_frac_digits_bounds,
+  scan_exp_digits_bounds,
+  apply_exp_mag_bounds,
+  take_exp_digits_bounds,
+  parse_exp_digits_bounds,
+  parse_number_dom_bounds,
+  parse_string_into_le,
+  parse_member_key_into_le,
+  parse_value_le,
+)
+
+pub parse_member_key_into-returns-clause-bounds : needs.parse_member_key_into-returns-clause-bounds-goal
+parse_member_key_into-returns-clause-bounds k r r_eq =
+    elim k.if-c-eq58.branch [
+      | inr way ↦ absurd (grind_qf only (way.value-is, r_eq))
+      | inl way ↦
+          let ps_eq : specs.parse_string_into k.args.out_strings.old k.args.s.now
+              ≡ some (k.borrow-parse_string_into.new, k.in-Some.field-0.now) =
+            grind_qf only (k.parse_string_into-krest.ensures.value, k.in-Some.is) in
+          let (sm, sl) = parse_string_into_le k.args.out_strings.old k.args.s.now
+              k.borrow-parse_string_into.new k.in-Some.field-0.now ps_eq in
+          let ws1 = skip_ws_le k.in-Some.field-0.now in
+          let ws2 = skip_ws_le k.middle-rest.result.now in
+          let l_ws = ap length k.skip_ws-ws.ensures.value in
+          let l_rws = ap length way.skip_ws.ensures.value in
+          let r_is : way.skip_ws.result ≡ r = grind_qf only (way.value-is, r_eq) in
+          let l_r : length way.skip_ws.result.now ≡ length r.now = ap (λ x. length x.now) r_is in
+          let st_len = ap length k.end-out_strings in
+          let t_len : length k.args.out_tape.new ≡ length k.args.out_tape.old + 2 =
+            grind (lengths, way.push.ensures.value, way.push-then-c-eq58.ensures.value) in
+          (t_len, omega only (sm, st_len),
+            omega only (sl, ws1, ws2, l_ws, l_rws, l_r, st_len, k.middle-rest.ensures.count))
+    ]
+
+pub parse_value-pack_tag-deref_mut-then-ob-eq125-requires : needs.parse_value-pack_tag-deref_mut-then-ob-eq125-requires-goal
+parse_value-pack_tag-deref_mut-then-ob-eq125-requires k =
+    let (_, _, _, _, _, inv_t, _, _) = k.obj_loop.invariant in
+    let tc_len : k.len-then-ob-eq125.result ≡ length k.obj_loop.out_tape + 1 =
+      grind (lengths, k.push-then-ob-eq125.ensures.value, k.len-then-ob-eq125.ensures.value) in
+    (omega, omega only (inv_t, tc_len, k.span.is))
+
+pub parse_value-arr_loop-init : needs.parse_value-arr_loop-init-goal
+parse_value-arr_loop-init k =
+    let f_eq : k.args.fuel ≡ suc k.f0.result = omega only (k.if-fuel-eq0.is, k.f0.is) in
+    let d_eq : k.args.depth ≡ suc k.d.result = omega only (k.if-depth-eq0.is, k.d.is) in
+    let rest_eq : drop 1 k.skip_ws-ws.result.now ≡ k.middle-rest.result.now =
+      grind_qf only k.middle-rest.ensures.rest in
+    let pv_eq : specs.parse_value k.f0.result k.d.result k.borrow-push-then-b-eq91.new
+          k.args.out_strings.old k.skip_ws-aws.result.now
+        ≡ some (k.borrow-parse_value.new, k.borrow-parse_value-then-b-eq91.new, k.in-Some-parse_value.field-0.now) =
+      grind_qf only (k.parse_value-cur.ensures.value, k.in-Some-parse_value.is) in
+    let bv = parse_value_le k.f0.result k.d.result k.borrow-push-then-b-eq91.new
+        k.args.out_strings.old k.skip_ws-aws.result.now
+        k.borrow-parse_value.new k.borrow-parse_value-then-b-eq91.new k.in-Some-parse_value.field-0.now pv_eq in
+    let ws1 = skip_ws_le k.args.bytes.now in
+    let ws2 = skip_ws_le k.middle-rest.result.now in
+    let l_ws = ap length k.skip_ws-ws.ensures.value in
+    let l_aws = ap length k.skip_ws-aws.ensures.value in
+    let t0_len : length k.borrow-push-then-b-eq91.new ≡ length k.args.out_tape.old + 1 =
+      grind (lengths, k.push-then-b-eq91.ensures.value) in
+    let oidx_eq = k.len-open_idx.ensures.value in
+    let eq_goal : specs.parse_array_rest k.f0.result k.d.result k.len-open_idx.result 1
+          k.borrow-parse_value.new k.borrow-parse_value-then-b-eq91.new k.in-Some-parse_value.field-0.now
+        ≡ specs.parse_value k.args.fuel k.args.depth k.args.out_tape.old k.args.out_strings.old k.args.bytes.now =
+      grind_qf only (
+        f_eq, d_eq, rest_eq, pv_eq, oidx_eq, k.push-then-b-eq91.ensures.value,
+        k.skip_ws-ws.ensures.value, k.element-ws.starts, k.if-b-eq34.is, k.if-b-eq91.is,
+        k.skip_ws-aws.ensures.value, k.element-aws.starts, k.if-b1-eq93.is
+      ) in
+    (omega only f_eq,
+      omega only d_eq,
+      omega only (oidx_eq, t0_len, bv.tape_grow),
+      omega only (ws1, ws2, l_ws, l_aws, k.middle-rest.ensures.count, bv.progress),
+      omega only k.requires.str_room,
+      omega only (k.requires.tape_room, t0_len, ws1, ws2, l_ws, l_aws, k.middle-rest.ensures.count, bv.tape_cap, bv.progress),
+      omega only (k.requires.str_room, ws1, ws2, l_ws, l_aws, k.middle-rest.ensures.count, bv.str_cap, bv.progress),
+      eq_goal)
+
+pub parse_value-arr_loop-preserved : needs.parse_value-arr_loop-preserved-goal
+parse_value-arr_loop-preserved k =
+    let f_eq : k.arr_loop.f ≡ suc k.f.result = omega only (k.arr_loop-test.is, k.f.is) in
+    let (inv_f, inv_d, inv_oidx, inv_cnt, inv_blen, inv_t, inv_s, inv_eq) = k.arr_loop.invariant in
+    let arest_eq : drop 1 k.skip_ws-lws.result.now ≡ k.middle-arest.result.now =
+      grind_qf only k.middle-arest.ensures.rest in
+    let pv_eq0 : specs.parse_value (k.arr_loop.f - 1) k.d.result k.arr_loop.out_tape
+          k.arr_loop.out_strings k.skip_ws-elem_in.result.now
+        ≡ some (k.borrow-parse_value-then-b-eq91-2.new, k.borrow-parse_value-then-b-eq91-3.new,
+            k.in-Some-parse_value-2.field-0.now) =
+      grind_qf only (k.parse_value-next_cur.ensures.value, k.in-Some-parse_value-2.is) in
+    let pv_eq : specs.parse_value k.f.result k.d.result k.arr_loop.out_tape
+          k.arr_loop.out_strings k.skip_ws-elem_in.result.now
+        ≡ some (k.borrow-parse_value-then-b-eq91-2.new, k.borrow-parse_value-then-b-eq91-3.new,
+            k.in-Some-parse_value-2.field-0.now) =
+      subst (λ fm. specs.parse_value fm k.d.result k.arr_loop.out_tape k.arr_loop.out_strings k.skip_ws-elem_in.result.now
+          ≡ some (k.borrow-parse_value-then-b-eq91-2.new, k.borrow-parse_value-then-b-eq91-3.new,
+              k.in-Some-parse_value-2.field-0.now))
+        (omega only k.f.is) pv_eq0 in
+    let bv = parse_value_le k.f.result k.d.result k.arr_loop.out_tape k.arr_loop.out_strings
+        k.skip_ws-elem_in.result.now
+        k.borrow-parse_value-then-b-eq91-2.new k.borrow-parse_value-then-b-eq91-3.new
+        k.in-Some-parse_value-2.field-0.now pv_eq in
+    let ws1 = skip_ws_le k.arr_loop.cur.now in
+    let ws2 = skip_ws_le k.middle-arest.result.now in
+    let l_lws = ap length k.skip_ws-lws.ensures.value in
+    let l_ein = ap length k.skip_ws-elem_in.ensures.value in
+    let step_eq : specs.parse_array_rest k.arr_loop.f k.d.result k.len-open_idx.result
+          k.arr_loop.count k.arr_loop.out_tape k.arr_loop.out_strings k.arr_loop.cur.now
+        ≡ specs.parse_array_rest k.f.result k.d.result k.len-open_idx.result
+            k.count.result k.borrow-parse_value-then-b-eq91-2.new k.borrow-parse_value-then-b-eq91-3.new
+            k.in-Some-parse_value-2.field-0.now =
+      grind_qf only (
+        f_eq, arest_eq, pv_eq, k.count.is,
+        k.skip_ws-lws.ensures.value, k.element-lws.starts, k.if-ab-eq93.is, k.if-ab-ne44.is,
+        k.skip_ws-elem_in.ensures.value
+      ) in
+    let eq_goal : specs.parse_array_rest k.f.result k.d.result k.len-open_idx.result
+          k.count.result k.borrow-parse_value-then-b-eq91-2.new k.borrow-parse_value-then-b-eq91-3.new
+          k.in-Some-parse_value-2.field-0.now
+        ≡ specs.parse_value k.args.fuel k.args.depth k.args.out_tape.old k.args.out_strings.old k.args.bytes.now =
+      grind_qf only (step_eq, inv_eq) in
+    (omega only (f_eq, inv_f),
+      inv_d,
+      omega only (inv_oidx, bv.tape_grow),
+      omega only (inv_cnt, k.count.is, ws1, ws2, l_lws, l_ein, k.middle-arest.ensures.count, bv.progress),
+      inv_blen,
+      omega only (inv_t, ws1, ws2, l_lws, l_ein, k.middle-arest.ensures.count, bv.tape_cap, bv.progress),
+      omega only (inv_s, ws1, ws2, l_lws, l_ein, k.middle-arest.ensures.count, bv.str_cap, bv.progress),
+      eq_goal)
+
+pub parse_value-returns-else-parse_value-3 : needs.parse_value-returns-else-parse_value-3-goal
+parse_value-returns-else-parse_value-3 k =
+    let f_eq : k.args.fuel ≡ suc k.f0.result = omega only (k.if-fuel-eq0.is, k.f0.is) in
+    let d_eq : k.args.depth ≡ suc k.d.result = omega only (k.if-depth-eq0-then-b-eq123.is, k.d.is) in
+    let rest_eq : drop 1 k.skip_ws-ws.result.now ≡ k.middle-rest.result.now =
+      grind_qf only k.middle-rest.ensures.rest in
+    let km_eq : specs.parse_member_key_into k.borrow-push-then-b-eq123.new k.args.out_strings.old k.skip_ws-ows.result.now
+        ≡ some (k.borrow-parse_member_key_into.new, k.borrow-parse_member_key_into-then-b-eq123.new,
+            k.in-Some-parse_member_key_into.field-0.now) =
+      grind_qf only (k.parse_member_key_into-val_in.ensures.twin, k.in-Some-parse_member_key_into.is) in
+    let pv_none : specs.parse_value k.f0.result k.d.result k.borrow-parse_member_key_into.new
+          k.borrow-parse_member_key_into-then-b-eq123.new k.in-Some-parse_member_key_into.field-0.now ≡ none =
+      grind_qf only (k.parse_value-cur-then-b-eq123.ensures.value, k.in-None-parse_value-3.is) in
+    grind_qf only (
+      f_eq, d_eq, rest_eq, km_eq, pv_none, k.push-then-b-eq123.ensures.value,
+      k.skip_ws-ws.ensures.value, k.element-ws.starts, k.if-b-eq34.is, k.if-b-eq91.is, k.if-b-eq123.is,
+      k.skip_ws-ows.ensures.value, k.element-ows.starts, k.if-b1-eq125.is
+    )
+
+pub parse_value-obj_loop-init : needs.parse_value-obj_loop-init-goal
+parse_value-obj_loop-init k =
+    let f_eq : k.args.fuel ≡ suc k.f0.result = omega only (k.if-fuel-eq0.is, k.f0.is) in
+    let d_eq : k.args.depth ≡ suc k.d.result = omega only (k.if-depth-eq0-then-b-eq123.is, k.d.is) in
+    let rest_eq : drop 1 k.skip_ws-ws.result.now ≡ k.middle-rest.result.now =
+      grind_qf only k.middle-rest.ensures.rest in
+    let km_eq : specs.parse_member_key_into k.borrow-push-then-b-eq123.new k.args.out_strings.old k.skip_ws-ows.result.now
+        ≡ some (k.borrow-parse_member_key_into.new, k.borrow-parse_member_key_into-then-b-eq123.new,
+            k.in-Some-parse_member_key_into.field-0.now) =
+      grind_qf only (k.parse_member_key_into-val_in.ensures.twin, k.in-Some-parse_member_key_into.is) in
+    let (kt, ksm, ksl) = parse_member_key_into_le k.borrow-push-then-b-eq123.new k.args.out_strings.old
+        k.skip_ws-ows.result.now k.borrow-parse_member_key_into.new
+        k.borrow-parse_member_key_into-then-b-eq123.new k.in-Some-parse_member_key_into.field-0.now km_eq in
+    let pv_eq : specs.parse_value k.f0.result k.d.result k.borrow-parse_member_key_into.new
+          k.borrow-parse_member_key_into-then-b-eq123.new k.in-Some-parse_member_key_into.field-0.now
+        ≡ some (k.borrow-parse_value-then-b-eq123.new, k.borrow-parse_value-then-b-eq123-2.new,
+            k.in-Some-parse_value-3.field-0.now) =
+      grind_qf only (k.parse_value-cur-then-b-eq123.ensures.value, k.in-Some-parse_value-3.is) in
+    let bv = parse_value_le k.f0.result k.d.result k.borrow-parse_member_key_into.new
+        k.borrow-parse_member_key_into-then-b-eq123.new k.in-Some-parse_member_key_into.field-0.now
+        k.borrow-parse_value-then-b-eq123.new k.borrow-parse_value-then-b-eq123-2.new
+        k.in-Some-parse_value-3.field-0.now pv_eq in
+    let ws1 = skip_ws_le k.args.bytes.now in
+    let ws2 = skip_ws_le k.middle-rest.result.now in
+    let l_ws = ap length k.skip_ws-ws.ensures.value in
+    let l_ows = ap length k.skip_ws-ows.ensures.value in
+    let t0_len : length k.borrow-push-then-b-eq123.new ≡ length k.args.out_tape.old + 1 =
+      grind (lengths, k.push-then-b-eq123.ensures.value) in
+    let oidx_eq = k.len-open_idx-then-b-eq123.ensures.value in
+    let eq_goal : specs.parse_object_rest k.f0.result k.d.result k.len-open_idx-then-b-eq123.result 1
+          k.borrow-parse_value-then-b-eq123.new k.borrow-parse_value-then-b-eq123-2.new
+          k.in-Some-parse_value-3.field-0.now
+        ≡ specs.parse_value k.args.fuel k.args.depth k.args.out_tape.old k.args.out_strings.old k.args.bytes.now =
+      grind_qf only (
+        f_eq, d_eq, rest_eq, km_eq, pv_eq, oidx_eq, k.push-then-b-eq123.ensures.value,
+        k.skip_ws-ws.ensures.value, k.element-ws.starts, k.if-b-eq34.is, k.if-b-eq91.is, k.if-b-eq123.is,
+        k.skip_ws-ows.ensures.value, k.element-ows.starts, k.if-b1-eq125.is
+      ) in
+    (omega only f_eq,
+      omega only d_eq,
+      omega only (oidx_eq, t0_len, kt, bv.tape_grow),
+      omega only (ws1, ws2, l_ws, l_ows, k.middle-rest.ensures.count, ksm, ksl, bv.progress),
+      omega only k.requires.str_room,
+      omega only (k.requires.tape_room, t0_len, ws1, ws2, l_ws, l_ows, k.middle-rest.ensures.count, kt, ksm, ksl, bv.tape_cap, bv.progress),
+      omega only (k.requires.str_room, ws1, ws2, l_ws, l_ows, k.middle-rest.ensures.count, ksl, bv.str_cap, bv.progress),
+      eq_goal)
+
+pub parse_value-obj_loop-preserved : needs.parse_value-obj_loop-preserved-goal
+parse_value-obj_loop-preserved k =
+    let f_eq : k.obj_loop.f ≡ suc k.f.result = omega only (k.obj_loop-test.is, k.f.is) in
+    let (inv_f, inv_d, inv_oidx, inv_cnt, inv_blen, inv_t, inv_s, inv_eq) = k.obj_loop.invariant in
+    let orest_eq : drop 1 k.skip_ws-lws-then-b-eq123.result.now ≡ k.middle-orest.result.now =
+      grind_qf only k.middle-orest.ensures.rest in
+    let km_eq : specs.parse_member_key_into k.obj_loop.out_tape k.obj_loop.out_strings k.skip_ws-key_in.result.now
+        ≡ some (k.borrow-parse_member_key_into-then-b-eq123-2.new,
+            k.borrow-parse_member_key_into-then-b-eq123-3.new,
+            k.in-Some-parse_member_key_into-2.field-0.now) =
+      grind_qf only (k.parse_member_key_into-mval_in.ensures.twin, k.in-Some-parse_member_key_into-2.is) in
+    let (kt, ksm, ksl) = parse_member_key_into_le k.obj_loop.out_tape k.obj_loop.out_strings
+        k.skip_ws-key_in.result.now k.borrow-parse_member_key_into-then-b-eq123-2.new
+        k.borrow-parse_member_key_into-then-b-eq123-3.new k.in-Some-parse_member_key_into-2.field-0.now km_eq in
+    let pv_eq0 : specs.parse_value (k.obj_loop.f - 1) k.d.result
+          k.borrow-parse_member_key_into-then-b-eq123-2.new
+          k.borrow-parse_member_key_into-then-b-eq123-3.new
+          k.in-Some-parse_member_key_into-2.field-0.now
+        ≡ some (k.borrow-parse_value-then-b-eq123-3.new, k.borrow-parse_value-then-b-eq123-4.new,
+            k.in-Some-parse_value-4.field-0.now) =
+      grind_qf only (k.parse_value-next_cur-then-b-eq123.ensures.value, k.in-Some-parse_value-4.is) in
+    let pv_eq : specs.parse_value k.f.result k.d.result
+          k.borrow-parse_member_key_into-then-b-eq123-2.new
+          k.borrow-parse_member_key_into-then-b-eq123-3.new
+          k.in-Some-parse_member_key_into-2.field-0.now
+        ≡ some (k.borrow-parse_value-then-b-eq123-3.new, k.borrow-parse_value-then-b-eq123-4.new,
+            k.in-Some-parse_value-4.field-0.now) =
+      subst (λ fm. specs.parse_value fm k.d.result
+          k.borrow-parse_member_key_into-then-b-eq123-2.new
+          k.borrow-parse_member_key_into-then-b-eq123-3.new
+          k.in-Some-parse_member_key_into-2.field-0.now
+          ≡ some (k.borrow-parse_value-then-b-eq123-3.new, k.borrow-parse_value-then-b-eq123-4.new,
+              k.in-Some-parse_value-4.field-0.now))
+        (omega only k.f.is) pv_eq0 in
+    let bv = parse_value_le k.f.result k.d.result
+        k.borrow-parse_member_key_into-then-b-eq123-2.new
+        k.borrow-parse_member_key_into-then-b-eq123-3.new
+        k.in-Some-parse_member_key_into-2.field-0.now
+        k.borrow-parse_value-then-b-eq123-3.new k.borrow-parse_value-then-b-eq123-4.new
+        k.in-Some-parse_value-4.field-0.now pv_eq in
+    let ws1 = skip_ws_le k.obj_loop.cur.now in
+    let ws2 = skip_ws_le k.middle-orest.result.now in
+    let l_lws = ap length k.skip_ws-lws-then-b-eq123.ensures.value in
+    let l_kin = ap length k.skip_ws-key_in.ensures.value in
+    let step_eq : specs.parse_object_rest k.obj_loop.f k.d.result k.len-open_idx-then-b-eq123.result
+          k.obj_loop.count k.obj_loop.out_tape k.obj_loop.out_strings k.obj_loop.cur.now
+        ≡ specs.parse_object_rest k.f.result k.d.result k.len-open_idx-then-b-eq123.result
+            k.count.result k.borrow-parse_value-then-b-eq123-3.new k.borrow-parse_value-then-b-eq123-4.new
+            k.in-Some-parse_value-4.field-0.now =
+      grind_qf only (
+        f_eq, orest_eq, km_eq, pv_eq, k.count.is,
+        k.skip_ws-lws-then-b-eq123.ensures.value, k.element-lws.starts,
+        k.if-ob-eq125.is, k.if-ob-ne44.is, k.skip_ws-key_in.ensures.value
+      ) in
+    let eq_goal : specs.parse_object_rest k.f.result k.d.result k.len-open_idx-then-b-eq123.result
+          k.count.result k.borrow-parse_value-then-b-eq123-3.new k.borrow-parse_value-then-b-eq123-4.new
+          k.in-Some-parse_value-4.field-0.now
+        ≡ specs.parse_value k.args.fuel k.args.depth k.args.out_tape.old k.args.out_strings.old k.args.bytes.now =
+      grind_qf only (step_eq, inv_eq) in
+    (omega only (f_eq, inv_f),
+      inv_d,
+      omega only (inv_oidx, kt, bv.tape_grow),
+      omega only (inv_cnt, k.count.is, ws1, ws2, l_lws, l_kin, k.middle-orest.ensures.count, ksm, ksl, bv.progress),
+      inv_blen,
+      omega only (inv_t, ws1, ws2, l_lws, l_kin, k.middle-orest.ensures.count, kt, ksm, ksl, bv.tape_cap, bv.progress),
+      omega only (inv_s, ws1, ws2, l_lws, l_kin, k.middle-orest.ensures.count, ksl, bv.str_cap, bv.progress),
+      eq_goal)

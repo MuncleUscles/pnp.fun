@@ -477,7 +477,7 @@ export function enrolledRatchet(policy,id){
 export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=null,sourcePolicy=null,agent=null}={}){
  if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)||!isAddress(wallet)||/^0x0{40}$/i.test(wallet))throw Error('Use a slug and a public wallet');
  const record=`research/submissions/${slug}.json`,artifactPath=`research/artifacts/${slug}.json`,staged=config.checker==='evm-staged-keccak-v1',evm=config.checker==='evm-equivalence-v1'||staged;
- const rattleJson=config.checker==='rattle-json-v1',anttFalse=config.checker==='antt-false-v1';
+ const rattleDom=config.checker==='rattle-json-dom-v1',rattleJson=config.checker==='rattle-json-v1'||rattleDom,anttFalse=config.checker==='antt-false-v1';
  const submission={schema_version:3,problem,kind:anttFalse?'construction':'algorithm',title:'REPLACE: Name your '+(anttFalse?'AnTT kernel soundness reproducer for ':'optimization of ')+config.id,
   claim:`REPLACE: State the ${config.metric} your artifact reaches on ${config.id} (pinned ${config.checker} checker), and the ${anttFalse?'kernel invariant failure that derives Empty':'technique that accelerates verified RFC 8259 JSON parsing'}.`,
   novelty:'REPLACE: Explain the incremental technique compared with the reference, the live best and earlier credited rungs.',prior_art:[],
@@ -490,7 +490,7 @@ export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=nu
  // that reproduce its bytecode, so the starter already passes the pinned checker's byte-for-byte source rebuild.
  const epoch2=evm&&sourcePolicy?.require_source===true;
  // evm-staged-keccak-v1 starts from the reference bytecode, its Python3 generator source and its 24-round cut invariants.
- const artifact=rattleJson?{format:config.checker,target:config.id,source:sourcePolicy?.referenceSource??'#![targets("x86_64-linux")]\n#![total]\n\n// REPLACE: Implement pub fn parse_json(bytes: &[u8]) -> Option<json_spec::JsonSummary>\n',proofs:sourcePolicy?.referenceProofs??{'Lib.antt':'-- REPLACE: AnTT proofs for json_candidate\n'},...(sourcePolicy?.referenceSpecs?{specs:sourcePolicy.referenceSpecs}:{})}
+ const artifact=rattleJson?{format:config.checker,target:config.id,source:sourcePolicy?.referenceSource??(rattleDom?'#![targets("x86_64-linux")]\n#![total]\n\n// REPLACE: Implement pub fn parse_dom(...) matching json_dom_spec\n':'#![targets("x86_64-linux")]\n#![total]\n\n// REPLACE: Implement pub fn parse_json(bytes: &[u8]) -> Option<json_spec::JsonSummary>\n'),proofs:sourcePolicy?.referenceProofs??{'Lib.antt':rattleDom?'-- REPLACE: AnTT proofs for dom_candidate\n':'-- REPLACE: AnTT proofs for json_candidate\n'},...(sourcePolicy?.referenceSpecs?{specs:sourcePolicy.referenceSpecs}:{})}
   :anttFalse?{format:config.checker,target:config.id,source:sourcePolicy?.referenceSource??'-- REPLACE: Closed zero-axiom AnTT proof of package.Prim.⊥\n\npub boom : package.Prim.⊥\nboom = REPLACE: closed proof term\n'}
   :staged?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',cuts:sourcePolicy?.referenceCuts??[],
    source:sourcePolicy?.referenceSource??'REPLACE: Paste the Solidity/Yul source or the pure Python3 generator that prints the bytecode hex.',compiler:sourcePolicy?.compiler??{language:'Python3'}}
@@ -502,17 +502,17 @@ export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=nu
  return {record,artifactPath,submission,artifact};
 }
 // Local-dev checker needs: z3 for EVM/keccak backends, python-sat (CaDiCaL) for keccak24/staged, anvil (revm) for EVM,
-// rattle + antt + antt-core for rattle-json-v1, and antt + antt-core for antt-false-v1.
+// rattle + antt + antt-core for rattle-json-v1 / rattle-json-dom-v1, and antt + antt-core for antt-false-v1.
 export function detectRatchetTools(checker,{python=process.env.RATCHET_PYTHON||'python3',anvil=process.env.RATCHET_ANVIL||'anvil',solc=process.env.RATCHET_SOLC||'solc',rattle=process.env.RATCHET_BIN||'rattle',antt=process.env.RATCHET_ANTT||'antt',anttCore=process.env.RATCHET_ANTT_CORE||'antt-core',requireSource=false,spawn=spawnSync}={}){
  const missing=[];
- if(checker==='rattle-json-v1'||checker==='antt-false-v1'){
+ if(checker==='rattle-json-v1'||checker==='rattle-json-dom-v1'||checker==='antt-false-v1'){
   const py=spawn(python,['--version'],{encoding:'utf8',timeout:10000});
   if(py.error||py.status!==0)missing.push(python);
   const a=spawn(antt,['--help'],{encoding:'utf8',timeout:10000});
   if(a.error||a.status!==0)missing.push('antt (set RATCHET_ANTT)');
   const ac=spawn(anttCore,['--help'],{encoding:'utf8',timeout:10000});
   if(ac.error||ac.status!==0)missing.push('antt-core (set RATCHET_ANTT_CORE)');
-  if(checker==='rattle-json-v1'){
+  if(checker==='rattle-json-v1'||checker==='rattle-json-dom-v1'){
    const r=spawn(rattle,['--help'],{encoding:'utf8',timeout:10000});
    if(r.error||r.status!==0)missing.push('rattle (x86-64 Linux binary; set RATCHET_BIN)');
   }
@@ -534,7 +534,7 @@ export function solcAvailable(solc=process.env.RATCHET_SOLC||'solc',spawn=spawnS
 export function targetSourcePolicy(verifierRoot,id){
  try{
   const folder=path.join(verifierRoot,'ratchet/targets',path.basename(id)),t=JSON.parse(fs.readFileSync(path.join(folder,'target.json'),'utf8'));
-  if(t.checker==='rattle-json-v1'||t.checker==='antt-false-v1'){
+  if(t.checker==='rattle-json-v1'||t.checker==='rattle-json-dom-v1'||t.checker==='antt-false-v1'){
    let referenceSource=null;if(typeof t.reference?.source==='string'){try{referenceSource=fs.readFileSync(path.join(folder,path.basename(t.reference.source)),'utf8');}catch{}}
    let referenceProofs=null;if(t.reference?.proofs&&typeof t.reference.proofs==='object'){
     referenceProofs={};for(const [k,v] of Object.entries(t.reference.proofs)){try{referenceProofs[k]=fs.readFileSync(path.join(folder,path.basename(String(v))),'utf8');}catch{}}
@@ -1142,13 +1142,13 @@ export async function run(argv=process.argv.slice(2)){
    const [target,wallet,slug=`${target}-${randomBytes(3).toString('hex')}`]=positional;
    if(!target||!wallet||positional.length>3)throw Error('Usage: ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] [--model ID] [--harness ID] [--reviewer-model ID] [--effort LEVEL]');
    const config=enrolledRatchet(problem.policy,target),staged=config.checker==='evm-staged-keccak-v1',evm=config.checker==='evm-equivalence-v1'||staged;
-   const isRattle=config.checker==='rattle-json-v1'||config.checker==='antt-false-v1';
+   const isRattle=config.checker==='rattle-json-v1'||config.checker==='rattle-json-dom-v1'||config.checker==='antt-false-v1';
    const sourcePolicy=(evm||isRattle)?targetSourcePolicy(verifierRoot,config.id):null;
    const t=ratchetTemplate(slug,wallet,config,{problem:d.problem,referenceBytecode:evm?referenceBytecode(verifierRoot,config.id):null,sourcePolicy,agent});
    for(const f of [t.record,t.artifactPath]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
    fs.writeFileSync(workFile(t.record),JSON.stringify(t.submission,null,2)+'\n',{flag:'wx'});
    fs.writeFileSync(workFile(t.artifactPath),JSON.stringify(t.artifact,null,2)+'\n',{flag:'wx'});
-   if(config.checker==='rattle-json-v1'){
+   if(config.checker==='rattle-json-v1'||config.checker==='rattle-json-dom-v1'){
     const keepRel='candidate/parser.rattle',keepAbs=workFile(keepRel);
     if(!fs.existsSync(keepAbs)){
      fs.mkdirSync(path.dirname(keepAbs),{recursive:true});

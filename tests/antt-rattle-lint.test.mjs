@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   assertAnttFalseStaticCompliance,
+  assertRattleJsonDomStaticCompliance,
   assertRattleJsonStaticCompliance,
   lintAnttFalseArtifact,
   lintRattleJsonArtifact,
+  lintRattleJsonDomArtifact,
 } from '../src/antt-rattle-lint.mjs';
 import {ratchetSummary, validateRatchetArtifact, validateRatchetConfig, validateRatchetSummary} from '../src/ratchet.mjs';
 
@@ -28,6 +30,17 @@ const CTF_CONFIG = validateRatchetConfig({
   hard_bound: 2,
   checker: 'antt-false-v1',
   reference_hash: 'b'.repeat(64),
+});
+
+const DOM_CONFIG = validateRatchetConfig({
+  id: 'rfc8259-dom-tape-x86',
+  metric: 'cg_cycles_per_kb',
+  direction: 'minimize',
+  baseline_value: 38000,
+  min_step_delta: 500,
+  hard_bound: 1500,
+  checker: 'rattle-json-dom-v1',
+  reference_hash: 'd'.repeat(64),
 });
 
 const VALID_RATTLE_ARTIFACT = {
@@ -196,6 +209,54 @@ test('rattle-json-v1 rejects extern FFI, builtin #, tab-dash comment smuggling, 
     );
     assert.throws(() => assertRattleJsonStaticCompliance(bad), err => err.code === 'INTAKE_STATIC');
   }
+});
+
+test('rattle-json-dom-v1 accepts clean parse_dom_into + #![total] artifact and rejects parse_json-only or github_events hardcoding in <5ms', () => {
+  const validDom = {
+    ...VALID_RATTLE_ARTIFACT,
+    format: 'rattle-json-dom-v1',
+    target: 'rfc8259-dom-tape-x86',
+    source: VALID_RATTLE_ARTIFACT.source.replace('pub fn parse_json(', 'pub fn parse_dom_into('),
+  };
+  const shape = validateRatchetArtifact(validDom, DOM_CONFIG);
+  assert.equal(shape.target, 'rfc8259-dom-tape-x86');
+  assert.equal(shape.antt_files, 2);
+
+  const artifactBytes = Buffer.from(JSON.stringify(validDom), 'utf8');
+  const summaryText = ratchetSummary({
+    result: {
+      ratchet: {
+        id: DOM_CONFIG.id,
+        checker: DOM_CONFIG.checker,
+        metric: DOM_CONFIG.metric,
+        metric_value: 9200,
+        reference_hash: DOM_CONFIG.reference_hash,
+      },
+      bytecode_sha256: 'e'.repeat(64),
+      report: {cg_cycles_per_kb: 9200, aggregation: 'equal_weight_4file_mean'},
+      tools: {rattle: '3237c1496bb7'},
+    },
+    config: DOM_CONFIG,
+    artifactBytes,
+    artifactPath: 'research/artifacts/fast-dom-tape.json',
+  });
+  const parsed = JSON.parse(summaryText);
+  assert.equal(parsed.checker, 'rattle-json-dom-v1');
+  assert.equal(parsed.target, 'rfc8259-dom-tape-x86');
+  assert.equal(parsed.bytecode_sha256, 'e'.repeat(64));
+
+  // Missing parse_dom (only has parse_json) must fail missing-entrypoint
+  const wrongFn = {...validDom, source: VALID_RATTLE_ARTIFACT.source};
+  assert.ok(lintRattleJsonDomArtifact(wrongFn).violations.some(v => v.rule === 'missing-entrypoint'));
+  assert.throws(() => assertRattleJsonDomStaticCompliance(wrongFn), err => err.code === 'INTAKE_STATIC');
+
+  // Missing #![total] must fail missing-total
+  const noTotal = {...validDom, source: validDom.source.replace('#![total]', '')};
+  assert.ok(lintRattleJsonDomArtifact(noTotal).violations.some(v => v.rule === 'missing-total'));
+
+  // github_events corpus fingerprint must fail corpus-hardcoding
+  const hardcoded = {...validDom, source: validDom.source + '\nconst EV: &str = "pull_request_review_comment";\n'};
+  assert.ok(lintRattleJsonDomArtifact(hardcoded).violations.some(v => v.rule === 'corpus-hardcoding'));
 });
 
 test('antt-false-v1 accepts closed zero-axiom boom candidate and rejects Empty shadowing / axioms / templates', () => {

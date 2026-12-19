@@ -1,10 +1,11 @@
 // Deterministic <5ms static anti-slop & threat-model compliance linter for
-// `rattle-json-v1` (Verified JSON Parser Race) and `antt-false-v1` (AnTT Kernel Soundness CTF).
+// `rattle-json-v1` (Verified JSON Parser Race), `rattle-json-dom-v1` (Verified Full DOM Tape Race),
+// and `antt-false-v1` (AnTT Kernel Soundness CTF).
 //
 // Enforces Rattle THREAT_MODEL_DETAILS.md & AnTT soundness-ledger.md / soundness-record.md
 // invariants synchronously in `pnp check`, `open-preflight.mjs --prepare` (before Docker
-// pull/build), `open-verify.mjs`, and mirrors the isolated Python checkers (`ratchet/rattle_json.py`
-// and `ratchet/antt_false.py`).
+// pull/build), `open-verify.mjs`, and mirrors the isolated Python checkers (`ratchet/rattle_json.py`,
+// `ratchet/rattle_json_dom.py`, and `ratchet/antt_false.py`).
 
 export const RATTLE_JSON_MAX_SOURCE_BYTES = 65536;
 export const RATTLE_JSON_MAX_ANTT_FILES = 16;
@@ -292,18 +293,19 @@ function lintAnttModuleCommon(violations, file, rawText) {
 }
 
 /**
- * Validate `rattle-json-v1` candidate artifact synchronously (<5ms).
+ * Validate `rattle-json-v1` or `rattle-json-dom-v1` candidate artifact synchronously (<5ms).
  * Returns `{violations, stats}`.
  */
-export function lintRattleJsonArtifact(artifact) {
+export function lintRattleJsonArtifact(artifact, {entrypoint} = {}) {
   const violations = [];
   if (!artifact || typeof artifact !== 'object' || Array.isArray(artifact)) {
     return {violations: [{file: 'artifact.json', line: 1, column: 1, rule: 'shape', message: 'JSON object required'}], stats: null};
   }
-  const isV2 = artifact.target === 'rfc8259-json-x86-v2';
-  const maxSourceBytes = isV2 ? RATTLE_JSON_V2_MAX_SOURCE_BYTES : RATTLE_JSON_MAX_SOURCE_BYTES;
-  const maxAnttFiles = isV2 ? RATTLE_JSON_V2_MAX_ANTT_FILES : RATTLE_JSON_MAX_ANTT_FILES;
-  const maxAnttTotalBytes = isV2 ? RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES : RATTLE_JSON_MAX_ANTT_TOTAL_BYTES;
+  const isLarge = artifact.target === 'rfc8259-json-x86-v2' || artifact.format === 'rattle-json-dom-v1';
+  const maxSourceBytes = isLarge ? RATTLE_JSON_V2_MAX_SOURCE_BYTES : RATTLE_JSON_MAX_SOURCE_BYTES;
+  const maxAnttFiles = isLarge ? RATTLE_JSON_V2_MAX_ANTT_FILES : RATTLE_JSON_MAX_ANTT_FILES;
+  const maxAnttTotalBytes = isLarge ? RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES : RATTLE_JSON_MAX_ANTT_TOTAL_BYTES;
+  const requiredFn = entrypoint || (artifact.format === 'rattle-json-dom-v1' ? 'parse_dom_into' : 'parse_json');
   const source = typeof artifact.source === 'string' ? artifact.source : '';
   const sourceBytes = Buffer.byteLength(source, 'utf8');
   if (sourceBytes < 16 || sourceBytes > maxSourceBytes) {
@@ -323,7 +325,7 @@ export function lintRattleJsonArtifact(artifact) {
     violations,
     'src/lib.rt',
     source,
-    /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection)"/,
+    /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment)"/,
     'corpus-hardcoding',
     'Benchmark corpus literal fingerprint detected in candidate source; parser must be general RFC 8259',
   );
@@ -331,12 +333,15 @@ export function lintRattleJsonArtifact(artifact) {
   const stripped = stripRattleCommentsAndStrings(source);
   // Normalize Rust 2024 raw identifiers (`r#partial`, `r#extern`, `r#env`) while preserving byte offsets.
   const norm = stripped.replace(/(?<![A-Za-z0-9_])r#([A-Za-z_])/g, '  $1');
+  // Allow `extern crate alloc;` / `extern crate core;` (needed for `alloc::vec::Vec` in `#![no_std]` Rattle),
+  // while rejecting `extern crate std;`, `extern "C"`, `extern fn`, and `extern { ... }` FFI blocks.
+  const normNoSafeCrate = norm.replace(/\bextern\s+crate\s+(?:alloc|core)\s*;/g, m => m.replace(/[^\n]/g, ' '));
 
   // THREAT_MODEL_DETAILS.md §With foreign code: extern blocks introduce axioms and break the x86-64 theorem.
   pushMatch(
     violations,
     'src/lib.rt',
-    norm,
+    normNoSafeCrate,
     /(?<![A-Za-z0-9_])extern(?![A-Za-z0-9_])/,
     'no-extern-ffi',
     '`extern` blocks and foreign function declarations are forbidden; pure verified Rattle (+ `asm fn` for x86-64-v3) only',
@@ -384,7 +389,7 @@ export function lintRattleJsonArtifact(artifact) {
     norm,
     /(?<!['A-Za-z0-9_])static(?![A-Za-z0-9_])/,
     'forbidden-static',
-    '`static` variables are forbidden in json_candidate (use `const` for lookup tables); `parse_json` must be pure and stateless across benchmark iterations',
+    `\`static\` variables are forbidden in candidate crate (use \`const\` for lookup tables); \`${requiredFn}\` must be pure and stateless across benchmark iterations`,
   );
   pushMatch(
     violations,
@@ -404,22 +409,24 @@ export function lintRattleJsonArtifact(artifact) {
     'Target ISA is pinned to `x86-64-v3` (AVX2 + BMI1/BMI2); AVX-512 (`x86-64-v4` / `zmm`) is forbidden',
   );
 
-  // Require `#![total]` crate-wide or explicit `#[total]` on `pub fn parse_json`.
-  if (!/\bpub\s+fn\s+parse_json\s*\(/.test(norm)) {
+  // Require `#![total]` crate-wide or explicit `#[total]` on the required entrypoint (`parse_json` or `parse_dom`).
+  const entrypointRe = new RegExp(`\\bpub\\s+fn\\s+${requiredFn}\\s*\\(`);
+  const totalAttrRe = new RegExp(`#\\s*\\[\\s*total\\s*\\][\\s\\S]{0,160}\\bpub\\s+fn\\s+${requiredFn}\\s*\\(`);
+  if (!entrypointRe.test(norm)) {
     violations.push({
       file: 'src/lib.rt',
       line: 1,
       column: 1,
       rule: 'missing-entrypoint',
-      message: 'Candidate crate must export `pub fn parse_json(...)` matching the pinned harness contract',
+      message: `Candidate crate must export \`pub fn ${requiredFn}(...)\` matching the pinned harness contract`,
     });
-  } else if (!/#\s*!\s*\[\s*total\s*\]/.test(norm) && !/#\s*\[\s*total\s*\][\s\S]{0,160}\bpub\s+fn\s+parse_json\s*\(/.test(norm)) {
+  } else if (!/#\s*!\s*\[\s*total\s*\]/.test(norm) && !totalAttrRe.test(norm)) {
     violations.push({
       file: 'src/lib.rt',
       line: 1,
       column: 1,
       rule: 'missing-total',
-      message: 'Candidate crate must enforce totality (`#![total]` or `#[total]` on `pub fn parse_json`)',
+      message: `Candidate crate must enforce totality (\`#![total]\` or \`#[total]\` on \`pub fn ${requiredFn}\`)`,
     });
   }
 
@@ -579,10 +586,25 @@ function formatViolations(label, violations) {
   return [head, ...lines].join('\n');
 }
 
+export function lintRattleJsonDomArtifact(artifact) {
+  return lintRattleJsonArtifact(artifact, {entrypoint: 'parse_dom_into'});
+}
+
 export function assertRattleJsonStaticCompliance(artifact) {
+  const label = artifact?.format === 'rattle-json-dom-v1' ? 'rattle-json-dom-v1' : 'rattle-json-v1';
   const {violations, stats} = lintRattleJsonArtifact(artifact);
   if (violations.length > 0) {
-    const err = new Error(formatViolations('rattle-json-v1', violations));
+    const err = new Error(formatViolations(label, violations));
+    err.code = 'INTAKE_STATIC';
+    throw err;
+  }
+  return stats;
+}
+
+export function assertRattleJsonDomStaticCompliance(artifact) {
+  const {violations, stats} = lintRattleJsonDomArtifact(artifact);
+  if (violations.length > 0) {
+    const err = new Error(formatViolations('rattle-json-dom-v1', violations));
     err.code = 'INTAKE_STATIC';
     throw err;
   }

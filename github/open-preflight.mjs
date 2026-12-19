@@ -251,7 +251,7 @@ ${String(error||'Preflight failed').slice(0,2600)}
 /** Prepare a ratchet preflight: the native config must equal the reviewed policy entry. */
 export async function prepareRatchetPreflight({problem,inspected,prNumber,readNative,tempRoot,repository}){
  const {config,best}=await nativeRatchetConfig({problem,submission:inspected.submission,readNative});
- if(config.checker==='rattle-json-v1'||config.checker==='antt-false-v1'){
+ if(config.checker==='rattle-json-v1'||config.checker==='rattle-json-dom-v1'||config.checker==='antt-false-v1'){
   const rawText=typeof inspected.artifactText==='string'?inspected.artifactText:Buffer.from(inspected.artifactBytes).toString('utf8');
   validateRatchetArtifact(JSON.parse(rawText),config);
  }

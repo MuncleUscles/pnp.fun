@@ -30,7 +30,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 from ratchet.common import RatchetError, strict_json  # noqa: E402
 
-CHECKERS = ('keccak24-circuit-v1', 'evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'antt-false-v1')
+CHECKERS = ('keccak24-circuit-v1', 'evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'rattle-json-dom-v1', 'antt-false-v1')
 IMAGE = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}')
 SLUG = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 METRIC = re.compile(r'[a-z][a-z0-9_.-]{0,63}')
@@ -61,12 +61,12 @@ def ratchet_config(path):
 
 def docker_command(directory, image, name, checker=None):
     require(isinstance(image, str) and IMAGE.fullmatch(image) is not None, 'Pinned TRUSTED_RATCHET_IMAGE ([name@]sha256:...) required')
-    is_rattle = checker in ('rattle-json-v1', 'antt-false-v1')
+    is_rattle = checker in ('rattle-json-v1', 'rattle-json-dom-v1', 'antt-false-v1')
     cpus = '--cpus=4' if is_rattle else '--cpus=2'
     nofile = '--ulimit=nofile=4096:4096' if is_rattle else '--ulimit=nofile=1024:1024'
     fsize = '--ulimit=fsize=268435456:268435456' if is_rattle else '--ulimit=fsize=67108864:67108864'
     tmp_size = '1536m' if is_rattle else '256m'
-    extra_tmpfs = ['--tmpfs=/run/rattle-bin:rw,exec,nosuid,nodev,mode=1777,size=64m'] if checker == 'rattle-json-v1' else []
+    extra_tmpfs = ['--tmpfs=/run/rattle-bin:rw,exec,nosuid,nodev,mode=1777,size=64m'] if checker in ('rattle-json-v1', 'rattle-json-dom-v1') else []
     return ['docker', 'run', '--rm', '--pull=never', '--platform=linux/amd64', '--name', name,
             '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
             cpus, '--memory=12g', '--memory-swap=12g', '--pids-limit=128',
@@ -164,7 +164,7 @@ def verify(args):
     require(result['checker'] == args.checker and result['metric'] == cfg['metric'], 'Checker or metric differs from the contract pin')
     require(result['reference_hash'] == cfg['reference_hash'], 'Reference hash differs from the contract pin')
     require(type(result['metric_value']) is int, 'Integer metric required')
-    if args.checker in ('evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'antt-false-v1'):
+    if args.checker in ('evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'rattle-json-dom-v1', 'antt-false-v1'):
         require(result.get('target') == cfg['id'], 'Target differs from the ratchet id')
     ratchet = {'id': cfg['id'], 'checker': args.checker, 'metric': cfg['metric'],
                'metric_value': result['metric_value'], 'reference_hash': result['reference_hash']}

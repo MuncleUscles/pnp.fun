@@ -1,0 +1,82 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.json_dom_candidate.crate.given {𝓁} as given
+use Rattle.json_dom_candidate.specs as specs
+from RattleOwnership.References use MutValue, RefValue
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+abbrev pub parse_value-size : ℕ → ℕ → MutValue (List ℕ) → MutValue (List ℕ) → RefValue (List ℕ) → ℕ
+parse_value-size fuel _ _ _ _ = fuel
+
+abbrev pub skip_ws : given.skip_ws-given {0}
+skip_ws = record {
+  ws = λ now. specs.skip_ws now.s.now ≡ specs.skip_ws now.args.s.now;
+  ws-measure = λ now. length now.s;
+}
+
+abbrev pub scan_int_digits : given.scan_int_digits-given {0}
+scan_int_digits = record {
+  int_dig = λ now.
+      (specs.EXP10_MIN_BIASED ≤ now.exp_b)
+      × (now.exp_b ≤ specs.EXP10_MAX_BIASED)
+      × (specs.scan_int_digits now.trunc now.mant now.exp_b now.s.now
+          ≡ specs.scan_int_digits now.args.trunc now.args.mant now.args.exp_b now.args.s.now);
+  int_dig-measure = λ now. length now.s;
+}
+
+abbrev pub scan_frac_digits : given.scan_frac_digits-given {0}
+scan_frac_digits = record {
+  frac_dig = λ now.
+      (specs.EXP10_MIN_BIASED ≤ now.exp_b)
+      × (now.exp_b ≤ specs.EXP10_MAX_BIASED)
+      × (specs.scan_frac_digits now.trunc now.mant now.exp_b now.s.now
+          ≡ specs.scan_frac_digits now.args.trunc now.args.mant now.args.exp_b now.args.s.now);
+  frac_dig-measure = λ now. length now.s;
+}
+
+abbrev pub scan_exp_digits : given.scan_exp_digits-given {0}
+scan_exp_digits = record {
+  exp_dig = λ now.
+      (now.emag ≤ 10 * specs.EXP10_MAX_MAG + 9)
+      × (specs.scan_exp_digits now.emag now.s.now
+          ≡ specs.scan_exp_digits now.args.emag now.args.s.now);
+  exp_dig-measure = λ now. length now.s;
+}
+
+abbrev pub parse_string_body_into : given.parse_string_body_into-given {0}
+parse_string_body_into = record {
+  str_loop = λ now.
+      specs.parse_string_body_into now.fuel now.out_strings.old now.s.now
+      ≡ specs.parse_string_body_into now.args.fuel now.args.out_strings.old now.args.s.now;
+  str_loop-measure = λ now. now.fuel;
+}
+
+abbrev pub parse_value : given.parse_value-given {0}
+parse_value = record {
+  arr_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (now.open_idx < length now.out_tape.old)
+      × (now.count + length now.cur.now ≤ length now.args.bytes.now)
+      × (length now.args.bytes.now < 70000000000000000)
+      × (length now.out_tape.old + 2 * length now.cur.now < 70000000000000000)
+      × (length now.out_strings.old + length now.cur.now < 70000000000000000)
+      × (specs.parse_array_rest now.f now.d now.open_idx now.count now.out_tape.old now.out_strings.old now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.out_tape.old now.args.out_strings.old now.args.bytes.now);
+  arr_loop-measure = λ now. now.f;
+  obj_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (now.open_idx < length now.out_tape.old)
+      × (now.count + length now.cur.now ≤ length now.args.bytes.now)
+      × (length now.args.bytes.now < 70000000000000000)
+      × (length now.out_tape.old + 2 * length now.cur.now < 70000000000000000)
+      × (length now.out_strings.old + length now.cur.now < 70000000000000000)
+      × (specs.parse_object_rest now.f now.d now.open_idx now.count now.out_tape.old now.out_strings.old now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.out_tape.old now.args.out_strings.old now.args.bytes.now);
+  obj_loop-measure = λ now. now.f;
+}

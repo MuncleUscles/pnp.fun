@@ -1,0 +1,625 @@
+//! Trusted RFC 8259 DOM Tape specification crate (`json_dom_spec`).
+//!
+//! Defines the canonical 64-bit DOM Tape tags, limits, wire serializer (`serialize_dom_wire`),
+//! and total zero-copy `DomView<'a>` O(1) subtree-skip navigation & IEEE-754 `f64` conversion API.
+
+#![targets("x86_64-linux")]
+#![total]
+
+extern crate alloc;
+use alloc::vec::Vec;
+
+pub const MAX_DEPTH: usize = 1024;
+pub const MAX_INPUT_BYTES: usize = 0xffff_ffff;
+
+pub const TAG_SHIFT: u32 = 56;
+pub const TAG_UNIT: u64 = 0x0100_0000_0000_0000;
+pub const PAYLOAD_MASK: u64 = 0x00ff_ffff_ffff_ffff;
+pub const U32_UNIT: u64 = 0x0000_0001_0000_0000;
+
+pub const TAG_NULL: u8 = 1;
+pub const TAG_FALSE: u8 = 2;
+pub const TAG_TRUE: u8 = 3;
+pub const TAG_STRING: u8 = 4;
+pub const TAG_NUMBER: u8 = 5;
+pub const TAG_ARRAY_OPEN: u8 = 6;
+pub const TAG_ARRAY_CLOSE: u8 = 7;
+pub const TAG_OBJECT_OPEN: u8 = 8;
+pub const TAG_OBJECT_CLOSE: u8 = 9;
+
+pub const WORD_NULL: u64 = (TAG_NULL as u64) * TAG_UNIT;
+pub const WORD_FALSE: u64 = (TAG_FALSE as u64) * TAG_UNIT;
+pub const WORD_TRUE: u64 = (TAG_TRUE as u64) * TAG_UNIT;
+
+pub const MANT_MAX_DIV10: u64 = 1_844_674_407_370_955_161;
+pub const MANT_MAX_REM10: u64 = 5;
+
+pub const EXP10_BIAS: u64 = 0x8000_0000;
+pub const EXP10_MAX_MAG: u64 = 1_000_000_000;
+pub const EXP10_MIN_BIASED: u64 = EXP10_BIAS - EXP10_MAX_MAG;
+pub const EXP10_MAX_BIASED: u64 = EXP10_BIAS + EXP10_MAX_MAG;
+
+#[inline]
+#[total]
+pub const fn pack_tag(tag: u8, payload: u64) -> u64
+    requires { (tag ≤ 9) × (payload < 72057594037927936) }
+    ensures { result ≡ specs.pack_tag tag payload }
+{
+    (tag as u64) * TAG_UNIT + payload
+}
+
+#[inline]
+#[total]
+pub const fn pack_number_word0(neg: bool, exact_int: bool, exp_b: u64) -> u64
+    requires { exp_b ≤ 3147483648 }
+    ensures { result ≡ specs.pack_number_word0 neg exact_int exp_b }
+{
+    let f0: u64 = if neg { 1 } else { 0 };
+    let f1: u64 = if exact_int { 2 } else { 0 };
+    (TAG_NUMBER as u64) * TAG_UNIT + (f0 + f1) * U32_UNIT + exp_b
+}
+
+/// Wire serializer for `(tape, strings)` locked by `Guarantee.antt` (`its_claim = refl`).
+#[total]
+pub fn serialize_dom_wire(tape: &[u64], strings: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.encode_dom_wire tape.now strings.now }
+{
+    let cap = 16usize
+        .saturating_add(tape.len().saturating_mul(8))
+        .saturating_add(strings.len());
+    let mut out = Vec::with_capacity(cap);
+    out.extend_from_slice(&(tape.len() as u64).to_le_bytes());
+    out.extend_from_slice(&(strings.len() as u64).to_le_bytes());
+    for &w in tape {
+        out.extend_from_slice(&w.to_le_bytes());
+    }
+    out.extend_from_slice(strings);
+    out
+}
+
+/// Pure-integer 120-bit significand decimal-to-IEEE-754 binary64 conversion (`#[total]`, zero FP ops).
+#[total]
+pub fn decimal_to_f64_bits(neg: bool, mant: u64, exp10: i32) -> u64 {
+    let sign_bit: u64 = if neg { 0x8000_0000_0000_0000 } else { 0 };
+    if mant == 0 {
+        return sign_bit;
+    }
+    if exp10 > 309 {
+        return sign_bit | 0x7ff0_0000_0000_0000;
+    }
+    if exp10 < -343 {
+        return sign_bit;
+    }
+
+    // Bias binary exponent by +4096 so all exponent arithmetic stays in `usize` (`ℕ`).
+    let mut sig: u128 = (mant as u128) * (1u128 << 56);
+    let mut bin_exp_b: usize = 4040; // 4096 - 56
+    let mut step: usize = 0;
+    'norm_in: while step < 63 && sig < (1u128 << 119) {
+        sig *= 2;
+        bin_exp_b -= 1;
+        step += 1;
+    }
+
+    if exp10 > 0 {
+        let mut rem: usize = exp10 as usize;
+        'mul10: while rem > 0 {
+            sig *= 5;
+            bin_exp_b += 1;
+            if sig >= (1u128 << 122) {
+                sig = (sig + 4) / 8;
+                bin_exp_b += 3;
+            }
+            rem -= 1;
+        }
+    } else if exp10 < 0 {
+        let mut rem: usize = (-exp10) as usize;
+        'div10: while rem > 0 {
+            if sig < (1u128 << 121) {
+                sig *= 8;
+                bin_exp_b -= 3;
+            }
+            sig = (sig + 2) / 5;
+            bin_exp_b -= 1;
+            rem -= 1;
+        }
+    }
+
+    let mut s1: usize = 0;
+    'norm_hi: while s1 < 8 && sig >= (1u128 << 120) {
+        sig = (sig + 1) / 2;
+        bin_exp_b += 1;
+        s1 += 1;
+    }
+    let mut s2: usize = 0;
+    'norm_lo: while s2 < 8 && sig < (1u128 << 119) {
+        sig *= 2;
+        bin_exp_b -= 1;
+        s2 += 1;
+    }
+
+    let e2_b: usize = bin_exp_b + 119;
+    if e2_b > 5119 {
+        return sign_bit | 0x7ff0_0000_0000_0000;
+    }
+    if e2_b >= 3074 {
+        let div67: u128 = 1u128 << 67;
+        let half66: u128 = 1u128 << 66;
+        let q: u64 = (sig / div67) as u64;
+        let rem_bits: u128 = sig % div67;
+        let round_up = rem_bits > half66 || (rem_bits == half66 && (q % 2) == 1);
+        let mut q53: u64 = if round_up { q + 1 } else { q };
+        let mut e_adj_b: usize = e2_b;
+        if q53 >= (1u64 << 53) {
+            q53 /= 2;
+            e_adj_b += 1;
+        }
+        if e_adj_b > 5119 {
+            return sign_bit | 0x7ff0_0000_0000_0000;
+        }
+        let ieee_exp: u64 = (e_adj_b - 3073) as u64;
+        let frac: u64 = q53 % (1u64 << 52);
+        return sign_bit + ieee_exp * (1u64 << 52) + frac;
+    }
+    if e2_b >= 3021 {
+        let extra_shift: usize = 3074 - e2_b; // 1..=53
+        let mut shr_val: u128 = sig / (1u128 << 67);
+        let mut rem_sticky: bool = (sig % (1u128 << 67)) != 0;
+        let mut k: usize = 0;
+        'sub_shr: while k + 1 < extra_shift {
+            if (shr_val % 2) != 0 {
+                rem_sticky = true;
+            }
+            shr_val /= 2;
+            k += 1;
+        }
+        let half_bit: bool = (shr_val % 2) != 0;
+        let q: u64 = (shr_val / 2) as u64;
+        let round_up = half_bit && (rem_sticky || (q % 2) == 1);
+        let q_sub: u64 = if round_up { q + 1 } else { q };
+        return sign_bit + q_sub;
+    }
+    sign_bit
+}
+
+#[inline]
+#[total]
+pub fn decimal_to_f64(neg: bool, mant: u64, exp10: i32) -> f64 {
+    f64::from_bits(decimal_to_f64_bits(neg, mant, exp10))
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DomKind {
+    Null = 1,
+    Bool = 2,
+    String = 4,
+    Number = 5,
+    Array = 6,
+    Object = 8,
+}
+
+/// Zero-copy `simdjson::dom`-style view over a verified `(tape, strings)` document.
+#[derive(Clone, Copy)]
+pub struct DomView<'a> {
+    pub tape: &'a [u64],
+    pub strings: &'a [u8],
+}
+
+#[derive(Clone, Copy)]
+pub struct DomObjectIter<'a> {
+    view: DomView<'a>,
+    cur: usize,
+    close_idx: usize,
+}
+
+impl<'a> DomObjectIter<'a> {
+    #[inline]
+    #[total]
+    pub fn next_member(&mut self) -> Option<(&'a [u8], usize)> {
+        if self.cur >= self.close_idx {
+            return None;
+        }
+        let Some(kbytes) = self.view.as_str_bytes(self.cur) else {
+            self.cur = self.close_idx;
+            return None;
+        };
+        if self.close_idx - self.cur <= 2 {
+            self.cur = self.close_idx;
+            return None;
+        }
+        let val_idx = self.cur + 2;
+        let Some(next) = self.view.next_sibling(val_idx) else {
+            self.cur = self.close_idx;
+            return None;
+        };
+        if next <= self.cur || next > self.close_idx {
+            self.cur = self.close_idx;
+            return None;
+        }
+        self.cur = next;
+        Some((kbytes, val_idx))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct DomArrayIter<'a> {
+    view: DomView<'a>,
+    cur: usize,
+    close_idx: usize,
+}
+
+impl<'a> DomArrayIter<'a> {
+    #[inline]
+    #[total]
+    pub fn next_item(&mut self) -> Option<usize> {
+        if self.cur >= self.close_idx {
+            return None;
+        }
+        let idx = self.cur;
+        let Some(next) = self.view.next_sibling(idx) else {
+            self.cur = self.close_idx;
+            return None;
+        };
+        if next <= idx || next > self.close_idx {
+            self.cur = self.close_idx;
+            return None;
+        }
+        self.cur = next;
+        Some(idx)
+    }
+}
+
+impl<'a> DomView<'a> {
+    #[inline]
+    #[total]
+    pub const fn new(tape: &'a [u64], strings: &'a [u8]) -> DomView<'a> {
+        DomView { tape, strings }
+    }
+
+    #[inline]
+    #[total]
+    pub const fn root(&self) -> Option<usize> {
+        if self.tape.is_empty() {
+            None
+        } else {
+            Some(0)
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn kind(&self, idx: usize) -> Option<DomKind> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let tag = (self.tape[idx] / TAG_UNIT) as u8;
+        if tag == TAG_NULL {
+            Some(DomKind::Null)
+        } else if tag == TAG_FALSE || tag == TAG_TRUE {
+            Some(DomKind::Bool)
+        } else if tag == TAG_STRING {
+            Some(DomKind::String)
+        } else if tag == TAG_NUMBER {
+            Some(DomKind::Number)
+        } else if tag == TAG_ARRAY_OPEN {
+            Some(DomKind::Array)
+        } else if tag == TAG_OBJECT_OPEN {
+            Some(DomKind::Object)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_null(&self, idx: usize) -> bool {
+        if idx >= self.tape.len() {
+            return false;
+        }
+        (self.tape[idx] / TAG_UNIT) as u8 == TAG_NULL
+    }
+
+    #[inline]
+    #[total]
+    pub fn as_bool(&self, idx: usize) -> Option<bool> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let tag = (self.tape[idx] / TAG_UNIT) as u8;
+        if tag == TAG_FALSE {
+            Some(false)
+        } else if tag == TAG_TRUE {
+            Some(true)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn as_str_bytes(&self, idx: usize) -> Option<&'a [u8]> {
+        if idx >= self.tape.len() || self.tape.len() - idx < 2 {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_STRING {
+            return None;
+        }
+        let off = (w0 % TAG_UNIT) as usize;
+        let len = self.tape[idx + 1] as usize;
+        if off > self.strings.len() || len > self.strings.len() - off {
+            return None;
+        }
+        Some(&self.strings[off..off + len])
+    }
+
+    #[inline]
+    #[total]
+    pub fn as_str(&self, idx: usize) -> Option<&'a str> {
+        let Some(bytes) = self.as_str_bytes(idx) else {
+            return None;
+        };
+        match core::str::from_utf8(bytes) {
+            Ok(text) => Some(text),
+            Err(_) => None,
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn object_iter(&self, idx: usize) -> Option<DomObjectIter<'a>> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_OBJECT_OPEN {
+            return None;
+        }
+        let span = (w0 % TAG_UNIT) as usize;
+        if span < 2 || span > self.tape.len() - idx {
+            return None;
+        }
+        Some(DomObjectIter {
+            view: *self,
+            cur: idx + 1,
+            close_idx: idx + span - 1,
+        })
+    }
+
+    #[inline]
+    #[total]
+    pub fn as_decimal(&self, idx: usize) -> Option<(bool, u64, i32)> {
+        if idx >= self.tape.len() || self.tape.len() - idx < 2 {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_NUMBER {
+            return None;
+        }
+        let payload = w0 % TAG_UNIT;
+        let flags = (payload / U32_UNIT);
+        let exp_b = payload % U32_UNIT;
+        if exp_b < EXP10_MIN_BIASED || exp_b > EXP10_MAX_BIASED {
+            return None;
+        }
+        let neg = (flags % 2) == 1;
+        let exp10: i32 = if exp_b >= EXP10_BIAS {
+            (exp_b - EXP10_BIAS) as i32
+        } else {
+            -((EXP10_BIAS - exp_b) as i32)
+        };
+        Some((neg, self.tape[idx + 1], exp10))
+    }
+
+    #[inline]
+    #[total]
+    pub fn as_u64(&self, idx: usize) -> Option<u64> {
+        if idx >= self.tape.len() || self.tape.len() - idx < 2 {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_NUMBER {
+            return None;
+        }
+        let flags = ((w0 % TAG_UNIT) / U32_UNIT);
+        let neg = (flags % 2) == 1;
+        let exact_int = ((flags / 2) % 2) == 1;
+        if exact_int && !neg {
+            Some(self.tape[idx + 1])
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn as_i64(&self, idx: usize) -> Option<i64> {
+        if idx >= self.tape.len() || self.tape.len() - idx < 2 {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_NUMBER {
+            return None;
+        }
+        let flags = ((w0 % TAG_UNIT) / U32_UNIT);
+        let neg = (flags % 2) == 1;
+        let exact_int = ((flags / 2) % 2) == 1;
+        if !exact_int {
+            return None;
+        }
+        let mant = self.tape[idx + 1];
+        if !neg {
+            if mant <= 0x7fff_ffff_ffff_ffff {
+                Some(mant as i64)
+            } else {
+                None
+            }
+        } else if mant == 0 {
+            Some(0)
+        } else if mant < 0x8000_0000_0000_0000 {
+            Some(-(mant as i64))
+        } else if mant == 0x8000_0000_0000_0000 {
+            Some(i64::MIN)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    #[total]
+    pub fn as_f64(&self, idx: usize) -> Option<f64> {
+        let Some((neg, mant, exp10)) = self.as_decimal(idx) else {
+            return None;
+        };
+        Some(decimal_to_f64(neg, mant, exp10))
+    }
+
+    /// O(1) subtree skip: returns the tape index immediately following the value at `idx`.
+    #[inline]
+    #[total]
+    pub fn next_sibling(&self, idx: usize) -> Option<usize> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        let tag = (w0 / TAG_UNIT) as u8;
+        if tag == TAG_NULL || tag == TAG_FALSE || tag == TAG_TRUE {
+            Some(idx + 1)
+        } else if tag == TAG_STRING || tag == TAG_NUMBER {
+            if self.tape.len() - idx >= 2 {
+                Some(idx + 2)
+            } else {
+                None
+            }
+        } else if tag == TAG_ARRAY_OPEN || tag == TAG_OBJECT_OPEN {
+            let span = (w0 % TAG_UNIT) as usize;
+            if span >= 2 && span <= self.tape.len() - idx {
+                Some(idx + span)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    }
+
+    /// O(1) array length from matching `TAG_ARRAY_CLOSE` entry at `idx + span - 1`.
+    #[inline]
+    #[total]
+    pub fn array_len(&self, idx: usize) -> Option<usize> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_ARRAY_OPEN {
+            return None;
+        }
+        let span = (w0 % TAG_UNIT) as usize;
+        if span < 2 || span > self.tape.len() - idx {
+            return None;
+        }
+        let wc = self.tape[idx + span - 1];
+        if (wc / TAG_UNIT) as u8 != TAG_ARRAY_CLOSE {
+            return None;
+        }
+        Some((wc % TAG_UNIT) as usize)
+    }
+
+    #[inline]
+    #[total]
+    pub fn array_iter(&self, idx: usize) -> Option<DomArrayIter<'a>> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_ARRAY_OPEN {
+            return None;
+        }
+        let span = (w0 % TAG_UNIT) as usize;
+        if span < 2 || span > self.tape.len() - idx {
+            return None;
+        }
+        Some(DomArrayIter {
+            view: *self,
+            cur: idx + 1,
+            close_idx: idx + span - 1,
+        })
+    }
+
+    /// Returns the tape index of the `n`-th direct element of the array at `idx` using O(1) subtree skip.
+    #[total]
+    pub fn array_at(&self, idx: usize, n: usize) -> Option<usize> {
+        let Some(mut iter) = self.array_iter(idx) else {
+            return None;
+        };
+        let mut i: usize = 0;
+        'arr_at: while i < n {
+            let Some(_) = iter.next_item() else {
+                return None;
+            };
+            i += 1;
+        }
+        iter.next_item()
+    }
+
+    /// O(1) object member count from matching `TAG_OBJECT_CLOSE` entry at `idx + span - 1`.
+    #[inline]
+    #[total]
+    pub fn object_len(&self, idx: usize) -> Option<usize> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_OBJECT_OPEN {
+            return None;
+        }
+        let span = (w0 % TAG_UNIT) as usize;
+        if span < 2 || span > self.tape.len() - idx {
+            return None;
+        }
+        let wc = self.tape[idx + span - 1];
+        if (wc / TAG_UNIT) as u8 != TAG_OBJECT_CLOSE {
+            return None;
+        }
+        Some((wc % TAG_UNIT) as usize)
+    }
+
+    /// Looks up `key` in the object at `idx`, skipping non-matching member value subtrees in O(1) each.
+    #[total]
+    pub fn object_get(&self, idx: usize, key: &[u8]) -> Option<usize> {
+        if idx >= self.tape.len() {
+            return None;
+        }
+        let w0 = self.tape[idx];
+        if (w0 / TAG_UNIT) as u8 != TAG_OBJECT_OPEN {
+            return None;
+        }
+        let span = (w0 % TAG_UNIT) as usize;
+        if span < 2 || span > self.tape.len() - idx {
+            return None;
+        }
+        let close_idx = idx + span - 1;
+        let mut cur = idx + 1;
+        'obj_get: while cur < close_idx {
+            let Some(kbytes) = self.as_str_bytes(cur) else {
+                return None;
+            };
+            if close_idx - cur <= 2 {
+                return None;
+            }
+            let val_idx = cur + 2;
+            if kbytes == key {
+                return Some(val_idx);
+            }
+            let Some(next) = self.next_sibling(val_idx) else {
+                return None;
+            };
+            if next <= cur {
+                return None;
+            }
+            cur = next;
+        }
+        None
+    }
+}

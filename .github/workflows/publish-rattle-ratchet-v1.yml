@@ -21,14 +21,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Unpack verified Rattle stage bundle
+      - name: Unpack optional full Rattle stage bundle
         env:
           STAGE_URL: ${{ inputs.prebuilt_archive_url }}
         run: |
           set -euo pipefail
-          test -n "$STAGE_URL" || { echo "Provide prebuilt_archive_url or push directly from pop via docker push" >&2; exit 1; }
-          mkdir -p github/.rattle-stage
-          curl --fail --location --retry 3 "$STAGE_URL" | tar -xz -C github/.rattle-stage
+          if [[ -n "$STAGE_URL" ]]; then
+            mkdir -p github/.rattle-stage
+            curl --fail --location --retry 3 "$STAGE_URL" | tar -xz -C github/.rattle-stage
+          fi
       - name: Log in to GitHub Container Registry
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -37,11 +38,16 @@ jobs:
         env:
           IMAGE_REPO: ghcr.io/muncleuscles/rattle-json-ratchet-v1
           SHA_TAG: rattle-ratchet-v1-${{ github.sha }}
+          STAGE_URL: ${{ inputs.prebuilt_archive_url }}
         run: |
           set -euo pipefail
+          DOCKERFILE="github/RattleRatchetDomV1.Dockerfile"
+          if [[ -n "$STAGE_URL" ]]; then
+            DOCKERFILE="github/RattleRatchetV1.Dockerfile"
+          fi
           docker build \
             --platform=linux/amd64 \
-            -f github/RattleRatchetV1.Dockerfile \
+            -f "${DOCKERFILE}" \
             -t "${IMAGE_REPO}:latest" \
             -t "${IMAGE_REPO}:${SHA_TAG}" \
             github

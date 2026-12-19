@@ -1,0 +1,29 @@
+-- Re-exports the immutable RFC 8259 DOM Tape specification (`Rfc8259Dom.antt`),
+-- conservation lemmas (`SpecLemmas.antt`), and wire serialization of `(tape, strings)`.
+
+pub mod Rfc8259Dom
+pub from Rfc8259Dom use *
+pub mod SpecLemmas
+pub from SpecLemmas use *
+pub from Rattle.core.specs.Numbers.Bits use little_endian
+
+from Prim.Native.Nat use ℕ
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub encode_u64s_le : List ℕ → List ℕ
+encode_u64s_le [] = []
+encode_u64s_le (w ∷ ws) = little_endian 8 w ++ encode_u64s_le ws
+
+abbrev pub encode_dom_wire : List ℕ → List ℕ → List ℕ
+encode_dom_wire tape strings =
+    ((little_endian 8 (length tape) ++ little_endian 8 (length strings)) ++ encode_u64s_le tape)
+    ++ strings
+
+abbrev pub dom_wire_bytes : List ℕ → Option (List ℕ)
+dom_wire_bytes stream =
+    elim (parse_dom stream) [
+      | some d ↦ some (encode_dom_wire d.0 d.1)
+      | none ↦ none
+    ]
