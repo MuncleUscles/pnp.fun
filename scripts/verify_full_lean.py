@@ -37,6 +37,7 @@ from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, PRIOR_ET
                               assemble_module, assemble_root_module)
 from full_lean.legacy_adapters import applied_adapters
 from full_lean.export import MAX_EXPORT, V7_MAX_EXPORT, unique, declaration_names, in_bundle_namespace
+from full_lean.upstream_source import extract_pinned_upstream_source, MAX_UPSTREAM_SOURCE_CHARS
 
 LEAN_COMMIT = '611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9'
 CHECKERS = ['leanchecker', 'leanchecker-paranoid', 'lean4lean', 'nanoda', 'con-leche', 'con-ron']
@@ -769,7 +770,7 @@ def verify(args):
         link_readonly(baseline_path, audit_inputs / 'baseline.ndjson')
         direct = root['bundle']['dependencies']
         audit_plan = {
-            **({'policy_version': version, 'bundle_hash': root['bundle_hash']} if version >= 7 else {}),
+            **({'policy_version': version, 'bundle_hash': root['bundle_hash'], 'imports': imports} if version >= 7 else {}),
             **({'no_self_defs_in_statement': True} if policy_no_self_defs(policy) else {}),
             **({'baseline_only_statement': True} if policy_baseline_only_statement(policy) else {}),
             'theorem': theorem(root), 'primitives': PRIMITIVES, 'dependencies': dependency_plans,
@@ -784,9 +785,19 @@ def verify(args):
         report = json.loads(report_path.read_text(), object_pairs_hook=unique)
         expected_report_keys = {'formal_statement', 'statement_hash', 'definition_closure_hash', 'canonical_semantics',
                                 'axioms', 'proof_body_uses', 'declaration_axioms'}
+        optional_report_keys = set()
         if version >= 7:
             expected_report_keys |= {'export_closure_hash', 'dependency_statement_hashes', 'dependency_export_closure_hashes'}
-        require(set(report) == expected_report_keys, 'Exact trusted audit output required')
+            optional_report_keys |= {'upstream_source'}
+        require(expected_report_keys <= set(report) <= (expected_report_keys | optional_report_keys),
+                'Exact trusted audit output required')
+        upstream_source_fields = {}
+        if 'upstream_source' in report:
+            upstream_source = report['upstream_source']
+            require(isinstance(upstream_source, str) and bool(upstream_source.strip())
+                    and len(upstream_source) <= MAX_UPSTREAM_SOURCE_CHARS,
+                    'Bounded pinned upstream source snippet required')
+            upstream_source_fields = {'upstream_source': upstream_source}
         formal_statement, statement_hash = report['formal_statement'], report['statement_hash']
         definition_hash, canonical = report['definition_closure_hash'], report['canonical_semantics']
         axioms, used = report['axioms'], report['proof_body_uses']
@@ -826,7 +837,7 @@ def verify(args):
             'proof_body_uses': used, 'verified_dependencies': verified_dependencies,
             'dependency_bundle_hashes': {key: artifacts[key]['bundle_hash'] for key in order},
             'dependency_artifact_hashes': {key: artifacts[key]['artifact_hash'] for key in order},
-            **v7_closure_fields, **probe_fields,
+            **v7_closure_fields, **probe_fields, **upstream_source_fields,
             'dependency_theorems': {key: theorem(artifacts[key]) for key in order},
             'definition_closure_hash': definition_hash, 'full_kernel': full_kernel, 'log': '',
             'legacy_adapters': applied_adapters([artifacts[key] for key in order] + [root]),

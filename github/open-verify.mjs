@@ -355,6 +355,10 @@ function validateFormalResult(result,{problem,claim,artifactText,submission,dire
      (!prior.export_closure_hash||result.dependency_export_closure_hashes[use.id]===prior.export_closure_hash))))),
   'Formal dependency use differs from its exact credited artifact');
  }
+ if(Object.hasOwn(result,'upstream_source')){
+  ensure(typeof result.upstream_source==='string'&&result.upstream_source.trim().length>0&&result.upstream_source.length<=3500,
+   'Bounded verifier upstream source snippet required');
+ }
  return result;
 }
 
