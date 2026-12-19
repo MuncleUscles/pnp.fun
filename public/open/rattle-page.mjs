@@ -16,9 +16,12 @@ import {
   RATTLE_DOM_BASELINE,
   RATTLE_DOM_MIN_STEP,
   RATTLE_TRACK_ID,
+  creditedMinimizeStaircase,
   extractCtfScoreFromRow,
   extractDomMetricFromRow,
   extractMetricFromRow,
+  formatDomFrontierSub,
+  formatDomStatNote,
   mergeLiveArenaFeeds,
   rattleDomRaceChartSvg,
   rattleDomStepChartSvg,
@@ -157,13 +160,7 @@ function renderLiveArena() {
   const bestByWallet = new Map();
   const domBestByWallet = new Map();
   const countByAuthor = new Map();
-  let bestMetric = null;
-  let bestRow = null;
-  let bestDomMetric = null;
-  let bestDomRow = null;
   let bestCtf = 0;
-  const stepRecords = [];
-  const domStepRecords = [];
 
   for (const row of sortRowsOldestFirst(credited)) {
     const authorKey = String(row.githubAuthorId ?? '');
@@ -173,26 +170,25 @@ function renderLiveArena() {
       const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
       if (w && (!domBestByWallet.has(w) || dm < domBestByWallet.get(w))) domBestByWallet.set(w, dm);
       if (authorKey && (!domBestByWallet.has(authorKey) || dm < domBestByWallet.get(authorKey))) domBestByWallet.set(authorKey, dm);
-      if (!bestDomMetric || dm < bestDomMetric) {
-        bestDomMetric = dm;
-        bestDomRow = row;
-        domStepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: dm});
-      }
     }
     const m = extractMetricFromRow(row);
     if (m) {
       const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
       if (w && (!bestByWallet.has(w) || m < bestByWallet.get(w))) bestByWallet.set(w, m);
       if (authorKey && (!bestByWallet.has(authorKey) || m < bestByWallet.get(authorKey))) bestByWallet.set(authorKey, m);
-      if (!bestMetric || m < bestMetric) {
-        bestMetric = m;
-        bestRow = row;
-        stepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m});
-      }
     }
     const ctf = extractCtfScoreFromRow(row);
     if (ctf > bestCtf) bestCtf = ctf;
   }
+
+  const valStaircase = creditedMinimizeStaircase(credited, extractMetricFromRow, baseline);
+  const domStaircase = creditedMinimizeStaircase(credited, extractDomMetricFromRow, domBaseline);
+  const bestMetric = valStaircase.incumbentRow ? valStaircase.incumbent : null;
+  const bestRow = valStaircase.incumbentRow;
+  const stepRecords = valStaircase.steps;
+  const bestDomMetric = domStaircase.incumbentRow ? domStaircase.incumbent : null;
+  const bestDomRow = domStaircase.incumbentRow;
+  const domStepRecords = domStaircase.steps;
 
   // Hydrate Main Track: Full 64-bit DOM Tape (`rfc8259-dom-tape-x86`)
   const domStatBest = document.getElementById('rattle-dom-stat-best');
@@ -208,18 +204,14 @@ function renderLiveArena() {
   if (domStatBest) {
     domStatBest.textContent = activeDomRecord.toLocaleString('en-US');
     if (domStatNote && bestDomMetric) {
-      domStatNote.textContent = bestDomRow?.pr
-        ? `Main Track · DOM Tape (PR #${bestDomRow.pr}) · vs simdjson::dom 7,789`
-        : 'Main Track · Full DOM Tape record (cycles / KiB)';
+      domStatNote.textContent = formatDomStatNote(bestDomMetric, bestDomRow?.pr);
     }
   }
   if (domRaceBox) {
     domRaceBox.innerHTML = rattleDomRaceChartSvg({
       baseline: domBaseline,
       best: bestDomMetric,
-      bestSub: bestDomMetric
-        ? `${(40609 / bestDomMetric).toFixed(2)}× faster than serde_json::Value${bestDomRow?.pr ? ` · PR #${bestDomRow.pr}` : ''} · 0 axioms · C & Rust linkable`
-        : null,
+      bestSub: formatDomFrontierSub(bestDomMetric, bestDomRow?.pr),
     });
   }
   if (domStepBox) {
@@ -328,8 +320,8 @@ async function fetchChainSummaryRows(ledger) {
   for (let pageIdx = 0; pageIdx < 4; pageIdx++) {
     const page = await callPage(offset);
     const items = Array.isArray(page?.items) ? page.items : [];
-    for (const item of items) {
-      const row = rowFromSummaryItem(item);
+    for (let i = 0; i < items.length; i++) {
+      const row = rowFromSummaryItem(items[i], offset + i);
       if (row) rows.push(row);
     }
     const next = page?.next_offset;
@@ -384,7 +376,7 @@ async function fetchEvidenceLiveRows(ledger) {
             ratchet: ev?.ratchet ?? card?.ratchet ?? null,
             summary: ev?.claim ?? card?.claim ?? '',
             formalStatement: ev?.formal_statement ?? card?.formal_statement ?? '',
-            submittedAt: ev?.claim_comment_created_at ?? entry?.prCreatedAt ?? '',
+            submittedAt: ev?.claim_comment_created_at ?? rep?.commentCreatedAt ?? entry?.updatedAt ?? entry?.prCreatedAt ?? '',
           };
           if (meta.ratchet) reportMetaCache.set(String(entry.id), meta);
         } catch {
@@ -396,6 +388,8 @@ async function fetchEvidenceLiveRows(ledger) {
   }
 
   return entries
+    .slice()
+    .reverse()
     .map(entry => {
       const id = String(entry?.id ?? '');
       const meta = reportMetaCache.get(id) ?? knownRatchetById.get(id) ?? null;
