@@ -16,6 +16,7 @@ import {
   rattleRaceChartSvg,
   rattleStepChartSvg,
   rattleSubmissionsMarkup,
+  sortRowsOldestFirst,
   stretchTargetsMarkup,
 } from './rattle-arena-page.mjs';
 import {initiativeTrackScope, selectionStandings, v6TrackSummary} from './standings.mjs';
@@ -106,7 +107,7 @@ function renderLiveArena() {
   let bestCtf = 0;
   const stepRecords = [];
 
-  for (const row of [...credited].reverse()) {
+  for (const row of sortRowsOldestFirst(credited)) {
     const authorKey = String(row.githubAuthorId ?? '');
     if (authorKey) countByAuthor.set(authorKey, (countByAuthor.get(authorKey) ?? 0) + 1);
     const m = extractMetricFromRow(row);
