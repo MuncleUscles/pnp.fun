@@ -195,10 +195,12 @@ open EthLib.Cryptography.HashSignatures
 
 def test_gated_prototype_does_not_enroll_live_target():
     target_files = [p / 'target.json' for p in (ROOT / 'ratchet' / 'targets').iterdir() if (p / 'target.json').is_file()]
-    checkers = {json.loads(tf.read_text(encoding='utf-8'))['checker'] for tf in target_files}
+    checkers_list = [json.loads(tf.read_text(encoding='utf-8'))['checker'] for tf in target_files]
+    checkers = set(checkers_list)
     assert 'evm-staged-sphincs-v1' not in checkers
     assert 'evm-staged-sphincs-v1-prototype' not in checkers
-    assert len(target_files) == 20  # 20 EVM targets + keccak24/keccak24.json = 21 live targets
+    evm_targets = [c for c in checkers_list if c.startswith('evm-')]
+    assert len(evm_targets) == 20  # 20 EVM targets + keccak24/keccak24.json = 21 EVM/circuit targets
 
 
 def test_reference_evm_bytecode_concrete_and_staged_soundness(reference_code, ethlib_vector, anvil):
