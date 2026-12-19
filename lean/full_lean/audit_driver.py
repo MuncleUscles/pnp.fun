@@ -13,6 +13,7 @@ from full_lean.export import (
     audit, bundle_closure_hash, reachable_axioms, require_baseline_only_statement,
     require_no_self_defs_in_statement, semantics, proof_references, qualified,
 )
+from full_lean.upstream_source import extract_pinned_upstream_source
 
 
 def _bundle_prefix(entry):
@@ -157,7 +158,7 @@ def run(plan, base=Path('/input')):
     wanted = {qualified(item['theorem']) for item in plan['direct']}
     references = proof_references(candidate, plan['theorem'], trusted, wanted) if wanted else set()
     used = [item['id'] for item in plan['direct'] if qualified(item['theorem']) in references]
-    return {
+    result = {
         'formal_statement': statement,
         'statement_hash': statement_hash,
         'definition_closure_hash': definition_hash,
@@ -169,6 +170,13 @@ def run(plan, base=Path('/input')):
         'dependency_statement_hashes': dep_statement_hashes,
         'dependency_export_closure_hashes': dep_export_closure_hashes,
     }
+    try:
+        upstream_source = extract_pinned_upstream_source(statement, imports=plan.get('imports'))
+    except Exception:
+        upstream_source = None
+    if upstream_source:
+        result['upstream_source'] = upstream_source
+    return result
 
 
 if __name__ == '__main__':

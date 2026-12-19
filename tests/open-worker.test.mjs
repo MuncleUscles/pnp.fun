@@ -600,9 +600,23 @@ test('full Lean evidence binds source, semantic statement, pins and every kernel
   // Replaying an already-registered legacy cached evidenceJSON (created without intake_automation) stays byte-identical!
   const legacyCached=await openEvidenceJSON({...binding,attestation:historic});
   assert.equal(await openEvidenceJSON({...binding,attestation:closedAtt,cached:legacyCached}),legacyCached);
+  // Newly constructed formal evidence with verifier upstream_source includes verifier_pinned_upstream_source in context.
+  const srcSnippet='-- Bridge/Elf64.lean:10-14\n/-- Precondition: caller validates alignment. -/\ndef parseDynamic := none';
+  const srcAtt=await signedAttestation({...base,upstream_source:srcSnippet},claim);
+  const srcEvidence=await openEvidenceJSON({...binding,attestation:srcAtt});
+  assert.equal(JSON.parse(JSON.parse(srcEvidence).context).verifier_pinned_upstream_source,srcSnippet);
+  // Replaying that newly constructed evidence stays byte-identical.
+  assert.equal(await openEvidenceJSON({...binding,attestation:srcAtt,cached:srcEvidence}),srcEvidence);
+  // Replaying an already-registered legacy cached evidenceJSON (without verifier_pinned_upstream_source) stays byte-identical!
+  assert.equal(await openEvidenceJSON({...binding,attestation:srcAtt,cached:legacyCached}),legacyCached);
  }
  const options={...f,artifactText};
  assert.equal(validateOpenResult(result,options),result);
+ const withSrc={...result,upstream_source:'-- Spec/Whir.lean:1-2\ndef verify := true'};
+ assert.equal(validateOpenResult(withSrc,options),withSrc);
+ for(const badSrc of ['', '   ', 123, 'x'.repeat(3501)]){
+  assert.throws(()=>validateOpenResult({...result,upstream_source:badSrc},options),/upstream source/);
+ }
  const large={...result,formal_statement:'theorem : '+'T'.repeat(32758)};large.proposition_hash=sha256(large.formal_statement);
  assert.equal(validateOpenResult(large,options),large);
  const oversized={...large,formal_statement:large.formal_statement+'T'};oversized.proposition_hash=sha256(oversized.formal_statement);
@@ -617,6 +631,81 @@ test('full Lean evidence binds source, semantic statement, pins and every kernel
  ]){const changed=structuredClone(result);mutate(changed);assert.throws(()=>validateOpenResult(changed,options));}
  f.problem.policy.version=5;
  assert.throws(()=>validateOpenResult(result,options),/activated Mathlib policy/);
+});
+
+test('openEvidenceJSON dynamically trims verifier_pinned_upstream_source near 12000-char limit and drops when headroom < 200',async()=>{
+ async function buildWithContextSize(targetBaseChars,snippet){
+  const f=await fixture();
+  f.problem.policy={...f.problem.policy,version:7,toolchain:FULL_LEAN.toolchain,allowed_axioms:FULL_LEAN.axioms,libraries:V7_LIBRARIES};
+  f.problem.policyHash=sha256(json(f.problem.policy));
+  const priorArt=[];
+  for(let i=0;i<6;i++){
+   priorArt.push({reference:'R'.repeat(400),relationship:'P'.repeat(900)});
+  }
+  const sub={
+   ...f.submission,
+   novelty:'N'.repeat(1900),
+   limitations:'L'.repeat(1900),
+   attribution:{...f.submission.attribution,contributions:'C'.repeat(1400)},
+   prior_art:priorArt,
+  };
+  // Trim prior_art entries so base context JSON length lands right near targetBaseChars.
+  const measure=s=>JSON.stringify({
+   title:s.title,novelty:s.novelty,prior_art:s.prior_art,dependencies:s.dependencies,
+   attribution:s.attribution.contributions,limitations:s.limitations,
+   scope_note:'Contribution scope and novelty are separate merit questions. A GitHub author may control multiple agent wallets.',
+  }).length;
+  while(sub.prior_art.length&&measure(sub)>targetBaseChars+1000)sub.prior_art.pop();
+  const excess=measure(sub)-targetBaseChars;
+  if(excess>0&&sub.prior_art.length){
+   const last=sub.prior_art[sub.prior_art.length-1];
+   last.relationship='P'.repeat(Math.max(20,last.relationship.length-excess));
+  }
+  const recordBytes=Buffer.from(json(sub));
+  const claim={...f.claim,policy:f.problem.policyHash,submission_hash:digest(recordBytes)};
+  const comment=await signedComment(claim);
+  const candidate=await readOpenClaimComment({comment,problem:f.problem,commentId:COMMENT});
+  const canonical_semantics={type:['True'],definitions:[]};
+  const bundleHash=sha256(f.artifactText);
+  const ev={
+   ...f.result,policy:f.problem.policyHash,toolchain:FULL_LEAN.toolchain,
+   bundle_hash:bundleHash,artifact_hash:bundleHash,proof_hash:sha256(JSON.parse(f.artifactText).proof),
+   theorem:`B_${bundleHash}.result`,formal_statement:'True',proposition_hash:sha256('True'),
+   canonical_semantics,statement_hash:sha256(canonical_semantics),
+   export_closure_hash:hash('e'),dependency_statement_hashes:{},dependency_export_closure_hashes:{},
+   legacy_adapters:{},full_kernel:{version:1,lean_commit:FULL_LEAN.leanCommit,
+    mathlib_commit:FULL_LEAN.mathlibCommit,libraries:V7_LIBRARIES,export_hash:hash('a'),baseline_hash:hash('b'),
+    checker_set:['leanchecker','leanchecker-paranoid','lean4lean','nanoda','con-leche','con-ron']},
+   chainId:61999,contract:claim.contract,branch:claim.branch,worker_commit:claim.protocol_commit,
+   wallet:claim.wallet,pr:PR,claim_digest:digest(claim),github_author_id:AUTHOR,comment_id:COMMENT,
+   comment_created_at:CREATED,github_account_created_at:ACCOUNT_CREATED,github_account_type:'User',
+   submission_path:claim.submission_path,submission_hash:claim.submission_hash,submission_text:recordBytes.toString('utf8'),
+   evidence_kind:'formal',artifact_path:'research/artifacts/fixture.json',proof:f.artifactText,submission:sub,
+   upstream_source:snippet,
+  };
+  const attestation=await signedAttestation(ev,claim);
+  return {evidence:await openEvidenceJSON({attestation,problem:f.problem,candidate,authorId:AUTHOR}),attestation,problem:f.problem,candidate};
+ }
+
+ // Case 1: context with full ~3100-char snippet would exceed 12000, but headroom >= 200 -> trimmed cleanly <= 12000.
+ const longSnippet='-- Spec/Whir.lean:1-80\n'+('def f := 0 -- comment\n').repeat(140);
+ assert.ok(longSnippet.length<=3500&&longSnippet.length>2500);
+ const trimmed=await buildWithContextSize(10200,longSnippet);
+ const trimmedCtxStr=JSON.parse(trimmed.evidence).context;
+ assert.ok(trimmedCtxStr.length<=12000,`expected <= 12000, got ${trimmedCtxStr.length}`);
+ const trimmedCtx=JSON.parse(trimmedCtxStr);
+ assert.ok(typeof trimmedCtx.verifier_pinned_upstream_source==='string');
+ assert.ok(trimmedCtx.verifier_pinned_upstream_source.endsWith('\n…[trimmed]'));
+ assert.ok(trimmedCtx.verifier_pinned_upstream_source.length<longSnippet.length);
+ // Replaying trimmed cached evidence stays byte-identical!
+ assert.equal(await openEvidenceJSON({attestation:trimmed.attestation,problem:trimmed.problem,candidate:trimmed.candidate,authorId:AUTHOR,cached:trimmed.evidence}),trimmed.evidence);
+
+ // Case 2: base context alone leaves < 200 chars of headroom -> verifier_pinned_upstream_source omitted cleanly.
+ const tight=await buildWithContextSize(11850,longSnippet);
+ const tightCtxStr=JSON.parse(tight.evidence).context;
+ assert.ok(tightCtxStr.length<=12000,`expected <= 12000, got ${tightCtxStr.length}`);
+ const tightCtx=JSON.parse(tightCtxStr);
+ assert.equal(Object.hasOwn(tightCtx,'verifier_pinned_upstream_source'),false);
 });
 
 test('modern reports require exact reviewed adapters for root and transitive dependency bundles',async()=>{
