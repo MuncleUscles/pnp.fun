@@ -357,7 +357,12 @@ async function waitForMerge({d,github,journal,policy,finalCheck,evidenceCheck,wa
     return current;
   }
   // GitHub's check store and rules engine can lag the successful POST.
-  let intentSaved=false;
+  // Under repository rulesets, GitHub's legacy REST mergeable_state can also
+  // stay `blocked` even after all required checks are confirmed `success` and
+  // `mergeable === true`. After a short grace period for cache settling, fall
+  // through to PUT /pulls/{pr}/merge so GitHub enforces rulesets server-side.
+  const blockedGraceMs=Math.min(10000,Math.floor(timeoutMs/2));
+  let intentSaved=false,blockedReadySince=null;
   for(let attempt=0;attempt<=timeoutMs/pollMs;attempt++){
     if(attempt)await wait(Math.min(pollMs,Math.max(0,deadline-now())));
     if(now()>=deadline)timeout();
@@ -372,7 +377,15 @@ async function waitForMerge({d,github,journal,policy,finalCheck,evidenceCheck,wa
     const visible=observed?.id===finalCheck.id&&observed.external_id===d.receiptHash&&successfulCheck(observed,finalBinding);
     const verified=successfulCheck(latestCheck(evidenceChecks,evidenceBinding),evidenceBinding);
     if(now()>=deadline)timeout();
-    if(visible&&verified&&current.mergeable===true&&stateReady(current.mergeable_state)){
+    const directReady=visible&&verified&&current.mergeable===true;
+    let readyState=directReady&&stateReady(current.mergeable_state);
+    if(!readyState&&directReady&&current.mergeable_state==='blocked'){
+      blockedReadySince??=now();
+      if(now()-blockedReadySince>=blockedGraceMs)readyState=true;
+    }else if(!readyState){
+      blockedReadySince=null;
+    }
+    if(readyState){
       // Saving the intent can take several network round trips. GitHub only
       // binds the head on merge, so recheck the target and rules after saving.
       if(!intentSaved){
@@ -381,7 +394,7 @@ async function waitForMerge({d,github,journal,policy,finalCheck,evidenceCheck,wa
       }
       const ready=await snapshot();
       if(now()>=deadline)timeout();
-      if(ready.merged||(ready.mergeable===true&&stateReady(ready.mergeable_state)))return ready;
+      if(ready.merged||(ready.mergeable===true&&(stateReady(ready.mergeable_state)||(blockedReadySince!==null&&ready.mergeable_state==='blocked'))))return ready;
     }
   }
   const finalPolicy=await github.protection(d.branch);

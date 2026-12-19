@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {GitHub,executeDecision} from '../src/github.mjs';
-import {recordOpenFailure} from '../github/open-worker.mjs';
+import {ownsOpenMerge,recordOpenFailure} from '../github/open-worker.mjs';
 import {FinalizedExecutionError} from '../github/runtime.mjs';
 
 const head='a'.repeat(40),base='b'.repeat(40),merge='c'.repeat(40);
@@ -245,24 +245,64 @@ test('mergeable_state unstable merges immediately when required checks and merge
   assert.equal(f.calls.published,1);assert.equal(f.calls.merged,1);assert.equal(f.calls.credited,1);
 });
 
-test('mergeable_state blocked and dirty do not pass stateReady and preserve finalized check on timeout',async()=>{
-  for(const state of ['blocked','dirty']){
-    const f=fixture();
-    f.timeoutMs=4000;
-    f.github.pr=async()=>({...f.pr(),mergeable:true,mergeable_state:state});
-    let marker;
-    f.journal.finalizedCheck=async check=>{marker=check;};
-    let failure;
-    try{await executeDecision(f);}catch(err){failure=err;}
-    assert.match(failure?.message||'',/GitHub merge readiness timed out/);
-    assert.equal(f.calls.merged,0,state);assert.equal(f.calls.credited,0,state);
-    assert.deepEqual(marker,{id:42,head,receiptHash});
-    const report={id:'claim',transactions:{},attestation:{},record:{status:'approved'}};
-    const checks=[];
-    await recordOpenFailure({report,error:failure,finalizedCheck:marker,save:async()=>{},check:async(...args)=>checks.push(args)});
-    assert.deepEqual(checks,[],`finalized check must not be overwritten on ${state} timeout`);
-    assert.equal(report.operationalErrors.length,1);
-  }
+test('mergeable_state dirty does not pass stateReady and preserves finalized check on timeout',async()=>{
+  const f=fixture();
+  f.timeoutMs=4000;
+  f.github.pr=async()=>({...f.pr(),mergeable:true,mergeable_state:'dirty'});
+  let marker;
+  f.journal.finalizedCheck=async check=>{marker=check;};
+  let failure;
+  try{await executeDecision(f);}catch(err){failure=err;}
+  assert.match(failure?.message||'',/GitHub merge readiness timed out/);
+  assert.equal(f.calls.merged,0,'dirty');assert.equal(f.calls.credited,0,'dirty');
+  assert.deepEqual(marker,{id:42,head,receiptHash});
+  const report={id:'claim',transactions:{},attestation:{},record:{status:'approved'}};
+  const checks=[];
+  await recordOpenFailure({report,error:failure,finalizedCheck:marker,save:async()=>{},check:async(...args)=>checks.push(args)});
+  assert.deepEqual(checks,[],'finalized check must not be overwritten on dirty timeout');
+  assert.equal(report.operationalErrors.length,1);
+});
+
+test('mergeable_state blocked with verified checks falls through to server-side merge after grace period',async()=>{
+  const f=fixture();
+  f.timeoutMs=6000;
+  f.github.pr=async()=>({...f.pr(),mergeable:true,mergeable_state:'blocked'});
+  const res=await executeDecision(f);
+  assert.equal(res.status,'credited');
+  assert.equal(f.calls.merged,1);assert.equal(f.calls.credited,1);
+  assert.ok(f.calls.waited.length>=1,'waits grace period before falling through');
+
+  // If GitHub genuinely blocks the merge with 405, finalized check is preserved and mergeFailedAt is recorded.
+  const f2=fixture();
+  f2.timeoutMs=6000;
+  f2.github.pr=async()=>({...f2.pr(),mergeable:true,mergeable_state:'blocked'});
+  f2.github.merge=async()=>{throw Error('GitHub 405');};
+  let marker;
+  f2.journal.finalizedCheck=async check=>{marker=check;};
+  let failure;
+  try{await executeDecision(f2);}catch(err){failure=err;}
+  assert.equal(failure?.message,'GitHub 405');
+  assert.equal(f2.calls.credited,0);
+  const report={id:'claim',transactions:{},attestation:{},record:{status:'provisional'}};
+  const checks=[];
+  await recordOpenFailure({report,error:failure,finalizedCheck:marker,save:async()=>{},check:async(...args)=>checks.push(args)});
+  assert.deepEqual(checks,[],'finalized check must not be overwritten on 405');
+  assert.equal(typeof report.mergeFailedAt,'string');
+});
+
+test('ownsOpenMerge accepts post-approval manual merge bound by finalizedCheck and rejects unbound merges',()=>{
+  const pr={merged:true,head:{sha:head},merge_commit_sha:merge};
+  const claim={head,base};
+  const decision={head,base,receiptHash};
+  const baseReport={record:{round:0},transactions:{'adjudicate-r0':{hash:receiptHash}},
+    finalizedCheck:{id:42,head,receiptHash}};
+  assert.equal(ownsOpenMerge(baseReport,claim,pr),true);
+  assert.equal(ownsOpenMerge(baseReport,decision,pr),true);
+  // Missing finalizedCheck, wrong head, or wrong receiptHash must still fail closed.
+  assert.equal(ownsOpenMerge({record:{round:0},transactions:{'adjudicate-r0':{hash:receiptHash}}},claim,pr),false);
+  assert.equal(ownsOpenMerge({...baseReport,finalizedCheck:{id:42,head:'e'.repeat(40),receiptHash}},claim,pr),false);
+  assert.equal(ownsOpenMerge({...baseReport,finalizedCheck:{id:42,head,receiptHash:'0x'+'f'.repeat(64)}},claim,pr),false);
+  assert.equal(ownsOpenMerge(baseReport,claim,{...pr,merged:false}),false);
 });
 
 test('ResearchV6 provisional post-finalization merge errors preserve finalized check and set mergeFailedAt backoff',async()=>{

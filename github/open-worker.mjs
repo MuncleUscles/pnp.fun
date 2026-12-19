@@ -547,11 +547,21 @@ export async function deferOpenChallengeWindow({report,record,save,now=Date.now}
  return {deadline:Number(record.deadline)};
 }
 
-function ownsOpenMerge(report,approved,pr){
+export function ownsOpenMerge(report,approved,pr){
  if(!pr.merged||pr.head?.sha!==approved.head)return false;
  if(report.mergeIntent)return report.mergeIntent.head===approved.head&&report.mergeIntent.base===approved.base;
  // Older workers saved the verified commit after merging.
- return typeof report.mergeCommit==='string'&&report.mergeCommit===pr.merge_commit_sha;
+ if(typeof report.mergeCommit==='string'&&report.mergeCommit===pr.merge_commit_sha)return true;
+ // An operator may manually merge an already-approved PR whose finalized check
+ // was published (e.g. after a merge-readiness timeout before beforeMerge).
+ // executeDecision still verifies canonical ancestry, exact tree conservation,
+ // and branch membership before calling confirm_merge.
+ const round=Number.isInteger(Number(report.record?.round))?Number(report.record.round):0;
+ const expectedReceipt=approved.receiptHash||
+  report.transactions?.[`finalize-r${round}`]?.hash||
+  report.transactions?.[`adjudicate-r${round}`]?.hash;
+ return Boolean(report.finalizedCheck&&report.finalizedCheck.head===approved.head&&
+  typeof expectedReceipt==='string'&&report.finalizedCheck.receiptHash===expectedReceipt);
 }
 
 /**
