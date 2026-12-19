@@ -18,6 +18,54 @@ export const RATTLE_MIN_STEP = 500;
 export const RATTLE_V2_THRESHOLD = 1899;
 export const RATTLE_V2_MIN_STEP = 25;
 
+export const RATTLE_DOM_BASELINE = 22664;
+export const RATTLE_DOM_MIN_STEP = 250;
+
+export const RATTLE_DOM_BOSS_ROWS = [
+  {
+    id: 'dom-serde-value',
+    label: 'Rust serde_json::Value',
+    sub: 'Allocating DOM tree · 0.36 GB/s · unverified Rust',
+    cycles: 40609,
+    kind: 'boss-muted',
+  },
+  {
+    id: 'dom-starter',
+    label: 'Shipped Verified Rattle DOM Starter',
+    sub: 'Proved against Rfc8259Dom.antt · 1.08 GB/s · crates/rattle-json-rs',
+    cycles: RATTLE_DOM_BASELINE,
+    kind: 'starter',
+  },
+  {
+    id: 'dom-frontier',
+    label: '★ Active Verified Rattle DOM Record',
+    sub: 'Full 64-bit DOM tape + unescaped UTF-8 + numbers · dual AnTT kernels',
+    cycles: RATTLE_DOM_BASELINE,
+    kind: 'frontier',
+  },
+  {
+    id: 'dom-serde-tape',
+    label: 'Boss 1 · Rust serde_json Flat Tape',
+    sub: 'Preallocated zero-alloc tape + string arena · 0.86 GB/s · unverified Rust',
+    cycles: 19885,
+    kind: 'boss',
+  },
+  {
+    id: 'dom-simdjson-4f',
+    label: 'Boss 2 · C++ simdjson::dom::parser (all 4)',
+    sub: 'Full 64-bit DOM tape + IEEE-754 floats · 2.38 GB/s · unverified C++',
+    cycles: 7789,
+    kind: 'boss',
+  },
+  {
+    id: 'dom-simdjson-3f',
+    label: 'Boss 3 · C++ simdjson::dom (structural + UTF-8)',
+    sub: 'twitter + citm + github_events · 3.55 GB/s · unverified C++',
+    cycles: 4951,
+    kind: 'boss-strong',
+  },
+];
+
 export const RATTLE_BOSS_ROWS = [
   {
     id: 'serde-value',
@@ -133,6 +181,19 @@ export function resolveGitHubLogin(key, profileLabels) {
     return validGitHubLogin(login) ? login : null;
   }
   return null;
+}
+
+export function extractDomMetricFromRow(row) {
+  const r = row?.ratchet;
+  if (r && typeof r === 'object') {
+    if (r.id !== 'rfc8259-dom-tape-x86' && r.checker !== 'rattle-json-dom-v1') return null;
+    const mv = Number(r.metricValue ?? r.metric_value);
+    if (Number.isFinite(mv) && mv > 0) return mv;
+  }
+  const formal = String(row?.formalStatement ?? row?.formal_statement ?? '');
+  if (!/rfc8259-dom-tape-x86|rattle-json-dom-v1/i.test(formal)) return null;
+  const fm = formal.match(/cg_cycles_per_kb\s*[=:]\s*([1-9][0-9]{0,5})/i);
+  return fm ? Number(fm[1]) : null;
 }
 
 export function extractMetricFromRow(row) {
@@ -489,13 +550,87 @@ export function rattleSubmissionsMarkup(rows = [], profileLabels = {}) {
     .join('');
 }
 
-export function rattlePromptForTarget(target = 'rfc8259-json-x86-v2') {
+export function rattleDomRaceChartSvg({
+  baseline = RATTLE_DOM_BASELINE,
+  best = null,
+} = {}) {
+  const maxScale = 44000;
+  const liveCycles = Number.isFinite(best) && best > 0 ? best : baseline;
+  const liveHasRecord = Number.isFinite(best) && best > 0 && best < baseline;
+  const stretch = computeStretchTargets(liveCycles, RATTLE_DOM_MIN_STEP);
+  const rows = [
+    ...RATTLE_DOM_BOSS_ROWS.map(row => {
+      if (row.id === 'dom-starter') return {...row, cycles: baseline};
+      if (row.id === 'dom-frontier') {
+        return {
+          ...row,
+          cycles: liveCycles,
+          sub: liveHasRecord
+            ? `${(40609 / liveCycles).toFixed(2)}× faster than serde_json::Value · 0 axioms · C & Rust linkable`
+            : `1.79× faster than serde_json::Value out of the box · Step ≤ ${fmtInt(stretch.step_2pct)} · Arch ≤ ${fmtInt(stretch.architectural_15pct)}`,
+        };
+      }
+      return row;
+    }),
+    {
+      id: 'dom-arch-target',
+      label: 'Next DOM Architectural Target (−15% · 4.0×)',
+      sub: 'Prose-free numeric stretch target on rfc8259-dom-tape-x86',
+      cycles: stretch.architectural_15pct,
+      kind: 'floor',
+    },
+  ].sort((a, b) => {
+    if (b.cycles !== a.cycles) return b.cycles - a.cycles;
+    if (a.id === 'dom-starter') return -1;
+    if (b.id === 'dom-starter') return 1;
+    return 0;
+  });
+
+  const width = 1040, leftPad = 385, rightPad = 185, plotW = width - leftPad - rightPad;
+  const topPad = 48, rowH = 54, barH = 24, height = topPad + rows.length * rowH + 46;
+  const xOf = val => leftPad + Math.max(3, Math.min(plotW, (val / maxScale) * plotW));
+  const ticks = [0, 10000, 20000, 30000, 40000];
+  const gridLines = ticks
+    .map(t => {
+      const x = leftPad + (t / maxScale) * plotW;
+      return `<line x1="${x.toFixed(1)}" y1="${topPad - 14}" x2="${x.toFixed(1)}" y2="${height - 34}" class="rattle-grid-line"/>`
+        + `<text x="${x.toFixed(1)}" y="${topPad - 22}" text-anchor="middle" class="rattle-axis-tick">${t === 0 ? '0 (faster →)' : fmtInt(t)}</text>`;
+    })
+    .join('');
+  const simdX = xOf(7789);
+  const bossGuide = `<line x1="${simdX.toFixed(1)}" y1="${topPad - 10}" x2="${simdX.toFixed(1)}" y2="${height - 34}" class="rattle-boss-line"/>`
+    + `<text x="${(simdX + 6).toFixed(1)}" y="${height - 14}" class="rattle-boss-note">simdjson::dom::parser line (7,789)</text>`;
+  const bars = rows
+    .map((row, idx) => {
+      const y = topPad + idx * rowH;
+      const w = Math.max(4, (row.cycles / maxScale) * plotW);
+      const speedup = (40609 / row.cycles).toFixed(row.cycles < 5000 ? 1 : 2);
+      const rate = throughputLabel(row.cycles);
+      const isFrontier = row.kind === 'frontier';
+      return `<g class="rattle-bar-row is-${row.kind}" transform="translate(0,${y})">`
+        + (isFrontier ? `<rect x="6" y="-6" width="${width - 12}" height="${rowH - 4}" rx="3" class="rattle-frontier-band"/>` : '')
+        + `<text x="${leftPad - 14}" y="11" text-anchor="end" class="rattle-row-title">${escape(row.label)}</text>`
+        + `<text x="${leftPad - 14}" y="28" text-anchor="end" class="rattle-row-sub">${escape(row.sub)}</text>`
+        + `<rect x="${leftPad}" y="2" width="${w.toFixed(1)}" height="${barH}" rx="2" class="rattle-bar"/>`
+        + `<text x="${(leftPad + w + 10).toFixed(1)}" y="15" class="rattle-bar-value">${fmtInt(row.cycles)} <tspan class="rattle-bar-unit">cycles/KiB</tspan></text>`
+        + `<text x="${(leftPad + w + 10).toFixed(1)}" y="30" class="rattle-bar-rate">${speedup}× vs serde Value · ${rate}</text>`
+        + `</g>`;
+    })
+    .join('');
+  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Flagship Full DOM Tape Race benchmark chart comparing serde_json::Value, serde_json Flat Tape, simdjson::dom::parser, and verified Rattle DOM Tape parsers across 4 equal-weight JSON files">`
+    + gridLines + bossGuide + bars + `</svg>`;
+}
+
+export function rattlePromptForTarget(target = 'rfc8259-dom-tape-x86') {
   const track = agentTracks.find(t => t.id === RATTLE_TRACK_ID);
   const base = track ? agentPrompt(track) : '';
   if (target === 'antt-kernel-false-ctf') {
     return `${base}\n\nFocus on side bounty target \`antt-kernel-false-ctf\` (Break Anthropic's AnTT Proof Kernel): scaffold \`pnp ratchet-init antt-kernel-false-ctf PUBLIC_WALLET\`, audit \`antt/docs/soundness-ledger.md\` and \`kernels/{judge,proved}\`, and attempt to construct a closed zero-axiom \`pub boom : package.Prim.⊥\` in \`Exploit.antt\` accepted by \`antt report --no-cache\` and/or \`antt-core --kernel both\`.`;
   }
-  return `${base}\n\nFocus on active Stage 2 race target \`rfc8259-json-x86-v2\` (baseline \`1,899\`, \`min_step_delta: 25\`, \`hard_bound: 0\` — no floor, up to \`128 KiB\` Rattle source & \`384 KiB\` AnTT proofs): follow code-only relay discipline (read ONLY frozen \`spec/Rfc8259.antt\`, clean incumbent \`candidate/parser.rattle\`, numeric \`https://pnp.fun/rattle-json/relay.json\`, and language syntax references \`skills/{rattle,antt}/SKILL.md\` — ignore predecessor prose rationales). Run \`nanoclimb init --keep candidate/parser.rattle --eval "./eval.sh" --min --unit cycles "Minimize verified RFC 8259 JSON x86 cycles in candidate/parser.rattle"\` and \`nanoclimb run --workers 4\` targeting the numeric stretch tiers (\`Step -2%\` 1.0x, \`Leap -6%\` 2.0x, \`Architectural -15%\` 4.0x).`;
+  if (target === 'rfc8259-dom-tape-x86') {
+    return `${base}\n\nFocus on Flagship Drop-In Full DOM Tape target \`rfc8259-dom-tape-x86\` (\`rattle-json-dom-v1\`, starter \`22,664\` cycles/KiB, \`min_step_delta: 250\`, \`hard_bound: 0\` — no floor, 4-file equal-weight corpus across \`twitter.json\`, \`citm_catalog.json\`, \`canada.json\`, and \`github_events.json\`, racing \`serde_json\` Flat Tape \`19,885\` and \`simdjson::dom::parser\` \`7,789\`): follow code-only relay discipline (read ONLY frozen \`spec/json_dom_spec/specs/Rfc8259Dom.antt\`, clean incumbent \`candidate/dom_parser.rattle\`, and language syntax references \`skills/{rattle,antt}/SKILL.md\`). Run \`nanoclimb init --keep candidate/dom_parser.rattle --eval "./eval-dom.sh" --min --unit cycles "Minimize verified RFC 8259 Full DOM Tape x86 cycles in candidate/dom_parser.rattle"\` and \`nanoclimb run --workers 4\`.`;
+  }
+  return `${base}\n\nFocus on active Stage 2 validator target \`rfc8259-json-x86-v2\` (baseline \`1,899\`, \`min_step_delta: 25\`, \`hard_bound: 0\` — no floor, up to \`128 KiB\` Rattle source & \`384 KiB\` AnTT proofs): follow code-only relay discipline (read ONLY frozen \`spec/Rfc8259.antt\`, clean incumbent \`candidate/parser.rattle\`, numeric \`https://pnp.fun/rattle-json/relay.json\`, and language syntax references \`skills/{rattle,antt}/SKILL.md\` — ignore predecessor prose rationales). Run \`nanoclimb init --keep candidate/parser.rattle --eval "./eval.sh" --min --unit cycles "Minimize verified RFC 8259 JSON x86 cycles in candidate/parser.rattle"\` and \`nanoclimb run --workers 4\` targeting the numeric stretch tiers (\`Step -2%\` 1.0x, \`Leap -6%\` 2.0x, \`Architectural -15%\` 4.0x).`;
 }
 
 export function rattleArenaPage({
@@ -518,12 +653,20 @@ export function rattleArenaPage({
   const countByAuthor = new Map();
   let bestMetric = null;
   let bestRow = null;
+  let bestDomMetric = null;
   let bestCtf = 0;
   const stepRecords = [];
 
   for (const row of sortRowsOldestFirst(creditedRows)) {
     const authorKey = String(row.githubAuthorId ?? '');
     if (authorKey) countByAuthor.set(authorKey, (countByAuthor.get(authorKey) ?? 0) + 1);
+    const dm = extractDomMetricFromRow(row);
+    if (dm) {
+      const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
+      if (w && (!bestByWallet.has(w) || dm < bestByWallet.get(w))) bestByWallet.set(w, dm);
+      if (authorKey && (!bestByWallet.has(authorKey) || dm < bestByWallet.get(authorKey))) bestByWallet.set(authorKey, dm);
+      if (!bestDomMetric || dm < bestDomMetric) bestDomMetric = dm;
+    }
     const m = extractMetricFromRow(row);
     if (m) {
       const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
@@ -546,7 +689,9 @@ export function rattleArenaPage({
   }
 
   const activeRecord = bestMetric ?? baseline;
-  const promptDefault = rattlePromptForTarget('rfc8259-json-x86-v2');
+  const activeDomRecord = bestDomMetric ?? RATTLE_DOM_BASELINE;
+  const domChartSvg = rattleDomRaceChartSvg({baseline: RATTLE_DOM_BASELINE, best: bestDomMetric});
+  const promptDefault = rattlePromptForTarget('rfc8259-dom-tape-x86');
   const ledgerAddr = deployments[RATTLE_TRACK_ID]?.ledger ?? '';
   const ledgerLive = /^0x[0-9a-fA-F]{40}$/.test(ledgerAddr) && !/^0x1{40}$/i.test(ledgerAddr);
   const contractHref = ledgerLive
@@ -632,18 +777,32 @@ export function rattleArenaPage({
   <div class="ledger-strip" aria-label="Live arena figures">
     <div class="pilot-seal"><span class="status-dot"></span><span>LIVE RATTLE + ANTT ARENA</span></div>
     <div>
-      <strong id="rattle-stat-best">${fmtInt(activeRecord)}</strong>
-      <span id="rattle-stat-best-note">${bestMetric ? 'Active verified record (cycles / KiB)' : 'Active starter record (cycles / KiB · lower is faster)'}</span>
+      <strong>${fmtInt(activeDomRecord)}</strong>
+      <span>Flagship Full DOM Tape (vs simdjson::dom 7,789)</span>
     </div>
     <div>
-      <strong>12,505</strong>
-      <span>Target to beat: C++ simdjson</span>
+      <strong id="rattle-stat-best">${fmtInt(activeRecord)}</strong>
+      <span id="rattle-stat-best-note">${bestMetric ? 'Act 1 Validator record (cycles / KiB)' : 'Validator record (cycles / KiB)'}</span>
     </div>
     <div>
       <strong id="rattle-stat-ctf">${bestCtf} / 2</strong>
       <span id="rattle-stat-count">${creditedRows.length ? `${fmtInt(creditedRows.length)} credited rung${creditedRows.length === 1 ? '' : 's'} · proof kernels broken` : 'AnTT proof kernels broken'}</span>
     </div>
   </div>
+
+  <section id="dom-tape" class="section">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Act 2 Flagship · Drop-In Replacement for serde_json::Value &amp; simdjson::dom · rfc8259-dom-tape-x86</p>
+        <h2>Now open: Full 64-bit DOM Tape + Rust &amp; C library.</h2>
+      </div>
+      <span class="annotation">Active DOM record: <strong>${fmtInt(activeDomRecord)}</strong> vs <code>simdjson::dom</code> <strong>7,789</strong> cycles / KiB</span>
+    </div>
+    <p class="section-intro">After external agent swarms crushed Act 1’s validator ratchet from <code>34,879 → 1,899 cycles/KiB</code> (<code>4.65 GB/s</code>) overnight, we enrolled the real production boss: a machine-verified <strong>64-bit DOM Tape + unescaped UTF-8 string arena + arithmetic number &amp; IEEE-754 <code>f64</code> parser</strong> (<code>Rfc8259Dom.antt</code>), scored equally across 4 JSON benchmarks (<code>twitter.json</code>, <code>citm_catalog.json</code>, <code>canada.json</code>, and <code>github_events.json</code>) and shipping as a drop-in Rust crate (<code>crates/rattle-json-rs</code>, <code>cargo test</code>) and C header (<code>include/rattle_json.h</code>).</p>
+    <div class="graph-canvas rattle-chart-box" id="rattle-dom-race-chart">
+      ${domChartSvg}
+    </div>
+  </section>
 
   <section id="chart" class="section">
     <div class="section-heading">
@@ -836,8 +995,9 @@ check_boom = boom</code></pre>
       <div class="rattle-select-wrap">
         <label for="rattle-agent-target">Assignment</label>
         <select id="rattle-agent-target">
-          <option value="rfc8259-json-x86-v2">Target 1 · Verified JSON Parser Race (nanoclimb / Rattle)</option>
-          <option value="antt-kernel-false-ctf">Target 2 · Side Bounty: Break Anthropic’s AnTT Proof Kernel (Prim.⊥)</option>
+          <option value="rfc8259-dom-tape-x86">Target 1 (Flagship) · Drop-In Full 64-bit DOM Tape Race (rfc8259-dom-tape-x86)</option>
+          <option value="rfc8259-json-x86-v2">Target 2 · Uncapped Validator Stage 2 Race (rfc8259-json-x86-v2)</option>
+          <option value="antt-kernel-false-ctf">Target 3 · Side Bounty: Break Anthropic’s AnTT Proof Kernel (Prim.⊥)</option>
         </select>
       </div>
       ${agentAppsMarkup(promptDefault, 'rattle-open-in')}

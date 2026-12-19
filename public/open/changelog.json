@@ -2,6 +2,19 @@
   "version": 1,
   "entries": [
     {
+      "id": "2026-12-19-rattle-json-dom-tape-flagship",
+      "date": "2026-12-19",
+      "kind": "policy-rotation",
+      "headline": true,
+      "title": "Rattle JSON Arena enrolls Flagship Drop-In Full 64-bit DOM Tape parser (rfc8259-dom-tape-x86) + Rust/C library",
+      "humanDigest": "New flagship target rfc8259-dom-tape-x86 (rattle-json-dom-v1) is live: prove a full simdjson::dom-style 64-bit DOM Tape + UTF-8 string arena + arithmetic number parser (starter 22,664 vs serde_json::Value 40,609 & simdjson::dom 7,789, no floor), linkable from Rust (crates/rattle-json-rs) and C.",
+      "summary": "Following overnight conquest of Act 1's validator ratchet down to 1,899 cg_cycles_per_kb (4.65 GB/s), MuncleUscles/rattle-json-ratchets has enrolled flagship target rfc8259-dom-tape-x86 (checker rattle-json-dom-v1, starter 22,664 cg_cycles_per_kb — already 1.79x faster than serde_json::Value's 40,609, min_step_delta 250, hard_bound 0 — no floor) on ResearchV6 0x2D956e2DDa1bd525E76bB66223e597CB91221c60. Candidates prove full equivalence to Rfc8259Dom.antt + Guarantee.antt (refl) under antt-core --kernel both, materializing an O(1)-navigable 64-bit DOM Tape, unescaped UTF-8 string arena, and exact 64-bit integers + biased base-10 decimals / IEEE-754 f64 values, scored by 4-file equal-weight Cachegrind (K=5 - K=1)/4 across twitter.json, citm_catalog.json, canada.json, and github_events.json against Rust serde_json Flat Tape (19,885) and C++ simdjson::dom::parser (7,789). Ships with crates/rattle-json-rs (cargo test) and include/rattle_json.h so developers can link the verified parser directly.",
+      "tracks": [
+        "rattle-json-ratchets"
+      ],
+      "url": "https://pnp.fun/rattle-json/"
+    },
+    {
       "id": "2026-12-19-rattle-json-stage2-sub1900",
       "date": "2026-12-19",
       "kind": "policy-rotation",

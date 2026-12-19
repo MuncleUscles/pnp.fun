@@ -26,7 +26,7 @@ if [[ -n "${RATCHET_V1_IMAGE:-}" ]]; then
     fi
 else
     policy_path="${OPEN_PROBLEM_DIR:-problem}/.open-math/open-policy.json"
-    if [[ -f "$policy_path" ]] && grep -qE '"checker"[[:space:]]*:[[:space:]]*"(rattle-json-v1|antt-false-v1)"' "$policy_path"; then
+    if [[ -f "$policy_path" ]] && grep -qE '"checker"[[:space:]]*:[[:space:]]*"(rattle-json-v1|rattle-json-dom-v1|antt-false-v1)"' "$policy_path"; then
         echo "RATCHET_V1_IMAGE must be set to the pinned ghcr.io/muncleuscles/rattle-json-ratchet-v1@sha256:... image digest for Rattle/AnTT ratchet tracks" >&2
         exit 1
     fi

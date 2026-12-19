@@ -1,0 +1,96 @@
+//! Trusted Rattle verification and benchmarking binary (`json_dom_runner`).
+//!
+//! Reads a JSON payload from standard input (`fd 0` via `cli::read_input`), pre-allocates
+//! reusable `tape: Vec<u64>` and `strings: Vec<u8>` buffers once before the benchmark loop,
+//! runs `json_dom_candidate::parse_dom_into` (optionally `RATTLE_BENCH_ITERS` ∈ {1, 3, 5}
+//! times in-memory with zero per-iteration heap allocations), and writes the exact canonical
+//! `(tape, strings)` wire encoding (`encode_dom_wire`) to standard output (`fd 1`):
+//! - Exit `0`: valid RFC 8259 JSON, stdout equals `encode_dom_wire(tape, strings)`.
+//! - Exit `2`: invalid RFC 8259 JSON, stdout is empty (`[]`).
+//! - Exit `1`: OS `read` or `write` syscall returned an error.
+//!
+//! `proofs/Guarantee.antt` locks `main-guarantee` by `refl`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use core::hint::black_box;
+use json_dom_spec::serialize_dom_wire;
+use std::env;
+
+ghost { from Rattle.cli.specs.Filter use Exits, OnCourse };
+ghost { from Rattle.json_dom_spec.specs use MatchesDom, dom_wire_bytes, parse_dom };
+ghost { from Rattle.std.specs.System.Io use Own, all_calls };
+
+/// Single verified candidate invocation against the immutable RFC 8259 DOM specification.
+#[inline(never)]
+#[total]
+pub fn verify_once(bytes: &[u8], out_tape: &mut Vec<u64>, out_strings: &mut Vec<u8>) -> bool
+    ensures { MatchesDom (parse_dom bytes.now) result out_tape.new out_strings.new }
+{
+    out_tape.clear();
+    out_strings.clear();
+    black_box(json_dom_candidate::parse_dom_into(
+        black_box(bytes),
+        black_box(out_tape),
+        black_box(out_strings),
+    ))
+}
+
+#[total]
+fn extra_iterations() -> usize {
+    if let Some(raw) = env::var_bytes(b"RATTLE_BENCH_ITERS") {
+        if raw == b"5" {
+            return 4;
+        }
+        if raw == b"3" {
+            return 2;
+        }
+        if raw == b"51" {
+            return 50;
+        }
+    }
+    0
+}
+
+#[inline(never)]
+#[total]
+fn run_dom(stream: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ dom_wire_bytes stream.now }
+{
+    let mut tape: Vec<u64> = Vec::with_capacity(stream.len().saturating_mul(2).saturating_add(16));
+    let mut strings: Vec<u8> = Vec::with_capacity(stream.len().saturating_add(16));
+    let extra = extra_iterations();
+    let mut i: usize = 0;
+    'bench: while i < extra {
+        let _ = verify_once(stream, &mut tape, &mut strings);
+        i += 1;
+    }
+    let ok = verify_once(stream, &mut tape, &mut strings);
+    if ok {
+        Some(serialize_dom_wire(&tape, &strings))
+    } else {
+        None
+    }
+}
+
+fn main() -> u8
+    always io { Own (OnCourse λ stream output. dom_wire_bytes stream ≡ Some output) io.log }
+    ensures io {
+        Exits
+          (λ stream output. elim (dom_wire_bytes stream) [
+            | Some encoded ↦ (result ≡ 0) × (output ≡ encoded)
+            | None ↦ (result ≡ 2) × (output ≡ [])
+          ])
+          (all_calls io.log)
+          result
+    }
+{
+    let Some(stream) = cli::read_input() else {
+        return cli::CALL_FAILED;
+    };
+    let Some(output) = run_dom(&stream) else {
+        return cli::INVALID;
+    };
+    cli::write_output(&output)
+}

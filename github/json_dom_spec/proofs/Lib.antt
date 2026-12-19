@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Traits.Clone use Appends, Equal
+from native.List use elements, lengths
+from std.List use List, append-nil, append_assoc, ◌++◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+pub appended : {old more new : List ℕ} → Appends Equal old more new → new ≡ old ++ more
+appended {old} {more} (copy, same, is) = is ∙ ap (old ++◌) (equal_clones more copy same)
+
+pub ruleset default_tactic = (
+  auto,
+  with_elements,
+  with_lists,
+  elements,
+  lengths,
+  append-nil,
+  append_assoc,
+  appended,
+)

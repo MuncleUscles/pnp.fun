@@ -1,0 +1,795 @@
+//! Verified RFC 8259 DOM Tape JSON parser (`json_dom_candidate`, Rung 0).
+//! Proved functionally equivalent to `Rfc8259Dom.antt` (`MatchesDom`) with zero axioms.
+
+#![targets("x86_64-linux")]
+#![total]
+
+extern crate alloc;
+use alloc::vec::Vec;
+
+use json_dom_spec::{
+    EXP10_BIAS, EXP10_MAX_BIASED, EXP10_MAX_MAG, EXP10_MIN_BIASED, MANT_MAX_DIV10, MANT_MAX_REM10,
+    MAX_DEPTH, MAX_INPUT_BYTES, TAG_ARRAY_CLOSE, TAG_ARRAY_OPEN, TAG_OBJECT_CLOSE, TAG_OBJECT_OPEN,
+    TAG_STRING, WORD_FALSE, WORD_NULL, WORD_TRUE, pack_number_word0, pack_tag,
+};
+
+#[inline]
+fn is_ws_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_ws b }
+{
+    b == 0x20 || b == 0x09 || b == 0x0a || b == 0x0d
+}
+
+fn skip_ws(mut s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    'ws: while let [b, rest @ ..] = s {
+        if !is_ws_byte(*b) {
+            return s;
+        }
+        s = rest;
+    }
+    s
+}
+
+#[inline]
+fn is_digit_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_digit b }
+{
+    b >= b'0' && b <= b'9'
+}
+
+#[inline]
+fn is_digit1_9_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_digit1_9 b }
+{
+    b >= b'1' && b <= b'9'
+}
+
+#[inline]
+fn starts_with_digit(s: &[u8]) -> bool
+    ensures { result ≡ specs.starts_with_digit s.now }
+{
+    match s {
+        [] => false,
+        [b, ..] => is_digit_byte(*b),
+    }
+}
+
+#[inline]
+fn can_push_digit(trunc: bool, mant: u64, d: u64) -> bool
+    ensures twin { result ≡ specs.can_push_digit trunc mant d }
+    ensures bound { d ≤ 9 → result ≡ true → mant * 10 + d < 2 ^ 64 }
+{
+    !trunc && (mant < MANT_MAX_DIV10 || (mant == MANT_MAX_DIV10 && d <= MANT_MAX_REM10))
+}
+
+fn scan_int_digits(mut trunc: bool, mut mant: u64, mut exp_b: u64, mut s: &[u8]) -> (bool, u64, u64, &[u8])
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures { specs.scan4_of result ≡ specs.scan_int_digits trunc mant exp_b s.now }
+{
+    'int_dig: while let [b, rest @ ..] = s {
+        if !is_digit_byte(*b) {
+            return (trunc, mant, exp_b, s);
+        }
+        let d = (*b - b'0') as u64;
+        if can_push_digit(trunc, mant, d) {
+            mant = mant * 10 + d;
+        } else {
+            trunc = true;
+            if exp_b < EXP10_MAX_BIASED {
+                exp_b += 1;
+            }
+        }
+        s = rest;
+    }
+    (trunc, mant, exp_b, s)
+}
+
+fn parse_int_digits(s: &[u8]) -> Option<(bool, u64, u64, &[u8])>
+    ensures twin { specs.opt_scan4_of result ≡ specs.parse_int_digits s.now }
+    ensures bound { (q : _) → result ≡ Some q → (specs.EXP10_MIN_BIASED ≤ q.2) × (q.2 ≤ specs.EXP10_MAX_BIASED) }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if *b == b'0' {
+        if starts_with_digit(rest) {
+            None
+        } else {
+            Some((false, 0, EXP10_BIAS, rest))
+        }
+    } else if is_digit1_9_byte(*b) {
+        Some(scan_int_digits(false, (*b - b'0') as u64, EXP10_BIAS, rest))
+    } else {
+        None
+    }
+}
+
+fn scan_frac_digits(mut trunc: bool, mut mant: u64, mut exp_b: u64, mut s: &[u8]) -> (bool, u64, u64, &[u8])
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures { specs.scan4_of result ≡ specs.scan_frac_digits trunc mant exp_b s.now }
+{
+    'frac_dig: while let [b, rest @ ..] = s {
+        if !is_digit_byte(*b) {
+            return (trunc, mant, exp_b, s);
+        }
+        let d = (*b - b'0') as u64;
+        if can_push_digit(trunc, mant, d) {
+            mant = mant * 10 + d;
+            if EXP10_MIN_BIASED < exp_b {
+                exp_b -= 1;
+            }
+        } else {
+            trunc = true;
+        }
+        s = rest;
+    }
+    (trunc, mant, exp_b, s)
+}
+
+fn parse_frac_digits<'a>(trunc: bool, mant: u64, exp_b: u64, s: &'a [u8]) -> Option<(bool, bool, u64, u64, &'a [u8])>
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures twin { specs.opt_frac5_of result ≡ specs.parse_frac_digits trunc mant exp_b s.now }
+    ensures bound { (q : _) → result ≡ Some q → (specs.EXP10_MIN_BIASED ≤ q.3) × (q.3 ≤ specs.EXP10_MAX_BIASED) }
+{
+    let [b, rest @ ..] = s else {
+        return Some((false, trunc, mant, exp_b, s));
+    };
+    if *b == b'.' {
+        if starts_with_digit(rest) {
+            let (t2, m2, e2, r2) = scan_frac_digits(trunc, mant, exp_b, rest);
+            Some((true, t2, m2, e2, r2))
+        } else {
+            None
+        }
+    } else {
+        Some((false, trunc, mant, exp_b, s))
+    }
+}
+
+fn scan_exp_digits(mut emag: u64, mut s: &[u8]) -> (u64, &[u8])
+    requires { emag ≤ 10 * specs.EXP10_MAX_MAG + 9 }
+    ensures { specs.scan2_of result ≡ specs.scan_exp_digits emag s.now }
+{
+    'exp_dig: while let [b, rest @ ..] = s {
+        if !is_digit_byte(*b) {
+            return (emag, s);
+        }
+        let d = (*b - b'0') as u64;
+        if emag < EXP10_MAX_MAG {
+            emag = emag * 10 + d;
+        }
+        s = rest;
+    }
+    (emag, s)
+}
+
+#[inline]
+fn apply_exp_mag(eneg: bool, exp_b: u64, emag: u64) -> u64
+    requires {
+        (specs.EXP10_MIN_BIASED ≤ exp_b)
+        × (exp_b ≤ specs.EXP10_MAX_BIASED)
+        × (emag ≤ 10 * specs.EXP10_MAX_MAG + 9)
+    }
+    ensures { result ≡ specs.apply_exp_mag eneg exp_b emag }
+{
+    if eneg {
+        if EXP10_MIN_BIASED + emag < exp_b {
+            exp_b - emag
+        } else {
+            EXP10_MIN_BIASED
+        }
+    } else if exp_b + emag < EXP10_MAX_BIASED {
+        exp_b + emag
+    } else {
+        EXP10_MAX_BIASED
+    }
+}
+
+fn take_exp_digits<'a>(eneg: bool, exp_b: u64, s: &'a [u8]) -> Option<(bool, u64, &'a [u8])>
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures { specs.opt_exp3_of result ≡ specs.take_exp_digits eneg exp_b s.now }
+{
+    if starts_with_digit(s) {
+        let (emag, r2) = scan_exp_digits(0, s);
+        Some((true, apply_exp_mag(eneg, exp_b, emag), r2))
+    } else {
+        None
+    }
+}
+
+fn parse_exp_digits<'a>(exp_b: u64, s: &'a [u8]) -> Option<(bool, u64, &'a [u8])>
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures twin { specs.opt_exp3_of result ≡ specs.parse_exp_digits exp_b s.now }
+    ensures bound { (q : _) → result ≡ Some q → (specs.EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ specs.EXP10_MAX_BIASED) }
+{
+    let [b, rest @ ..] = s else {
+        return Some((false, exp_b, s));
+    };
+    if *b == b'e' || *b == b'E' {
+        let [sign, r2 @ ..] = rest else {
+            return None;
+        };
+        if *sign == b'-' {
+            take_exp_digits(true, exp_b, r2)
+        } else if *sign == b'+' {
+            take_exp_digits(false, exp_b, r2)
+        } else {
+            take_exp_digits(false, exp_b, rest)
+        }
+    } else {
+        Some((false, exp_b, s))
+    }
+}
+
+fn parse_number_dom(s: &[u8]) -> Option<((u64, u64), &[u8])>
+    ensures { specs.opt_num_of result ≡ specs.parse_number_dom s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    let neg = *b == b'-';
+    let int_in = if neg { rest } else { s };
+    let Some((t1, m1, e1, r1)) = parse_int_digits(int_in) else {
+        return None;
+    };
+    let Some((has_frac, t2, m2, e2, r2)) = parse_frac_digits(t1, m1, e1, r1) else {
+        return None;
+    };
+    let Some((has_exp, e3, r3)) = parse_exp_digits(e2, r2) else {
+        return None;
+    };
+    let exact_int = !has_frac && !has_exp && !t2;
+    Some(((pack_number_word0(neg, exact_int, e3), m2), r3))
+}
+
+#[inline]
+fn is_scalar_u32(c: u32) -> bool
+    ensures { result ≡ specs.is_scalar_bool c }
+{
+    c < 0xd800 || (c >= 0xe000 && c < 0x11_0000)
+}
+
+#[inline]
+fn is_cont_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_cont_byte b }
+{
+    b >= 0x80 && b <= 0xbf
+}
+
+#[inline]
+fn hex_val_byte(b: u8) -> Option<u32>
+    ensures twin { result ≡ specs.hex_val b }
+    ensures bound { (v : ℕ) → result ≡ Some v → v < 16 }
+{
+    if b >= b'0' && b <= b'9' {
+        Some((b - b'0') as u32)
+    } else if b >= b'A' && b <= b'F' {
+        Some(10 + (b - b'A') as u32)
+    } else if b >= b'a' && b <= b'f' {
+        Some(10 + (b - b'a') as u32)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn hex4_bytes(a: u8, b: u8, c: u8, d: u8) -> Option<u32>
+    ensures twin { result ≡ specs.hex4 a b c d }
+    ensures bound { (u : ℕ) → result ≡ Some u → u < 65536 }
+{
+    let Some(va) = hex_val_byte(a) else { return None; };
+    let Some(vb) = hex_val_byte(b) else { return None; };
+    let Some(vc) = hex_val_byte(c) else { return None; };
+    let Some(vd) = hex_val_byte(d) else { return None; };
+    Some(((va * 16 + vb) * 16 + vc) * 16 + vd)
+}
+
+#[inline]
+fn push_utf8(out: &mut Vec<u8>, c: u32)
+    requires { c < 0x11_0000 }
+    ensures { out.new ≡ out.old ++ specs.encode c }
+{
+    if c < 0x80 {
+        out.push(c as u8);
+    } else if c < 0x800 {
+        out.push((0xc0 + c / 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    } else if c < 0x1_0000 {
+        out.push((0xe0 + c / 0x1000) as u8);
+        out.push((0x80 + (c / 0x40) % 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    } else {
+        out.push((0xf0 + c / 0x4_0000) as u8);
+        out.push((0x80 + (c / 0x1000) % 0x40) as u8);
+        out.push((0x80 + (c / 0x40) % 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    }
+}
+
+#[inline]
+fn simple_escape_byte(b: u8) -> Option<u8>
+    ensures { result ≡ specs.simple_escape_byte b }
+{
+    if b == b'"' {
+        Some(0x22)
+    } else if b == b'\\' {
+        Some(0x5c)
+    } else if b == b'/' {
+        Some(0x2f)
+    } else if b == b'b' {
+        Some(0x08)
+    } else if b == b'f' {
+        Some(0x0c)
+    } else if b == b'n' {
+        Some(0x0a)
+    } else if b == b'r' {
+        Some(0x0d)
+    } else if b == b't' {
+        Some(0x09)
+    } else {
+        None
+    }
+}
+
+fn parse_low_surrogate_into<'a>(out: &mut Vec<u8>, u: u32, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xd800 ≤ u) × (u ≤ 0xdbff) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_low_surrogate_bytes u s.now)) out.new result }
+{
+    let [b0, b1, l1, l2, l3, l4, rest2 @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'\\' && *b1 == b'u' {
+        let Some(v) = hex4_bytes(*l1, *l2, *l3, *l4) else {
+            return None;
+        };
+        if v >= 0xdc00 && v <= 0xdfff {
+            let cp = 0x1_0000 + (u - 0xd800) * 0x400 + (v - 0xdc00);
+            push_utf8(out, cp);
+            Some(rest2)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+fn parse_u_escape_into<'a>(out: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_u_escape_bytes s.now)) out.new result }
+{
+    let [h1, h2, h3, h4, rest @ ..] = s else {
+        return None;
+    };
+    let Some(u) = hex4_bytes(*h1, *h2, *h3, *h4) else {
+        return None;
+    };
+    if is_scalar_u32(u) {
+        push_utf8(out, u);
+        Some(rest)
+    } else if u >= 0xd800 && u <= 0xdbff {
+        parse_low_surrogate_into(out, u, rest)
+    } else {
+        None
+    }
+}
+
+fn parse_escape_into<'a>(out: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_escape_bytes s.now)) out.new result }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if let Some(out_b) = simple_escape_byte(*b) {
+        out.push(out_b);
+        Some(rest)
+    } else if *b == b'u' {
+        parse_u_escape_into(out, rest)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn check_encode_2(c: u32, b0: u8, b1: u8) -> bool
+    ensures { result ≡ specs.eq_bytes (specs.encode c) [ b0, b1 ] }
+{
+    c >= 0x80 && c < 0x800 && (0xc0 + c / 0x40) == (b0 as u32) && (0x80 + c % 0x40) == (b1 as u32)
+}
+
+#[inline]
+fn check_encode_3(c: u32, b0: u8, b1: u8, b2: u8) -> bool
+    ensures { result ≡ specs.eq_bytes (specs.encode c) [ b0, b1, b2 ] }
+{
+    c >= 0x800
+        && c < 0x1_0000
+        && (0xe0 + c / 0x1000) == (b0 as u32)
+        && (0x80 + (c / 0x40) % 0x40) == (b1 as u32)
+        && (0x80 + c % 0x40) == (b2 as u32)
+}
+
+#[inline]
+fn check_encode_4(c: u32, b0: u8, b1: u8, b2: u8, b3: u8) -> bool
+    requires { c < 0x20_0000 }
+    ensures { result ≡ specs.eq_bytes (specs.encode c) [ b0, b1, b2, b3 ] }
+{
+    c >= 0x1_0000
+        && (0xf0 + c / 0x4_0000) == (b0 as u32)
+        && (0x80 + (c / 0x1000) % 0x40) == (b1 as u32)
+        && (0x80 + (c / 0x40) % 0x40) == (b2 as u32)
+        && (0x80 + c % 0x40) == (b3 as u32)
+}
+
+fn take_utf8_2_into<'a>(out: &mut Vec<u8>, b0: u8, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xc2 ≤ b0) × (b0 ≤ 0xdf) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.take_utf8_2_bytes b0 s.now)) out.new result }
+{
+    let [b1, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) {
+        return None;
+    }
+    let c = ((b0 as u32) - 0xc0) * 0x40 + ((*b1 as u32) - 0x80);
+    if is_scalar_u32(c) && check_encode_2(c, b0, *b1) {
+        out.push(b0);
+        out.push(*b1);
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+fn take_utf8_3_into<'a>(out: &mut Vec<u8>, b0: u8, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xe0 ≤ b0) × (b0 ≤ 0xef) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.take_utf8_3_bytes b0 s.now)) out.new result }
+{
+    let [b1, b2, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) || !is_cont_byte(*b2) {
+        return None;
+    }
+    let c = ((b0 as u32) - 0xe0) * 0x1000 + ((*b1 as u32) - 0x80) * 0x40 + ((*b2 as u32) - 0x80);
+    if is_scalar_u32(c) && check_encode_3(c, b0, *b1, *b2) {
+        out.push(b0);
+        out.push(*b1);
+        out.push(*b2);
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+fn take_utf8_4_into<'a>(out: &mut Vec<u8>, b0: u8, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xf0 ≤ b0) × (b0 ≤ 0xf4) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.take_utf8_4_bytes b0 s.now)) out.new result }
+{
+    let [b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) || !is_cont_byte(*b2) || !is_cont_byte(*b3) {
+        return None;
+    }
+    let c = ((b0 as u32) - 0xf0) * 0x4_0000
+        + ((*b1 as u32) - 0x80) * 0x1000
+        + ((*b2 as u32) - 0x80) * 0x40
+        + ((*b3 as u32) - 0x80);
+    if is_scalar_u32(c) && check_encode_4(c, b0, *b1, *b2, *b3) {
+        out.extend_from_slice(&[b0, *b1, *b2, *b3]);
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+fn parse_unescaped_into<'a>(out: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_unescaped_bytes s.now)) out.new result }
+{
+    let [b0, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 < 0x80 {
+        if *b0 >= 0x20 && *b0 != b'"' && *b0 != b'\\' {
+            out.push(*b0);
+            Some(rest)
+        } else {
+            None
+        }
+    } else if *b0 >= 0xc2 && *b0 <= 0xdf {
+        take_utf8_2_into(out, *b0, rest)
+    } else if *b0 >= 0xe0 && *b0 <= 0xef {
+        take_utf8_3_into(out, *b0, rest)
+    } else if *b0 >= 0xf0 && *b0 <= 0xf4 {
+        take_utf8_4_into(out, *b0, rest)
+    } else {
+        None
+    }
+}
+
+fn parse_string_body_into<'a>(mut fuel: usize, out_strings: &mut Vec<u8>, mut s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.parse_string_body_into fuel out_strings.old s.now) out_strings.new result }
+{
+    'str_loop: while fuel > 0 {
+        let [b, rest @ ..] = s else {
+            return None;
+        };
+        if *b == b'"' {
+            return Some(rest);
+        }
+        if *b == b'\\' {
+            let Some(next_s) = parse_escape_into(out_strings, rest) else {
+                return None;
+            };
+            s = next_s;
+            fuel -= 1;
+        } else {
+            let Some(next_s) = parse_unescaped_into(out_strings, s) else {
+                return None;
+            };
+            s = next_s;
+            fuel -= 1;
+        }
+    }
+    None
+}
+
+fn parse_string_into<'a>(out_strings: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.parse_string_into out_strings.old s.now) out_strings.new result }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if *b == b'"' {
+        parse_string_body_into(rest.len() + 1, out_strings, rest)
+    } else {
+        None
+    }
+}
+
+fn parse_member_key_into<'a>(out_tape: &mut Vec<u64>, out_strings: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { length out_strings.old + length s.now < 70000000000000000 }
+    ensures twin {
+        specs.MatchesDomStep (specs.parse_member_key_into out_tape.old out_strings.old s.now)
+          out_tape.new out_strings.new result
+    }
+    ensures bounds {
+        (r : _) → result ≡ Some r →
+            (length out_tape.new ≡ length out_tape.old + 2)
+            × (length out_strings.old ≤ length out_strings.new)
+            × (length out_strings.new + 3 + length r.now ≤ length out_strings.old + length s.now)
+    }
+{
+    let str_off = out_strings.len();
+    let Some(krest) = parse_string_into(out_strings, s) else {
+        return None;
+    };
+    let ws = skip_ws(krest);
+    let [c, rest @ ..] = ws else {
+        return None;
+    };
+    if *c == b':' {
+        let str_len = out_strings.len() - str_off;
+        out_tape.push(pack_tag(TAG_STRING, str_off as u64));
+        out_tape.push(str_len as u64);
+        Some(skip_ws(rest))
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn strip_null(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b'n', b'u', b'l', b'l' ] s.now }
+{
+    let [b0, b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'n' && *b1 == b'u' && *b2 == b'l' && *b3 == b'l' {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn strip_true(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b't', b'r', b'u', b'e' ] s.now }
+{
+    let [b0, b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 == b't' && *b1 == b'r' && *b2 == b'u' && *b3 == b'e' {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn strip_false(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b'f', b'a', b'l', b's', b'e' ] s.now }
+{
+    let [b0, b1, b2, b3, b4, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'f' && *b1 == b'a' && *b2 == b'l' && *b3 == b's' && *b4 == b'e' {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+fn parse_value<'a>(
+    fuel: usize,
+    depth: usize,
+    out_tape: &mut Vec<u64>,
+    out_strings: &mut Vec<u8>,
+    bytes: &'a [u8],
+) -> Option<&'a [u8]>
+    requires tape_room { length out_tape.old + 2 * length bytes.now < 70000000000000000 }
+    requires str_room { length out_strings.old + length bytes.now < 70000000000000000 }
+    ensures {
+        specs.MatchesDomStep (specs.parse_value fuel depth out_tape.old out_strings.old bytes.now)
+          out_tape.new out_strings.new result
+    }
+{
+    if fuel == 0 {
+        return None;
+    }
+    let f0 = fuel - 1;
+    let ws = skip_ws(bytes);
+    let [b, rest @ ..] = ws else {
+        return None;
+    };
+    if *b == b'"' {
+        let str_off = out_strings.len();
+        let Some(srest) = parse_string_into(out_strings, ws) else {
+            return None;
+        };
+        let str_len = out_strings.len() - str_off;
+        out_tape.push(pack_tag(TAG_STRING, str_off as u64));
+        out_tape.push(str_len as u64);
+        Some(srest)
+    } else if *b == b'[' {
+        if depth == 0 {
+            return None;
+        }
+        let d = depth - 1;
+        let aws = skip_ws(rest);
+        let [b1, after @ ..] = aws else {
+            return None;
+        };
+        if *b1 == b']' {
+            out_tape.push(pack_tag(TAG_ARRAY_OPEN, 2));
+            out_tape.push(pack_tag(TAG_ARRAY_CLOSE, 0));
+            return Some(after);
+        }
+        let open_idx = out_tape.len();
+        out_tape.push(0);
+        let Some(mut cur) = parse_value(f0, d, out_tape, out_strings, aws) else {
+            return None;
+        };
+        let mut count: usize = 1;
+        let mut f = f0;
+        'arr_loop: while f > 0 {
+            let lws = skip_ws(cur);
+            let [ab, arest @ ..] = lws else {
+                return None;
+            };
+            if *ab == b']' {
+                out_tape.push(pack_tag(TAG_ARRAY_CLOSE, count as u64));
+                let span = out_tape.len() - open_idx;
+                out_tape[open_idx] = pack_tag(TAG_ARRAY_OPEN, span as u64);
+                return Some(arest);
+            }
+            if *ab != b',' {
+                return None;
+            }
+            let elem_in = skip_ws(arest);
+            let Some(next_cur) = parse_value(f - 1, d, out_tape, out_strings, elem_in) else {
+                return None;
+            };
+            count += 1;
+            cur = next_cur;
+            f -= 1;
+        }
+        None
+    } else if *b == b'{' {
+        if depth == 0 {
+            return None;
+        }
+        let d = depth - 1;
+        let ows = skip_ws(rest);
+        let [b1, after @ ..] = ows else {
+            return None;
+        };
+        if *b1 == b'}' {
+            out_tape.push(pack_tag(TAG_OBJECT_OPEN, 2));
+            out_tape.push(pack_tag(TAG_OBJECT_CLOSE, 0));
+            return Some(after);
+        }
+        let open_idx = out_tape.len();
+        out_tape.push(0);
+        let Some(val_in) = parse_member_key_into(out_tape, out_strings, ows) else {
+            return None;
+        };
+        let Some(mut cur) = parse_value(f0, d, out_tape, out_strings, val_in) else {
+            return None;
+        };
+        let mut count: usize = 1;
+        let mut f = f0;
+        'obj_loop: while f > 0 {
+            let lws = skip_ws(cur);
+            let [ob, orest @ ..] = lws else {
+                return None;
+            };
+            if *ob == b'}' {
+                out_tape.push(pack_tag(TAG_OBJECT_CLOSE, count as u64));
+                let span = out_tape.len() - open_idx;
+                out_tape[open_idx] = pack_tag(TAG_OBJECT_OPEN, span as u64);
+                return Some(orest);
+            }
+            if *ob != b',' {
+                return None;
+            }
+            let key_in = skip_ws(orest);
+            let Some(mval_in) = parse_member_key_into(out_tape, out_strings, key_in) else {
+                return None;
+            };
+            let Some(next_cur) = parse_value(f - 1, d, out_tape, out_strings, mval_in) else {
+                return None;
+            };
+            count += 1;
+            cur = next_cur;
+            f -= 1;
+        }
+        None
+    } else if *b == b'n' {
+        let Some(r) = strip_null(ws) else {
+            return None;
+        };
+        out_tape.push(WORD_NULL);
+        Some(r)
+    } else if *b == b't' {
+        let Some(r) = strip_true(ws) else {
+            return None;
+        };
+        out_tape.push(WORD_TRUE);
+        Some(r)
+    } else if *b == b'f' {
+        let Some(r) = strip_false(ws) else {
+            return None;
+        };
+        out_tape.push(WORD_FALSE);
+        Some(r)
+    } else {
+        let Some(((w0, mant), r)) = parse_number_dom(ws) else {
+            return None;
+        };
+        out_tape.push(w0);
+        out_tape.push(mant);
+        Some(r)
+    }
+}
+
+/// Verified RFC 8259 DOM Tape parser reusing pre-allocated `out_tape` and `out_strings` buffers.
+#[inline(never)]
+#[total]
+pub fn parse_dom_into(bytes: &[u8], out_tape: &mut Vec<u64>, out_strings: &mut Vec<u8>) -> bool
+    ensures { specs.MatchesDom (specs.parse_dom bytes.now) result out_tape.new out_strings.new }
+{
+    out_tape.clear();
+    out_strings.clear();
+    if bytes.len() <= MAX_INPUT_BYTES {
+        if let Some(rest) = parse_value(bytes.len() + 1, MAX_DEPTH, out_tape, out_strings, bytes) {
+            if skip_ws(rest).is_empty() {
+                return true;
+            }
+        }
+    }
+    out_tape.clear();
+    out_strings.clear();
+    false
+}

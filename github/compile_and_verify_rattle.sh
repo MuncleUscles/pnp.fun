@@ -14,6 +14,10 @@ ANTT_CORE="${RATCHET_ANTT_CORE:-/opt/rattle/bin/antt-core}"
 PREBUILT="${RATCHET_PREBUILT:-/opt/rattle/prebuilt}"
 THREADS="${RATTLE_THREADS:-4}"
 MEM_LIMIT="${ANTT_PROCESS_MEMORY:-10GiB}"
+SPEC_CRATE="${RATCHET_SPEC_CRATE:-json_spec}"
+CAND_CRATE="${RATCHET_CAND_CRATE:-json_candidate}"
+HARNESS_SUBDIR="${RATCHET_HARNESS_SUBDIR:-json_harness}"
+RUNNER_CRATE="${RATCHET_RUNNER_CRATE:-json_runner}"
 
 # Match Bazel's prover & optimizer glibc heap tuning (`rattle/bazel/malloc.bzl`).
 export GLIBC_TUNABLES="glibc.malloc.top_pad=67108864:glibc.malloc.hugetlb=1:glibc.malloc.tcache_count=1000"
@@ -23,10 +27,10 @@ mkdir -p "$BUILD_DIR"
 # Load pre-computed 41/42-library logic flags (`LOGIC_ARGS` and `LINUX_LOGIC_ARGS`) baked at image build time.
 source "$PREBUILT/logic_flags.env"
 
-# RT-1 Symbol Isolation: `json_candidate` ONLY sees `core`, `alloc`, and `json_spec` interfaces!
-# `std` (and `os`) are never passed in `--interface` to `json_candidate`, making `std::env`, `std::fs`,
+# RT-1 Symbol Isolation: candidate crate ONLY sees `core`, `alloc`, and `$SPEC_CRATE` interfaces!
+# `std` (and `os`) are never passed in `--interface` to `$CAND_CRATE`, making `std::env`, `std::fs`,
 # `std::sync::Mutex`, `std::thread_local!`, etc. unresolvable at the compiler symbol table level.
-CAND_DIRECT_DEPS=(core alloc json_spec)
+CAND_DIRECT_DEPS=(core alloc "$SPEC_CRATE")
 CAND_IFACE_ARGS=()
 CAND_CG_IFACE_ARGS=()
 for c in "${CAND_DIRECT_DEPS[@]}"; do
@@ -34,16 +38,16 @@ for c in "${CAND_DIRECT_DEPS[@]}"; do
   CAND_CG_IFACE_ARGS+=(--codegen-interface "$PREBUILT/crates/$c.codegen-interface")
 done
 
-# `contracts_below` (`proofs.bzl:79`) & `below` (`proofs.bzl:240`) for `json_candidate` (`alloc` + `json_spec`):
-# all stdlib crates at or below `alloc` (`core`, `global`, `alloc`), plus `json_spec` (`std` is excluded!).
+# `contracts_below` (`proofs.bzl:79`) & `below` (`proofs.bzl:240`) for `$CAND_CRATE` (`alloc` + `$SPEC_CRATE`):
+# all stdlib crates at or below `alloc` (`core`, `global`, `alloc`), plus `$SPEC_CRATE` (`std` is excluded!).
 CAND_BELOW_CONTRACTS=()
-for c in core global alloc json_spec; do
+for c in core global alloc "$SPEC_CRATE"; do
   CAND_BELOW_CONTRACTS+=(--contracts "$PREBUILT/crates/$c.contracts")
 done
 
-# Full program crate graph for `json_runner` and `rattle verdict` (topological order).
-ALL_PREBUILT_CRATES=(core os access heap global alloc std cli json_spec)
-RUN_DIRECT_DEPS=(core std cli json_spec)
+# Full program crate graph for `$RUNNER_CRATE` and `rattle verdict` (topological order).
+ALL_PREBUILT_CRATES=(core os access heap global alloc std cli "$SPEC_CRATE")
+RUN_DIRECT_DEPS=(core std cli "$SPEC_CRATE")
 RUN_IFACES=()
 RUN_CG_IFACES=()
 for c in "${RUN_DIRECT_DEPS[@]}"; do
@@ -84,13 +88,13 @@ while IFS= read -r -d '' f; do
   CAND_PROOF_ARGS+=(--antt "$rel=$f")
 done < <(find "$CAND_DIR/proofs" -type f -name '*.antt' -print0 | sort -z)
 
-COMMON_CAND=(--crate-name json_candidate --threads "$THREADS")
+COMMON_CAND=(--crate-name "$CAND_CRATE" --threads "$THREADS")
 
 # 1. Post-macro-expansion static check (`rattle expand`) — blocks `macro_rules!` synthesizing `static`, `extern`, `asm!`, or `UnsafeCell`
-"$RATTLE" expand "${COMMON_CAND[@]}" --output "$BUILD_DIR/json_candidate.expanded" \
+"$RATTLE" expand "${COMMON_CAND[@]}" --output "$BUILD_DIR/$CAND_CRATE.expanded" \
   "${CAND_IFACE_ARGS[@]}" "$CAND_DIR/src/lib.rt"
 
-python3 - "$BUILD_DIR/json_candidate.expanded" <<'PY'
+python3 - "$BUILD_DIR/$CAND_CRATE.expanded" <<'PY'
 import re
 import sys
 from pathlib import Path
@@ -146,6 +150,7 @@ def strip_comments_and_strings(text):
 expanded = Path(sys.argv[1]).read_text(encoding='utf-8')
 stripped = strip_comments_and_strings(expanded)
 norm = re.sub(r'(?<![A-Za-z0-9_])r#([A-Za-z_])', r'  \1', stripped)
+norm = re.sub(r'\bextern\s+crate\s+(?:alloc|core)\s*;', ' ', norm)
 
 CHECKS = (
     (r'(?<![A-Za-z0-9_])extern(?![A-Za-z0-9_])', 'macro-expanded `extern` FFI block forbidden'),
@@ -163,34 +168,34 @@ for pattern, msg in CHECKS:
 PY
 
 # 2. Candidate interface, codegen-interface, and MIR bodies
-"$RATTLE" interface "${COMMON_CAND[@]}" --output "$BUILD_DIR/json_candidate.rti" \
-  --codegen-output "$BUILD_DIR/json_candidate.rtc" \
+"$RATTLE" interface "${COMMON_CAND[@]}" --output "$BUILD_DIR/$CAND_CRATE.rti" \
+  --codegen-output "$BUILD_DIR/$CAND_CRATE.rtc" \
   "${CAND_IFACE_ARGS[@]}" "${CAND_CG_IFACE_ARGS[@]}" "$CAND_DIR/src/lib.rt"
 
-"$RATTLE" bodies "${COMMON_CAND[@]}" --output "$BUILD_DIR/json_candidate.bodies" \
+"$RATTLE" bodies "${COMMON_CAND[@]}" --output "$BUILD_DIR/$CAND_CRATE.bodies" \
   "${CAND_IFACE_ARGS[@]}" "${CAND_CG_IFACE_ARGS[@]}" "$CAND_DIR/src/lib.rt"
 
 # 3. Candidate contracts -> untyped theorem (with own `.contracts` + `.records`) -> MIR typing (each with fresh `.cache`)
-mkdir -p "$BUILD_DIR/json_candidate.contracts.cache"
+mkdir -p "$BUILD_DIR/$CAND_CRATE.contracts.cache"
 "$RATTLE" contracts "${COMMON_CAND[@]}" --library-crates core,global,alloc \
   --checked-logic "$PREBUILT/checked_logic" "${LOGIC_ARGS[@]}" \
-  --output "$BUILD_DIR/json_candidate.contracts" \
+  --output "$BUILD_DIR/$CAND_CRATE.contracts" \
   "${CAND_IFACE_ARGS[@]}" "${CAND_CG_IFACE_ARGS[@]}" "${CAND_BELOW_CONTRACTS[@]}" \
   "${CAND_CONTRACT_ANTT_ARGS[@]}" --untracked "$CAND_DIR/src/lib.rt"
 
-mkdir -p "$BUILD_DIR/json_candidate.untyped.theorem.cache"
+mkdir -p "$BUILD_DIR/$CAND_CRATE.untyped.theorem.cache"
 "$RATTLE" theorem "${COMMON_CAND[@]}" --checked-logic "$PREBUILT/checked_logic" \
-  "${LOGIC_ARGS[@]}" --processor x86-64-v3 --output "$BUILD_DIR/json_candidate.untyped.theorem" \
+  "${LOGIC_ARGS[@]}" --processor x86-64-v3 --output "$BUILD_DIR/$CAND_CRATE.untyped.theorem" \
   "${CAND_IFACE_ARGS[@]}" "${CAND_CG_IFACE_ARGS[@]}" "${CAND_BELOW_CONTRACTS[@]}" \
-  --contracts "$BUILD_DIR/json_candidate.contracts" \
+  --contracts "$BUILD_DIR/$CAND_CRATE.contracts" \
   "${CAND_PROOF_ARGS[@]}" --untracked "$CAND_DIR/src/lib.rt"
 
-mkdir -p "$BUILD_DIR/json_candidate.theorem.cache"
+mkdir -p "$BUILD_DIR/$CAND_CRATE.theorem.cache"
 "$RATTLE" typing "${COMMON_CAND[@]}" \
   --checked-logic "$PREBUILT/checked_logic" "${LOGIC_ARGS[@]}" \
-  --output "$BUILD_DIR/json_candidate.theorem" \
+  --output "$BUILD_DIR/$CAND_CRATE.theorem" \
   "${CAND_BELOW_CONTRACTS[@]}" \
-  "$BUILD_DIR/json_candidate.untyped.theorem"
+  "$BUILD_DIR/$CAND_CRATE.untyped.theorem"
 
 # 4. Independent dual-kernel recheck (`judge` + Lean-proved `proved` kernel) across full dependency + candidate cache chain
 "$ANTT_CORE" --kernel both -j "$THREADS" --allow-native-ext nat,char,string \
@@ -200,37 +205,48 @@ mkdir -p "$BUILD_DIR/json_candidate.theorem.cache"
   "$PREBUILT/crates/core.contracts.cache" \
   "$PREBUILT/crates/global.contracts.cache" \
   "$PREBUILT/crates/alloc.contracts.cache" \
-  "$PREBUILT/crates/json_spec.contracts.cache" \
-  "$BUILD_DIR/json_candidate.contracts.cache" \
-  "$BUILD_DIR/json_candidate.untyped.theorem.cache" \
-  "$BUILD_DIR/json_candidate.theorem.cache"
+  "$PREBUILT/crates/$SPEC_CRATE.contracts.cache" \
+  "$BUILD_DIR/$CAND_CRATE.contracts.cache" \
+  "$BUILD_DIR/$CAND_CRATE.untyped.theorem.cache" \
+  "$BUILD_DIR/$CAND_CRATE.theorem.cache"
 
-# 5. Compile & prove trusted verifier `json_runner` (`Guarantee.antt` locks `main-guarantee` by `refl`)
-HARNESS_DIR="$PREBUILT/json_harness"
-COMMON_RUN=(--crate-name json_runner --threads "$THREADS")
-RUN_IFACES+=("--interface" "$BUILD_DIR/json_candidate.rti")
-RUN_CG_IFACES+=("--codegen-interface" "$BUILD_DIR/json_candidate.rtc")
-RUN_CONTRACTS+=("--contracts" "$BUILD_DIR/json_candidate.contracts")
+# 5. Compile & prove trusted verifier `$RUNNER_CRATE` (`Guarantee.antt` locks `main-guarantee` by `refl`)
+HARNESS_DIR="$PREBUILT/$HARNESS_SUBDIR"
+COMMON_RUN=(--crate-name "$RUNNER_CRATE" --threads "$THREADS")
+RUN_IFACES+=("--interface" "$BUILD_DIR/$CAND_CRATE.rti")
+RUN_CG_IFACES+=("--codegen-interface" "$BUILD_DIR/$CAND_CRATE.rtc")
+RUN_CONTRACTS+=("--contracts" "$BUILD_DIR/$CAND_CRATE.contracts")
 
-"$RATTLE" bodies "${COMMON_RUN[@]}" --output "$BUILD_DIR/json_runner.bodies" \
+HARNESS_SPEC_ANTT_ARGS=()
+if [[ -d "$HARNESS_DIR/specs" ]]; then
+  while IFS= read -r -d '' f; do
+    rel="${f#"$HARNESS_DIR/specs/"}"
+    HARNESS_SPEC_ANTT_ARGS+=(--spec "$rel=$f")
+  done < <(find "$HARNESS_DIR/specs" -type f -name '*.antt' -print0 | sort -z)
+fi
+HARNESS_PROOF_ANTT_ARGS=()
+while IFS= read -r -d '' f; do
+  rel="${f#"$HARNESS_DIR/proofs/"}"
+  HARNESS_PROOF_ANTT_ARGS+=(--antt "$rel=$f")
+done < <(find "$HARNESS_DIR/proofs" -type f -name '*.antt' -print0 | sort -z)
+
+"$RATTLE" bodies "${COMMON_RUN[@]}" --output "$BUILD_DIR/$RUNNER_CRATE.bodies" \
   "${RUN_IFACES[@]}" "${RUN_CG_IFACES[@]}" "$HARNESS_DIR/src/main.rt"
 
-mkdir -p "$BUILD_DIR/json_runner.theorem.cache"
+mkdir -p "$BUILD_DIR/$RUNNER_CRATE.theorem.cache"
 "$RATTLE" theorem "${COMMON_RUN[@]}" --checked-logic "$PREBUILT/checked_logic" \
-  "${LOGIC_ARGS[@]}" --processor x86-64-v3 --output "$BUILD_DIR/json_runner.theorem" \
+  "${LOGIC_ARGS[@]}" --processor x86-64-v3 --output "$BUILD_DIR/$RUNNER_CRATE.theorem" \
   "${RUN_IFACES[@]}" "${RUN_CG_IFACES[@]}" "${RUN_CONTRACTS[@]}" \
-  --spec "Lib.antt=$HARNESS_DIR/specs/Lib.antt" \
-  --antt "Lib.antt=$HARNESS_DIR/proofs/Lib.antt" \
-  --antt "Invariants.antt=$HARNESS_DIR/proofs/Invariants.antt" \
-  --antt "Guarantee.antt=$HARNESS_DIR/proofs/Guarantee.antt" \
+  "${HARNESS_SPEC_ANTT_ARGS[@]}" \
+  "${HARNESS_PROOF_ANTT_ARGS[@]}" \
   --untracked "$HARNESS_DIR/src/main.rt"
 
 # 6. Emit whole-program proved `-O3 --whole-program --no-fallback --processor x86-64-v3` x86-64 Linux ELF via `rattle verdict`
-mkdir -p "$BUILD_DIR/json_runner.verdict.cache"
+mkdir -p "$BUILD_DIR/$RUNNER_CRATE.verdict.cache"
 "$RATTLE" verdict "${COMMON_RUN[@]}" --checked-logic "$PREBUILT/checked_linux_logic" \
   "${LINUX_LOGIC_ARGS[@]}" -O3 --whole-program --no-fallback --processor x86-64-v3 --output "$OUT_ELF" \
-  "${ALL_BODIES_ARGS[@]}" --bodies "$BUILD_DIR/json_candidate.bodies" --bodies "$BUILD_DIR/json_runner.bodies" \
-  "${ALL_THEOREM_ARGS[@]}" "$BUILD_DIR/json_candidate.theorem" "$BUILD_DIR/json_runner.theorem"
+  "${ALL_BODIES_ARGS[@]}" --bodies "$BUILD_DIR/$CAND_CRATE.bodies" --bodies "$BUILD_DIR/$RUNNER_CRATE.bodies" \
+  "${ALL_THEOREM_ARGS[@]}" "$BUILD_DIR/$CAND_CRATE.theorem" "$BUILD_DIR/$RUNNER_CRATE.theorem"
 
 # Fail closed if any conditional axioms file was emitted by `rattle verdict`
 if [[ -f "$OUT_ELF.axioms" ]] && [[ -s "$OUT_ELF.axioms" ]]; then

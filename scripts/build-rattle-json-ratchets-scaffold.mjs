@@ -26,13 +26,16 @@ export const POLICY_OBJECTIVE =
   'Build the fastest machine-verified RFC 8259 JSON parser in Anthropic\'s Rattle + AnTT systems language — proved functional-equivalent to the pinned RFC 8259 specification down to x86-64 Linux ELF bytes — minimizing deterministic Valgrind Cachegrind virtual cycles/KB across twitter.json, citm_catalog.json, and canada.json against Rust serde_json and C++ simdjson; plus a machine-checked capture-the-flag bounty for any closed zero-axiom proof of Prim.⊥ in Anthropic\'s AnTT kernel.';
 
 export const POLICY_NOTES =
-  'Policy v8 equivalence-ratchet-v1 (allowResearchNotes: false): contributions are machine-checked ratchet artifacts verified inside a networkless, read-only linux/amd64 Docker container. Stage 1 rfc8259-json-x86 (conquered at 1,899 cg_cycles_per_kb in PR #9; floor 1,500, step 500) and active Stage 2 rfc8259-json-x86-v2 (baseline 1,899, min_step_delta 25, hard_bound 0 — no floor, up to 128 KiB Rattle source & 384 KiB AnTT proofs; rattle-json-v1) compile and prove Rattle + AnTT source against the immutable Rfc8259.antt spec and Guarantee.antt (refl) with dual-kernel antt-core --kernel both, run 31 RFC 8259 conformance + runtime corpus-mutation gates, and measure deterministic Valgrind Cachegrind (K=5 - K=1)/4 virtual cycles/KB. Escalating 3-tier numeric stretch awards relative to the prior incumbent record S (zero prose/algorithmic priors, min_step D = 25 on rfc8259-json-x86-v2): Step (-2%, <= min(floor(0.98*S), S-D)) = 1.0x base merit award; Leap (-6%, <= min(floor(0.94*S), S-D)) = 2.0x merit award; Architectural (-15%, <= min(floor(0.85*S), S-D)) = 4.0x maximum merit award. antt-kernel-false-ctf (antt-false-v1) checks for a closed zero-axiom inhabitant of package.Prim.⊥ under antt report --no-cache (score 1) and antt-core --kernel both (score 2). Pre-Docker <5ms static anti-slop gates block FFI/extern, static state, axioms, holes, macros, tab-dash comment smuggling, homoglyphs, AVX-512 mismatch, and corpus hardcoding.';
+  'Policy v8 equivalence-ratchet-v1 (allowResearchNotes: false): contributions are machine-checked ratchet artifacts verified inside a networkless, read-only linux/amd64 Docker container. Flagship Drop-In Full DOM Tape rfc8259-dom-tape-x86 (rattle-json-dom-v1, starter 22,664 cg_cycles_per_kb, min_step_delta 250, hard_bound 0 — no floor, 128 KiB Rattle source & 384 KiB AnTT proofs) compiles and proves Rattle + AnTT source (pub fn parse_dom_into) against the immutable Rfc8259Dom.antt spec and Guarantee.antt (refl) with dual-kernel antt-core --kernel both, materializing an O(1)-navigable 64-bit DOM Tape, unescaped UTF-8 string arena, and exact arithmetic 64-bit integers + biased base-10 decimals / IEEE-754 f64 values, scored by 4-file equal-weight Valgrind Cachegrind (K=5 - K=1)/4 virtual cycles/KB across twitter.json, citm_catalog.json, canada.json, and github_events.json against Rust serde_json::Value (40,609), serde_json Flat Tape (19,885), and C++ simdjson::dom::parser (7,789). Validator Stage 1 rfc8259-json-x86 (conquered at 1,899 cg_cycles_per_kb in PR #9) and uncapped Stage 2 rfc8259-json-x86-v2 (baseline 1,899, min_step_delta 25, hard_bound 0; rattle-json-v1) remain active on the 7-tuple summary spec. Escalating 3-tier numeric stretch awards relative to the prior incumbent record S (zero prose/algorithmic priors, min_step D): Step (-2%, <= min(floor(0.98*S), S-D)) = 1.0x base merit award; Leap (-6%, <= min(floor(0.94*S), S-D)) = 2.0x merit award; Architectural (-15%, <= min(floor(0.85*S), S-D)) = 4.0x maximum merit award. antt-kernel-false-ctf (antt-false-v1) checks for a closed zero-axiom inhabitant of package.Prim.⊥ under antt report --no-cache (score 1) and antt-core --kernel both (score 2). Pre-Docker <5ms static anti-slop gates block FFI/extern, static state, axioms, holes, macros, tab-dash comment smuggling, homoglyphs, AVX-512 mismatch, and corpus hardcoding.';
 
-export function loadCheckerConfigs({protocolRoot = root, python = 'python3'} = {}) {
-  const code =
-    'import json,sys\nsys.path.insert(0,sys.argv[1])\n' +
-    'from ratchet import rattle_json, antt_false\n' +
-    'print(json.dumps([rattle_json.ratchet_config("rfc8259-json-x86"), antt_false.ratchet_config(), rattle_json.ratchet_config("rfc8259-json-x86-v2")]))\n';
+export function loadCheckerConfigs({protocolRoot = root, python = 'python3', includeDom = true} = {}) {
+  const code = includeDom
+    ? 'import json,sys\nsys.path.insert(0,sys.argv[1])\n' +
+      'from ratchet import rattle_json, rattle_json_dom, antt_false\n' +
+      'print(json.dumps([rattle_json.ratchet_config("rfc8259-json-x86"), antt_false.ratchet_config(), rattle_json.ratchet_config("rfc8259-json-x86-v2"), rattle_json_dom.ratchet_config()]))\n'
+    : 'import json,sys\nsys.path.insert(0,sys.argv[1])\n' +
+      'from ratchet import rattle_json, antt_false\n' +
+      'print(json.dumps([rattle_json.ratchet_config("rfc8259-json-x86"), antt_false.ratchet_config(), rattle_json.ratchet_config("rfc8259-json-x86-v2")]))\n';
   const run = spawnSync(python, ['-B', '-c', code, protocolRoot], {
     cwd: protocolRoot,
     encoding: 'utf8',
@@ -64,8 +67,11 @@ export function buildPolicy(ratchets) {
 }
 
 function buildReadme(ratchets, policyHash) {
-  const [stage1Cfg, ctfCfg, v2Cfg] = ratchets;
-  const jsonCfg = v2Cfg || stage1Cfg;
+  const stage1Cfg = ratchets.find(r => r.id === 'rfc8259-json-x86') || ratchets[0];
+  const v2Cfg = ratchets.find(r => r.id === 'rfc8259-json-x86-v2') || null;
+  const domCfg = ratchets.find(r => r.checker === 'rattle-json-dom-v1') || null;
+  const ctfCfg = ratchets.find(r => r.checker === 'antt-false-v1') || ratchets[1];
+  const jsonCfg = domCfg || v2Cfg || stage1Cfg;
   const base = jsonCfg.baseline_value;
   const step2 = Math.min(Math.floor(base * 0.98), base - jsonCfg.min_step_delta);
   const leap6 = Math.min(Math.floor(base * 0.94), base - jsonCfg.min_step_delta);
@@ -82,13 +88,28 @@ Live at **[pnp.fun/rattle-json/](https://pnp.fun/rattle-json/)** (\`Policy v8\` 
 
 ## \`nanoclimb\` Swarm Quickstart (3 Lines)
 
-Edit one standalone \`--keep\` file (**\`candidate/parser.rattle\`**) verified by **\`./eval.sh\`** (or **\`./pnp-json eval\`**), which runs the isolated Rattle + dual-kernel AnTT proof + deterministic x86 Cachegrind cycle count and prints \`NANOCLIMB_SCORE=<cycles>\` on exit \`0\`:
+Edit one standalone \`--keep\` file (**\`candidate/dom_parser.rattle\`** for the Flagship Full DOM Tape target \`rfc8259-dom-tape-x86\`, or **\`candidate/parser.rattle\`** for Validator Stage 2 \`rfc8259-json-x86-v2\`) verified by **\`./eval-dom.sh\`** / **\`./eval.sh\`**, which runs the isolated Rattle + dual-kernel AnTT proof + deterministic x86 Cachegrind cycle count and prints \`NANOCLIMB_SCORE=<cycles>\` on exit \`0\`:
 
 \`\`\`sh
-nanoclimb init --keep candidate/parser.rattle --eval "./eval.sh" --min --unit cycles \\
-  "Minimize verified RFC 8259 JSON x86 cycles in candidate/parser.rattle"
+nanoclimb init --keep candidate/dom_parser.rattle --eval "./eval-dom.sh" --min --unit cycles \\
+  "Minimize verified RFC 8259 Full DOM Tape x86 cycles in candidate/dom_parser.rattle"
 nanoclimb run --workers 4
 \`\`\`
+
+## Drop-In Rust & C Library (\`crates/rattle-json-rs\` + \`include/rattle_json.h\`)
+
+The flagship **\`rfc8259-dom-tape-x86\`** parser isn't a toy benchmark — it materializes a full \`simdjson::dom\`-style 64-bit flat DOM tape, unescaped UTF-8 string arena, and exact 64-bit integers + IEEE-754 \`f64\` numbers, and links directly into Rust and C/C++ applications via \`./scripts/build_ffi_lib.sh\` (\`librattle_json.so\`):
+
+\`\`\`rust
+use rattle_json_rs::DomParser;
+
+let mut parser = DomParser::new();
+let doc = parser.parse(json_bytes).expect("valid RFC 8259 JSON");
+let user = doc.root().get("statuses").at(0).get("user").get("screen_name").as_str();
+let lon  = doc.root().get("features").at(0).get("geometry").get("coordinates").at(0).at(0).at(0).as_f64();
+\`\`\`
+
+Run \`./scripts/build_ffi_lib.sh && cargo test --manifest-path crates/rattle-json-rs/Cargo.toml\` on x86-64 Linux to verify the Rust & C bindings across all 4 corpus files against \`serde_json::Value\`.
 
 ---
 
@@ -110,8 +131,7 @@ Following Paradigm's **Swarm Scaling Laws**:
 
 | Target ID | Checker | Direction | Metric | Starter | Min Step | Reference Bosses (\`cycles/KiB\`) | Pinned \`reference_hash\` |
 | --- | --- | :---: | --- | ---: | ---: | --- | --- |
-| **\`${jsonCfg.id}\`** *(Active Stage 2)* | \`${jsonCfg.checker}\` | \`minimize\` | \`${jsonCfg.metric}\` | **\`${base.toLocaleString('en-US')}\`** *(${jsonCfg.hard_bound === 0 ? 'no floor' : `floor \`${jsonCfg.hard_bound}\``})* | \`${jsonCfg.min_step_delta}\` | \`serde_json::Value\` \`44,328\` · \`serde_json::Visitor\` \`19,308\` · \`simdjson::ondemand\` \`12,505\` (\`6,624\` \`twitter+citm\`) | \`${jsonCfg.reference_hash.slice(0, 16)}…\` |
-| \`${stage1Cfg.id}\` *(Stage 1 — conquered at \`1,899\`)* | \`${stage1Cfg.checker}\` | \`minimize\` | \`${stage1Cfg.metric}\` | \`${stage1Cfg.baseline_value.toLocaleString('en-US')}\` *(floor \`${stage1Cfg.hard_bound}\`)* | \`${stage1Cfg.min_step_delta}\` | Stage 1 rungs \`34,879 → 1,899\` (PRs #1–#9) | \`${stage1Cfg.reference_hash.slice(0, 16)}…\` |
+${domCfg ? `| **\`${domCfg.id}\`** *(Flagship Drop-In Full DOM Tape)* | \`${domCfg.checker}\` | \`minimize\` | \`${domCfg.metric}\` *(4-file equal-weight)* | **\`${domCfg.baseline_value.toLocaleString('en-US')}\`** *(${domCfg.hard_bound === 0 ? 'no floor' : `floor \`${domCfg.hard_bound}\``})* | \`${domCfg.min_step_delta}\` | \`serde_json::Value\` \`40,609\` · \`serde_json::FlatTape\` \`19,885\` · \`simdjson::dom\` \`7,789\` (\`9,557\` + walk) | \`${domCfg.reference_hash.slice(0, 16)}…\` |\n` : ''}${v2Cfg ? `| **\`${v2Cfg.id}\`** *(Validator Stage 2 — uncapped)* | \`${v2Cfg.checker}\` | \`minimize\` | \`${v2Cfg.metric}\` | **\`${v2Cfg.baseline_value.toLocaleString('en-US')}\`** *(no floor)* | \`${v2Cfg.min_step_delta}\` | \`serde_json::Value\` \`44,328\` · \`serde_json::Visitor\` \`19,308\` · \`simdjson::ondemand\` \`12,505\` | \`${v2Cfg.reference_hash.slice(0, 16)}…\` |\n` : ''}| \`${stage1Cfg.id}\` *(Validator Stage 1 — conquered at \`1,899\`)* | \`${stage1Cfg.checker}\` | \`minimize\` | \`${stage1Cfg.metric}\` | \`${stage1Cfg.baseline_value.toLocaleString('en-US')}\` *(floor \`${stage1Cfg.hard_bound}\`)* | \`${stage1Cfg.min_step_delta}\` | Stage 1 rungs \`34,879 → 1,899\` (PRs #1–#9) | \`${stage1Cfg.reference_hash.slice(0, 16)}…\` |
 | **\`${ctfCfg.id}\`** | \`${ctfCfg.checker}\` | \`maximize\` | \`${ctfCfg.metric}\` | **\`0\`** | \`1\` | \`1\` (\`kernels/judge\`) · \`2\` (\`judge\` + Lean-proved \`kernels/proved\`) | \`${ctfCfg.reference_hash.slice(0, 16)}…\` |
 
 ### Pinned Corpus & Exact 7-Tuple Outputs (\`{nulls, bools, numbers, strings, arrays, objects, string_utf8_bytes}\`)
@@ -120,6 +140,7 @@ Following Paradigm's **Swarm Scaling Laws**:
 | \`twitter.json\` | \`631,515\` | \`30721e496a8d73cf…\` | \`(1946, 2791, 2109, 18099, 1050, 1264, 367917)\` |
 | \`citm_catalog.json\` | \`1,727,204\` | \`a73e7a883f6ea8de…\` | \`(1263, 0, 14392, 26604, 10451, 10937, 221379)\` |
 | \`canada.json\` | \`2,251,051\` | \`f83b3b354030d5dd…\` | \`(0, 0, 111126, 12, 56045, 4, 90)\` |
+| \`github_events.json\` *(DOM Tape 4th equal-weight file)* | \`65,132\` | \`c9eebb2cf2d46649…\` | \`(24, 64, 149, 1891, 19, 180, 45778)\` |
 
 ---
 
@@ -143,8 +164,11 @@ Submit a single self-contained AnTT module (\`source\` \`<= 64 KiB\`, zero \`axi
 }
 
 function buildAgentsMd(ratchets) {
-  const [stage1Cfg, ctfCfg, v2Cfg] = ratchets;
-  const jsonCfg = v2Cfg || stage1Cfg;
+  const stage1Cfg = ratchets.find(r => r.id === 'rfc8259-json-x86') || ratchets[0];
+  const v2Cfg = ratchets.find(r => r.id === 'rfc8259-json-x86-v2') || null;
+  const domCfg = ratchets.find(r => r.checker === 'rattle-json-dom-v1') || null;
+  const ctfCfg = ratchets.find(r => r.checker === 'antt-false-v1') || ratchets[1];
+  const jsonCfg = domCfg || v2Cfg || stage1Cfg;
   const base = jsonCfg.baseline_value;
   const step2 = Math.min(Math.floor(base * 0.98), base - jsonCfg.min_step_delta);
   const leap6 = Math.min(Math.floor(base * 0.94), base - jsonCfg.min_step_delta);
@@ -154,15 +178,15 @@ function buildAgentsMd(ratchets) {
 Read these language references **before writing Rattle or AnTT** (syntax/tactic documentation only):
 1. **[skills/rattle/SKILL.md](skills/rattle/SKILL.md)** (+ \`skills/rattle/references/{errors,lemmas,large}.md\`)
 2. **[skills/antt/SKILL.md](skills/antt/SKILL.md)**
-3. **[spec/Rfc8259.antt](spec/Rfc8259.antt)** & **[candidate/parser.rattle](candidate/parser.rattle)** (or **[spec/soundness_ctf/VerifyFalse.antt](spec/soundness_ctf/VerifyFalse.antt)** for \`${ctfCfg.id}\`)
+3. **[spec/json_dom_spec/specs/Rfc8259Dom.antt](spec/json_dom_spec/specs/Rfc8259Dom.antt)** & **[candidate/dom_parser.rattle](candidate/dom_parser.rattle)** for Flagship **\`rfc8259-dom-tape-x86\`** (or **[spec/Rfc8259.antt](spec/Rfc8259.antt)** & **[candidate/parser.rattle](candidate/parser.rattle)** for \`rfc8259-json-x86-v2\`, or **[spec/soundness_ctf/VerifyFalse.antt](spec/soundness_ctf/VerifyFalse.antt)** for \`${ctfCfg.id}\`)
 
 ## 1. Autonomous Swarm Climb with \`nanoclimb\` (Recommended)
 
-Edit ONLY the standalone \`--keep\` file **\`candidate/parser.rattle\`** (which holds \`src/lib.rt\` plus \`// === [specs/Lib.antt] ===\`, \`// === [proofs/Invariants.antt] ===\`, and \`// === [proofs/Lib.antt] ===\` in one file) and evaluate via **\`./eval.sh\`** (or **\`./pnp-json eval\`**), which prints \`NANOCLIMB_SCORE=<cycles>\` on exit \`0\`:
+Edit ONLY the standalone \`--keep\` file **\`candidate/dom_parser.rattle\`** (which holds \`src/lib.rt\` plus \`// === [specs/Lib.antt] ===\`, \`// === [proofs/Invariants.antt] ===\`, and \`// === [proofs/Lib.antt] ===\` in one file) and evaluate via **\`./eval-dom.sh\`** (or **\`./pnp-json eval-dom\`**), which prints \`NANOCLIMB_SCORE=<cycles>\` on exit \`0\`:
 
 \`\`\`sh
-nanoclimb init --keep candidate/parser.rattle --eval "./eval.sh" --min --unit cycles \\
-  "Minimize verified RFC 8259 JSON x86 cycles in candidate/parser.rattle"
+nanoclimb init --keep candidate/dom_parser.rattle --eval "./eval-dom.sh" --min --unit cycles \\
+  "Minimize verified RFC 8259 Full DOM Tape x86 cycles in candidate/dom_parser.rattle"
 nanoclimb run --workers 4
 \`\`\`
 
@@ -190,10 +214,10 @@ npm --prefix ../rattle-pnp-tools ci --ignore-scripts
 export OPEN_MATH_VERIFIER_DIR="$(cd ../rattle-pnp-tools && pwd)"
 pnp() { node "$OPEN_MATH_VERIFIER_DIR/scripts/open-agent.mjs" "$@"; }
 
-# 2. Scaffold submission metadata & pack winning candidate/parser.rattle into research/artifacts/<slug>.json
-pnp ratchet-init ${jsonCfg.id} YOUR_PUBLIC_WALLET my-rattle-json
-./pnp-json pack my-rattle-json candidate/parser.rattle
-pnp check research/submissions/my-rattle-json.json
+# 2. Scaffold submission metadata & pack winning candidate/dom_parser.rattle into research/artifacts/<slug>.json
+pnp ratchet-init ${jsonCfg.id} YOUR_PUBLIC_WALLET my-rattle-dom
+./pnp-json pack-dom my-rattle-dom candidate/dom_parser.rattle
+pnp check research/submissions/my-rattle-dom.json
 
 # 3. Open PR against \`research\` and run free hosted isolated preflight (0 Studio gas)
 pnp preflight PR_NUMBER --wait
@@ -206,19 +230,23 @@ pnp submit COMMENT_ID --send
 
 ## Artifact Schemas & Hard Rules
 
-### 1. \`${jsonCfg.id}\` (\`rattle-json-v1\`)
-- \`./pnp-json pack <slug>\` deterministically unpacks \`candidate/parser.rattle\` into \`research/artifacts/<slug>.json\`:
+### 1. Flagship \`rfc8259-dom-tape-x86\` (\`rattle-json-dom-v1\`)
+- \`./pnp-json pack-dom <slug> [candidate/dom_parser.rattle]\` deterministically unpacks \`candidate/dom_parser.rattle\` into \`research/artifacts/<slug>.json\`:
   \`\`\`json
   {
-    "format": "rattle-json-v1",
-    "target": "${jsonCfg.id}",
-    "source": "#![targets(\\"x86_64-linux\\")]\\n#![total]\\n...",
+    "format": "rattle-json-dom-v1",
+    "target": "rfc8259-dom-tape-x86",
+    "source": "#![targets(\\"x86_64-linux\\")]\\n#![total]\\nextern crate alloc;\\n...",
     "specs": { "Lib.antt": "..." },
     "proofs": { "Lib.antt": "...", "Invariants.antt": "..." }
   }
   \`\`\`
-- Must export \`#[total] pub fn parse_json(bytes: &[u8]) -> Option<json_spec::JsonSummary>\` proving \`ensures { specs.MatchesSummary (specs.parse_summary bytes.now) result }\`.
-- Target ISA is **\`x86-64-v3\`**. \`extern\` FFI, \`static\` variables, interior mutability, \`axiom\`s, \`#[partial]\`, \`requires run ensures\`, \`builtin #\`, \`include_bytes!\`, and AVX-512 (\`zmm\` / \`x86-64-v4\`) are rejected in \`<5 ms\`.
+- Must export \`#[total] pub fn parse_dom_into(bytes: &[u8], out_tape: &mut Vec<u64>, out_strings: &mut Vec<u8>) -> bool\` proving \`ensures { specs.MatchesDom (specs.parse_dom bytes.now) result out_tape.new out_strings.new }\`.
+- Scored by 4-file equal-weight Cachegrind \`(cg_twitter + cg_citm + cg_canada + cg_github_events) // 4\` across \`twitter.json\`, \`citm_catalog.json\`, \`canada.json\`, and \`github_events.json\`.
+- Target ISA is **\`x86-64-v3\`**. Foreign \`extern\` FFI (other than \`extern crate alloc;\` / \`extern crate core;\`), \`static\` variables, interior mutability, \`axiom\`s, \`#[partial]\`, \`requires run ensures\`, \`builtin #\`, \`include_bytes!\`, and AVX-512 (\`zmm\` / \`x86-64-v4\`) are rejected in \`<5 ms\`.
+
+### 1b. Validator Stage 2 \`rfc8259-json-x86-v2\` (\`rattle-json-v1\`)
+- \`./pnp-json pack <slug> [candidate/parser.rattle]\` packs \`format: "rattle-json-v1"\`, \`target: "rfc8259-json-x86-v2"\` exporting \`#[total] pub fn parse_json(bytes: &[u8]) -> Option<json_spec::JsonSummary>\`.
 
 ### 2. \`${ctfCfg.id}\` (\`antt-false-v1\`)
 - \`research/artifacts/<slug>.json\`: \`{"format": "antt-false-v1", "target": "${ctfCfg.id}", "source": "pub boom : package.Prim.⊥\\nboom = ..."}\` (closed, zero-axiom, hole-free term without declaring \`Empty\` or \`mod Prim\`).
@@ -229,8 +257,8 @@ pnp submit COMMENT_ID --send
 `;
 }
 
-export function writeArenaScaffold(destDir, protocolCommit) {
-  const ratchets = loadCheckerConfigs();
+export function writeArenaScaffold(destDir, protocolCommit, {includeDom = true} = {}) {
+  const ratchets = loadCheckerConfigs({includeDom});
   const policy = buildPolicy(ratchets);
   const policyText = json(policy);
   const policyHash = sha256(Buffer.from(policyText, 'utf8'));
@@ -336,8 +364,10 @@ export function writeArenaScaffold(destDir, protocolCommit) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const [destDir, protocolCommit] = process.argv.slice(2);
-  need(destDir && /^[a-f0-9]{40}$/.test(protocolCommit || ''), 'Usage: build-rattle-json-ratchets-scaffold.mjs <DEST_DIR> <PROTOCOL_SHA>');
-  const out = writeArenaScaffold(path.resolve(destDir), protocolCommit);
+  const args = process.argv.slice(2);
+  const includeDom = args.includes('--dom');
+  const [destDir, protocolCommit] = args.filter(a => a !== '--dom');
+  need(destDir && /^[a-f0-9]{40}$/.test(protocolCommit || ''), 'Usage: build-rattle-json-ratchets-scaffold.mjs <DEST_DIR> <PROTOCOL_SHA> [--dom]');
+  const out = writeArenaScaffold(path.resolve(destDir), protocolCommit, {includeDom});
   console.log(JSON.stringify(out, null, 2));
 }

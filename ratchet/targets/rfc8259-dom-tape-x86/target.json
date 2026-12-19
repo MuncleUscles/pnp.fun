@@ -1,0 +1,20 @@
+{
+  "id": "rfc8259-dom-tape-x86",
+  "checker": "rattle-json-dom-v1",
+  "metric": "cg_cycles_per_kb",
+  "direction": "minimize",
+  "baseline_value": 22664,
+  "min_step_delta": 250,
+  "hard_bound": 0,
+  "require_source": true,
+  "reference": {
+    "source": "lib.rt",
+    "specs": {
+      "Lib.antt": "SpecLib.antt"
+    },
+    "proofs": {
+      "Lib.antt": "ProofLib.antt",
+      "Invariants.antt": "Invariants.antt"
+    }
+  }
+}

@@ -1,0 +1,74 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+use Rattle.json_dom_spec.crate.given {𝓁} as given
+use Rattle.json_dom_spec.specs as specs
+from native.List use length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub serialize_dom_wire : given.serialize_dom_wire-given {0}
+serialize_dom_wire = record {
+  loop-w = λ now.
+      now.out ++ specs.encode_u64s_le now.w-iterator
+      ≡ (little_endian 8 (length now.args.tape.now) ++ little_endian 8 (length now.args.strings.now))
+        ++ specs.encode_u64s_le now.args.tape.now;
+}
+
+abbrev pub decimal_to_f64_bits : given.decimal_to_f64_bits-given {0}
+decimal_to_f64_bits = record {
+  norm_in = λ now.
+      (now.step ≤ 63)
+      × (1 ≤ now.sig)
+      × (now.sig < 2 ^ 120)
+      × (3977 + (63 - now.step) ≤ now.bin_exp_b)
+      × (now.bin_exp_b ≤ 4040);
+  norm_in-measure = λ now. 63 - now.step;
+  mul10 = λ now.
+      (now.rem ≤ 309)
+      × (1 ≤ now.sig)
+      × (now.sig < 2 ^ 122)
+      × (3977 + (63 - now.step) ≤ now.bin_exp_b)
+      × (now.bin_exp_b + 4 * now.rem ≤ 5400);
+  mul10-measure = λ now. now.rem;
+  div10 = λ now.
+      (now.rem ≤ 343)
+      × (1 ≤ now.sig)
+      × (now.sig < 2 ^ 124)
+      × (2400 + 4 * now.rem ≤ now.bin_exp_b)
+      × (now.bin_exp_b ≤ 4040);
+  div10-measure = λ now. now.rem;
+  norm_hi = λ now.
+      (now.s1 ≤ 8)
+      × (1 ≤ now.sig)
+      × (now.sig < 2 ^ 125)
+      × (2400 ≤ now.bin_exp_b)
+      × (now.bin_exp_b + (8 - now.s1) ≤ 5500);
+  norm_hi-measure = λ now. 8 - now.s1;
+  norm_lo = λ now.
+      (now.s2 ≤ 8)
+      × (1 ≤ now.sig)
+      × (now.sig < 2 ^ 125)
+      × (2380 + (8 - now.s2) ≤ now.bin_exp_b)
+      × (now.bin_exp_b ≤ 5500);
+  norm_lo-measure = λ now. 8 - now.s2;
+  sub_shr = λ now.
+      (now.k < now.extra_shift)
+      × (now.extra_shift ≤ 53)
+      × (now.shr_val < 2 ^ 58);
+  sub_shr-measure = λ now. now.extra_shift - now.k;
+}
+
+abbrev pub impl-DomView-a-array_at : given.impl-DomView-a-array_at-given {0}
+impl-DomView-a-array_at = record {
+  arr_at = λ now. now.i ≤ now.args.n;
+  arr_at-measure = λ now. now.args.n - now.i;
+}
+
+abbrev pub impl-DomView-a-object_get : given.impl-DomView-a-object_get-given {0}
+impl-DomView-a-object_get = record {
+  obj_get = λ now. now.close_idx < length now.args.self.now.tape.now;
+  obj_get-measure = λ now. now.close_idx - now.cur;
+}

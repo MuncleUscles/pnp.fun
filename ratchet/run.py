@@ -73,6 +73,10 @@ def check(checker, raw, require_pins):
         from ratchet import rattle_json as RJ
         result = RJ.verify_bytes(raw)
         return {**result, 'tools': dict(RJ.TOOL_PINS)}
+    if checker == 'rattle-json-dom-v1':
+        from ratchet import rattle_json_dom as RJD
+        result = RJD.verify_bytes(raw)
+        return {**result, 'tools': dict(RJD.TOOL_PINS)}
     if checker == 'antt-false-v1':
         from ratchet import antt_false as AF
         result = AF.verify_bytes(raw)

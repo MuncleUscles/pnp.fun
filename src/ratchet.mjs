@@ -1,7 +1,7 @@
 // Quantitative ratchets (Policy v8 / ResearchV6). Mirrors the contract's ratchet
 // config and frontier rules exactly; the contract remains the authority.
 import {createHash} from 'node:crypto';
-import {assertAnttFalseStaticCompliance,assertRattleJsonStaticCompliance} from './antt-rattle-lint.mjs';
+import {assertAnttFalseStaticCompliance,assertRattleJsonDomStaticCompliance,assertRattleJsonStaticCompliance} from './antt-rattle-lint.mjs';
 
 const need=(ok,msg)=>{if(!ok)throw Error('Ratchet: '+msg);};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -10,7 +10,8 @@ const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 export const RATCHET_LIMIT=32;
 export const METRIC_BOUND=2n**62n;
-export const RATCHET_CHECKERS=Object.freeze(['keccak24-circuit-v1','evm-equivalence-v1','evm-staged-keccak-v1','rattle-json-v1','antt-false-v1']);
+export const RATTLE_JSON_CHECKERS=Object.freeze(['rattle-json-v1','rattle-json-dom-v1']);
+export const RATCHET_CHECKERS=Object.freeze(['keccak24-circuit-v1','evm-equivalence-v1','evm-staged-keccak-v1','rattle-json-v1','rattle-json-dom-v1','antt-false-v1']);
 export const POLICY_V8_CHECKERS=Object.freeze(['serialized-kernels-v1','equivalence-ratchet-v1','hybrid-lean-and-ratchet-v1']);
 export const RATCHET_RESEARCH_KINDS=Object.freeze(['algorithm','construction','infrastructure']);
 export const RATCHET_CONFIG_FIELDS=Object.freeze(['id','metric','direction','baseline_value','min_step_delta','hard_bound','checker','reference_hash']);
@@ -185,10 +186,10 @@ export function validateRatchetArtifact(artifact,config){
   need(gates<=250000,`at most 250,000 gates in total (got ${gates})`);
   return {gates,and_gates:artifact.stages.reduce((n,s)=>n+s.gates.filter(g=>Array.isArray(g)&&g[0]==='AND').length,0)};
  }
- if(config.checker==='rattle-json-v1'){
-  need(exact(artifact,['format','target','source','proofs',...(Object.hasOwn(artifact,'specs')?['specs']:[])]),'rattle-json-v1 artifact fields are exactly format, target, source, proofs and optional specs');
+ if(config.checker==='rattle-json-v1'||config.checker==='rattle-json-dom-v1'){
+  need(exact(artifact,['format','target','source','proofs',...(Object.hasOwn(artifact,'specs')?['specs']:[])]),`${config.checker} artifact fields are exactly format, target, source, proofs and optional specs`);
   need(artifact.target===config.id,`artifact target must equal the ratchet id ${config.id} (got ${JSON.stringify(artifact.target)})`);
-  const stats=assertRattleJsonStaticCompliance(artifact);
+  const stats=config.checker==='rattle-json-dom-v1'?assertRattleJsonDomStaticCompliance(artifact):assertRattleJsonStaticCompliance(artifact);
   return {target:artifact.target,...stats};
  }
  if(config.checker==='antt-false-v1'){
@@ -251,7 +252,7 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
    if(object(artifact.compiler)&&typeof artifact.compiler.language==='string')summary.tools={...summary.tools,compiler:ratchetCompilerTool(artifact.compiler)};
   }
  }
- if(config.checker==='rattle-json-v1'||config.checker==='antt-false-v1'){
+ if(config.checker==='rattle-json-v1'||config.checker==='rattle-json-dom-v1'||config.checker==='antt-false-v1'){
   let artifact;try{artifact=JSON.parse(Buffer.from(artifactBytes).toString('utf8'));}catch{}
   if(object(artifact)){
    if(typeof artifact.target==='string')summary.target=artifact.target;

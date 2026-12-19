@@ -1,0 +1,5 @@
+-- Re-exports `json_dom_spec` and `cli` IO filter predicates for `json_dom_runner`.
+
+pub from Rattle.cli.specs.Filter use Exits, OnCourse
+pub from Rattle.json_dom_spec.specs use
+    MAX_DEPTH, MAX_INPUT_BYTES, MatchesDom, dom_wire_bytes, encode_dom_wire, parse_dom

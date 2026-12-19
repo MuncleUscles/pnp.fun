@@ -134,6 +134,15 @@ copy_crate_bundle "$BAZEL_BIN/spec/rattle_spec_crate/json_spec" "json_spec" "typ
 
 cp -rL "$ARENA_REPO/spec/rattle_harness" "$STAGE/prebuilt/json_harness"
 
+# Optional DOM Tape prebuilt spec + harness (`json_dom_spec` + `json_dom_harness`)
+if [[ -n "${RATTLE_DOM_PREBUILT_DIR:-}" ]]; then
+  copy_crate_bundle "$RATTLE_DOM_PREBUILT_DIR/crates/json_dom_spec" "json_dom_spec" "theorem"
+  cp -rL "$RATTLE_DOM_PREBUILT_DIR/json_dom_harness" "$STAGE/prebuilt/json_dom_harness"
+elif [[ -f "$BAZEL_BIN/spec/json_dom_spec/json_dom_spec.rti" ]]; then
+  copy_crate_bundle "$BAZEL_BIN/spec/json_dom_spec/json_dom_spec" "json_dom_spec" "typing"
+  cp -rL "$ARENA_REPO/spec/json_dom_harness" "$STAGE/prebuilt/json_dom_harness"
+fi
+
 # 4. Generate exact `--logic NAME=/opt/rattle/.../src` flags in exact `.hashes` line order
 python3 - "$STAGE" <<'PY'
 import sys
