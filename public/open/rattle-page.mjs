@@ -51,27 +51,65 @@ if (copyBtn && promptBox) {
 }
 
 // 2. Live hydration of Race Chart, Step-Down Frontier, Ledger Strip, Leaderboard & Submissions
-let profileLabels = {};
+const profileMap = new Map();
 let latestFeed = null;
 let latestStandingsRows = null;
+
+function absorbProfiles(entries) {
+  if (!entries) return;
+  if (Array.isArray(entries)) {
+    for (const p of entries) {
+      if (p?.id && p?.login) profileMap.set(String(p.id), String(p.login));
+    }
+    return;
+  }
+  if (typeof entries === 'object') {
+    for (const [k, v] of Object.entries(entries)) {
+      const login = typeof v === 'string' ? v : (v?.login ?? v?.handle);
+      if (k && login) profileMap.set(String(k), String(login));
+    }
+  }
+}
+
+async function resolveMissingFeedProfiles(feed) {
+  const rows = Array.isArray(feed?.rows) ? feed.rows : [];
+  const missing = [...new Set(rows.map(r => String(r?.githubAuthorId ?? '')).filter(id => /^\d+$/.test(id) && !profileMap.has(id)))];
+  if (!missing.length) return false;
+  try {
+    const resolved = await readProfileLabels(missing);
+    if (Array.isArray(resolved) && resolved.length) {
+      absorbProfiles(resolved);
+      return true;
+    }
+  } catch {
+    // Ignore transient GitHub API rate-limit errors in client browsers.
+  }
+  return false;
+}
 
 function renderLiveArena() {
   const rows = Array.isArray(latestFeed?.rows) ? latestFeed.rows : [];
   const credited = rows.filter(r => r.status === 'credited');
   const bestByWallet = new Map();
+  const countByAuthor = new Map();
   let bestMetric = null;
   let bestRow = null;
   let bestCtf = 0;
   const stepRecords = [];
 
   for (const row of [...credited].reverse()) {
+    const authorKey = String(row.githubAuthorId ?? '');
+    if (authorKey) countByAuthor.set(authorKey, (countByAuthor.get(authorKey) ?? 0) + 1);
     const m = extractMetricFromRow(row);
-    if (m && (!bestMetric || m < bestMetric)) {
-      bestMetric = m;
-      bestRow = row;
-      stepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m});
-      const w = String(row.evidence?.wallet ?? '').toLowerCase();
+    if (m) {
+      const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
       if (w && (!bestByWallet.has(w) || m < bestByWallet.get(w))) bestByWallet.set(w, m);
+      if (authorKey && (!bestByWallet.has(authorKey) || m < bestByWallet.get(authorKey))) bestByWallet.set(authorKey, m);
+      if (!bestMetric || m < bestMetric) {
+        bestMetric = m;
+        bestRow = row;
+        stepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m});
+      }
     }
     const ctf = extractCtfScoreFromRow(row);
     if (ctf > bestCtf) bestCtf = ctf;
@@ -128,12 +166,12 @@ function renderLiveArena() {
 
   const lbBody = document.getElementById('rattle-leaderboard-body');
   if (lbBody && Array.isArray(rankRows)) {
-    lbBody.innerHTML = rattleLeaderboardRowsMarkup(rankRows, profileLabels, bestByWallet);
+    lbBody.innerHTML = rattleLeaderboardRowsMarkup(rankRows, profileMap, bestByWallet, countByAuthor);
   }
 
   const feedList = document.getElementById('rattle-submissions-list');
   if (feedList && latestFeed) {
-    feedList.innerHTML = rattleSubmissionsMarkup(rows, profileLabels);
+    feedList.innerHTML = rattleSubmissionsMarkup(rows, profileMap);
   }
 }
 
@@ -146,12 +184,12 @@ async function hydrateFromPublishedAndChain() {
     ]);
     if (probRes?.ok) {
       const prob = await probRes.json();
-      if (prob?.profileLabels) profileLabels = {...profileLabels, ...readProfileLabels(prob.profileLabels)};
+      if (prob?.profileLabels) absorbProfiles(prob.profileLabels);
       if (prob?.trackActivity?.[RATTLE_TRACK_ID]) latestFeed = prob.trackActivity[RATTLE_TRACK_ID];
     }
     if (contribRes?.ok) {
       const contrib = await contribRes.json();
-      if (contrib?.labels) profileLabels = {...profileLabels, ...readProfileLabels(contrib.labels)};
+      if (contrib?.labels) absorbProfiles(contrib.labels);
     }
     if (standRes?.ok) {
       const stand = await standRes.json();
@@ -159,6 +197,7 @@ async function hydrateFromPublishedAndChain() {
       if (Array.isArray(sel?.rows)) latestStandingsRows = sel.rows;
     }
     renderLiveArena();
+    if (latestFeed && (await resolveMissingFeedProfiles(latestFeed))) renderLiveArena();
   } catch {
     // Static HTML already contains build-time state.
   }
@@ -177,6 +216,7 @@ async function hydrateFromPublishedAndChain() {
     if (liveFeed) {
       latestFeed = liveFeed;
       renderLiveArena();
+      if (await resolveMissingFeedProfiles(liveFeed)) renderLiveArena();
     }
   } catch {
     // Keep published snapshot state on RPC busy/offline.

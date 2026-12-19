@@ -8,7 +8,8 @@
 
 import {agentAppsMarkup} from './agent-apps.mjs';
 import {agentPrompt, agentTracks, platformGuide} from './agent-guide.mjs';
-import {displayProfile} from './profile-labels.mjs';
+import {validGitHubLogin} from './profile-labels.mjs';
+import {initiativeTrackScope, selectionStandings, v6TrackSummary} from './standings.mjs';
 import deployments from './wallet-tracks.json' with {type: 'json'};
 
 export const RATTLE_TRACK_ID = 'rattle-json-ratchets';
@@ -110,15 +111,55 @@ function throughputLabel(cyclesPerKb) {
   return `~${Math.round(mbs)} MB/s`;
 }
 
+export function resolveGitHubLogin(key, profileLabels) {
+  const k = String(key ?? '').trim();
+  if (!k || !profileLabels) return null;
+  if (profileLabels instanceof Map) {
+    const v = profileLabels.get(k) ?? profileLabels.get(k.toLowerCase());
+    const login = typeof v === 'string' ? v : (v?.login ?? v?.handle);
+    return validGitHubLogin(login) ? login : null;
+  }
+  if (Array.isArray(profileLabels)) {
+    const hit = profileLabels.find(p => String(p?.id ?? '') === k);
+    const login = hit?.login ?? hit?.handle;
+    return validGitHubLogin(login) ? login : null;
+  }
+  if (typeof profileLabels === 'object') {
+    const v = profileLabels[k] ?? profileLabels[k.toLowerCase()];
+    const login = typeof v === 'string' ? v : (v?.login ?? v?.handle);
+    return validGitHubLogin(login) ? login : null;
+  }
+  return null;
+}
+
 export function extractMetricFromRow(row) {
+  const r = row?.ratchet;
+  if (r && typeof r === 'object') {
+    if (r.id && r.id !== 'rfc8259-json-x86') return null;
+    const mv = Number(r.metricValue ?? r.metric_value);
+    if (Number.isFinite(mv) && mv > 0) return mv;
+  }
+  const formal = String(row?.formalStatement ?? row?.formal_statement ?? '');
+  const fm = formal.match(/cg_cycles_per_kb\s*[=:]\s*([1-9][0-9]{2,5})/i);
+  if (fm) return Number(fm[1]);
   const text = `${row?.title ?? ''} ${row?.summary ?? ''}`;
-  const m = text.match(/([1-9][0-9]{2,5})\s*(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)/i);
-  if (m) return Number(m[1]);
+  const mAfter = text.match(/(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)\s*[=:]\s*([1-9][0-9]{2,5})/i);
+  if (mAfter) return Number(mAfter[1]);
+  const mBefore = text.match(/([1-9][0-9]{2,5})\s*(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)/i);
+  if (mBefore) return Number(mBefore[1]);
   return null;
 }
 
 export function extractCtfScoreFromRow(row) {
-  const text = `${row?.title ?? ''} ${row?.summary ?? ''}`;
+  const r = row?.ratchet;
+  if (r && typeof r === 'object') {
+    if (r.id === 'antt-kernel-false-ctf' || r.metric === 'soundness_break') {
+      const mv = Number(r.metricValue ?? r.metric_value);
+      return mv === 1 || mv === 2 ? mv : 0;
+    }
+    if (r.id && r.id !== 'antt-kernel-false-ctf') return 0;
+  }
+  const text = `${row?.formalStatement ?? ''} ${row?.title ?? ''} ${row?.summary ?? ''}`;
   if (!/antt-kernel-false-ctf|soundness_break|Prim\.⊥/i.test(text)) return 0;
   const m = text.match(/soundness_break\s*[=:]\s*([12])/i);
   return m ? Number(m[1]) : 0;
@@ -133,20 +174,27 @@ export function buildCodeOnlyRelayPayload({
   const credited = rows.filter(r => r.status === 'credited');
   const history = [baseline];
   let incumbent = baseline;
+  let incumbentRow = null;
   for (const row of [...credited].reverse()) {
     const m = extractMetricFromRow(row);
     if (m && m < incumbent) {
       incumbent = m;
+      incumbentRow = row;
       history.push(m);
     }
   }
   const stretch = computeStretchTargets(incumbent);
+  const prNum = Number(incumbentRow?.pr);
   return {
     target: 'rfc8259-json-x86',
     unit: 'cycles',
     direction: 'minimize',
     ...(specSha256 ? {spec_sha256: specSha256} : {}),
     incumbent_cycles: incumbent,
+    ...(Number.isInteger(prNum) && prNum > 0 ? {incumbent_pr: prNum} : {}),
+    ...(typeof incumbentRow?.head === 'string' && /^[0-9a-f]{40}$/i.test(incumbentRow.head)
+      ? {incumbent_head: incumbentRow.head}
+      : {}),
     score_history: history,
     stretch_targets: {
       step_2pct: stretch.step_2pct,
@@ -194,7 +242,12 @@ export function rattleRaceChartSvg({
       cycles: stretch.architectural_15pct,
       kind: 'floor',
     },
-  ];
+  ].sort((a, b) => {
+    if (b.cycles !== a.cycles) return b.cycles - a.cycles;
+    if (a.id === 'rung0-starter') return -1;
+    if (b.id === 'rung0-starter') return 1;
+    return 0;
+  });
 
   const width = 1040;
   const leftPad = 385;
@@ -347,20 +400,23 @@ export function rattleTimeChartSvg(records = [], baseline = RATTLE_DEFAULT_BASEL
 
 export const rattleStepChartSvg = rattleTimeChartSvg;
 
-export function rattleLeaderboardRowsMarkup(rows = [], profileLabels = {}, bestByWallet = new Map()) {
+export function rattleLeaderboardRowsMarkup(rows = [], profileLabels = {}, bestByWallet = new Map(), countByAuthor = new Map()) {
   if (!Array.isArray(rows) || !rows.length) {
     return `<tr><td colspan="5" class="empty">Arena open — beat the active record by at least ${fmtInt(RATTLE_MIN_STEP)} cycles/KiB (or break AnTT’s proof kernel) to claim #1.</td></tr>`;
   }
   return rows
     .slice(0, 25)
     .map(row => {
-      const who = displayProfile(row.id, profileLabels);
-      const handle = who?.handle
-        ? `<a class="github-user" href="https://github.com/${escape(who.handle)}">@${escape(who.handle)}</a>`
-        : `<code>${escape(String(row.id ?? '').slice(0, 10))}…</code>`;
-      const best = bestByWallet.get(String(row.id ?? '').toLowerCase());
+      const key = String(row.id ?? '');
+      const login = resolveGitHubLogin(key, profileLabels);
+      const handle = login
+        ? `<a class="github-user" href="https://github.com/${escape(login)}">@${escape(login)}</a>`
+        : /^\d+$/.test(key)
+          ? `<code>github#${escape(key)}</code>`
+          : `<code>${escape(key.slice(0, 10))}…</code>`;
+      const best = bestByWallet.get(key) ?? bestByWallet.get(key.toLowerCase());
       const bestCell = best ? `<code>${fmtInt(best)} cycles/KiB</code>` : '—';
-      const accepted = row.contributions ?? row.credited ?? '1';
+      const accepted = row.contributions ?? row.credited ?? countByAuthor.get(key) ?? '1';
       return `<tr>`
         + `<td>#${escape(row.rank)}</td>`
         + `<td>${handle}</td>`
@@ -382,9 +438,9 @@ export function rattleSubmissionsMarkup(rows = [], profileLabels = {}) {
       const status = escape(row.status ?? 'pending');
       const badgeClass = row.status === 'credited' ? 'credited' : row.status === 'rejected' ? 'rejected' : '';
       const wallet = row.evidence?.wallet ?? row.wallet ?? '';
-      const who = wallet ? displayProfile(wallet, profileLabels) : null;
-      const author = who?.handle
-        ? `<a class="github-user" href="https://github.com/${escape(who.handle)}">@${escape(who.handle)}</a>`
+      const login = resolveGitHubLogin(row.githubAuthorId, profileLabels) || resolveGitHubLogin(wallet, profileLabels);
+      const author = login
+        ? `<a class="github-user" href="https://github.com/${escape(login)}">@${escape(login)}</a>`
         : wallet
           ? `<code>${escape(wallet.slice(0, 10))}…</code>`
           : '';
@@ -393,7 +449,8 @@ export function rattleSubmissionsMarkup(rows = [], profileLabels = {}) {
       const prHref = row.pr
         ? `https://github.com/MuncleUscles/${RATTLE_TRACK_ID}/pull/${encodeURIComponent(row.pr)}`
         : `/#/contributions/${RATTLE_TRACK_ID}/${encodeURIComponent(row.id ?? '')}`;
-      const pts = row.totalPoints && row.totalPoints !== '0' ? `<strong>${fmtInt(row.totalPoints)}</strong><span>pts</span>` : '';
+      const rawPts = row.authorPoints ?? row.awardBudget ?? row.totalPoints ?? row.points ?? '';
+      const pts = rawPts && String(rawPts) !== '0' ? `<strong>${fmtInt(rawPts)}</strong><span>pts</span>` : '';
       return `<li class="rattle-feed-row">`
         + `<div><span class="badge ${badgeClass}">${status}</span></div>`
         + `<div class="record-body"><h3><a href="${escape(prHref)}">${escape(row.title ?? row.id ?? 'Submission')}</a></h3>`
@@ -431,20 +488,34 @@ export function rattleArenaPage({
   const rows = Array.isArray(feed?.rows) ? feed.rows : [];
   const creditedRows = rows.filter(r => r.status === 'credited');
   const bestByWallet = new Map();
+  const countByAuthor = new Map();
   let bestMetric = null;
+  let bestRow = null;
   let bestCtf = 0;
   const stepRecords = [];
 
   for (const row of [...creditedRows].reverse()) {
+    const authorKey = String(row.githubAuthorId ?? '');
+    if (authorKey) countByAuthor.set(authorKey, (countByAuthor.get(authorKey) ?? 0) + 1);
     const m = extractMetricFromRow(row);
-    if (m && (!bestMetric || m < bestMetric)) {
-      bestMetric = m;
-      stepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m});
-      const w = String(row.evidence?.wallet ?? '').toLowerCase();
+    if (m) {
+      const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
       if (w && (!bestByWallet.has(w) || m < bestByWallet.get(w))) bestByWallet.set(w, m);
+      if (authorKey && (!bestByWallet.has(authorKey) || m < bestByWallet.get(authorKey))) bestByWallet.set(authorKey, m);
+      if (!bestMetric || m < bestMetric) {
+        bestMetric = m;
+        bestRow = row;
+        stepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m});
+      }
     }
     const ctf = extractCtfScoreFromRow(row);
     if (ctf > bestCtf) bestCtf = ctf;
+  }
+
+  let effectiveStandings = Array.isArray(standingsRows) && standingsRows.length ? standingsRows : [];
+  if (!effectiveStandings.length && feed) {
+    const computed = selectionStandings([initiativeTrackScope(RATTLE_TRACK_ID, v6TrackSummary(feed, feed))]);
+    if (Array.isArray(computed?.rows)) effectiveStandings = computed.rows;
   }
 
   const activeRecord = bestMetric ?? baseline;
@@ -455,10 +526,16 @@ export function rattleArenaPage({
     ? `https://studio.genlayer.com/contracts?import-contract=${ledgerAddr}`
     : 'https://github.com/MuncleUscles/rattle-json-ratchets';
 
-  const chartSvg = rattleRaceChartSvg({baseline, best: bestMetric});
+  const chartSvg = rattleRaceChartSvg({
+    baseline,
+    best: bestMetric,
+    bestSub: bestMetric
+      ? `${(baseline / bestMetric).toFixed(2)}× faster than Rung 0${bestRow?.pr ? ` · PR #${bestRow.pr}` : ''} · 0 axioms · dual-kernel verified`
+      : null,
+  });
   const timeSvg = rattleTimeChartSvg(stepRecords, baseline);
   const stretchHtml = stretchTargetsMarkup(activeRecord);
-  const leaderboardBody = rattleLeaderboardRowsMarkup(standingsRows, profileLabels, bestByWallet);
+  const leaderboardBody = rattleLeaderboardRowsMarkup(effectiveStandings, profileLabels, bestByWallet, countByAuthor);
   const submissionsHtml = rattleSubmissionsMarkup(rows, profileLabels);
 
   return `<!doctype html>
