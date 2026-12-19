@@ -10,6 +10,7 @@ import {otherTrackContracts} from '../public/open/problem-directory.mjs';
 import {initiativeIds} from '../public/open/initiative-activity.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {sha256} from '../src/open-research.mjs';
+import {isEthpqChangelogEntry} from '../src/whats-new.mjs';
 
 const json=value=>JSON.stringify(value,null,2)+'\n';
 const slots='Server busy: all 8 execution slots occupied, retry later';
@@ -148,7 +149,7 @@ test('public agent discovery lists separate guides and Studio destinations witho
  await buildOpenSite({directory:f.problem,destination:f.output,protocolCheckout:f.protocol},{rendererRoot:f.renderer});
  const load=name=>JSON.parse(fs.readFileSync(path.join(f.output,name)));
  const index=load('agent.json'), previous=load('agents/p-vs-np.json');
- assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','pq-ratchets','pq-theory','verified-ethereum','yang-mills']);
+ assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','pq-ratchets','pq-theory','rattle-json-ratchets','verified-ethereum','yang-mills']);
  assert.equal(index.liveContract,undefined);
  const initiativeHtml=fs.readFileSync(path.join(f.output,'ethpq/index.html'),'utf8');
  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('url=https://ethpq.org/'));
@@ -172,7 +173,15 @@ test('public agent discovery lists separate guides and Studio destinations witho
  // ethpq.org serves the same agent directory, llms.txt and changelog as pnp.fun.
  assert.equal(fs.readFileSync(path.join(f.output,'ethpq/llms.txt'),'utf8'),llmsRoot);
  assert.deepEqual(load('ethpq/agent.json'),index);
- assert.deepEqual(load('ethpq/changelog.json'),load('changelog.json'));
+ assert.deepEqual(load('ethpq/changelog.json'),{...load('changelog.json'),entries:load('changelog.json').entries.filter(isEthpqChangelogEntry)});
+ const rattlePage=fs.readFileSync(path.join(f.output,'rattle-json/index.html'),'utf8');
+ assert.ok(rattlePage.includes('<link rel="canonical" href="https://pnp.fun/rattle-json/">')&&rattlePage.includes('rfc8259-json-x86')&&rattlePage.includes('antt-kernel-false-ctf'));
+ assert.ok(rattlePage.includes('id="rattle-race-chart"')&&rattlePage.includes('id="rattle-leaderboard-body"')&&rattlePage.includes('id="rattle-submissions-list"')&&rattlePage.includes('nanoclimb init --keep candidate/parser.rattle')&&rattlePage.includes('Architectural · −15%'));
+ const rattleRelay=load('rattle-json/relay.json');
+ assert.deepEqual(Object.keys(rattleRelay).sort(),['direction','incumbent_cycles','point_multipliers','score_history','stretch_targets','target','unit']);
+ assert.ok(fs.existsSync(path.join(f.output,'rattle/index.html'))&&fs.existsSync(path.join(f.output,'rattle-json-ratchets/index.html')));
+ assert.equal(fs.existsSync(path.join(f.output,'ethpq/rattle-json')),false);
+ assert.equal(fs.existsSync(path.join(f.output,'ethpq/rattle')),false);
  assert.ok(llmsRoot.includes('https://pnp.fun/ethereum-pq/bounties.json'));
  const pool=index.initiatives.find(item=>item.id==='ethereum-pq').researchBounty;
  assert.equal(pool.sponsor,'GenLayer Foundation');
@@ -189,8 +198,8 @@ test('public agent discovery lists separate guides and Studio destinations witho
  }
  assert.ok(llmsRoot.includes('https://pnp.fun/open/blueprints/leanpcs-8288-privacy.blueprint.json'));
  assert.equal(index.changelog, 'https://pnp.fun/changelog.json');
- // The newest entry names only the initiative tracks it actually changes, live or launch pending.
- { const known=[...index.initiatives[0].tracks,...index.initiatives[0].pendingTracks.map(track=>track.id)],newest=load('changelog.json').entries[0].tracks; assert.ok(newest.length>0&&newest.every(id=>known.includes(id)),newest.join()); }
+ // The newest entry names only known tracks, live or launch pending.
+ { const known=[...index.tracks.map(track=>track.id),...index.initiatives[0].pendingTracks.map(track=>track.id)],newest=load('changelog.json').entries[0].tracks; assert.ok(newest.length>0&&newest.every(id=>known.includes(id)),newest.join()); }
  for(const id of index.initiatives[0].tracks) {
   // The home page offers each track as an assignment; the research page names it in a line, with its problem page and guide.
   assert.ok(initiativeHtml.includes('<option value="'+id+'">')&&researchHtml.includes('<li id="track-'+id+'"><a href="../app/#/problems/'+id+'">')&&researchHtml.includes('href="https://github.com/MuncleUscles/'+id+'/blob/main/AGENTS.md"'));
@@ -205,8 +214,8 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(researchHtml.includes('<li id="track-pq-ratchets">')&&!(initiativeHtml+researchHtml).includes('class="track-pending"'));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
- assert.equal(new Set(index.tracks.map(track=>track.intake)).size,8);
- assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,8);
+ assert.equal(new Set(index.tracks.map(track=>track.intake)).size,9);
+ assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,9);
  for(const track of index.tracks){
   assert.ok(track.guide.endsWith('/'+track.id+'/blob/main/AGENTS.md'));
   assert.ok(track.instructions.endsWith('/'+track.id+'/main/AGENTS.md'));

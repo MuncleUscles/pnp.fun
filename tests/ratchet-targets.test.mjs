@@ -49,7 +49,8 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
     'leanpcs-gf128-mulfield-coset8-evm',
     'leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm',
   ];   // active-main upstream-pinned, require_source + enforce_spdx + max_codesize
-  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged, ...epoch3].sort());
+  const rattleArena = ['rfc8259-json-x86', 'antt-kernel-false-ctf'];   // Rattle + AnTT arena targets (tested in antt-rattle-lint.test.mjs)
+  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged, ...epoch3, ...rattleArena].sort());
   const epoch3Pins = {
     'ZKNoxHQ/ETHFALCON': '5d60fa17f98fc1ca5f1791d9145c5d81a18b6152',
     'ZKNoxHQ/ETHDILITHIUM': 'f9f4fe1d84e68304b425e054c273c276fe44ba11',

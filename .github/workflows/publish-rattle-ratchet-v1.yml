@@ -1,0 +1,62 @@
+name: Publish Rattle + AnTT Ratchet v1 Checker Image
+on:
+  workflow_dispatch:
+    inputs:
+      prebuilt_archive_url:
+        description: Optional HTTPS URL to SHA-256 verified rattle@3237c1496bb7 prebuilt stage tarball
+        required: false
+        type: string
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: publish-rattle-ratchet-v1
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Build and push pinned Rattle + AnTT ratchet checker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Unpack verified Rattle stage bundle
+        env:
+          STAGE_URL: ${{ inputs.prebuilt_archive_url }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGE_URL" || { echo "Provide prebuilt_archive_url or push directly from pop via docker push" >&2; exit 1; }
+          mkdir -p github/.rattle-stage
+          curl --fail --location --retry 3 "$STAGE_URL" | tar -xz -C github/.rattle-stage
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+      - name: Build and push Rattle Ratchet v1 checker image
+        env:
+          IMAGE_REPO: ghcr.io/muncleuscles/rattle-json-ratchet-v1
+          SHA_TAG: rattle-ratchet-v1-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform=linux/amd64 \
+            -f github/RattleRatchetV1.Dockerfile \
+            -t "${IMAGE_REPO}:latest" \
+            -t "${IMAGE_REPO}:${SHA_TAG}" \
+            github
+          docker push "${IMAGE_REPO}:${SHA_TAG}"
+          docker push "${IMAGE_REPO}:latest"
+          repo_digest=$(docker image inspect "${IMAGE_REPO}:${SHA_TAG}" --format '{{index .RepoDigests 0}}')
+          if [[ ! "${repo_digest}" =~ ^ghcr\.io/muncleuscles/rattle-json-ratchet-v1@sha256:[a-f0-9]{64}$ ]]; then
+            echo "Unexpected RepoDigests value: ${repo_digest}" >&2
+            exit 1
+          fi
+          {
+            echo "## Published Rattle + AnTT Ratchet v1 Checker Image"
+            echo ""
+            echo "- **Immutable Digest (set as \`vars.RATCHET_V1_IMAGE\` on \`MuncleUscles/rattle-json-ratchets\`):** \`${repo_digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Log out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io

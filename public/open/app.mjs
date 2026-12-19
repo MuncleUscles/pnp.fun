@@ -18,7 +18,7 @@ import {createClient} from 'genlayer-js';
 import {studionet} from 'genlayer-js/chains';
 import {openSnapshotIdentity,collectOpenSnapshot,validateOpenSnapshot,validateSnapshotRecord,readOpenRecordInheritance,openSnapshotLabel,chooseOpenLedgerView,SNAPSHOT_BYTE_LIMIT} from '../../src/open-snapshot.mjs';
 import {initiativeIds,isSeason0Calibration} from './initiative-activity.mjs';
-import {season1Summary,initiativeTrackScope,usablePublishedStandings} from './standings.mjs';
+import {season1Summary,v6TrackSummary,initiativeTrackScope,usablePublishedStandings} from './standings.mjs';
 import {followInitiativeActivity} from './initiative-live.mjs';
 import {siteFile} from './initiative-origin.mjs';
 import {readUpstreamBoard,showsUpstreamBoard,upstreamAsOf} from './upstream-board-view.mjs';
@@ -108,7 +108,11 @@ function season1TrackSummary(track, rawValue = activity.get(track)) {
  return season1Summary(track, rawValue, withContributionHistory(activity, contributionArchive).get(track), Boolean(contributionArchive?.tracks?.[track]));
 }
 function scopeForStandings(track) {
- if (!initiativeIds.includes(track)) return {track, attribution: snapshotFor(track), research: researchFor(track)};
+ if (!initiativeIds.includes(track)) {
+  if (track !== 'p-vs-np' && (data?.trackProblems?.[track]?.federation === false || activity.get(track)?.protocolVersion === 6))
+   return initiativeTrackScope(track, v6TrackSummary(activity.get(track), withContributionHistory(activity, contributionArchive).get(track)));
+  return {track, attribution: snapshotFor(track), research: researchFor(track)};
+ }
  return initiativeTrackScope(track, season1TrackSummary(track), id => currentAttribution(id, track));
 }
 function graphFor(track){

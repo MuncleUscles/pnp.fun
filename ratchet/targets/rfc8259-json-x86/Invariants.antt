@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.json_candidate.crate.given {𝓁} as given
+use Rattle.json_candidate.specs as specs
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub parse_value-size : ℕ → ℕ → RefValue (List ℕ) → ℕ
+parse_value-size fuel _ _ = fuel
+
+abbrev pub skip_ws : given.skip_ws-given {0}
+skip_ws = record {
+  ws = λ now. specs.skip_ws now.s.now ≡ specs.skip_ws now.args.s.now;
+  ws-measure = λ now. length now.s;
+}
+
+abbrev pub skip_digits : given.skip_digits-given {0}
+skip_digits = record {
+  dig = λ now. specs.skip_digits now.s.now ≡ specs.skip_digits now.args.s.now;
+  dig-measure = λ now. length now.s;
+}
+
+abbrev pub parse_string_body : given.parse_string_body-given {0}
+parse_string_body = record {
+  str_loop = λ now.
+      (specs.parse_string_body now.fuel now.acc now.s.now
+        ≡ specs.parse_string_body now.args.fuel now.args.acc now.args.s.now)
+      × (now.acc + length now.s.now ≤ now.args.acc + length now.args.s.now)
+      × (now.args.acc + length now.args.s.now < 2 ^ 64);
+  str_loop-measure = λ now. now.fuel;
+}
+
+abbrev pub parse_value : given.parse_value-given {0}
+parse_value = record {
+  arr_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (length now.cur.now ≤ length now.args.bytes.now)
+      × specs.SummaryBounded now.acc (length now.args.bytes.now - length now.cur.now)
+      × (specs.parse_array_rest now.f now.d now.acc now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  arr_loop-measure = λ now. now.f;
+  obj_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (length now.cur.now ≤ length now.args.bytes.now)
+      × specs.SummaryBounded now.acc (length now.args.bytes.now - length now.cur.now)
+      × (specs.parse_object_rest now.f now.d now.acc now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.bytes.now);
+  obj_loop-measure = λ now. now.f;
+}

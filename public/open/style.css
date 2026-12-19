@@ -3450,6 +3450,95 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .theme-ethpq main:not(.initiative-page) .section-heading .eyebrow, .theme-ethpq main:not(.initiative-page) > .section.view > .eyebrow { display: none; }
 .theme-ethpq .app-ledgers { margin-block: clamp(2rem,4vw,3.5rem) clamp(2.5rem,5vw,4rem); }
 
+/* Standalone pnp.fun/rattle-json/ flagship arena page */
+.rattle-page .rattle-hero { grid-template-columns: 1.08fr .92fr; padding: 26px 4.2% 36px; min-height: 580px; }
+.rattle-page .rattle-hero .hero-art img { aspect-ratio: auto; max-height: 540px; width: auto; max-width: 100%; margin-inline: auto; }
+.rattle-page .rattle-stretch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 26px 0 8px; }
+.rattle-page .rattle-stretch-card { border: 1px solid var(--rule); border-radius: 3px; padding: 20px 24px; background: rgba(241, 215, 169, .04); display: flex; flex-direction: column; gap: 6px; }
+.rattle-page .rattle-stretch-card.is-leap { border-color: rgba(241, 215, 169, .4); background: rgba(241, 215, 169, .06); }
+.rattle-page .rattle-stretch-card.is-arch { border-color: rgba(201, 77, 32, .65); background: rgba(201, 77, 32, .09); }
+.rattle-page .rattle-stretch-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; font-weight: 600; }
+.rattle-page .rattle-tier-name { color: var(--paper); }
+.rattle-page .rattle-tier-mult { padding: 3px 8px; border-radius: 2px; background: rgba(241, 215, 169, .12); color: var(--cream); }
+.rattle-page .rattle-stretch-card.is-arch .rattle-tier-mult { background: var(--rust); color: #fff; }
+.rattle-page .rattle-stretch-card strong { font: 600 clamp(1.85rem, 3vw, 2.45rem)/1.1 var(--serif); color: var(--cream); font-variant-numeric: tabular-nums; margin-top: 4px; }
+.rattle-page .rattle-tier-unit { font-size: .8125rem; color: var(--muted); }
+.rattle-page .rattle-nanoclimb-box { border-color: rgba(241, 215, 169, .38); background: rgba(241, 215, 169, .04); }
+.rattle-page .rattle-hero h1.rattle-headline { font: 500 clamp(2.85rem, 4.8vw, 4.9rem)/1.07 var(--serif); letter-spacing: -.03em; margin: 0 0 26px; font-style: normal; text-transform: none; }
+.rattle-page .rattle-hero h1.rattle-headline span { font-style: italic; }
+.rattle-page .rattle-hero h1.rattle-headline span:after { bottom: -8px; height: 4px; }
+.rattle-page .rattle-hero .motto { font-size: clamp(1.3rem, 2.1vw, 1.75rem); color: var(--paper); margin-bottom: 18px; }
+.rattle-page .rattle-hero .hero-description { max-width: 530px; color: var(--cream); line-height: 1.6; }
+.rattle-page .rattle-chart-subhead { font: 500 1.45rem/1.25 var(--serif); color: var(--paper); margin: 34px 0 14px; }
+.rattle-page .rattle-chart-box { padding: 24px 28px; background-color: #1c1c19; }
+.rattle-page .rattle-chart-box svg { min-width: 720px; }
+.rattle-page .rattle-axis-title { fill: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: .11em; }
+.rattle-page .rattle-ref-line { stroke-width: 1.25; stroke-dasharray: 5 4; opacity: .7; }
+.rattle-page .rattle-ref-line.is-muted { stroke: #7d7362; }
+.rattle-page .rattle-ref-line.is-boss { stroke: #b89f78; }
+.rattle-page .rattle-ref-line.is-simd { stroke: var(--rust); opacity: .88; }
+.rattle-page .rattle-ref-line.is-floor { stroke: #5d8c6c; }
+.rattle-page .rattle-ref-label { font-size: 11px; fill: var(--muted); }
+.rattle-page .rattle-ref-label.is-simd { fill: #f4a482; font-weight: 600; }
+.rattle-page .rattle-ref-label.is-floor { fill: #9cc4a7; }
+.rattle-page .rattle-ghost-line { stroke: rgba(241, 215, 169, .42); stroke-width: 2; stroke-dasharray: 6 5; }
+.rattle-page .rattle-ghost-dot { fill: #24231f; stroke: rgba(241, 215, 169, .65); stroke-width: 1.8; }
+.rattle-page .rattle-ghost-val { fill: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.rattle-page .rattle-pulse-ring { fill: rgba(201, 77, 32, .22); stroke: rgba(201, 77, 32, .55); stroke-width: 1.2; }
+.rattle-page .rattle-drop-callout { fill: #f4a482; font-family: var(--serif); font-style: italic; font-size: 13px; }
+.rattle-page .rattle-solid-key { border-top-color: var(--rust); border-top-width: 3px; }
+.rattle-page .rattle-grid-line { stroke: rgba(241, 215, 169, .14); stroke-width: 1; }
+.rattle-page .rattle-boss-line { stroke: var(--rust); stroke-width: 1.5; stroke-dasharray: 5 4; opacity: .85; }
+.rattle-page .rattle-boss-note { fill: #f4a482; font-size: 11.5px; font-weight: 600; letter-spacing: .03em; }
+.rattle-page .rattle-axis-tick { fill: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.rattle-page .rattle-row-title { fill: var(--cream); font-family: var(--serif); font-size: 14.5px; font-weight: 600; }
+.rattle-page .rattle-row-sub { fill: var(--muted); font-size: 11px; }
+.rattle-page .rattle-bar-value { fill: var(--cream); font-size: 13.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rattle-page .rattle-bar-unit { fill: var(--muted); font-weight: 400; font-size: 11.5px; }
+.rattle-page .rattle-bar-rate { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rattle-page .rattle-frontier-band { fill: rgba(201, 77, 32, .12); stroke: rgba(201, 77, 32, .45); stroke-width: 1; }
+.rattle-page .is-boss-muted .rattle-bar { fill: #695f50; }
+.rattle-page .is-boss .rattle-bar { fill: #9c8867; }
+.rattle-page .is-boss-strong .rattle-bar { fill: #c6ab7d; }
+.rattle-page .is-starter .rattle-bar { fill: #7a8d7f; }
+.rattle-page .is-frontier .rattle-bar { fill: var(--rust); }
+.rattle-page .is-frontier .rattle-row-title, .rattle-page .is-frontier .rattle-bar-value { fill: var(--paper); }
+.rattle-page .is-floor .rattle-bar { fill: var(--olive); }
+.rattle-page .rattle-swatch { width: 14px; height: 14px; border-radius: 2px; display: inline-block; }
+.rattle-page .rattle-swatch.is-frontier { background: var(--rust); }
+.rattle-page .rattle-swatch.is-starter { background: #7a8d7f; }
+.rattle-page .rattle-swatch.is-boss { background: #9c8867; }
+.rattle-page .rattle-swatch.is-floor { background: var(--olive); }
+.rattle-page .rattle-step-wrap { margin-top: 36px; }
+.rattle-page .rattle-step-line { stroke: var(--rust); stroke-width: 2.5; }
+.rattle-page .rattle-step-dot { fill: var(--paper); stroke: var(--rust); stroke-width: 2; }
+.rattle-page .rattle-board-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 48px; align-items: start; margin-top: 12px; }
+.rattle-page .rattle-board-grid > * { min-width: 0; }
+.rattle-page .rattle-table { min-width: 0; }
+.rattle-page .rattle-feed-list { list-style: none; margin: 24px 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.rattle-page .rattle-feed-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; padding: 20px 0; border-bottom: 1px solid var(--rule); align-items: start; }
+.rattle-page .rattle-feed-row h3 { font-size: 1.2rem; margin: 0 0 6px; }
+.rattle-page .rattle-rung-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 28px; }
+.rattle-page .rattle-rung-card { border: 1px solid var(--rule); border-radius: 3px; padding: 26px 28px; background: rgba(241, 215, 169, .03); min-width: 0; }
+.rattle-page .rattle-rung-card .eyebrow { color: #f4a482; margin-bottom: 10px; }
+.rattle-page .rattle-rung-card h3 { margin-bottom: 12px; }
+.rattle-page .rattle-rung-card p { color: var(--muted); font-size: .9375rem; margin-bottom: 0; }
+.rattle-page .rattle-ctf-box { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 40px; align-items: center; border: 1px solid rgba(201, 77, 32, .5); background: rgba(201, 77, 32, .06); padding: 38px 40px; border-radius: 4px; }
+.rattle-page .rattle-ctf-box > * { min-width: 0; }
+.rattle-page .rattle-ctf-box p { color: var(--muted); }
+.rattle-page .rattle-ctf-tiers { color: var(--cream); line-height: 1.65; padding-left: 20px; margin: 16px 0 0; }
+.rattle-page .rattle-ctf-tiers li + li { margin-top: 10px; }
+.rattle-page .rattle-code-card { background: #181815; border: 1px solid var(--rule); border-radius: 3px; padding: 22px 24px; min-width: 0; max-width: 100%; }
+.rattle-page .rattle-code-head { display: flex; justify-content: space-between; gap: 12px; font-size: .75rem; text-transform: uppercase; letter-spacing: .1em; color: var(--paper); border-bottom: 1px solid var(--rule); padding-bottom: 12px; margin-bottom: 16px; }
+.rattle-page .rattle-code-card pre { margin: 0; overflow: auto; font: .875rem/1.6 monospace; color: var(--cream); }
+.rattle-page .rattle-select-wrap { margin: 18px 0 16px; }
+.rattle-page .rattle-select-wrap label { display: block; font-weight: 700; margin-bottom: 6px; font-size: .875rem; }
+.rattle-page #rattle-copy-status:empty { display: none; }
+@media (max-width: 960px) {
+  .rattle-page .rattle-hero, .rattle-page .rattle-board-grid, .rattle-page .rattle-ctf-box, .rattle-page .rattle-rung-grid, .rattle-page .rattle-stretch-grid { grid-template-columns: 1fr; gap: 24px; }
+  .rattle-page .rattle-ctf-box { padding: 26px 22px; }
+}
+
 /* ethpq.org, the menu (Pablo de Pablo, 8 and 9 Dec 2026). These rules were written by ethpq-nav.js into the page;
    they are here so the bar is right from the first paint. The script keeps what a menu needs a script for. */
 /* Under 901 px the site's stylesheet still draws the plain bar. With this script on, the glass bar is the bar at every width. */
@@ -3939,3 +4028,4 @@ html.theme-ethpq:where([data-tone])[data-inner][data-type] :is(.eyebrow, .log-da
 /* Table heads keep their sizes; only the capitals and the tracking go. */
 html.theme-ethpq:where([data-tone])[data-inner][data-type] :is(th, th a, th span) { font-family: var(--ts-sans); letter-spacing: 0; text-transform: none; }
 html.theme-ethpq:where([data-tone])[data-inner][data-type] th code { letter-spacing: 0; text-transform: none; }
+

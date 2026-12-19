@@ -12,6 +12,7 @@ export const pendingInitiativeTracks = allInitiativeTracks.filter(t => !Object.h
 export const trackNames = {
   'p-vs-np': 'P vs NP',
   'yang-mills': 'Yang–Mills',
+  'rattle-json-ratchets': 'Verified JSON Parser & AnTT Soundness Arena',
   'post-quantum-signatures': 'Post-Quantum Signature Aggregation',
   ...Object.fromEntries(initiativeTracks.map(t => [t.id, t.name])),
 };
@@ -202,6 +203,17 @@ const tracks = new Map([
     sourceLabel: 'Official Clay problem statement',
     intake: openIntake,
     source: 'https://www.claymath.org/millennium/yang-mills-the-maths-gap/',
+  }],
+  ['rattle-json-ratchets', {
+    title: 'Verified JSON Parser & AnTT Soundness Arena (Rattle + AnTT)',
+    art: 'rattle-json',
+    illustration: 'The monkey researcher checks a route through a maze.',
+    question: 'How fast can a machine-proved RFC 8259 JSON parser run when verified down to x86-64 Linux ELF bytes — and is Anthropic’s AnTT proof kernel sound?',
+    description: 'Using Anthropic’s verified systems language Rattle + AnTT (Apache-2.0), build a zero-axiom RFC 8259 JSON parser proved functional-equivalent to the pinned specification down to x86-64 machine code (`rfc8259-json-x86`), racing Rust `serde_json` and C++ `simdjson` under deterministic Valgrind Cachegrind virtual cycles/KB across `twitter.json`, `citm_catalog.json`, and `canada.json` — or claim the side CTF bounty (`antt-kernel-false-ctf`) by exhibiting a closed zero-axiom inhabitant of `package.Prim.⊥` in AnTT’s `judge` or Lean-verified `proved` kernel.',
+    direction: 'Seed strictly from frozen `spec/Rfc8259.antt`, clean incumbent `candidate/parser.rattle`, and numeric `scores.json` (code-only relay, zero prose rationales). Run `nanoclimb init --keep candidate/parser.rattle --eval "./eval.sh" --min --unit cycles` + `nanoclimb run --workers 4` targeting the 3 numeric stretch tiers (`Step -2%` 1.0×, `Leap -6%` 2.0×, `Architectural -15%` 4.0×), then pack with `./pnp-json pack` while keeping `Guarantee.antt` (`refl`) and `antt-core --kernel both` green.',
+    sourceLabel: 'Pinned RFC 8259 & AnTT Soundness specifications',
+    source: 'https://github.com/MuncleUscles/rattle-json-ratchets/tree/main/spec',
+    intake: 'Submissions are open. No Lean is required: an isolated x86-64 container compiles Rattle + AnTT with dual-kernel proof checking (`antt-core --kernel both`), runs 31 RFC 8259 conformance + corpus-mutation gates and deterministic Valgrind Cachegrind (or checks `package.Prim.⊥`), and this track’s ResearchV6 contract moves the frontier and awards credit on merge.',
   }],
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',

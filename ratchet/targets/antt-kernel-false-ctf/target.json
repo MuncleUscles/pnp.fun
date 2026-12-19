@@ -1,0 +1,13 @@
+{
+  "id": "antt-kernel-false-ctf",
+  "checker": "antt-false-v1",
+  "metric": "soundness_break",
+  "direction": "maximize",
+  "baseline_value": 0,
+  "min_step_delta": 1,
+  "hard_bound": 2,
+  "require_source": true,
+  "reference": {
+    "source": "Exploit.antt"
+  }
+}

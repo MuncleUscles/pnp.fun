@@ -304,7 +304,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  }
  const milestonesSource=path.join(rendererRoot,'public/open/milestones.json');
  const liveMilestoneTracks=Object.keys(trackProblems).length
-  ? Object.fromEntries(Object.entries(trackProblems).map(([id,prob])=>[id,{status:'live',deployed:true,policy:prob.policyHash,milestones:Array.isArray(prob.policy?.milestones)?prob.policy.milestones:[]}]))
+  ? Object.fromEntries(Object.entries(trackProblems).filter(([id])=>initiativeIds.includes(id)).map(([id,prob])=>[id,{status:'live',deployed:true,policy:prob.policyHash,milestones:Array.isArray(prob.policy?.milestones)?prob.policy.milestones:[]}]))
   : null;
  const milestonesPayload=liveMilestoneTracks
   ? JSON.stringify({
@@ -393,12 +393,14 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   const bricksIndex = buildAndWriteBricks({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, rendererRoot});
   const modelStats = buildAndWriteModelStats({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, bricksIndex, rendererRoot});
   const commons = await buildAndWriteCommons({destination, feeds: initiativeFeeds ?? trackActivity, trackConfigs, profileLabels, modelStats, rendererRoot, live: commonsLive, fetchImpl: commonsFetch, token: commonsReadToken, comments: commonsComments});
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats, commons});
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats, commons, rattleFeed:trackActivity?.['rattle-json-ratchets'], profileLabels});
   // ethpq.org's copy of the app page. A local preview loads the site's files from its own server.
   fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
   fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
   const bundleOpts={bundle:true,format:'esm',platform:'browser',minify:true,nodePaths:[path.join(rendererRoot,'node_modules'),path.join(root,'node_modules')]};
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),...bundleOpts});
+  const rattleEntry=path.join(rendererRoot,'public/open/rattle-page.mjs');
+  if(fs.existsSync(rattleEntry))await build({entryPoints:[rattleEntry],outfile:path.join(destination,'rattle-page.js'),...bundleOpts});
   const bricksExplorerEntry=path.join(rendererRoot,'public/open/bricks-explorer.mjs');
   if(fs.existsSync(bricksExplorerEntry))await build({entryPoints:[bricksExplorerEntry],outfile:path.join(destination,'bricks-explorer.js'),...bundleOpts});
   const modelFrontierEntry=path.join(rendererRoot,'public/open/model-frontier-client.mjs');

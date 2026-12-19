@@ -1,0 +1,186 @@
+// Client-side interactivity & live GenLayer Studionet ledger hydration for `https://pnp.fun/rattle-json/`.
+
+import {createClient} from 'genlayer-js';
+import {studionet} from 'genlayer-js/chains';
+import {createDashboardReaders} from '../../src/dashboard-read.mjs';
+import {setAgentAppLinks} from './agent-apps.mjs';
+import {readTrackFeed} from './problem-directory.mjs';
+import {readProfileLabels} from './profile-labels.mjs';
+import {
+  RATTLE_DEFAULT_BASELINE,
+  RATTLE_TRACK_ID,
+  extractCtfScoreFromRow,
+  extractMetricFromRow,
+  rattleLeaderboardRowsMarkup,
+  rattlePromptForTarget,
+  rattleRaceChartSvg,
+  rattleStepChartSvg,
+  rattleSubmissionsMarkup,
+  stretchTargetsMarkup,
+} from './rattle-arena-page.mjs';
+import {initiativeTrackScope, selectionStandings, v6TrackSummary} from './standings.mjs';
+import deployments from './wallet-tracks.json' with {type: 'json'};
+
+const baseline = Number(document.body?.dataset?.rattleBaseline) || RATTLE_DEFAULT_BASELINE;
+
+// 1. Interactive "Send your agent" target selector + clipboard copy
+const targetSelect = document.getElementById('rattle-agent-target');
+const promptBox = document.getElementById('rattle-agent-instructions');
+const copyBtn = document.getElementById('rattle-copy');
+const copyStatus = document.getElementById('rattle-copy-status');
+
+if (targetSelect && promptBox) {
+  targetSelect.addEventListener('change', () => {
+    promptBox.value = rattlePromptForTarget(targetSelect.value);
+    setAgentAppLinks(promptBox.closest('.agent-card'), promptBox.value);
+    if (copyStatus) copyStatus.textContent = '';
+  });
+}
+
+if (copyBtn && promptBox) {
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(promptBox.value);
+      if (copyStatus) copyStatus.textContent = 'Copied. Paste these instructions directly into Claude Code, Codex, or Cursor.';
+    } catch {
+      promptBox.focus();
+      promptBox.select();
+      if (copyStatus) copyStatus.textContent = 'Selected — press Cmd/Ctrl+C to copy.';
+    }
+  });
+}
+
+// 2. Live hydration of Race Chart, Step-Down Frontier, Ledger Strip, Leaderboard & Submissions
+let profileLabels = {};
+let latestFeed = null;
+let latestStandingsRows = null;
+
+function renderLiveArena() {
+  const rows = Array.isArray(latestFeed?.rows) ? latestFeed.rows : [];
+  const credited = rows.filter(r => r.status === 'credited');
+  const bestByWallet = new Map();
+  let bestMetric = null;
+  let bestRow = null;
+  let bestCtf = 0;
+  const stepRecords = [];
+
+  for (const row of [...credited].reverse()) {
+    const m = extractMetricFromRow(row);
+    if (m && (!bestMetric || m < bestMetric)) {
+      bestMetric = m;
+      bestRow = row;
+      stepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m});
+      const w = String(row.evidence?.wallet ?? '').toLowerCase();
+      if (w && (!bestByWallet.has(w) || m < bestByWallet.get(w))) bestByWallet.set(w, m);
+    }
+    const ctf = extractCtfScoreFromRow(row);
+    if (ctf > bestCtf) bestCtf = ctf;
+  }
+
+  const statBest = document.getElementById('rattle-stat-best');
+  const statBestNote = document.getElementById('rattle-stat-best-note');
+  const statCtf = document.getElementById('rattle-stat-ctf');
+  const statCount = document.getElementById('rattle-stat-count');
+  const activeInline = document.getElementById('rattle-active-inline');
+  const stretchBox = document.getElementById('rattle-stretch-targets');
+
+  const activeRecord = bestMetric ?? baseline;
+  if (activeInline) activeInline.textContent = activeRecord.toLocaleString('en-US');
+  if (stretchBox) stretchBox.innerHTML = stretchTargetsMarkup(activeRecord);
+
+  if (statBest && bestMetric) {
+    statBest.textContent = bestMetric.toLocaleString('en-US');
+    if (statBestNote) {
+      statBestNote.textContent = bestRow?.pr
+        ? `Active verified record (PR #${bestRow.pr} · cycles / KiB)`
+        : 'Active verified record (cycles / KiB)';
+    }
+  }
+  if (statCtf) statCtf.textContent = `${bestCtf} / 2`;
+  if (statCount && credited.length > 0) {
+    statCount.textContent = `${credited.length.toLocaleString('en-US')} credited rung${credited.length === 1 ? '' : 's'} · AnTT kernels broken`;
+  }
+
+  const chartBox = document.getElementById('rattle-race-chart');
+  if (chartBox) {
+    chartBox.innerHTML = rattleRaceChartSvg({
+      baseline,
+      best: bestMetric,
+      bestSub: bestMetric
+        ? `${(baseline / bestMetric).toFixed(2)}× faster than Rung 0${bestRow?.pr ? ` · PR #${bestRow.pr}` : ''} · 0 axioms · dual-kernel verified`
+        : null,
+    });
+  }
+
+  const stepBox = document.getElementById('rattle-step-chart');
+  if (stepBox) {
+    stepBox.innerHTML = rattleStepChartSvg(stepRecords, baseline);
+  }
+
+  // Recompute standings from live feed if available, falling back to published standings.json
+  let rankRows = latestStandingsRows;
+  if (latestFeed) {
+    const computed = selectionStandings([
+      initiativeTrackScope(RATTLE_TRACK_ID, v6TrackSummary(latestFeed, latestFeed)),
+    ]);
+    if (computed?.rows?.length) rankRows = computed.rows;
+  }
+
+  const lbBody = document.getElementById('rattle-leaderboard-body');
+  if (lbBody && Array.isArray(rankRows)) {
+    lbBody.innerHTML = rattleLeaderboardRowsMarkup(rankRows, profileLabels, bestByWallet);
+  }
+
+  const feedList = document.getElementById('rattle-submissions-list');
+  if (feedList && latestFeed) {
+    feedList.innerHTML = rattleSubmissionsMarkup(rows, profileLabels);
+  }
+}
+
+async function hydrateFromPublishedAndChain() {
+  try {
+    const [probRes, standRes, contribRes] = await Promise.all([
+      fetch('/problem.json', {cache: 'no-cache', signal: AbortSignal.timeout(8000)}).catch(() => null),
+      fetch('/standings.json', {cache: 'no-cache', signal: AbortSignal.timeout(8000)}).catch(() => null),
+      fetch('/contributors.json', {cache: 'no-cache', signal: AbortSignal.timeout(8000)}).catch(() => null),
+    ]);
+    if (probRes?.ok) {
+      const prob = await probRes.json();
+      if (prob?.profileLabels) profileLabels = {...profileLabels, ...readProfileLabels(prob.profileLabels)};
+      if (prob?.trackActivity?.[RATTLE_TRACK_ID]) latestFeed = prob.trackActivity[RATTLE_TRACK_ID];
+    }
+    if (contribRes?.ok) {
+      const contrib = await contribRes.json();
+      if (contrib?.labels) profileLabels = {...profileLabels, ...readProfileLabels(contrib.labels)};
+    }
+    if (standRes?.ok) {
+      const stand = await standRes.json();
+      const sel = stand?.selections?.[RATTLE_TRACK_ID];
+      if (Array.isArray(sel?.rows)) latestStandingsRows = sel.rows;
+    }
+    renderLiveArena();
+  } catch {
+    // Static HTML already contains build-time state.
+  }
+
+  // Poll live GenLayer Studionet ResearchV6 contract when deployed (skip placeholder 0x1111... address)
+  const ledger = deployments[RATTLE_TRACK_ID]?.ledger ?? '';
+  if (!/^0x[0-9a-fA-F]{40}$/.test(ledger) || /^0x1{40}$/i.test(ledger)) return;
+  try {
+    const {trackReads} = createDashboardReaders({
+      client: createClient({chain: studionet}),
+      trackContracts: {[RATTLE_TRACK_ID]: ledger},
+    });
+    const liveFeed = await readTrackFeed(RATTLE_TRACK_ID, trackReads[RATTLE_TRACK_ID], {
+      unchangedPage: latestFeed?.rows,
+    });
+    if (liveFeed) {
+      latestFeed = liveFeed;
+      renderLiveArena();
+    }
+  } catch {
+    // Keep published snapshot state on RPC busy/offline.
+  }
+}
+
+hydrateFromPublishedAndChain();

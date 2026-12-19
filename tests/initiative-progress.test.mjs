@@ -90,5 +90,5 @@ test('initiative submission links open only the five Ethereum tracks and preserv
   assert.equal(submissionsScope(path.slice(1)),'ethereum-pq');
   assert.deepEqual(submissionTracks('ethereum-pq'),initiativeIds);
   assert.deepEqual(submissionTracks(keccak),[keccak]);
-  assert.equal(submissionTracks('all').length,8);
+  assert.equal(submissionTracks('all').length,9);
 });

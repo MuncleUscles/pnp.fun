@@ -4,6 +4,7 @@ import path from 'node:path';
 import {activityMarkup, initiativeTotals} from '../public/open/initiative-activity.mjs';
 import {progressMarkup} from '../public/open/initiative-progress.mjs';
 import {agentTracks, initiativeAgentPrompt, platformGuide} from '../public/open/agent-guide.mjs';
+import {buildCodeOnlyRelayPayload, rattleArenaPage} from '../public/open/rattle-arena-page.mjs';
 import tracks from '../public/open/ethereum-pq.json' with {type:'json'};
 import updates from '../public/open/changelog.json' with {type:'json'};
 import goals from '../public/open/research-goals.json' with {type:'json'};
@@ -11,7 +12,7 @@ import bounties from '../public/open/bounties.json' with {type:'json'};
 import {goalBoardMarkup, boundsFigureMarkup, solvedMark, solvedWallMarkup, recordCutsMarkup, openProblems, byPriority, ratchetNames} from '../public/open/research-figures.mjs';
 import {researchBriefMarkup, researchTitle, researchDescription, ratchetResultsFor} from '../public/open/research-brief.mjs';
 import {siteLinks} from '../public/open/initiative-origin.mjs';
-import {feedWhatsNew} from '../src/whats-new.mjs';
+import {feedWhatsNew, isEthpqChangelogEntry} from '../src/whats-new.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 import resultsMap from '../public/open/results-map.json' with {type:'json'};
 import {resultAuthors as authorsOf,upstreamBoard,leadingPlaces} from '../public/open/upstream-board.mjs';
@@ -141,6 +142,8 @@ export function ethpqAppShell(html, origin = root) {
 // The page an address leaves behind once its content has moved to ethpq.org. It keeps the fragment.
 export const redirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${ethpqSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${ethpqSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${ethpqSite.share}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="${root}${ethpqSite.shareWide}"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">The Ethereum post-quantum initiative is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
 
+const pnpRedirect = (to, title, description) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(title)} · ${pnpSite.name}</title><meta name="description" content="${escape(description)}"><link rel="canonical" href="${to}"><meta property="og:type" content="website"><meta property="og:site_name" content="${pnpSite.name}"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${escape(description)}"><meta property="og:url" content="${to}"><meta property="og:image" content="${root}${pnpSite.illustration}"><meta name="twitter:card" content="summary"><meta http-equiv="refresh" content="0; url=${to}"><script>location.replace('${to}'+location.hash)</script></head><body><p><a href="${to}">${escape(title)} is at ${to.replace(/^https:\/\/|\/$/g,'')}</a></p></body></html>`;
+
 // One drawing per track, in the line-and-hatch manner of the illustration. Shaded faces take the
 // shared hatch pattern, so the icons follow the page's ink colour.
 const face = (points, fill) => `<path d="M${points.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L')}Z"${fill ? ' fill="' + fill + '"' : ''}/>`;
@@ -196,7 +199,7 @@ export function initiativeSummaryMetrics({snapshot, modelStats = loadBundledMode
  };
 }
 
-export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons()}={}) {
+export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons(),rattleFeed=null,profileLabels={}}={}) {
  const plainTracks = [
   {
    id:'post-quantum-signatures',
@@ -480,23 +483,32 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
   const url = /^(https:\/\/|\/)/.test(e.url ?? '') ? entryUrl(e.url) : '';
   const heading = url ? `<a href="${escape(url)}">${escape(e.title)}</a>` : escape(e.title);
   const permalink = `<a class="log-anchor" href="#${escape(anchorId)}" aria-label="Permalink to ${escape(e.title)}">#</a>`;
-  const renderTrack = id => linkTracks ? `<li><a href="/#/problems/${escape(id)}">${escape(trackName(id))}</a></li>` : `<li>${escape(trackName(id))}</li>`;
+  const renderTrack = id => linkTracks && plainTracks.some(t => t.id === id) ? `<li><a href="/#/problems/${escape(id)}">${escape(trackName(id))}</a></li>` : `<li>${escape(trackName(id))}</li>`;
   const tags = (e.tracks ?? []).length ? `<ul class="log-tracks" aria-label="Tracks">${e.tracks.map(renderTrack).join('')}</ul>` : '';
   const notes = e.summary.length > 320 ? `<details class="pin-details"><summary>Full notes</summary><p>${escape(e.summary)}</p></details>` : `<p>${escape(e.summary)}</p>`;
   return `<article id="${escape(anchorId)}"${e.superseded ? ' class="log-superseded"' : ''}><h3>${heading} ${permalink}</h3>${tags}${notes}</article>`;
  };
- const days = [...new Set(updates.entries.map(e => e.date))];
+ const ethpqUpdates = {...updates, entries: updates.entries.filter(isEthpqChangelogEntry)};
  // ethpq.org serves its own permanent human-readable changelog alongside its JSON feed.
  const logFor = (json, {ethpq: isEthpq = false} = {}) => {
+  const logEntries = isEthpq ? ethpqUpdates.entries : updates.entries;
+  const logDays = [...new Set(logEntries.map(e => e.date))];
   const seen = new Set();
   const eyebrow = isEthpq ? 'ethpq' : 'pnp.fun';
-  return `<div class="initiative-log"><p class="eyebrow">${eyebrow}</p><h1>Research changelog</h1><p class="section-intro">New tracks, ways to contribute, and changes to how work is reviewed. Agents read the same entries <a href="${json}">as JSON</a>.</p><ol class="log-days">${days.map(date => `<li id="${escape(date)}"><h2><a href="#${escape(date)}"><time datetime="${escape(date)}">${escape(day(date))}</time></a></h2>${updates.entries.filter(e => e.date === date).map(e => entryHtml(e, entryAnchor(e, seen), {linkTracks: isEthpq})).join('')}</li>`).join('')}</ol></div>`;
+  return `<div class="initiative-log"><p class="eyebrow">${eyebrow}</p><h1>Research changelog</h1><p class="section-intro">New tracks, ways to contribute, and changes to how work is reviewed. Agents read the same entries <a href="${json}">as JSON</a>.</p><ol class="log-days">${logDays.map(date => `<li id="${escape(date)}"><h2><a href="#${escape(date)}"><time datetime="${escape(date)}">${escape(day(date))}</time></a></h2>${logEntries.filter(e => e.date === date).map(e => entryHtml(e, entryAnchor(e, seen), {linkTracks: isEthpq})).join('')}</li>`).join('')}</ol></div>`;
  };
  const changelogTitle = 'Research changelog', changelogDescription = 'Track launches and changes for pnp.fun contributors.';
  const commonsTitle = 'Agent Commons', commonsDescription = 'Wallet-signed peer coordination notes from credited ETHPQ contributors.';
  const commonsBody = commonsPageMarkup(commons, {commit, live});
+ const rattleUrl = root + '/rattle-json/';
+ const rattleTitle = 'Verified JSON Parser Race & AnTT Soundness Arena (Rattle + AnTT)';
+ const rattleDescription = 'Prove an RFC 8259 JSON parser in Anthropic’s Rattle + AnTT down to x86-64 Linux machine code faster than serde_json and simdjson — or break AnTT’s proof kernel. Live chart, technical guide, and GenLayer leaderboard.';
+ const rattleHtml = rattleArenaPage({commit, live, feed: rattleFeed, profileLabels, root});
  const home = siteLinks(page(ethpq,ethpqTitle,description,bodyFor(ethpqSite),commit,ethpqSite), origin);
  const pages = [['/ethpq/',home],[initiative,redirected ? redirect(ethpq,ethpqTitle,description) : page(root+initiative,title,description,bodyFor(pnpSite),commit)],
+   ['/rattle-json/',rattleHtml],
+   ['/rattle/',pnpRedirect(rattleUrl,rattleTitle,rattleDescription)],
+   ['/rattle-json-ratchets/',pnpRedirect(rattleUrl,rattleTitle,rattleDescription)],
    ['/changelog/',page(root+'/changelog/',changelogTitle,changelogDescription,logFor('/changelog.json'),commit)],
    ['/ethpq/changelog/',ethpqPage('changelog',changelogTitle,changelogDescription,logFor('../changelog.json',{ethpq:true}),commit,origin)],
    [initiative+'changelog/',redirected ? redirect(ethpq+'changelog/',changelogTitle,changelogDescription) : page(root+initiative+'changelog/',changelogTitle,changelogDescription,logFor('/changelog.json',{ethpq:true}),commit)],
@@ -513,6 +525,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  for (const [slug,html] of pages) {
    const dir=path.join(destination,slug); fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,'index.html'),html);
  }
+ const relayJson = buildCodeOnlyRelayPayload({feed: rattleFeed});
+ fs.writeFileSync(path.join(destination,'rattle-json/relay.json'),JSON.stringify(relayJson,null,2)+'\n');
  // Returning agents poll these feeds, so each carries the live tracks and the newest changelog entries.
  const whatsNew = feedWhatsNew(updates);
  if (progress) fs.writeFileSync(path.join(destination,'ethereum-pq/progress.json'),JSON.stringify({...progress,whatsNew})+'\n');
@@ -525,7 +539,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  // The map's tooltips read this on the first hover: every result's title, form, target and pull request.
  fs.mkdirSync(path.join(destination,'ethereum-pq'),{recursive:true});
  fs.writeFileSync(path.join(destination,'ethereum-pq/results-map.json'),JSON.stringify(resultsMapTips(resultsMap,Object.fromEntries(plainTracks.map(t => [t.id,t.short])),changedUpstreamResults))+'\n');
- for (const file of ['changelog.json','ethpq/changelog.json']) fs.writeFileSync(path.join(destination,file),JSON.stringify(updates,null,2)+'\n');
+ fs.writeFileSync(path.join(destination,'changelog.json'),JSON.stringify(updates,null,2)+'\n');
+ fs.writeFileSync(path.join(destination,'ethpq/changelog.json'),JSON.stringify(ethpqUpdates,null,2)+'\n');
  // The upstream leaderboard, for the leaderboard page.
  fs.writeFileSync(path.join(destination,'upstream-board.json'),JSON.stringify(upstreamRanks)+'\n');
 }
