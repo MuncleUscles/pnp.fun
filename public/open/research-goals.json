@@ -2093,6 +2093,22 @@
       "short": "Protobuf.readVarint fails with overflow iff nine continued bytes are followed by 0x02..0x7f.",
       "upstream": "https://github.com/ethereum/EthLib/pull/6808",
       "changed": "https://github.com/ethereum/EthLib/commit/e3b5f2ff96f7f2789e32abcbfa871cc7c20bd2fd"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3918,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6809",
+      "changed": "https://github.com/ethereum/EthLib/commit/723bee59a756a9e48be21608a7f1760b0ef354ae",
+      "short": "Characterized the exact error frontier of Protobuf.readLen in EthLib Networking."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3993,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6810",
+      "changed": "https://github.com/ethereum/EthLib/commit/f99025ec2d552c2adaea9e62bbfb9d010f678801",
+      "short": "Proved tightness of the 2,941,344-byte frame memory bound and sharpened valid-tx bounds in EthLib."
     }
   ],
   "watching": [
