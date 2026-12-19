@@ -9,6 +9,9 @@
 export const RATTLE_JSON_MAX_SOURCE_BYTES = 65536;
 export const RATTLE_JSON_MAX_ANTT_FILES = 16;
 export const RATTLE_JSON_MAX_ANTT_TOTAL_BYTES = 196608;
+export const RATTLE_JSON_V2_MAX_SOURCE_BYTES = 131072;
+export const RATTLE_JSON_V2_MAX_ANTT_FILES = 24;
+export const RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES = 393216;
 export const ANTT_FALSE_MAX_SOURCE_BYTES = 65536;
 
 const ANTT_PATH_RE = /^[A-Za-z][A-Za-z0-9_]{0,47}(?:\/[A-Za-z][A-Za-z0-9_]{0,47}){0,3}\.antt$/;
@@ -297,15 +300,19 @@ export function lintRattleJsonArtifact(artifact) {
   if (!artifact || typeof artifact !== 'object' || Array.isArray(artifact)) {
     return {violations: [{file: 'artifact.json', line: 1, column: 1, rule: 'shape', message: 'JSON object required'}], stats: null};
   }
+  const isV2 = artifact.target === 'rfc8259-json-x86-v2';
+  const maxSourceBytes = isV2 ? RATTLE_JSON_V2_MAX_SOURCE_BYTES : RATTLE_JSON_MAX_SOURCE_BYTES;
+  const maxAnttFiles = isV2 ? RATTLE_JSON_V2_MAX_ANTT_FILES : RATTLE_JSON_MAX_ANTT_FILES;
+  const maxAnttTotalBytes = isV2 ? RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES : RATTLE_JSON_MAX_ANTT_TOTAL_BYTES;
   const source = typeof artifact.source === 'string' ? artifact.source : '';
   const sourceBytes = Buffer.byteLength(source, 'utf8');
-  if (sourceBytes < 16 || sourceBytes > RATTLE_JSON_MAX_SOURCE_BYTES) {
+  if (sourceBytes < 16 || sourceBytes > maxSourceBytes) {
     violations.push({
       file: 'src/lib.rt',
       line: 1,
       column: 1,
       rule: 'source-size',
-      message: `Rattle source must be 16..${RATTLE_JSON_MAX_SOURCE_BYTES} UTF-8 bytes (got ${sourceBytes})`,
+      message: `Rattle source must be 16..${maxSourceBytes} UTF-8 bytes (got ${sourceBytes})`,
     });
   }
 
@@ -491,22 +498,22 @@ export function lintRattleJsonArtifact(artifact) {
     }
   }
 
-  if (anttFilesCount < 1 || anttFilesCount > RATTLE_JSON_MAX_ANTT_FILES) {
+  if (anttFilesCount < 1 || anttFilesCount > maxAnttFiles) {
     violations.push({
       file: 'artifact.json',
       line: 1,
       column: 1,
       rule: 'antt-file-count',
-      message: `Expected 1..${RATTLE_JSON_MAX_ANTT_FILES} AnTT files across specs/ and proofs/ (got ${anttFilesCount})`,
+      message: `Expected 1..${maxAnttFiles} AnTT files across specs/ and proofs/ (got ${anttFilesCount})`,
     });
   }
-  if (anttTotalBytes > RATTLE_JSON_MAX_ANTT_TOTAL_BYTES) {
+  if (anttTotalBytes > maxAnttTotalBytes) {
     violations.push({
       file: 'artifact.json',
       line: 1,
       column: 1,
       rule: 'antt-total-size',
-      message: `Total AnTT specs + proofs size must be <= ${RATTLE_JSON_MAX_ANTT_TOTAL_BYTES} UTF-8 bytes (got ${anttTotalBytes})`,
+      message: `Total AnTT specs + proofs size must be <= ${maxAnttTotalBytes} UTF-8 bytes (got ${anttTotalBytes})`,
     });
   }
 

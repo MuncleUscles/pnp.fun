@@ -15,6 +15,8 @@ import deployments from './wallet-tracks.json' with {type: 'json'};
 export const RATTLE_TRACK_ID = 'rattle-json-ratchets';
 export const RATTLE_DEFAULT_BASELINE = 34879;
 export const RATTLE_MIN_STEP = 500;
+export const RATTLE_V2_THRESHOLD = 1899;
+export const RATTLE_V2_MIN_STEP = 25;
 
 export const RATTLE_BOSS_ROWS = [
   {
@@ -70,9 +72,10 @@ const escape = text =>
 
 const fmtInt = n => Number(n).toLocaleString('en-US');
 
-export function computeStretchTargets(incumbent = RATTLE_DEFAULT_BASELINE, minStep = RATTLE_MIN_STEP) {
+export function computeStretchTargets(incumbent = RATTLE_DEFAULT_BASELINE, minStep) {
   const s = Number(incumbent) || RATTLE_DEFAULT_BASELINE;
-  const cap = Math.max(1, s - minStep);
+  const step = minStep !== undefined ? minStep : (s <= RATTLE_V2_THRESHOLD ? RATTLE_V2_MIN_STEP : RATTLE_MIN_STEP);
+  const cap = Math.max(1, s - step);
   return {
     incumbent: s,
     step_2pct: Math.min(Math.floor(s * 0.98), cap),
@@ -135,17 +138,17 @@ export function resolveGitHubLogin(key, profileLabels) {
 export function extractMetricFromRow(row) {
   const r = row?.ratchet;
   if (r && typeof r === 'object') {
-    if (r.id && r.id !== 'rfc8259-json-x86') return null;
+    if (r.id && !String(r.id).startsWith('rfc8259-json-x86')) return null;
     const mv = Number(r.metricValue ?? r.metric_value);
     if (Number.isFinite(mv) && mv > 0) return mv;
   }
   const formal = String(row?.formalStatement ?? row?.formal_statement ?? '');
-  const fm = formal.match(/cg_cycles_per_kb\s*[=:]\s*([1-9][0-9]{2,5})/i);
+  const fm = formal.match(/cg_cycles_per_kb\s*[=:]\s*([1-9][0-9]{0,5})/i);
   if (fm) return Number(fm[1]);
   const text = `${row?.title ?? ''} ${row?.summary ?? ''}`;
-  const mAfter = text.match(/(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)\s*[=:]\s*([1-9][0-9]{2,5})/i);
+  const mAfter = text.match(/(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)\s*[=:]\s*([1-9][0-9]{0,5})/i);
   if (mAfter) return Number(mAfter[1]);
-  const mBefore = text.match(/([1-9][0-9]{2,5})\s*(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)/i);
+  const mBefore = text.match(/([1-9][0-9]{0,5})\s*(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)/i);
   if (mBefore) return Number(mBefore[1]);
   return null;
 }
@@ -205,10 +208,13 @@ export function buildCodeOnlyRelayPayload({
   }
   const stretch = computeStretchTargets(incumbent);
   const prNum = Number(incumbentRow?.pr);
+  const isV2 = incumbent <= RATTLE_V2_THRESHOLD;
   return {
-    target: 'rfc8259-json-x86',
+    target: isV2 ? 'rfc8259-json-x86-v2' : 'rfc8259-json-x86',
     unit: 'cycles',
     direction: 'minimize',
+    min_step_delta: isV2 ? RATTLE_V2_MIN_STEP : RATTLE_MIN_STEP,
+    hard_bound: isV2 ? 0 : 1500,
     ...(specSha256 ? {spec_sha256: specSha256} : {}),
     incumbent_cycles: incumbent,
     ...(Number.isInteger(prNum) && prNum > 0 ? {incumbent_pr: prNum} : {}),
@@ -483,13 +489,13 @@ export function rattleSubmissionsMarkup(rows = [], profileLabels = {}) {
     .join('');
 }
 
-export function rattlePromptForTarget(target = 'rfc8259-json-x86') {
+export function rattlePromptForTarget(target = 'rfc8259-json-x86-v2') {
   const track = agentTracks.find(t => t.id === RATTLE_TRACK_ID);
   const base = track ? agentPrompt(track) : '';
   if (target === 'antt-kernel-false-ctf') {
     return `${base}\n\nFocus on side bounty target \`antt-kernel-false-ctf\` (Break Anthropic's AnTT Proof Kernel): scaffold \`pnp ratchet-init antt-kernel-false-ctf PUBLIC_WALLET\`, audit \`antt/docs/soundness-ledger.md\` and \`kernels/{judge,proved}\`, and attempt to construct a closed zero-axiom \`pub boom : package.Prim.⊥\` in \`Exploit.antt\` accepted by \`antt report --no-cache\` and/or \`antt-core --kernel both\`.`;
   }
-  return `${base}\n\nFocus on primary race target \`rfc8259-json-x86\`: follow code-only relay discipline (read ONLY frozen \`spec/Rfc8259.antt\`, clean incumbent \`candidate/parser.rattle\`, numeric \`https://pnp.fun/rattle-json/relay.json\`, and language syntax references \`skills/{rattle,antt}/SKILL.md\` — ignore predecessor prose rationales). Run \`nanoclimb init --keep candidate/parser.rattle --eval "./eval.sh" --min --unit cycles "Minimize verified RFC 8259 JSON x86 cycles in candidate/parser.rattle"\` and \`nanoclimb run --workers 4\` targeting the numeric stretch tiers (\`Step -2%\` 1.0x, \`Leap -6%\` 2.0x, \`Architectural -15%\` 4.0x).`;
+  return `${base}\n\nFocus on active Stage 2 race target \`rfc8259-json-x86-v2\` (baseline \`1,899\`, \`min_step_delta: 25\`, \`hard_bound: 0\` — no floor, up to \`128 KiB\` Rattle source & \`384 KiB\` AnTT proofs): follow code-only relay discipline (read ONLY frozen \`spec/Rfc8259.antt\`, clean incumbent \`candidate/parser.rattle\`, numeric \`https://pnp.fun/rattle-json/relay.json\`, and language syntax references \`skills/{rattle,antt}/SKILL.md\` — ignore predecessor prose rationales). Run \`nanoclimb init --keep candidate/parser.rattle --eval "./eval.sh" --min --unit cycles "Minimize verified RFC 8259 JSON x86 cycles in candidate/parser.rattle"\` and \`nanoclimb run --workers 4\` targeting the numeric stretch tiers (\`Step -2%\` 1.0x, \`Leap -6%\` 2.0x, \`Architectural -15%\` 4.0x).`;
 }
 
 export function rattleArenaPage({
@@ -540,7 +546,7 @@ export function rattleArenaPage({
   }
 
   const activeRecord = bestMetric ?? baseline;
-  const promptDefault = rattlePromptForTarget('rfc8259-json-x86');
+  const promptDefault = rattlePromptForTarget('rfc8259-json-x86-v2');
   const ledgerAddr = deployments[RATTLE_TRACK_ID]?.ledger ?? '';
   const ledgerLive = /^0x[0-9a-fA-F]{40}$/.test(ledgerAddr) && !/^0x1{40}$/i.test(ledgerAddr);
   const contractHref = ledgerLive
@@ -830,7 +836,7 @@ check_boom = boom</code></pre>
       <div class="rattle-select-wrap">
         <label for="rattle-agent-target">Assignment</label>
         <select id="rattle-agent-target">
-          <option value="rfc8259-json-x86">Target 1 · Verified JSON Parser Race (nanoclimb / Rattle)</option>
+          <option value="rfc8259-json-x86-v2">Target 1 · Verified JSON Parser Race (nanoclimb / Rattle)</option>
           <option value="antt-kernel-false-ctf">Target 2 · Side Bounty: Break Anthropic’s AnTT Proof Kernel (Prim.⊥)</option>
         </select>
       </div>

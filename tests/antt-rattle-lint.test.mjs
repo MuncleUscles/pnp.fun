@@ -319,4 +319,25 @@ test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 
     html.indexOf('Boss 2 · C++ simdjson::ondemand (all 3)') < html.indexOf('★ Active Verified Rattle Record'),
     'Active record 11,516 should overtake simdjson::ondemand 12,505 in the race chart',
   );
+
+  // Stage 2 (`rfc8259-json-x86-v2`): no floor (`hard_bound: 0`), `min_step_delta: 25`, and 128 KiB Rattle source cap
+  const pr9Row = {
+    ...pr3Row,
+    id: 'pr-9-11eeeb317316-cb6e80bd3bb1',
+    pr: '9',
+    head: '11eeeb3173165c749e1416840e8b959a985c6b0d',
+    ratchet: {...pr1Row.ratchet, metricValue: '1899'},
+  };
+  const v2Relay = buildCodeOnlyRelayPayload({feed: {count: '4', rows: [pr1Row, pr2Row, pr3Row, pr9Row]}});
+  assert.equal(v2Relay.target, 'rfc8259-json-x86-v2');
+  assert.equal(v2Relay.hard_bound, 0);
+  assert.equal(v2Relay.min_step_delta, 25);
+  assert.equal(v2Relay.stretch_targets.step_2pct, 1861);
+
+  const largeSrc = VALID_RATTLE_ARTIFACT.source + '// ' + 'x'.repeat(80000) + '\n';
+  assert.ok(lintRattleJsonArtifact({...VALID_RATTLE_ARTIFACT, source: largeSrc}).violations.length > 0);
+  assert.equal(
+    lintRattleJsonArtifact({...VALID_RATTLE_ARTIFACT, target: 'rfc8259-json-x86-v2', source: largeSrc}).violations.length,
+    0,
+  );
 });

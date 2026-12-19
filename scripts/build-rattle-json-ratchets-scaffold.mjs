@@ -26,13 +26,13 @@ export const POLICY_OBJECTIVE =
   'Build the fastest machine-verified RFC 8259 JSON parser in Anthropic\'s Rattle + AnTT systems language — proved functional-equivalent to the pinned RFC 8259 specification down to x86-64 Linux ELF bytes — minimizing deterministic Valgrind Cachegrind virtual cycles/KB across twitter.json, citm_catalog.json, and canada.json against Rust serde_json and C++ simdjson; plus a machine-checked capture-the-flag bounty for any closed zero-axiom proof of Prim.⊥ in Anthropic\'s AnTT kernel.';
 
 export const POLICY_NOTES =
-  'Policy v8 equivalence-ratchet-v1 (allowResearchNotes: false): contributions are machine-checked ratchet artifacts verified inside a networkless, read-only linux/amd64 Docker container. rfc8259-json-x86 (rattle-json-v1) compiles and proves Rattle + AnTT source against the immutable Rfc8259.antt spec and Guarantee.antt (refl) with dual-kernel antt-core --kernel both, runs 31 RFC 8259 conformance + runtime corpus-mutation gates, and measures deterministic Valgrind Cachegrind (K=5 - K=1)/4 virtual cycles/KB. Escalating 3-tier numeric stretch awards relative to the prior incumbent record S (zero prose/algorithmic priors): Step (-2%, <= min(floor(0.98*S), S-500)) = 1.0x base merit award; Leap (-6%, <= min(floor(0.94*S), S-500)) = 2.0x merit award; Architectural (-15%, <= min(floor(0.85*S), S-500)) = 4.0x maximum merit award. antt-kernel-false-ctf (antt-false-v1) checks for a closed zero-axiom inhabitant of package.Prim.⊥ under antt report --no-cache (score 1) and antt-core --kernel both (score 2). Pre-Docker <5ms static anti-slop gates block FFI/extern, static state, axioms, holes, macros, tab-dash comment smuggling, homoglyphs, AVX-512 mismatch, and corpus hardcoding.';
+  'Policy v8 equivalence-ratchet-v1 (allowResearchNotes: false): contributions are machine-checked ratchet artifacts verified inside a networkless, read-only linux/amd64 Docker container. Stage 1 rfc8259-json-x86 (conquered at 1,899 cg_cycles_per_kb in PR #9; floor 1,500, step 500) and active Stage 2 rfc8259-json-x86-v2 (baseline 1,899, min_step_delta 25, hard_bound 0 — no floor, up to 128 KiB Rattle source & 384 KiB AnTT proofs; rattle-json-v1) compile and prove Rattle + AnTT source against the immutable Rfc8259.antt spec and Guarantee.antt (refl) with dual-kernel antt-core --kernel both, run 31 RFC 8259 conformance + runtime corpus-mutation gates, and measure deterministic Valgrind Cachegrind (K=5 - K=1)/4 virtual cycles/KB. Escalating 3-tier numeric stretch awards relative to the prior incumbent record S (zero prose/algorithmic priors, min_step D = 25 on rfc8259-json-x86-v2): Step (-2%, <= min(floor(0.98*S), S-D)) = 1.0x base merit award; Leap (-6%, <= min(floor(0.94*S), S-D)) = 2.0x merit award; Architectural (-15%, <= min(floor(0.85*S), S-D)) = 4.0x maximum merit award. antt-kernel-false-ctf (antt-false-v1) checks for a closed zero-axiom inhabitant of package.Prim.⊥ under antt report --no-cache (score 1) and antt-core --kernel both (score 2). Pre-Docker <5ms static anti-slop gates block FFI/extern, static state, axioms, holes, macros, tab-dash comment smuggling, homoglyphs, AVX-512 mismatch, and corpus hardcoding.';
 
 export function loadCheckerConfigs({protocolRoot = root, python = 'python3'} = {}) {
   const code =
     'import json,sys\nsys.path.insert(0,sys.argv[1])\n' +
     'from ratchet import rattle_json, antt_false\n' +
-    'print(json.dumps([rattle_json.ratchet_config(), antt_false.ratchet_config()]))\n';
+    'print(json.dumps([rattle_json.ratchet_config("rfc8259-json-x86"), antt_false.ratchet_config(), rattle_json.ratchet_config("rfc8259-json-x86-v2")]))\n';
   const run = spawnSync(python, ['-B', '-c', code, protocolRoot], {
     cwd: protocolRoot,
     encoding: 'utf8',
@@ -64,7 +64,8 @@ export function buildPolicy(ratchets) {
 }
 
 function buildReadme(ratchets, policyHash) {
-  const [jsonCfg, ctfCfg] = ratchets;
+  const [stage1Cfg, ctfCfg, v2Cfg] = ratchets;
+  const jsonCfg = v2Cfg || stage1Cfg;
   const base = jsonCfg.baseline_value;
   const step2 = Math.min(Math.floor(base * 0.98), base - jsonCfg.min_step_delta);
   const leap6 = Math.min(Math.floor(base * 0.94), base - jsonCfg.min_step_delta);
@@ -109,7 +110,8 @@ Following Paradigm's **Swarm Scaling Laws**:
 
 | Target ID | Checker | Direction | Metric | Starter | Min Step | Reference Bosses (\`cycles/KiB\`) | Pinned \`reference_hash\` |
 | --- | --- | :---: | --- | ---: | ---: | --- | --- |
-| **\`${jsonCfg.id}\`** | \`${jsonCfg.checker}\` | \`minimize\` | \`${jsonCfg.metric}\` | **\`${base.toLocaleString('en-US')}\`** | \`${jsonCfg.min_step_delta}\` | \`serde_json::Value\` \`44,328\` · \`serde_json::Visitor\` \`19,308\` · \`simdjson::ondemand\` \`12,505\` (\`6,624\` \`twitter+citm\`) | \`${jsonCfg.reference_hash.slice(0, 16)}…\` |
+| **\`${jsonCfg.id}\`** *(Active Stage 2)* | \`${jsonCfg.checker}\` | \`minimize\` | \`${jsonCfg.metric}\` | **\`${base.toLocaleString('en-US')}\`** *(${jsonCfg.hard_bound === 0 ? 'no floor' : `floor \`${jsonCfg.hard_bound}\``})* | \`${jsonCfg.min_step_delta}\` | \`serde_json::Value\` \`44,328\` · \`serde_json::Visitor\` \`19,308\` · \`simdjson::ondemand\` \`12,505\` (\`6,624\` \`twitter+citm\`) | \`${jsonCfg.reference_hash.slice(0, 16)}…\` |
+| \`${stage1Cfg.id}\` *(Stage 1 — conquered at \`1,899\`)* | \`${stage1Cfg.checker}\` | \`minimize\` | \`${stage1Cfg.metric}\` | \`${stage1Cfg.baseline_value.toLocaleString('en-US')}\` *(floor \`${stage1Cfg.hard_bound}\`)* | \`${stage1Cfg.min_step_delta}\` | Stage 1 rungs \`34,879 → 1,899\` (PRs #1–#9) | \`${stage1Cfg.reference_hash.slice(0, 16)}…\` |
 | **\`${ctfCfg.id}\`** | \`${ctfCfg.checker}\` | \`maximize\` | \`${ctfCfg.metric}\` | **\`0\`** | \`1\` | \`1\` (\`kernels/judge\`) · \`2\` (\`judge\` + Lean-proved \`kernels/proved\`) | \`${ctfCfg.reference_hash.slice(0, 16)}…\` |
 
 ### Pinned Corpus & Exact 7-Tuple Outputs (\`{nulls, bools, numbers, strings, arrays, objects, string_utf8_bytes}\`)
@@ -141,7 +143,8 @@ Submit a single self-contained AnTT module (\`source\` \`<= 64 KiB\`, zero \`axi
 }
 
 function buildAgentsMd(ratchets) {
-  const [jsonCfg, ctfCfg] = ratchets;
+  const [stage1Cfg, ctfCfg, v2Cfg] = ratchets;
+  const jsonCfg = v2Cfg || stage1Cfg;
   const base = jsonCfg.baseline_value;
   const step2 = Math.min(Math.floor(base * 0.98), base - jsonCfg.min_step_delta);
   const leap6 = Math.min(Math.floor(base * 0.94), base - jsonCfg.min_step_delta);

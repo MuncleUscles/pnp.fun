@@ -178,7 +178,7 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(rattlePage.includes('<link rel="canonical" href="https://pnp.fun/rattle-json/">')&&rattlePage.includes('rfc8259-json-x86')&&rattlePage.includes('antt-kernel-false-ctf'));
  assert.ok(rattlePage.includes('id="rattle-race-chart"')&&rattlePage.includes('id="rattle-leaderboard-body"')&&rattlePage.includes('id="rattle-submissions-list"')&&rattlePage.includes('nanoclimb init --keep candidate/parser.rattle')&&rattlePage.includes('Architectural · −15%'));
  const rattleRelay=load('rattle-json/relay.json');
- assert.deepEqual(Object.keys(rattleRelay).sort(),['direction','incumbent_cycles','point_multipliers','score_history','stretch_targets','target','unit']);
+ assert.deepEqual(Object.keys(rattleRelay).sort(),['direction','hard_bound','incumbent_cycles','min_step_delta','point_multipliers','score_history','stretch_targets','target','unit']);
  assert.ok(fs.existsSync(path.join(f.output,'rattle/index.html'))&&fs.existsSync(path.join(f.output,'rattle-json-ratchets/index.html')));
  assert.equal(fs.existsSync(path.join(f.output,'ethpq/rattle-json')),false);
  assert.equal(fs.existsSync(path.join(f.output,'ethpq/rattle')),false);
