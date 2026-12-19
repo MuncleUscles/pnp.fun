@@ -2077,6 +2077,22 @@
       "short": "Base32 decodeList fails with invalidLength iff length mod 8 is 1, 3, or 6 and prior characters decode.",
       "upstream": "https://github.com/ethereum/EthLib/pull/6805",
       "changed": "https://github.com/ethereum/EthLib/commit/f4f052ca1a62dc4bcbd7f6567e2fce40bf99d136"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3908,
+      "by": "JspIIV",
+      "short": "Uvarint.decode fails with tooLarge iff nine continued bytes are followed by 0x01.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6807",
+      "changed": "https://github.com/ethereum/EthLib/commit/9a8d48950aed60146249ed2335cb9ad56945dc2d"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3910,
+      "by": "JspIIV",
+      "short": "Protobuf.readVarint fails with overflow iff nine continued bytes are followed by 0x02..0x7f.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6808",
+      "changed": "https://github.com/ethereum/EthLib/commit/e3b5f2ff96f7f2789e32abcbfa871cc7c20bd2fd"
     }
   ],
   "watching": [
