@@ -504,4 +504,60 @@ test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 
   assert.equal(mergedLive.count, '7');
   assert.equal(buildDomCodeOnlyRelayPayload({feed: mergedLive}).incumbent_cycles, 11929);
   assert.equal(buildCodeOnlyRelayPayload({feed: mergedLive}).incumbent_cycles, 1567);
+
+  // Out-of-PR-number ratification (e.g. PR #10 @ 1,444 settling after PR #12 @ 1,611 and PR #16 @ 1,567)
+  // must preserve every credited rung in score_history / step chart AND keep PR #10 at top of recent submissions,
+  // while DOM Tape sub-7,789 rungs (e.g. PR #26 @ 6,532) highlight beating C++ simdjson::dom.
+  const pr12Row = {
+    ...pr9Row,
+    id: 'pr-12-4a06b6445554-5524c3f23ebc',
+    pr: '12',
+    ledgerSeq: 7,
+    ratchet: {...pr1Row.ratchet, id: 'rfc8259-json-x86-v2', metricValue: '1611'},
+  };
+  const pr16SeqRow = {...liveChainPr16, ledgerSeq: 9};
+  const pr10LateRow = {
+    ...pr9Row,
+    id: 'pr-10-e9bc5bc30870-e396fb51789d',
+    pr: '10',
+    title: 'Verify four-row decimal scans at 1,444 cycles/kB',
+    ledgerSeq: 16,
+    commentId: 7869359879,
+    ratchet: {...pr1Row.ratchet, id: 'rfc8259-json-x86-v2', metricValue: '1444'},
+  };
+  const domPr26BeatSimd = {
+    ...domPr14Row,
+    id: 'pr-26-43b7a55a2edb-d77c18c471c5',
+    pr: '26',
+    title: 'Verify block decoding for decimal, UTF-8 and member scans at 6,532 cycles/kB',
+    ledgerSeq: 18,
+    commentId: 7869588525,
+    ratchet: {...domPr14Row.ratchet, metricValue: '6532'},
+  };
+  const lateFeed = {
+    count: '8',
+    rows: [
+      {...pr1Row, ledgerSeq: 0},
+      {...pr2Row, ledgerSeq: 1},
+      {...pr3Row, ledgerSeq: 2},
+      {...pr9Row, ledgerSeq: 6},
+      pr12Row,
+      pr16SeqRow,
+      pr10LateRow,
+      domPr26BeatSimd,
+    ],
+  };
+  const lateValRelay = buildCodeOnlyRelayPayload({feed: lateFeed});
+  assert.deepEqual(lateValRelay.score_history, [34879, 16029, 12275, 11516, 1899, 1611, 1567, 1444]);
+  assert.equal(lateValRelay.incumbent_pr, 10);
+  const beatSimdHtml = rattleArenaPage({commit: '3'.repeat(40), live: true, feed: lateFeed});
+  assert.ok(beatSimdHtml.includes('1.19× faster than simdjson::dom!'));
+  assert.ok(beatSimdHtml.includes('1.19× faster than C++ simdjson::dom'));
+  assert.ok(beatSimdHtml.includes('−2% (1×)') && beatSimdHtml.includes('−15% (4×)'));
+  const subSection = beatSimdHtml.slice(beatSimdHtml.indexOf('id="rattle-submissions-list"'));
+  assert.ok(
+    subSection.indexOf('pull/26') < subSection.indexOf('pull/10') &&
+      subSection.indexOf('pull/10') < subSection.indexOf('pull/16'),
+    'Recent submissions should order by ledgerSeq/commentId so PR #10 appears above older PR #16',
+  );
 });

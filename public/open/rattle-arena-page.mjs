@@ -235,19 +235,76 @@ export function sortRowsOldestFirst(rows = []) {
   return rows
     .map((row, idx) => ({row, idx}))
     .sort((a, b) => {
-      const pa = Number(a.row?.pr);
-      const pb = Number(b.row?.pr);
-      if (Number.isFinite(pa) && pa > 0 && Number.isFinite(pb) && pb > 0 && pa !== pb) {
-        return pa - pb;
+      const sa = a.row?.ledgerSeq;
+      const sb = b.row?.ledgerSeq;
+      if (Number.isInteger(sa) && Number.isInteger(sb) && sa !== sb) {
+        return sa - sb;
       }
-      const ta = Date.parse(a.row?.submittedAt ?? '');
-      const tb = Date.parse(b.row?.submittedAt ?? '');
+      const ca = Number(a.row?.commentId);
+      const cb = Number(b.row?.commentId);
+      if (Number.isInteger(ca) && ca > 0 && Number.isInteger(cb) && cb > 0 && ca !== cb) {
+        return ca - cb;
+      }
+      const ta = Date.parse(a.row?.updatedAt ?? a.row?.submittedAt ?? '');
+      const tb = Date.parse(b.row?.updatedAt ?? b.row?.submittedAt ?? '');
       if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
         return ta - tb;
       }
       return a.idx - b.idx;
     })
     .map(item => item.row);
+}
+
+// Reconstructs the exact monotonic record staircase for a minimize ratchet from credited rows.
+// Because ResearchV6 only credits a minimize-ratchet submission if its metric strictly beat the
+// incumbent at adjudication time, ordering credited rows by decreasing metric preserves every
+// ratified rung even when an older PR branch (e.g. PR #10) submits and merges after newer PRs (#12, #16).
+export function creditedMinimizeStaircase(creditedRows = [], extractMetric, baseline) {
+  const candidates = [];
+  for (const row of Array.isArray(creditedRows) ? creditedRows : []) {
+    if (row?.status && row.status !== 'credited') continue;
+    const m = extractMetric(row);
+    if (Number.isFinite(m) && m > 0) candidates.push({row, m});
+  }
+  candidates.sort((a, b) => b.m - a.m);
+  const history = [baseline];
+  const steps = [];
+  let incumbent = baseline;
+  let incumbentRow = null;
+  for (const {row, m} of candidates) {
+    if (!incumbentRow || m < incumbent) {
+      if (m < incumbent) history.push(m);
+      incumbent = m;
+      incumbentRow = row;
+      steps.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m, pr: row.pr});
+    }
+  }
+  return {incumbent, incumbentRow, history, steps};
+}
+
+export const RATTLE_SIMDJSON_DOM_CYCLES = 7789;
+
+export function formatDomStatNote(bestDomMetric, pr = null) {
+  if (!Number.isFinite(bestDomMetric) || bestDomMetric <= 0) {
+    return 'Main Track · DOM Tape (vs simdjson::dom 7,789)';
+  }
+  if (bestDomMetric < RATTLE_SIMDJSON_DOM_CYCLES) {
+    const speedup = (RATTLE_SIMDJSON_DOM_CYCLES / bestDomMetric).toFixed(2);
+    return `Main Track · DOM Tape${pr ? ` (PR #${pr})` : ''} · ${speedup}× faster than simdjson::dom!`;
+  }
+  return pr
+    ? `Main Track · DOM Tape (PR #${pr}) · vs simdjson::dom 7,789`
+    : 'Main Track · Full DOM Tape record (cycles / KiB)';
+}
+
+export function formatDomFrontierSub(bestDomMetric, pr = null) {
+  if (!Number.isFinite(bestDomMetric) || bestDomMetric <= 0) return null;
+  if (bestDomMetric < RATTLE_SIMDJSON_DOM_CYCLES) {
+    const vsSimd = (RATTLE_SIMDJSON_DOM_CYCLES / bestDomMetric).toFixed(2);
+    const vsSerde = (40609 / bestDomMetric).toFixed(2);
+    return `${vsSimd}× faster than C++ simdjson::dom · ${vsSerde}× vs serde_json${pr ? ` · PR #${pr}` : ''} · 0 axioms`;
+  }
+  return `${(40609 / bestDomMetric).toFixed(2)}× faster than serde_json::Value${pr ? ` · PR #${pr}` : ''} · 0 axioms · C & Rust linkable`;
 }
 
 const TERMINAL_ROW_STATUSES = new Set(['credited', 'rejected', 'expired']);
@@ -266,7 +323,7 @@ function normalizeRatchetBlock(r) {
 }
 
 // Converts one item from `ResearchV6.list_contribution_summaries(offset, limit)` (1-RPC page) into a feed row.
-export function rowFromSummaryItem(item) {
+export function rowFromSummaryItem(item, ledgerSeq = null) {
   const record = item?.record;
   const id = String(item?.id ?? record?.evidence?.id ?? '').trim();
   if (!id || !record || typeof record !== 'object') return null;
@@ -278,6 +335,7 @@ export function rowFromSummaryItem(item) {
   return {
     id,
     status: String(record.status ?? 'pending'),
+    ...(Number.isInteger(ledgerSeq) && ledgerSeq >= 0 ? {ledgerSeq} : {}),
     ...(pr ? {pr} : {}),
     ...(typeof ev.head === 'string' && ev.head ? {head: ev.head} : {}),
     ...(ev.github_author_id ? {githubAuthorId: String(ev.github_author_id)} : {}),
@@ -300,6 +358,7 @@ export function rowFromEvidenceEntry(entry, reportMeta = null) {
   const ratchet = normalizeRatchetBlock(reportMeta?.ratchet ?? entry?.ratchet);
   const pr = entry?.pr !== undefined && entry?.pr !== null ? String(entry.pr) : undefined;
   const wallet = String(entry?.wallet ?? reportMeta?.wallet ?? '').trim();
+  const commentId = Number(entry?.commentId);
   const impact = entry?.impact ?? reportMeta?.impact ?? null;
   const edges = Array.isArray(impact?.allocations)
     ? impact.allocations
@@ -310,10 +369,12 @@ export function rowFromEvidenceEntry(entry, reportMeta = null) {
         }))
         .filter(e => e.target)
     : [];
-  const submittedAt = reportMeta?.submittedAt || entry?.prCreatedAt || entry?.updatedAt || undefined;
+  const submittedAt = reportMeta?.submittedAt || entry?.updatedAt || entry?.prCreatedAt || undefined;
   return {
     id,
     status: String(entry?.status ?? reportMeta?.status ?? 'pending'),
+    ...(Number.isInteger(commentId) && commentId > 0 ? {commentId} : {}),
+    ...(entry?.updatedAt ? {updatedAt: String(entry.updatedAt)} : {}),
     ...(pr ? {pr} : {}),
     ...(entry?.head ? {head: String(entry.head)} : {}),
     ...(entry?.githubAuthorId ? {githubAuthorId: String(entry.githubAuthorId)} : {}),
@@ -353,6 +414,9 @@ export function mergeLiveArenaFeeds({publishedFeed = null, evidenceRows = [], ch
       ...cur,
       ...incoming,
       status: nextStatus,
+      ledgerSeq: Number.isInteger(incoming.ledgerSeq) ? incoming.ledgerSeq : cur.ledgerSeq,
+      commentId: Number.isInteger(incoming.commentId) ? incoming.commentId : cur.commentId,
+      updatedAt: incoming.updatedAt || cur.updatedAt,
       title: cur.title || incoming.title,
       summary: cur.summary || incoming.summary,
       formalStatement: cur.formalStatement || incoming.formalStatement,
@@ -377,15 +441,17 @@ export function mergeLiveArenaFeeds({publishedFeed = null, evidenceRows = [], ch
   for (const row of Array.isArray(evidenceRows) ? evidenceRows : []) upsert(row);
   for (const row of Array.isArray(chainRows) ? chainRows : []) upsert(row);
 
-  const mergedRows = order.map(id => {
-    const r = byId.get(id);
-    if (!r.title) {
-      const tag = r.ratchet?.id === 'rfc8259-dom-tape-x86' ? 'DOM Tape' : (r.ratchet?.id ?? 'Verified rung');
-      const val = r.ratchet?.metricValue ? ` (${fmtInt(r.ratchet.metricValue)} cycles/KiB)` : '';
-      return {...r, title: r.pr ? `PR #${r.pr} · ${tag}${val}` : `${tag}${val}`};
-    }
-    return r;
-  });
+  const mergedRows = sortRowsOldestFirst(
+    order.map(id => {
+      const r = byId.get(id);
+      if (!r.title) {
+        const tag = r.ratchet?.id === 'rfc8259-dom-tape-x86' ? 'DOM Tape' : (r.ratchet?.id ?? 'Verified rung');
+        const val = r.ratchet?.metricValue ? ` (${fmtInt(r.ratchet.metricValue)} cycles/KiB)` : '';
+        return {...r, title: r.pr ? `PR #${r.pr} · ${tag}${val}` : `${tag}${val}`};
+      }
+      return r;
+    }),
+  );
 
   return {
     ...(publishedFeed ?? {}),
@@ -401,18 +467,8 @@ export function buildCodeOnlyRelayPayload({
   specSha256 = '',
 } = {}) {
   const rows = Array.isArray(feed?.rows) ? feed.rows : [];
-  const credited = sortRowsOldestFirst(rows.filter(r => r.status === 'credited'));
-  const history = [baseline];
-  let incumbent = baseline;
-  let incumbentRow = null;
-  for (const row of credited) {
-    const m = extractMetricFromRow(row);
-    if (m && m < incumbent) {
-      incumbent = m;
-      incumbentRow = row;
-      history.push(m);
-    }
-  }
+  const credited = rows.filter(r => r.status === 'credited');
+  const {incumbent, incumbentRow, history} = creditedMinimizeStaircase(credited, extractMetricFromRow, baseline);
   const stretch = computeStretchTargets(incumbent);
   const prNum = Number(incumbentRow?.pr);
   const isV2 = incumbent <= RATTLE_V2_THRESHOLD;
@@ -568,13 +624,20 @@ export function rattleTimeChartSvg(records = [], baseline = RATTLE_DEFAULT_BASEL
   // Prose-free numeric stretch tiers computed strictly from the active record (zero algorithmic hints)
   const currentBest = livePts[livePts.length - 1].cycles;
   const stretch = computeStretchTargets(currentBest);
-  const futureTargets = [
-    {label: 'Step −2% (1.0×)', cycles: stretch.step_2pct},
-    {label: 'Leap −6% (2.0×)', cycles: stretch.leap_6pct},
-    {label: 'Architectural −15% (4.0×)', cycles: stretch.architectural_15pct},
-  ];
+  const totalSlots = Math.max(2, livePts.length + 3);
+  const compactAxis = totalSlots > 10;
+  const futureTargets = compactAxis
+    ? [
+        {label: '−2% (1×)', cycles: stretch.step_2pct},
+        {label: '−6% (2×)', cycles: stretch.leap_6pct},
+        {label: '−15% (4×)', cycles: stretch.architectural_15pct},
+      ]
+    : [
+        {label: 'Step −2% (1.0×)', cycles: stretch.step_2pct},
+        {label: 'Leap −6% (2.0×)', cycles: stretch.leap_6pct},
+        {label: 'Architectural −15% (4.0×)', cycles: stretch.architectural_15pct},
+      ];
 
-  const totalSlots = Math.max(2, livePts.length + futureTargets.length);
   const stepX = plotW / (totalSlots - 1);
   const xAt = idx => left + idx * stepX;
 
@@ -597,11 +660,18 @@ export function rattleTimeChartSvg(records = [], baseline = RATTLE_DEFAULT_BASEL
     .map((pt, i) => {
       const x = xAt(i), y = yAt(pt.cycles);
       const isLatest = i === lastLiveIdx;
+      const axisLabel = compactAxis && i > 0 ? String(pt.label).replace(/^PR\s+/i, '') : pt.label;
+      const nearLatestFlat = !isLatest && i === lastLiveIdx - 1 && stepX < 64 && Math.abs(y - lastLiveY) < 14;
+      const showVal = isLatest || i === 0 || (!nearLatestFlat && (stepX >= 48 || i % 2 === 1));
+      const valDy = !isLatest && i > 0 && stepX < 72 && (lastLiveIdx - i) % 2 === 1 ? 24 : 12;
       return `<g>`
+        + `<title>${escape(pt.label)}: ${fmtInt(pt.cycles)} cycles/KiB</title>`
         + (isLatest ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10" class="rattle-pulse-ring"/>` : '')
         + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isLatest ? 5.5 : 4.2}" class="rattle-step-dot"/>`
-        + `<text x="${(x + (i === 0 ? 6 : 0)).toFixed(1)}" y="${(y - 12).toFixed(1)}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-bar-value">${fmtInt(pt.cycles)}${isLatest ? ' ★' : ''}</text>`
-        + `<text x="${x.toFixed(1)}" y="${height - 16}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-row-sub">${escape(pt.label)}</text>`
+        + (showVal
+          ? `<text x="${(x + (i === 0 ? 6 : 0)).toFixed(1)}" y="${(y - valDy).toFixed(1)}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-bar-value">${fmtInt(pt.cycles)}${isLatest ? ' ★' : ''}</text>`
+          : '')
+        + `<text x="${x.toFixed(1)}" y="${height - 16}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-row-sub">${escape(axisLabel)}</text>`
         + `</g>`;
     })
     .join('');
@@ -611,9 +681,10 @@ export function rattleTimeChartSvg(records = [], baseline = RATTLE_DEFAULT_BASEL
       const idx = lastLiveIdx + 1 + j;
       const x = xAt(idx), y = yAt(ft.cycles);
       const anchor = j === futureTargets.length - 1 ? 'end' : 'middle';
+      const ghostDy = stepX < 82 ? (j % 2 === 0 ? 24 : 10) : 10;
       return `<g class="rattle-ghost-node">`
         + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.8" class="rattle-ghost-dot"/>`
-        + `<text x="${x.toFixed(1)}" y="${(y - 10).toFixed(1)}" text-anchor="${anchor}" class="rattle-ghost-val">≤ ${fmtInt(ft.cycles)}</text>`
+        + `<text x="${x.toFixed(1)}" y="${(y - ghostDy).toFixed(1)}" text-anchor="${anchor}" class="rattle-ghost-val">≤ ${fmtInt(ft.cycles)}</text>`
         + `<text x="${x.toFixed(1)}" y="${height - 16}" text-anchor="${anchor}" class="rattle-row-sub">${escape(ft.label)}</text>`
         + `</g>`;
     })
@@ -720,18 +791,8 @@ export function buildDomCodeOnlyRelayPayload({
   specSha256 = '',
 } = {}) {
   const rows = Array.isArray(feed?.rows) ? feed.rows : [];
-  const credited = sortRowsOldestFirst(rows.filter(r => r.status === 'credited'));
-  const history = [baseline];
-  let incumbent = baseline;
-  let incumbentRow = null;
-  for (const row of credited) {
-    const m = extractDomMetricFromRow(row);
-    if (m && m < incumbent) {
-      incumbent = m;
-      incumbentRow = row;
-      history.push(m);
-    }
-  }
+  const credited = rows.filter(r => r.status === 'credited');
+  const {incumbent, incumbentRow, history} = creditedMinimizeStaircase(credited, extractDomMetricFromRow, baseline);
   const stretch = computeStretchTargets(incumbent, RATTLE_DOM_MIN_STEP);
   const prNum = Number(incumbentRow?.pr);
   return {
@@ -797,13 +858,20 @@ export function rattleDomTimeChartSvg(records = [], baseline = RATTLE_DOM_BASELI
 
   const currentBest = livePts[livePts.length - 1].cycles;
   const stretch = computeStretchTargets(currentBest, RATTLE_DOM_MIN_STEP);
-  const futureTargets = [
-    {label: 'Step −2% (1.0×)', cycles: stretch.step_2pct},
-    {label: 'Leap −6% (2.0×)', cycles: stretch.leap_6pct},
-    {label: 'Architectural −15% (4.0×)', cycles: stretch.architectural_15pct},
-  ];
+  const totalSlots = Math.max(2, livePts.length + 3);
+  const compactAxis = totalSlots > 10;
+  const futureTargets = compactAxis
+    ? [
+        {label: '−2% (1×)', cycles: stretch.step_2pct},
+        {label: '−6% (2×)', cycles: stretch.leap_6pct},
+        {label: '−15% (4×)', cycles: stretch.architectural_15pct},
+      ]
+    : [
+        {label: 'Step −2% (1.0×)', cycles: stretch.step_2pct},
+        {label: 'Leap −6% (2.0×)', cycles: stretch.leap_6pct},
+        {label: 'Architectural −15% (4.0×)', cycles: stretch.architectural_15pct},
+      ];
 
-  const totalSlots = Math.max(2, livePts.length + futureTargets.length);
   const stepX = plotW / (totalSlots - 1);
   const xAt = idx => left + idx * stepX;
 
@@ -826,11 +894,18 @@ export function rattleDomTimeChartSvg(records = [], baseline = RATTLE_DOM_BASELI
     .map((pt, i) => {
       const x = xAt(i), y = yAt(pt.cycles);
       const isLatest = i === lastLiveIdx;
+      const axisLabel = compactAxis && i > 0 ? String(pt.label).replace(/^PR\s+/i, '') : pt.label;
+      const nearLatestFlat = !isLatest && i === lastLiveIdx - 1 && stepX < 64 && Math.abs(y - lastLiveY) < 14;
+      const showVal = isLatest || i === 0 || (!nearLatestFlat && (stepX >= 48 || i % 2 === 1));
+      const valDy = !isLatest && i > 0 && stepX < 72 && (lastLiveIdx - i) % 2 === 1 ? 24 : 12;
       return `<g>`
+        + `<title>${escape(pt.label)}: ${fmtInt(pt.cycles)} cycles/KiB</title>`
         + (isLatest ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10" class="rattle-pulse-ring"/>` : '')
         + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${isLatest ? 5.5 : 4.2}" class="rattle-step-dot"/>`
-        + `<text x="${(x + (i === 0 ? 6 : 0)).toFixed(1)}" y="${(y - 12).toFixed(1)}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-bar-value">${fmtInt(pt.cycles)}${isLatest ? ' ★' : ''}</text>`
-        + `<text x="${x.toFixed(1)}" y="${height - 16}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-row-sub">${escape(pt.label)}</text>`
+        + (showVal
+          ? `<text x="${(x + (i === 0 ? 6 : 0)).toFixed(1)}" y="${(y - valDy).toFixed(1)}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-bar-value">${fmtInt(pt.cycles)}${isLatest ? ' ★' : ''}</text>`
+          : '')
+        + `<text x="${x.toFixed(1)}" y="${height - 16}" text-anchor="${i === 0 ? 'start' : 'middle'}" class="rattle-row-sub">${escape(axisLabel)}</text>`
         + `</g>`;
     })
     .join('');
@@ -840,9 +915,10 @@ export function rattleDomTimeChartSvg(records = [], baseline = RATTLE_DOM_BASELI
       const idx = lastLiveIdx + 1 + j;
       const x = xAt(idx), y = yAt(ft.cycles);
       const anchor = j === futureTargets.length - 1 ? 'end' : 'middle';
+      const ghostDy = stepX < 82 ? (j % 2 === 0 ? 24 : 10) : 10;
       return `<g class="rattle-ghost-node">`
         + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.8" class="rattle-ghost-dot"/>`
-        + `<text x="${x.toFixed(1)}" y="${(y - 10).toFixed(1)}" text-anchor="${anchor}" class="rattle-ghost-val">≤ ${fmtInt(ft.cycles)}</text>`
+        + `<text x="${x.toFixed(1)}" y="${(y - ghostDy).toFixed(1)}" text-anchor="${anchor}" class="rattle-ghost-val">≤ ${fmtInt(ft.cycles)}</text>`
         + `<text x="${x.toFixed(1)}" y="${height - 16}" text-anchor="${anchor}" class="rattle-row-sub">${escape(ft.label)}</text>`
         + `</g>`;
     })
@@ -967,13 +1043,7 @@ export function rattleArenaPage({
   const bestByWallet = new Map();
   const domBestByWallet = new Map();
   const countByAuthor = new Map();
-  let bestMetric = null;
-  let bestRow = null;
-  let bestDomMetric = null;
-  let bestDomRow = null;
   let bestCtf = 0;
-  const stepRecords = [];
-  const domStepRecords = [];
 
   for (const row of sortRowsOldestFirst(creditedRows)) {
     const authorKey = String(row.githubAuthorId ?? '');
@@ -983,26 +1053,25 @@ export function rattleArenaPage({
       const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
       if (w && (!domBestByWallet.has(w) || dm < domBestByWallet.get(w))) domBestByWallet.set(w, dm);
       if (authorKey && (!domBestByWallet.has(authorKey) || dm < domBestByWallet.get(authorKey))) domBestByWallet.set(authorKey, dm);
-      if (!bestDomMetric || dm < bestDomMetric) {
-        bestDomMetric = dm;
-        bestDomRow = row;
-        domStepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: dm});
-      }
     }
     const m = extractMetricFromRow(row);
     if (m) {
       const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
       if (w && (!bestByWallet.has(w) || m < bestByWallet.get(w))) bestByWallet.set(w, m);
       if (authorKey && (!bestByWallet.has(authorKey) || m < bestByWallet.get(authorKey))) bestByWallet.set(authorKey, m);
-      if (!bestMetric || m < bestMetric) {
-        bestMetric = m;
-        bestRow = row;
-        stepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: m});
-      }
     }
     const ctf = extractCtfScoreFromRow(row);
     if (ctf > bestCtf) bestCtf = ctf;
   }
+
+  const valStaircase = creditedMinimizeStaircase(creditedRows, extractMetricFromRow, baseline);
+  const domStaircase = creditedMinimizeStaircase(creditedRows, extractDomMetricFromRow, RATTLE_DOM_BASELINE);
+  const bestMetric = valStaircase.incumbentRow ? valStaircase.incumbent : null;
+  const bestRow = valStaircase.incumbentRow;
+  const stepRecords = valStaircase.steps;
+  const bestDomMetric = domStaircase.incumbentRow ? domStaircase.incumbent : null;
+  const bestDomRow = domStaircase.incumbentRow;
+  const domStepRecords = domStaircase.steps;
 
   let effectiveStandings = Array.isArray(standingsRows) && standingsRows.length ? standingsRows : [];
   if (!effectiveStandings.length && feed) {
@@ -1015,9 +1084,7 @@ export function rattleArenaPage({
   const domChartSvg = rattleDomRaceChartSvg({
     baseline: RATTLE_DOM_BASELINE,
     best: bestDomMetric,
-    bestSub: bestDomMetric
-      ? `${(40609 / bestDomMetric).toFixed(2)}× faster than serde_json::Value${bestDomRow?.pr ? ` · PR #${bestDomRow.pr}` : ''} · 0 axioms · C & Rust linkable`
-      : null,
+    bestSub: formatDomFrontierSub(bestDomMetric, bestDomRow?.pr),
   });
   const domTimeSvg = rattleDomTimeChartSvg(domStepRecords, RATTLE_DOM_BASELINE);
   const domStretchHtml = stretchTargetsMarkup(activeDomRecord, RATTLE_DOM_MIN_STEP, 'rattle-dom-tier');
@@ -1116,7 +1183,7 @@ export function rattleArenaPage({
     <div class="pilot-seal"><span class="status-dot"></span><span id="rattle-live-sync">LIVE RATTLE + ANTT ARENA</span></div>
     <div>
       <strong id="rattle-dom-stat-best">${fmtInt(activeDomRecord)}</strong>
-      <span id="rattle-dom-stat-note">${bestDomMetric ? `Main Track · DOM Tape${bestDomRow?.pr ? ` (PR #${bestDomRow.pr})` : ''} · vs simdjson::dom 7,789` : 'Main Track · DOM Tape (vs simdjson::dom 7,789)'}</span>
+      <span id="rattle-dom-stat-note">${escape(formatDomStatNote(bestDomMetric, bestDomRow?.pr))}</span>
     </div>
     <div>
       <strong id="rattle-stat-best">${fmtInt(activeRecord)}</strong>
