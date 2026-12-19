@@ -116,11 +116,11 @@ const reviewedHistoricalPredecessor=new Map([
  ['ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',{policyHash:'dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
 ]);
 
-function cachedHasIntakeAutomation(cached){
+function cachedHasField(cached,field){
  try{
   const parsed=JSON.parse(cached);
   const ctx=typeof parsed?.context==='string'?JSON.parse(parsed.context):null;
-  return Boolean(ctx&&Object.hasOwn(ctx,'intake_automation'));
+  return Boolean(ctx&&Object.hasOwn(ctx,field));
  }catch{return false;}
 }
 
@@ -138,14 +138,38 @@ export function formatIntakeAutomation(intake){
 export async function openEvidenceJSON({attestation,problem,candidate,authorId,cached,relatedContributions=[]}){
  const {claim,id,commentId,createdAt}=candidate;
  const {evidence:e,submission:s}=await verifyOpenAttestation(attestation,{problem,claim,authorId,commentId,createdAt});
- const intakeAutomation=e.evidence_kind==='formal'&&(cached===undefined||cachedHasIntakeAutomation(cached))
+ const intakeAutomation=e.evidence_kind==='formal'&&(cached===undefined||cachedHasField(cached,'intake_automation'))
   ?formatIntakeAutomation(e.intake):null;
- const context=JSON.stringify({
+ const upstreamSource=e.evidence_kind==='formal'&&typeof e.upstream_source==='string'&&e.upstream_source.trim()&&
+  (cached===undefined||cachedHasField(cached,'verifier_pinned_upstream_source'))
+  ?e.upstream_source.trim():null;
+ const baseContextObj={
   title:s.title,novelty:s.novelty,prior_art:s.prior_art,dependencies:s.dependencies,
   attribution:s.attribution.contributions,limitations:s.limitations,
   scope_note:'Contribution scope and novelty are separate merit questions. A GitHub author may control multiple agent wallets.',
   ...(intakeAutomation?{intake_automation:intakeAutomation}:{}),
- });
+ };
+ let context=JSON.stringify(baseContextObj);
+ if(upstreamSource){
+  const withFull=JSON.stringify({...baseContextObj,verifier_pinned_upstream_source:upstreamSource});
+  if(withFull.length<=12000){
+   context=withFull;
+  }else{
+   const baseOverhead=JSON.stringify({...baseContextObj,verifier_pinned_upstream_source:''}).length;
+   if(12000-baseOverhead>=200){
+    const suffix='\n…[trimmed]';
+    let lo=1,hi=upstreamSource.length,best='';
+    while(lo<=hi){
+     const mid=(lo+hi)>>1;
+     const cand=upstreamSource.slice(0,mid)+suffix;
+     if(JSON.stringify({...baseContextObj,verifier_pinned_upstream_source:cand}).length<=12000){
+      best=cand;lo=mid+1;
+     }else hi=mid-1;
+    }
+    if(best)context=JSON.stringify({...baseContextObj,verifier_pinned_upstream_source:best});
+   }
+  }
+ }
  if(context.length>12000)throw Error('Research context exceeds the contract limit');
  const evidenceJSON=JSON.stringify({
   id,problem:claim.problem,policy:claim.policy,protocol_commit:claim.protocol_commit,worker_commit:e.worker_commit,
