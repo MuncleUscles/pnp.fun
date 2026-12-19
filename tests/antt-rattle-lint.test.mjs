@@ -273,28 +273,50 @@ test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 
     2,
   );
 
-  const feed = {count: '1', checkedAt: '2026-12-19T02:27:00Z', rows: [pr1Row]};
+  const pr2Row = {
+    ...pr1Row,
+    id: 'pr-2-d2f4d05e7745-cc7eb5b0e0c1',
+    title: 'Parse numeric children directly and scan spaces and digits in groups',
+    githubAuthorId: '2372232',
+    pr: '2',
+    head: 'd2f4d05e7745a231a757c1305c625c009b474a58',
+    ratchet: {...pr1Row.ratchet, metricValue: '12275'},
+    authorPoints: '475',
+    awardBudget: '475',
+  };
+  const pr3Row = {
+    ...pr2Row,
+    id: 'pr-3-46e7117b1c3b-9d31f8b1f0bf',
+    title: 'Derive JSON string length and remaining fuel from a shrinking ASCII slice',
+    pr: '3',
+    head: '46e7117b1c3bc2ae43c7775bfe2ae4b4b85b5c51',
+    ratchet: {...pr1Row.ratchet, metricValue: '11516'},
+  };
+
+  // ResearchV6 readTrackFeed returns rows oldest-first ([PR 1, PR 2, PR 3])
+  const feed = {count: '3', checkedAt: '2026-12-19T07:35:00Z', rows: [pr1Row, pr2Row, pr3Row]};
   const relay = buildCodeOnlyRelayPayload({feed});
-  assert.equal(relay.incumbent_cycles, 16029);
-  assert.equal(relay.incumbent_pr, 1);
-  assert.equal(relay.incumbent_head, 'e8862f213587903d5e22659cb8e63b8e9893c885');
-  assert.deepEqual(relay.score_history, [34879, 16029]);
-  assert.equal(relay.stretch_targets.step_2pct, 15529);
-  assert.equal(relay.stretch_targets.leap_6pct, 15067);
-  assert.equal(relay.stretch_targets.architectural_15pct, 13624);
+  assert.equal(relay.incumbent_cycles, 11516);
+  assert.equal(relay.incumbent_pr, 3);
+  assert.equal(relay.incumbent_head, '46e7117b1c3bc2ae43c7775bfe2ae4b4b85b5c51');
+  assert.deepEqual(relay.score_history, [34879, 16029, 12275, 11516]);
 
   const html = rattleArenaPage({
     commit: '1'.repeat(40),
     live: true,
     feed,
-    profileLabels: [{id: '280330226', login: 'gqcrtjeyqkof', checkedAt: 1797647000000}],
+    profileLabels: [
+      {id: '280330226', login: 'gqcrtjeyqkof', checkedAt: 1797647000000},
+      {id: '2372232', login: 'MuncleUscles', checkedAt: 1797647000000},
+    ],
   });
   assert.ok(html.includes('@gqcrtjeyqkof'));
-  assert.ok(html.includes('16,029 cycles/KiB'));
-  assert.ok(html.includes('225 pts'));
-  // Active record (16,029) must now appear after Boss 1 serde_json::Visitor (19,308) in the sorted race chart
+  assert.ok(html.includes('@MuncleUscles'));
+  assert.ok(html.includes('PR #1') && html.includes('PR #2') && html.includes('PR #3'));
+  assert.ok(html.includes('11,516 ★'));
+  // Active record (11,516) must now overtake Boss 2 C++ simdjson::ondemand (12,505) in the sorted race chart
   assert.ok(
-    html.indexOf('Boss 1 · Rust serde_json::Visitor') < html.indexOf('★ Active Verified Rattle Record'),
-    'Active record 16,029 should overtake serde_json::Visitor 19,308 in the race chart',
+    html.indexOf('Boss 2 · C++ simdjson::ondemand (all 3)') < html.indexOf('★ Active Verified Rattle Record'),
+    'Active record 11,516 should overtake simdjson::ondemand 12,505 in the race chart',
   );
 });

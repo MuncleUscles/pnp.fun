@@ -165,17 +165,37 @@ export function extractCtfScoreFromRow(row) {
   return m ? Number(m[1]) : 0;
 }
 
+export function sortRowsOldestFirst(rows = []) {
+  if (!Array.isArray(rows) || rows.length <= 1) return Array.isArray(rows) ? [...rows] : [];
+  return rows
+    .map((row, idx) => ({row, idx}))
+    .sort((a, b) => {
+      const pa = Number(a.row?.pr);
+      const pb = Number(b.row?.pr);
+      if (Number.isFinite(pa) && pa > 0 && Number.isFinite(pb) && pb > 0 && pa !== pb) {
+        return pa - pb;
+      }
+      const ta = Date.parse(a.row?.submittedAt ?? '');
+      const tb = Date.parse(b.row?.submittedAt ?? '');
+      if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+        return ta - tb;
+      }
+      return a.idx - b.idx;
+    })
+    .map(item => item.row);
+}
+
 export function buildCodeOnlyRelayPayload({
   feed = null,
   baseline = RATTLE_DEFAULT_BASELINE,
   specSha256 = '',
 } = {}) {
   const rows = Array.isArray(feed?.rows) ? feed.rows : [];
-  const credited = rows.filter(r => r.status === 'credited');
+  const credited = sortRowsOldestFirst(rows.filter(r => r.status === 'credited'));
   const history = [baseline];
   let incumbent = baseline;
   let incumbentRow = null;
-  for (const row of [...credited].reverse()) {
+  for (const row of credited) {
     const m = extractMetricFromRow(row);
     if (m && m < incumbent) {
       incumbent = m;
@@ -432,7 +452,8 @@ export function rattleSubmissionsMarkup(rows = [], profileLabels = {}) {
   if (!Array.isArray(rows) || !rows.length) {
     return `<li class="empty">No submissions recorded on the Studionet ledger yet. Run <code>nanoclimb run --workers 4</code> on <code>candidate/parser.rattle</code> and open the first PR.</li>`;
   }
-  return rows
+  return sortRowsOldestFirst(rows)
+    .reverse()
     .slice(0, 12)
     .map(row => {
       const status = escape(row.status ?? 'pending');
@@ -494,7 +515,7 @@ export function rattleArenaPage({
   let bestCtf = 0;
   const stepRecords = [];
 
-  for (const row of [...creditedRows].reverse()) {
+  for (const row of sortRowsOldestFirst(creditedRows)) {
     const authorKey = String(row.githubAuthorId ?? '');
     if (authorKey) countByAuthor.set(authorKey, (countByAuthor.get(authorKey) ?? 0) + 1);
     const m = extractMetricFromRow(row);
