@@ -2109,6 +2109,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6810",
       "changed": "https://github.com/ethereum/EthLib/commit/f99025ec2d552c2adaea9e62bbfb9d010f678801",
       "short": "Proved tightness of the 2,941,344-byte frame memory bound and sharpened valid-tx bounds in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4042,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6811",
+      "changed": "https://github.com/ethereum/EthLib/commit/cc434e9383df299a4fc4744b16f38aab1414ad76",
+      "short": "Characterized LightClientBootstrap acceptance under any fork schedule in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4028,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6812",
+      "changed": "https://github.com/ethereum/EthLib/commit/0be55df86a55b8a66a7241234a525bf886b08cfd",
+      "short": "Characterized Store.getHead error and success frontiers before Gloas in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4050,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6813",
+      "changed": "https://github.com/ethereum/EthLib/commit/8cfd31bd08f8938ddcdc8cbe64e1668542d21afb",
+      "short": "Proved KeymanagerApi builder-config get/set round-trip stability after any run in EthLib."
     }
   ],
   "watching": [
