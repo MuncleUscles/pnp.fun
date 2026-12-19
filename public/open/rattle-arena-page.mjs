@@ -204,9 +204,10 @@ export function extractMetricFromRow(row) {
     if (Number.isFinite(mv) && mv > 0) return mv;
   }
   const formal = String(row?.formalStatement ?? row?.formal_statement ?? '');
+  const text = `${row?.title ?? ''} ${row?.summary ?? ''}`;
+  if (/rfc8259-dom-tape-x86|rattle-json-dom-v1|\bDOM\s+Tape\b/i.test(`${formal} ${text}`)) return null;
   const fm = formal.match(/cg_cycles_per_kb\s*[=:]\s*([1-9][0-9]{0,5})/i);
   if (fm) return Number(fm[1]);
-  const text = `${row?.title ?? ''} ${row?.summary ?? ''}`;
   const mAfter = text.match(/(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)\s*[=:]\s*([1-9][0-9]{0,5})/i);
   if (mAfter) return Number(mAfter[1]);
   const mBefore = text.match(/([1-9][0-9]{0,5})\s*(?:cg_cycles_per_kb|cg_cycles\/KiB|cycles\/KiB|cycles\/kb)/i);
@@ -247,6 +248,151 @@ export function sortRowsOldestFirst(rows = []) {
       return a.idx - b.idx;
     })
     .map(item => item.row);
+}
+
+const TERMINAL_ROW_STATUSES = new Set(['credited', 'rejected', 'expired']);
+
+function normalizeRatchetBlock(r) {
+  if (!r || typeof r !== 'object') return null;
+  const id = String(r.id ?? '').trim();
+  const mv = r.metricValue ?? r.metric_value;
+  if (!id || mv === undefined || mv === null || mv === '') return null;
+  return {
+    id,
+    checker: String(r.checker ?? ''),
+    metric: String(r.metric ?? 'cg_cycles_per_kb'),
+    metricValue: String(mv),
+  };
+}
+
+// Converts one item from `ResearchV6.list_contribution_summaries(offset, limit)` (1-RPC page) into a feed row.
+export function rowFromSummaryItem(item) {
+  const record = item?.record;
+  const id = String(item?.id ?? record?.evidence?.id ?? '').trim();
+  if (!id || !record || typeof record !== 'object') return null;
+  const ev = record.evidence ?? {};
+  const card = record.prior_card ?? {};
+  const ratchet = normalizeRatchetBlock(ev.ratchet ?? card.ratchet);
+  const pr = ev.pr !== undefined && ev.pr !== null ? String(ev.pr) : undefined;
+  const wallet = String(ev.wallet ?? '').trim();
+  return {
+    id,
+    status: String(record.status ?? 'pending'),
+    ...(pr ? {pr} : {}),
+    ...(typeof ev.head === 'string' && ev.head ? {head: ev.head} : {}),
+    ...(ev.github_author_id ? {githubAuthorId: String(ev.github_author_id)} : {}),
+    ...(card.title ? {title: String(card.title)} : {}),
+    ...(card.claim ? {summary: String(card.claim)} : {}),
+    ...(card.formal_statement ? {formalStatement: String(card.formal_statement)} : {}),
+    ...(ratchet ? {ratchet} : {}),
+    authorPoints: String(record.credited_points ?? '0'),
+    awardBudget: String(record.award_budget ?? '0'),
+    reservePoints: record.reserve_settled ? '0' : String(record.impact_reserve ?? '0'),
+    returnedPoints: String(record.reserve_returned ?? '0'),
+    ...(wallet ? {evidence: {wallet}} : {}),
+  };
+}
+
+// Converts one entry from `evidence/index.json` (+ optional cached `evidence/reports/<id>.json` meta) into a feed row.
+export function rowFromEvidenceEntry(entry, reportMeta = null) {
+  const id = String(entry?.id ?? '').trim();
+  if (!id) return null;
+  const ratchet = normalizeRatchetBlock(reportMeta?.ratchet ?? entry?.ratchet);
+  const pr = entry?.pr !== undefined && entry?.pr !== null ? String(entry.pr) : undefined;
+  const wallet = String(entry?.wallet ?? reportMeta?.wallet ?? '').trim();
+  const impact = entry?.impact ?? reportMeta?.impact ?? null;
+  const edges = Array.isArray(impact?.allocations)
+    ? impact.allocations
+        .map(a => ({
+          source: id,
+          target: String(a?.id ?? a?.upstream ?? ''),
+          settledPoints: impact.status === 'settled' ? String(a?.points ?? '0') : '0',
+        }))
+        .filter(e => e.target)
+    : [];
+  const submittedAt = reportMeta?.submittedAt || entry?.prCreatedAt || entry?.updatedAt || undefined;
+  return {
+    id,
+    status: String(entry?.status ?? reportMeta?.status ?? 'pending'),
+    ...(pr ? {pr} : {}),
+    ...(entry?.head ? {head: String(entry.head)} : {}),
+    ...(entry?.githubAuthorId ? {githubAuthorId: String(entry.githubAuthorId)} : {}),
+    ...(entry?.title ? {title: String(entry.title)} : {}),
+    ...(reportMeta?.summary ? {summary: String(reportMeta.summary)} : {}),
+    ...(reportMeta?.formalStatement ? {formalStatement: String(reportMeta.formalStatement)} : {}),
+    ...(submittedAt ? {submittedAt: String(submittedAt)} : {}),
+    ...(ratchet ? {ratchet} : {}),
+    authorPoints: String(entry?.points ?? reportMeta?.authorPoints ?? '0'),
+    awardBudget: String(entry?.awardBudget ?? reportMeta?.awardBudget ?? '0'),
+    reservePoints: entry?.reserveSettled ? '0' : String(entry?.impactReserve ?? '0'),
+    returnedPoints: String(entry?.reserveReturned ?? '0'),
+    ...(edges.length ? {edges} : {}),
+    ...(wallet ? {evidence: {wallet}} : {}),
+  };
+}
+
+// Merges build-time `problem.json` feed with live GitHub `evidence/index.json` rows and 1-RPC Studionet summary rows.
+export function mergeLiveArenaFeeds({publishedFeed = null, evidenceRows = [], chainRows = []} = {}) {
+  const byId = new Map();
+  const order = [];
+
+  const upsert = incoming => {
+    if (!incoming || !incoming.id) return;
+    const id = String(incoming.id);
+    if (!byId.has(id)) {
+      order.push(id);
+      byId.set(id, {...incoming});
+      return;
+    }
+    const cur = byId.get(id);
+    const curTerm = TERMINAL_ROW_STATUSES.has(cur.status);
+    const incTerm = TERMINAL_ROW_STATUSES.has(incoming.status);
+    const nextStatus = incTerm ? incoming.status : curTerm ? cur.status : (incoming.status || cur.status);
+    const preferIncomingPoints = incTerm || (!curTerm && Number(incoming.authorPoints ?? 0) >= Number(cur.authorPoints ?? 0));
+    byId.set(id, {
+      ...cur,
+      ...incoming,
+      status: nextStatus,
+      title: cur.title || incoming.title,
+      summary: cur.summary || incoming.summary,
+      formalStatement: cur.formalStatement || incoming.formalStatement,
+      submittedAt: cur.submittedAt || incoming.submittedAt,
+      pr: incoming.pr || cur.pr,
+      head: incoming.head || cur.head,
+      githubAuthorId: incoming.githubAuthorId || cur.githubAuthorId,
+      ratchet: incoming.ratchet || cur.ratchet,
+      edges: (incoming.edges && incoming.edges.length ? incoming.edges : cur.edges) ?? [],
+      authorPoints: preferIncomingPoints ? String(incoming.authorPoints ?? cur.authorPoints ?? '0') : String(cur.authorPoints ?? '0'),
+      awardBudget: preferIncomingPoints ? String(incoming.awardBudget ?? cur.awardBudget ?? '0') : String(cur.awardBudget ?? '0'),
+      reservePoints: preferIncomingPoints ? String(incoming.reservePoints ?? cur.reservePoints ?? '0') : String(cur.reservePoints ?? '0'),
+      returnedPoints: preferIncomingPoints ? String(incoming.returnedPoints ?? cur.returnedPoints ?? '0') : String(cur.returnedPoints ?? '0'),
+      evidence: {
+        ...(cur.evidence ?? {}),
+        ...(incoming.evidence ?? {}),
+      },
+    });
+  };
+
+  for (const row of Array.isArray(publishedFeed?.rows) ? publishedFeed.rows : []) upsert(row);
+  for (const row of Array.isArray(evidenceRows) ? evidenceRows : []) upsert(row);
+  for (const row of Array.isArray(chainRows) ? chainRows : []) upsert(row);
+
+  const mergedRows = order.map(id => {
+    const r = byId.get(id);
+    if (!r.title) {
+      const tag = r.ratchet?.id === 'rfc8259-dom-tape-x86' ? 'DOM Tape' : (r.ratchet?.id ?? 'Verified rung');
+      const val = r.ratchet?.metricValue ? ` (${fmtInt(r.ratchet.metricValue)} cycles/KiB)` : '';
+      return {...r, title: r.pr ? `PR #${r.pr} · ${tag}${val}` : `${tag}${val}`};
+    }
+    return r;
+  });
+
+  return {
+    ...(publishedFeed ?? {}),
+    count: String(mergedRows.length),
+    checkedAt: new Date().toISOString(),
+    rows: mergedRows,
+  };
 }
 
 export function buildCodeOnlyRelayPayload({
@@ -967,7 +1113,7 @@ export function rattleArenaPage({
   </section>
 
   <div class="ledger-strip" aria-label="Live arena figures">
-    <div class="pilot-seal"><span class="status-dot"></span><span>LIVE RATTLE + ANTT ARENA</span></div>
+    <div class="pilot-seal"><span class="status-dot"></span><span id="rattle-live-sync">LIVE RATTLE + ANTT ARENA</span></div>
     <div>
       <strong id="rattle-dom-stat-best">${fmtInt(activeDomRecord)}</strong>
       <span id="rattle-dom-stat-note">${bestDomMetric ? `Main Track · DOM Tape${bestDomRow?.pr ? ` (PR #${bestDomRow.pr})` : ''} · vs simdjson::dom 7,789` : 'Main Track · DOM Tape (vs simdjson::dom 7,789)'}</span>
