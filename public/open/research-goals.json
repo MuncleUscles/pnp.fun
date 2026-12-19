@@ -2025,7 +2025,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 3720,
-      "short": "enforce ChainConfig.Ordered in configOfJson",
+      "short": "enforce ChainConfig.Ordered in configOfJson.",
       "upstream": "https://github.com/ethereum/EthLib/pull/6789",
       "changed": "https://github.com/ethereum/EthLib/commit/b1889e7144358f3abc7a0ec5c7f99c5c71febed6",
       "by": "ckxr5019290"
