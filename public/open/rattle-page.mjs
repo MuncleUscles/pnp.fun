@@ -8,9 +8,14 @@ import {readTrackFeed} from './problem-directory.mjs';
 import {readProfileLabels} from './profile-labels.mjs';
 import {
   RATTLE_DEFAULT_BASELINE,
+  RATTLE_DOM_BASELINE,
+  RATTLE_DOM_MIN_STEP,
   RATTLE_TRACK_ID,
   extractCtfScoreFromRow,
+  extractDomMetricFromRow,
   extractMetricFromRow,
+  rattleDomRaceChartSvg,
+  rattleDomStepChartSvg,
   rattleLeaderboardRowsMarkup,
   rattlePromptForTarget,
   rattleRaceChartSvg,
@@ -23,6 +28,7 @@ import {initiativeTrackScope, selectionStandings, v6TrackSummary} from './standi
 import deployments from './wallet-tracks.json' with {type: 'json'};
 
 const baseline = Number(document.body?.dataset?.rattleBaseline) || RATTLE_DEFAULT_BASELINE;
+const domBaseline = Number(document.body?.dataset?.rattleDomBaseline) || RATTLE_DOM_BASELINE;
 
 // 0. Mobile menu toggle
 const menuBtn = document.querySelector('.masthead .menu-toggle');
@@ -101,15 +107,30 @@ function renderLiveArena() {
   const rows = Array.isArray(latestFeed?.rows) ? latestFeed.rows : [];
   const credited = rows.filter(r => r.status === 'credited');
   const bestByWallet = new Map();
+  const domBestByWallet = new Map();
   const countByAuthor = new Map();
   let bestMetric = null;
   let bestRow = null;
+  let bestDomMetric = null;
+  let bestDomRow = null;
   let bestCtf = 0;
   const stepRecords = [];
+  const domStepRecords = [];
 
   for (const row of sortRowsOldestFirst(credited)) {
     const authorKey = String(row.githubAuthorId ?? '');
     if (authorKey) countByAuthor.set(authorKey, (countByAuthor.get(authorKey) ?? 0) + 1);
+    const dm = extractDomMetricFromRow(row);
+    if (dm) {
+      const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
+      if (w && (!domBestByWallet.has(w) || dm < domBestByWallet.get(w))) domBestByWallet.set(w, dm);
+      if (authorKey && (!domBestByWallet.has(authorKey) || dm < domBestByWallet.get(authorKey))) domBestByWallet.set(authorKey, dm);
+      if (!bestDomMetric || dm < bestDomMetric) {
+        bestDomMetric = dm;
+        bestDomRow = row;
+        domStepRecords.push({label: row.pr ? `PR #${row.pr}` : 'Record', cycles: dm});
+      }
+    }
     const m = extractMetricFromRow(row);
     if (m) {
       const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
@@ -125,6 +146,39 @@ function renderLiveArena() {
     if (ctf > bestCtf) bestCtf = ctf;
   }
 
+  // Hydrate Main Track: Full 64-bit DOM Tape (`rfc8259-dom-tape-x86`)
+  const domStatBest = document.getElementById('rattle-dom-stat-best');
+  const domStatNote = document.getElementById('rattle-dom-stat-note');
+  const domActiveInline = document.getElementById('rattle-dom-active-inline');
+  const domStretchBox = document.getElementById('rattle-dom-stretch-targets');
+  const domRaceBox = document.getElementById('rattle-dom-race-chart');
+  const domStepBox = document.getElementById('rattle-dom-step-chart');
+
+  const activeDomRecord = bestDomMetric ?? domBaseline;
+  if (domActiveInline) domActiveInline.textContent = activeDomRecord.toLocaleString('en-US');
+  if (domStretchBox) domStretchBox.innerHTML = stretchTargetsMarkup(activeDomRecord, RATTLE_DOM_MIN_STEP, 'rattle-dom-tier');
+  if (domStatBest) {
+    domStatBest.textContent = activeDomRecord.toLocaleString('en-US');
+    if (domStatNote && bestDomMetric) {
+      domStatNote.textContent = bestDomRow?.pr
+        ? `Main Track · Full DOM Tape record (PR #${bestDomRow.pr})`
+        : 'Main Track · Full DOM Tape record (cycles / KiB)';
+    }
+  }
+  if (domRaceBox) {
+    domRaceBox.innerHTML = rattleDomRaceChartSvg({
+      baseline: domBaseline,
+      best: bestDomMetric,
+      bestSub: bestDomMetric
+        ? `${(40609 / bestDomMetric).toFixed(2)}× faster than serde_json::Value${bestDomRow?.pr ? ` · PR #${bestDomRow.pr}` : ''} · 0 axioms · C & Rust linkable`
+        : null,
+    });
+  }
+  if (domStepBox) {
+    domStepBox.innerHTML = rattleDomStepChartSvg(domStepRecords, domBaseline);
+  }
+
+  // Hydrate Track 2: Validator & 7-Counter Summary (`rfc8259-json-x86` / `rfc8259-json-x86-v2`)
   const statBest = document.getElementById('rattle-stat-best');
   const statBestNote = document.getElementById('rattle-stat-best-note');
   const statCtf = document.getElementById('rattle-stat-ctf');
@@ -140,8 +194,8 @@ function renderLiveArena() {
     statBest.textContent = bestMetric.toLocaleString('en-US');
     if (statBestNote) {
       statBestNote.textContent = bestRow?.pr
-        ? `Active verified record (PR #${bestRow.pr} · cycles / KiB)`
-        : 'Active verified record (cycles / KiB)';
+        ? `Track 2 · Validator record (PR #${bestRow.pr})`
+        : 'Track 2 · Validator record (cycles / KiB)';
     }
   }
   if (statCtf) statCtf.textContent = `${bestCtf} / 2`;
@@ -176,7 +230,7 @@ function renderLiveArena() {
 
   const lbBody = document.getElementById('rattle-leaderboard-body');
   if (lbBody && Array.isArray(rankRows)) {
-    lbBody.innerHTML = rattleLeaderboardRowsMarkup(rankRows, profileMap, bestByWallet, countByAuthor);
+    lbBody.innerHTML = rattleLeaderboardRowsMarkup(rankRows, profileMap, bestByWallet, countByAuthor, domBestByWallet);
   }
 
   const feedList = document.getElementById('rattle-submissions-list');

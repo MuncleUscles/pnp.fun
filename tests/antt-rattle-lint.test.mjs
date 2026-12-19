@@ -291,7 +291,9 @@ boom = candidate_term
 test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 ratchet rows, standings, and GitHub logins', async () => {
   const {
     buildCodeOnlyRelayPayload,
+    buildDomCodeOnlyRelayPayload,
     extractCtfScoreFromRow,
+    extractDomMetricFromRow,
     extractMetricFromRow,
     rattleArenaPage,
   } = await import('../public/open/rattle-arena-page.mjs');
@@ -401,4 +403,41 @@ test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 
     lintRattleJsonArtifact({...VALID_RATTLE_ARTIFACT, target: 'rfc8259-json-x86-v2', source: largeSrc}).violations.length,
     0,
   );
+
+  // Main Track (`rfc8259-dom-tape-x86`): primary step chart, race chart, stretch tiers, Rust/C library section, and relay-dom payload
+  const domPr14Row = {
+    ...pr3Row,
+    id: 'pr-14-dom-tape-simd',
+    pr: '14',
+    head: 'a'.repeat(40),
+    ratchet: {
+      id: 'rfc8259-dom-tape-x86',
+      metric: 'cg_cycles_per_kb',
+      metricValue: '14200',
+      checker: 'rattle-json-dom-v1',
+    },
+  };
+  assert.equal(extractDomMetricFromRow(domPr14Row), 14200);
+  assert.equal(extractMetricFromRow(domPr14Row), null);
+  const domRelay = buildDomCodeOnlyRelayPayload({feed: {count: '5', rows: [pr1Row, pr2Row, pr3Row, pr9Row, domPr14Row]}});
+  assert.equal(domRelay.target, 'rfc8259-dom-tape-x86');
+  assert.equal(domRelay.incumbent_cycles, 14200);
+  assert.deepEqual(domRelay.score_history, [22664, 14200]);
+
+  const dualHtml = rattleArenaPage({
+    commit: '2'.repeat(40),
+    live: true,
+    feed: {count: '5', rows: [pr1Row, pr2Row, pr3Row, pr9Row, domPr14Row]},
+  });
+  assert.ok(dualHtml.includes('id="rattle-dom-stretch-targets"'));
+  assert.ok(dualHtml.includes('id="rattle-dom-step-chart"'));
+  assert.ok(dualHtml.includes('id="rattle-dom-race-chart"'));
+  assert.ok(dualHtml.includes('id="library"'));
+  assert.ok(dualHtml.includes('id="rattle-step-chart"') && dualHtml.includes('id="rattle-race-chart"'));
+  assert.ok(
+    dualHtml.indexOf('id="dom-tape"') < dualHtml.indexOf('id="chart"'),
+    'Main DOM Tape track must render above Track 2 Validator section',
+  );
+  assert.ok(dualHtml.includes('14,200 ★') && dualHtml.includes('1,899 ★'));
+  assert.ok(dualHtml.includes('DOM Tape · 14,200 cycles/KiB'));
 });

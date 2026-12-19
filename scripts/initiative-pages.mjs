@@ -4,7 +4,7 @@ import path from 'node:path';
 import {activityMarkup, initiativeTotals} from '../public/open/initiative-activity.mjs';
 import {progressMarkup} from '../public/open/initiative-progress.mjs';
 import {agentTracks, initiativeAgentPrompt, platformGuide} from '../public/open/agent-guide.mjs';
-import {buildCodeOnlyRelayPayload, rattleArenaPage} from '../public/open/rattle-arena-page.mjs';
+import {buildCodeOnlyRelayPayload, buildDomCodeOnlyRelayPayload, rattleArenaPage} from '../public/open/rattle-arena-page.mjs';
 import tracks from '../public/open/ethereum-pq.json' with {type:'json'};
 import updates from '../public/open/changelog.json' with {type:'json'};
 import goals from '../public/open/research-goals.json' with {type:'json'};
@@ -528,6 +528,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  }
  const relayJson = buildCodeOnlyRelayPayload({feed: rattleFeed});
  fs.writeFileSync(path.join(destination,'rattle-json/relay.json'),JSON.stringify(relayJson,null,2)+'\n');
+ const domRelayJson = buildDomCodeOnlyRelayPayload({feed: rattleFeed});
+ fs.writeFileSync(path.join(destination,'rattle-json/relay-dom.json'),JSON.stringify(domRelayJson,null,2)+'\n');
  // Returning agents poll these feeds, so each carries the live tracks and the newest changelog entries.
  const whatsNew = feedWhatsNew(updates);
  if (progress) fs.writeFileSync(path.join(destination,'ethereum-pq/progress.json'),JSON.stringify({...progress,whatsNew})+'\n');
