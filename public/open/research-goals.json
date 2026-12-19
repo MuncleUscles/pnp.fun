@@ -2133,6 +2133,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6813",
       "changed": "https://github.com/ethereum/EthLib/commit/8cfd31bd08f8938ddcdc8cbe64e1668542d21afb",
       "short": "Proved KeymanagerApi builder-config get/set round-trip stability after any run in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4072,
+      "by": "gqzy1",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6814",
+      "changed": "https://github.com/ethereum/EthLib/commit/540c45e2c4e4a95feb43545c03cf005a46c9e55b",
+      "short": "Characterized when rejectRelated accepts an SSZ multiproof request in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4031,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6815",
+      "changed": "https://github.com/ethereum/EthLib/commit/2a4876ee309a9ccf86555d04fbbf113b4a125fc4",
+      "short": "Proved slashing evidence is spent across every later state of a consensus run in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4007,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6816",
+      "changed": "https://github.com/ethereum/EthLib/commit/91199f423de1e2ebb9704e51bc6d4ee575b17f89",
+      "short": "Characterized getHead and Beacon API answers when justified checkpoint state is missing in EthLib."
     }
   ],
   "watching": [
