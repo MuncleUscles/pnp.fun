@@ -1,0 +1,44 @@
+-- Candidate helper specifications for Rung 0 (`json_candidate`),
+-- bridging Rattle `RefValue (List ℕ)` slice return types to `Rfc8259.antt`.
+
+pub from Rattle.json_spec.specs use
+    JsonSummary, MAX_DEPTH, MatchesSummary, SummaryBounded, ValidRfc8259,
+    add_summary, add_summary_bounded, all_grammar_bounds, array_summary, bind_opt,
+    bool_summary, empty_summary, encode_len_le4, encode_summary_le, eq_bytes,
+    hex4, hex_val, is_cont_byte, is_digit, is_digit1_9,
+    is_plain_ascii, is_scalar_bool, is_simple_escape, is_ws, little_endian,
+    null_summary, number_summary, object_summary, parse_array_rest_le, parse_escape,
+    parse_escape_le, parse_exp, parse_exp_le, parse_frac, parse_frac_le,
+    parse_int, parse_int_le, parse_low_surrogate, parse_low_surrogate_le, parse_member_key,
+    parse_member_key_le, parse_number, parse_number_le, parse_object_rest_le, parse_string,
+    parse_string_body, parse_string_body_le, parse_string_le, parse_summary, parse_array_rest, parse_object_rest, parse_u_escape, parse_value,
+    parse_u_escape_le, parse_unescaped, parse_unescaped_le, parse_value_le, plain_ascii_step,
+    plain_ascii_step4, plain_ascii_step_suc, skip_digits, skip_digits_le, skip_digits_step4,
+    skip_ws, skip_ws_le, skip_ws_step4, split_opt, starts_with_digit,
+    string_summary, strip_prefix, strip_prefix_le, summary_bytes, take_digits1,
+    take_digits1_le, take_utf8_2, take_utf8_2_le, take_utf8_3, take_utf8_3_le,
+    take_utf8_4, take_utf8_4_le, widen_summary_bounded
+pub from Rattle.core.specs.Text.Utf8 use encode
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from RattleOwnership.References use RefValue
+from std.List use List
+from std.Option use Option, none, some
+
+abbrev pub bytes_of : Option (RefValue (List ℕ)) → Option (List ℕ)
+bytes_of (some slice) = some slice.now
+bytes_of none = none
+
+abbrev pub pair_of : {A : Type 0} → Option (A × RefValue (List ℕ)) → Option (A × List ℕ)
+pair_of (some p) = some (p.0, p.1.now)
+pair_of none = none
+
+abbrev pub CanAdd : JsonSummary → JsonSummary → Type 0
+CanAdd a b =
+    (a.nulls + b.nulls < 2 ^ 64)
+    × (a.bools + b.bools < 2 ^ 64)
+    × (a.numbers + b.numbers < 2 ^ 64)
+    × (a.strings + b.strings < 2 ^ 64)
+    × (a.arrays + b.arrays < 2 ^ 64)
+    × (a.objects + b.objects < 2 ^ 64)
+    × (a.string_utf8_bytes + b.string_utf8_bytes < 2 ^ 64)

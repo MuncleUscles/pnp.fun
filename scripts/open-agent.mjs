@@ -477,19 +477,22 @@ export function enrolledRatchet(policy,id){
 export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=null,sourcePolicy=null,agent=null}={}){
  if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)||!isAddress(wallet)||/^0x0{40}$/i.test(wallet))throw Error('Use a slug and a public wallet');
  const record=`research/submissions/${slug}.json`,artifactPath=`research/artifacts/${slug}.json`,staged=config.checker==='evm-staged-keccak-v1',evm=config.checker==='evm-equivalence-v1'||staged;
- const submission={schema_version:3,problem,kind:'algorithm',title:'REPLACE: Name your optimization of '+config.id,
-  claim:`REPLACE: State the ${config.metric} your artifact reaches on ${config.id} (pinned ${config.checker} checker), and the technique that removes it.`,
+ const rattleJson=config.checker==='rattle-json-v1',anttFalse=config.checker==='antt-false-v1';
+ const submission={schema_version:3,problem,kind:anttFalse?'construction':'algorithm',title:'REPLACE: Name your '+(anttFalse?'AnTT kernel soundness reproducer for ':'optimization of ')+config.id,
+  claim:`REPLACE: State the ${config.metric} your artifact reaches on ${config.id} (pinned ${config.checker} checker), and the ${anttFalse?'kernel invariant failure that derives Empty':'technique that accelerates verified RFC 8259 JSON parsing'}.`,
   novelty:'REPLACE: Explain the incremental technique compared with the reference, the live best and earlier credited rungs.',prior_art:[],
-  research_direction:'REPLACE: Name the optimization direction',
+  research_direction:'REPLACE: Name the '+(anttFalse?'kernel soundness mechanism':'optimization direction'),
   provenance:{mode:'discovery',sources:[],discovery_basis:'REPLACE: Document your prior-art search (credited rungs, open PRs, published implementations) and its limits.'},
-  evidence:{kind:'ratchet',artifact_path:artifactPath,reproduce:`pnp check ${record} runs the static checks and, with python3 + z3${staged?' + python-sat + anvil':evm?' + anvil':' + python-sat'}, the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`,ratchet:config.id},
+  evidence:{kind:'ratchet',artifact_path:artifactPath,reproduce:rattleJson?`pnp check ${record} runs the <5ms static Rattle/AnTT anti-slop gate and, with rattle + antt + antt-core installed locally, runs the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated x86-64 verifier & benchmark.`:anttFalse?`pnp check ${record} runs the <5ms static AnTT anti-slop gate and, with antt + antt-core installed locally, runs the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated AnTT kernel checker.`:`pnp check ${record} runs the static checks and, with python3 + z3${staged?' + python-sat + anvil':evm?' + anvil':' + python-sat'}, the local ${config.checker} diagnostic; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`,ratchet:config.id},
   dependencies:[],attribution:{wallet,license:SUBMISSION_LICENSE_SPDX,...(agent?{agent}:{}),contributions:'REPLACE: Identify the specific work you performed and any assistance.'},
-  limitations:'REPLACE: Identify what the equivalence theorem does not cover (for example revert payloads or failure-path gas) and how this rung relates to the hard bound.'};
+  limitations:'REPLACE: Identify what the theorem/reproducer does not cover and how this rung relates to the hard bound.'};
  // Epoch 2 targets (`require_source: true`) start from the upstream reference source plus the compiler settings
  // that reproduce its bytecode, so the starter already passes the pinned checker's byte-for-byte source rebuild.
  const epoch2=evm&&sourcePolicy?.require_source===true;
  // evm-staged-keccak-v1 starts from the reference bytecode, its Python3 generator source and its 24-round cut invariants.
- const artifact=staged?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',cuts:sourcePolicy?.referenceCuts??[],
+ const artifact=rattleJson?{format:config.checker,target:config.id,source:sourcePolicy?.referenceSource??'#![targets("x86_64-linux")]\n#![total]\n\n// REPLACE: Implement pub fn parse_json(bytes: &[u8]) -> Option<json_spec::JsonSummary>\n',proofs:sourcePolicy?.referenceProofs??{'Lib.antt':'-- REPLACE: AnTT proofs for json_candidate\n'},...(sourcePolicy?.referenceSpecs?{specs:sourcePolicy.referenceSpecs}:{})}
+  :anttFalse?{format:config.checker,target:config.id,source:sourcePolicy?.referenceSource??'-- REPLACE: Closed zero-axiom AnTT proof of package.Prim.⊥\n\npub boom : package.Prim.⊥\nboom = REPLACE: closed proof term\n'}
+  :staged?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',cuts:sourcePolicy?.referenceCuts??[],
    source:sourcePolicy?.referenceSource??'REPLACE: Paste the Solidity/Yul source or the pure Python3 generator that prints the bytecode hex.',compiler:sourcePolicy?.compiler??{language:'Python3'}}
   :epoch2?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:sourcePolicy.referenceSource??'REPLACE: Paste the Solidity or Yul source.',compiler:sourcePolicy.compiler}
   :evm?{format:config.checker,target:config.id,bytecode:referenceBytecode??'0x00',source:'REPLACE: Paste the Yul, Huff or Solidity source that compiles to bytecode, with the exact compiler command.'}
@@ -498,9 +501,24 @@ export function ratchetTemplate(slug,wallet,config,{problem,referenceBytecode=nu
  else if(epoch2)submission.evidence.reproduce=`pnp check ${record} rebuilds the bytecode from artifact.source with solc ${RATCHET_SOLC_PIN} (${ratchetSolcFlags(sourcePolicy.compiler).join(' ')}) and, with python3 + z3 + anvil, runs the local ${config.checker} diagnostic; pnp export-source ${artifactPath} extracts the verified upstream-ready source; pnp preflight PR_NUMBER --wait runs the pinned isolated checker.`;
  return {record,artifactPath,submission,artifact};
 }
-// Local-dev checker needs: z3 for both backends, python-sat (CaDiCaL) for keccak24, anvil (revm) for EVM.
-export function detectRatchetTools(checker,{python=process.env.RATCHET_PYTHON||'python3',anvil=process.env.RATCHET_ANVIL||'anvil',solc=process.env.RATCHET_SOLC||'solc',requireSource=false,spawn=spawnSync}={}){
- const modules=checker==='keccak24-circuit-v1'||checker==='evm-staged-keccak-v1'?['z3','pysat']:['z3'],missing=[];
+// Local-dev checker needs: z3 for EVM/keccak backends, python-sat (CaDiCaL) for keccak24/staged, anvil (revm) for EVM,
+// rattle + antt + antt-core for rattle-json-v1, and antt + antt-core for antt-false-v1.
+export function detectRatchetTools(checker,{python=process.env.RATCHET_PYTHON||'python3',anvil=process.env.RATCHET_ANVIL||'anvil',solc=process.env.RATCHET_SOLC||'solc',rattle=process.env.RATCHET_BIN||'rattle',antt=process.env.RATCHET_ANTT||'antt',anttCore=process.env.RATCHET_ANTT_CORE||'antt-core',requireSource=false,spawn=spawnSync}={}){
+ const missing=[];
+ if(checker==='rattle-json-v1'||checker==='antt-false-v1'){
+  const py=spawn(python,['--version'],{encoding:'utf8',timeout:10000});
+  if(py.error||py.status!==0)missing.push(python);
+  const a=spawn(antt,['--help'],{encoding:'utf8',timeout:10000});
+  if(a.error||a.status!==0)missing.push('antt (set RATCHET_ANTT)');
+  const ac=spawn(anttCore,['--help'],{encoding:'utf8',timeout:10000});
+  if(ac.error||ac.status!==0)missing.push('antt-core (set RATCHET_ANTT_CORE)');
+  if(checker==='rattle-json-v1'){
+   const r=spawn(rattle,['--help'],{encoding:'utf8',timeout:10000});
+   if(r.error||r.status!==0)missing.push('rattle (x86-64 Linux binary; set RATCHET_BIN)');
+  }
+  return {python,available:missing.length===0,missing};
+ }
+ const modules=checker==='keccak24-circuit-v1'||checker==='evm-staged-keccak-v1'?['z3','pysat']:['z3'];
  if(requireSource&&!solcAvailable(solc,spawn))missing.push(`solc ${RATCHET_SOLC_PIN} (set RATCHET_SOLC)`);
  const py=spawn(python,['-c',`import ${modules.join(',')}`],{encoding:'utf8',timeout:20000});
  if(py.error||py.status!==0)missing.push(`${python} with ${modules.map(m=>m==='pysat'?'python-sat':'z3-solver').join(' + ')}`);
@@ -516,6 +534,16 @@ export function solcAvailable(solc=process.env.RATCHET_SOLC||'solc',spawn=spawnS
 export function targetSourcePolicy(verifierRoot,id){
  try{
   const folder=path.join(verifierRoot,'ratchet/targets',path.basename(id)),t=JSON.parse(fs.readFileSync(path.join(folder,'target.json'),'utf8'));
+  if(t.checker==='rattle-json-v1'||t.checker==='antt-false-v1'){
+   let referenceSource=null;if(typeof t.reference?.source==='string'){try{referenceSource=fs.readFileSync(path.join(folder,path.basename(t.reference.source)),'utf8');}catch{}}
+   let referenceProofs=null;if(t.reference?.proofs&&typeof t.reference.proofs==='object'){
+    referenceProofs={};for(const [k,v] of Object.entries(t.reference.proofs)){try{referenceProofs[k]=fs.readFileSync(path.join(folder,path.basename(String(v))),'utf8');}catch{}}
+   }
+   let referenceSpecs=null;if(t.reference?.specs&&typeof t.reference.specs==='object'){
+    referenceSpecs={};for(const [k,v] of Object.entries(t.reference.specs)){try{referenceSpecs[k]=fs.readFileSync(path.join(folder,path.basename(String(v))),'utf8');}catch{}}
+   }
+   return {require_source:true,checker:t.checker,referenceSource,...(referenceProofs?{referenceProofs}:{}),...(referenceSpecs?{referenceSpecs}:{})};
+  }
   if(t.require_source!==true)return null;
   // evm-staged-keccak-v1 targets pin the compiler block itself ({"language": "Python3"} or a solc block) and the reference cuts.
   const pinned=t.reference?.compiler!==null&&typeof t.reference?.compiler==='object'?t.reference.compiler:null;
@@ -638,7 +666,7 @@ export function localRatchetCheck({policy,submission,artifactBytes,verifierRoot,
   const file=path.join(temp,'candidate.json'),cfg=path.join(temp,'ratchet-config.json');
   fs.writeFileSync(file,artifactBytes,{mode:0o600,flag:'wx'});fs.writeFileSync(cfg,JSON.stringify(config),{mode:0o600,flag:'wx'});
   const run=spawn(tools.python,['-B',path.join(verifierRoot,'scripts/verify_ratchet.py'),'--checker',config.checker,'--artifact',file,'--ratchet-config',cfg,'--local-dev'],
-   {cwd:verifierRoot,encoding:'utf8',timeout:1560000,maxBuffer:512*1024,env:{PATH:process.env.PATH,...(process.env.RATCHET_ANVIL?{RATCHET_ANVIL:process.env.RATCHET_ANVIL}:{}),...(process.env.RATCHET_SOLC?{RATCHET_SOLC:process.env.RATCHET_SOLC}:{})}});
+   {cwd:verifierRoot,encoding:'utf8',timeout:1560000,maxBuffer:512*1024,env:{PATH:process.env.PATH,...(process.env.RATCHET_ANVIL?{RATCHET_ANVIL:process.env.RATCHET_ANVIL}:{}),...(process.env.RATCHET_SOLC?{RATCHET_SOLC:process.env.RATCHET_SOLC}:{}),...(process.env.RATCHET_BIN?{RATCHET_BIN:process.env.RATCHET_BIN}:{}),...(process.env.RATCHET_ANTT?{RATCHET_ANTT:process.env.RATCHET_ANTT}:{}),...(process.env.RATCHET_ANTT_CORE?{RATCHET_ANTT_CORE:process.env.RATCHET_ANTT_CORE}:{}),...(process.env.RATCHET_PREBUILT?{RATCHET_PREBUILT:process.env.RATCHET_PREBUILT}:{})}});
   let result;try{result=JSON.parse(run.stdout);}catch{}
   if(run.error||run.status!==0||result?.result!=='pass')throw Error('Local ratchet checker rejected the artifact: '+String(result?.error??run.error?.message??run.stderr??'no output').slice(0,2400));
   if(result.production_verified!==false||result.mode!=='local-dev'||result.ratchet?.id!==config.id||result.ratchet.reference_hash!==config.reference_hash||!Number.isSafeInteger(result.ratchet.metric_value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
@@ -1114,11 +1142,34 @@ export async function run(argv=process.argv.slice(2)){
    const [target,wallet,slug=`${target}-${randomBytes(3).toString('hex')}`]=positional;
    if(!target||!wallet||positional.length>3)throw Error('Usage: ratchet-init TARGET_ID PUBLIC_WALLET [SLUG] [--model ID] [--harness ID] [--reviewer-model ID] [--effort LEVEL]');
    const config=enrolledRatchet(problem.policy,target),staged=config.checker==='evm-staged-keccak-v1',evm=config.checker==='evm-equivalence-v1'||staged;
-   const sourcePolicy=evm?targetSourcePolicy(verifierRoot,config.id):null;
+   const isRattle=config.checker==='rattle-json-v1'||config.checker==='antt-false-v1';
+   const sourcePolicy=(evm||isRattle)?targetSourcePolicy(verifierRoot,config.id):null;
    const t=ratchetTemplate(slug,wallet,config,{problem:d.problem,referenceBytecode:evm?referenceBytecode(verifierRoot,config.id):null,sourcePolicy,agent});
    for(const f of [t.record,t.artifactPath]){if(fs.existsSync(workFile(f)))throw Error('Refusing to overwrite '+f);fs.mkdirSync(path.dirname(workFile(f)),{recursive:true});}
    fs.writeFileSync(workFile(t.record),JSON.stringify(t.submission,null,2)+'\n',{flag:'wx'});
    fs.writeFileSync(workFile(t.artifactPath),JSON.stringify(t.artifact,null,2)+'\n',{flag:'wx'});
+   if(config.checker==='rattle-json-v1'){
+    const keepRel='candidate/parser.rattle',keepAbs=workFile(keepRel);
+    if(!fs.existsSync(keepAbs)){
+     fs.mkdirSync(path.dirname(keepAbs),{recursive:true});
+     const parts=[String(t.artifact.source||'').trimEnd()];
+     for(const sec of ['specs','proofs']){
+      for(const [rel,body] of Object.entries(t.artifact[sec]||{}).sort(([a],[b])=>a.localeCompare(b)))
+       parts.push(`\n// === [${sec}/${rel}] ===\n`+String(body).trim());
+     }
+     fs.writeFileSync(keepAbs,parts.join('\n').trimEnd()+'\n');
+    }
+    const s=config.baseline_value,ms=config.min_step_delta;
+    const stretch={step_2pct:Math.min(Math.floor(s*0.98),s-ms),leap_6pct:Math.min(Math.floor(s*0.94),s-ms),architectural_15pct:Math.min(Math.floor(s*0.85),s-ms)};
+    out({record:t.record,artifact:t.artifactPath,keep:keepRel,...(agent?{agent}:{}),ratchet:config,stretch_targets:stretch,multipliers:{step_2pct:'1.0x',leap_6pct:'2.0x',architectural_15pct:'4.0x'},
+     next:`Code-only starter seeded in ${keepRel} and ${t.artifactPath} (zero predecessor prose). Run nanoclimb init --keep ${keepRel} --eval "./eval.sh" --min --unit cycles "Minimize verified RFC 8259 JSON x86 cycles in ${keepRel}" && nanoclimb run --workers 4, then ./pnp-json pack ${slug} ${keepRel} && pnp check ${t.record}.`});
+    return;
+   }
+   if(config.checker==='antt-false-v1'){
+    out({record:t.record,artifact:t.artifactPath,...(agent?{agent}:{}),ratchet:config,
+     next:`Write a closed, zero-axiom AnTT proof of pub boom : package.Prim.⊥ into ${t.artifactPath} (source field, <= 64 KiB, no Empty/Prim shadowing), update ${t.record}, and run pnp check ${t.record}.`});
+    return;
+   }
    const cap=evm?targetMaxCodesize(verifierRoot,config.id):null;
    if(staged){out({record:t.record,artifact:t.artifactPath,...(agent?{agent}:{}),ratchet:config,epoch:sourcePolicy?2:1,require_source:!!sourcePolicy,upstream:sourcePolicy?.upstream??null,compiler:t.artifact.compiler,cuts:t.artifact.cuts.length,
     next:`Staged Keccak target: the artifact starts from the reference${sourcePolicy?.upstream?` (${sourcePolicy.upstream.repository}@${sourcePolicy.upstream.commit.slice(0,12)} ${sourcePolicy.upstream.path})`:''}: its exact bytecode, its source (${t.artifact.compiler.language==='Python3'?'a pure Python3 generator printing the bytecode hex':'Solidity/Yul for solc '+RATCHET_SOLC_PIN}) and its ${t.artifact.cuts.length} cut invariants (entry, stages of at most 4 rounds summing to 24, exit), which score the baseline. Change anything, then regenerate bytecode from source (${stagedRebuildRule(t.artifact.compiler)}) and update cuts so every cut pc is an instruction of the new bytecode and every cut carries all 25 lanes. The pinned checker rebuilds the source byte for byte and proves entry, each stage and exit with CaDiCaL and Z3. Then run pnp check ${t.record}; pnp export-source ${t.artifactPath} extracts the verified source.`});return;}

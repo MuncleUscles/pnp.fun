@@ -1,0 +1,20 @@
+{
+  "id": "rfc8259-json-x86",
+  "checker": "rattle-json-v1",
+  "metric": "cg_cycles_per_kb",
+  "direction": "minimize",
+  "baseline_value": 34879,
+  "min_step_delta": 500,
+  "hard_bound": 1500,
+  "require_source": true,
+  "reference": {
+    "source": "lib.rt",
+    "specs": {
+      "Lib.antt": "SpecLib.antt"
+    },
+    "proofs": {
+      "Lib.antt": "ProofLib.antt",
+      "Invariants.antt": "Invariants.antt"
+    }
+  }
+}

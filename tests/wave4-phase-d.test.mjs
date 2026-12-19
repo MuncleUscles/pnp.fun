@@ -134,8 +134,10 @@ test('ratchet image build script and publish workflow mirror the pinned Lean v7 
  assert.match(script,/docker build --platform=linux\/amd64 -f "\$root\/github\/RatchetV1\.Dockerfile" -t open-math-ratchet-v1/);
  assert.match(script,/TRUSTED_RATCHET_IMAGE=%s/);
  assert.doesNotMatch(script,/TRUSTED_LEAN_IMAGE|FULL_LEAN/);
+ assert.match(script,/RATCHET_V1_IMAGE must be set to the pinned ghcr\.io\/muncleuscles\/rattle-json-ratchet-v1@sha256:/);
  const lean=fs.readFileSync(path.join(ROOT,'github/build-full-lean-v7.sh'),'utf8');
- const normalize=text=>text.split('\n').filter(line=>!line.startsWith('#')).join('\n')
+ const stripRattleGuard=text=>text.replace(/\n {4}policy_path=[\s\S]*?\n {4}fi\n/,'\n');
+ const normalize=text=>stripRattleGuard(text).split('\n').filter(line=>!line.startsWith('#')).join('\n')
   .replaceAll('FULL_LEAN_V7_IMAGE','IMG').replaceAll('RATCHET_V1_IMAGE','IMG').replaceAll('TRUSTED_LEAN_IMAGE','OUT').replaceAll('TRUSTED_RATCHET_IMAGE','OUT')
   .replaceAll('FullLeanV7.Dockerfile','D').replaceAll('RatchetV1.Dockerfile','D').replaceAll('open-math-full-lean-v7','T').replaceAll('open-math-ratchet-v1','T');
  assert.equal(normalize(script),normalize(lean),'same pull/digest verification logic as the Lean v7 script');

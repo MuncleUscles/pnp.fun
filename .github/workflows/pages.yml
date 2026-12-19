@@ -82,6 +82,13 @@ jobs:
           ref: main
           path: track-configs/pq-theory
           persist-credentials: false
+      - name: Read the Verified JSON Parser & AnTT Soundness Arena configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/rattle-json-ratchets
+          ref: main
+          path: track-configs/rattle-json-ratchets
+          persist-credentials: false
       - name: Fetch track research and evidence branches for Proof LEGO and model stats
         working-directory: track-configs
         run: |

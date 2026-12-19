@@ -23,7 +23,7 @@ import {clientFor,read} from './runtime.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {loadWorkflowOpenProblem,positiveId,withChainPolicyGrace} from './open-select.mjs';
 import {FULL_LEAN,fullLeanLimits,isFormalBundleSummary,isReviewedV7Libraries,policyEthlibLint,validateFormalBundleSummary,validateFullLeanBundle,formalBundleSummary,fullLeanTheorem} from '../src/full-lean.mjs';
-import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
+import {MAX_RATCHET_ARTIFACT,leanPolicyVersion,policyRatchets,ratchetBeats,ratchetConfigOf,ratchetFormalStatement,ratchetSummary,validateRatchetArtifact,validateRatchetResult,validateRatchetSummary} from '../src/ratchet.mjs';
 
 // The pinned protocol checkout (contract source, verify_open.py) may differ from
 // the review checkout running this script; workflows pass it explicitly.
@@ -618,6 +618,7 @@ async function main(){
  let result;
  if(kind==='ratchet'){
   const {config,best}=await nativeRatchetConfig({problem,submission,readNative:(method,args)=>read(client,d.contract,method,args)});
+  validateRatchetArtifact(JSON.parse(artifactText),config);
   result=runRatchet({problem,claim,artifactBytes,submission,config});
   ensure(ratchetBeats(config,result.ratchet.metric_value,best),`Ratchet ${config.metric} ${result.ratchet.metric_value} does not beat the live best ${best} by ${config.min_step_delta}`);
  }else result=kind==='formal'?

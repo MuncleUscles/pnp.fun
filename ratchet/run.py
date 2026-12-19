@@ -69,6 +69,14 @@ def check(checker, raw, require_pins):
                 raise RatchetError('anvil version differs from the pinned reference: ' + anvil.version)
             result = SS.verify_bytes(raw, anvil, workers=4)
         return {**result, 'tools': actual}
+    if checker == 'rattle-json-v1':
+        from ratchet import rattle_json as RJ
+        result = RJ.verify_bytes(raw)
+        return {**result, 'tools': dict(RJ.TOOL_PINS)}
+    if checker == 'antt-false-v1':
+        from ratchet import antt_false as AF
+        result = AF.verify_bytes(raw)
+        return {**result, 'tools': dict(AF.TOOL_PINS)}
     raise RatchetError('Unknown checker')
 
 

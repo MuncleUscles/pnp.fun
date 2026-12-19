@@ -14,7 +14,11 @@ export const ETHPQ_TRACKS = [
   {id:'pq-theory', policyVersion:7, kind:'formal', label:'NEW — Theory summits T1/T2/T5 (Lean 4.36 + VCVio Policy v7)'},
 ].map(track => ({...track, repository:'MuncleUscles/' + track.id}));
 
+const ETHPQ_TRACK_IDS = new Set(ETHPQ_TRACKS.map(track => track.id));
 const SUMMARY_LIMIT = 220;
+
+export const isEthpqChangelogEntry = entry =>
+  !Array.isArray(entry?.tracks) || entry.tracks.length === 0 || entry.tracks.some(id => ETHPQ_TRACK_IDS.has(id));
 
 export const isChangelog = value => Array.isArray(value?.entries) &&
   value.entries.every(e => typeof e?.date === 'string' && typeof e.title === 'string' && typeof e.summary === 'string');
@@ -46,11 +50,12 @@ export function platformWhatsNew(changelog, limit = 3) {
 
 // The block in ethereum-pq/activity.json and progress.json.
 export function feedWhatsNew(changelog, limit = 3) {
+  const ethpqEntries = isChangelog(changelog) ? {entries: changelog.entries.filter(isEthpqChangelogEntry)} : null;
   return {
     changelogUrl:CHANGELOG_URL,
     githubChangelogUrl:CHANGELOG_MIRROR,
     activeEthpqTracks:ETHPQ_TRACKS.map(({id, repository, policyVersion, kind}) => ({id, repository, policyVersion, kind})),
-    latestEntries:current(changelog, limit).map(e => ({...brief(e),
+    latestEntries:current(ethpqEntries, limit).map(e => ({...brief(e),
       summary:e.summary.length > SUMMARY_LIMIT ? e.summary.slice(0, SUMMARY_LIMIT - 1) + '…' : e.summary})),
     recurringNote:RECURRING_NOTE,
   };

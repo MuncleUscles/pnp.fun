@@ -18,7 +18,7 @@ import {isCanonicalAncestor,pathsAbsentFromTree,readCommitTree,requiresUpToDateB
 import {estimateBundleRisks,policyEthlibLint,policyNoSelfDefsInStatement} from '../src/full-lean.mjs';
 import {botComment,loadWorkflowOpenProblem,openTrackScope} from './open-select.mjs';
 import {finishFormalIntake,resolveOpenDependencies,validateBundleDeps,writeOpenDependencyManifest,openVerifierFailure,nativeRatchetConfig,runIsolatedRatchet} from './open-verify.mjs';
-import {MAX_RATCHET_ARTIFACT,ratchetBeats} from '../src/ratchet.mjs';
+import {MAX_RATCHET_ARTIFACT,ratchetBeats,validateRatchetArtifact} from '../src/ratchet.mjs';
 import {createOpenNativeReader,isUnknownContribution} from '../scripts/open-agent.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
 import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
@@ -251,6 +251,10 @@ ${String(error||'Preflight failed').slice(0,2600)}
 /** Prepare a ratchet preflight: the native config must equal the reviewed policy entry. */
 export async function prepareRatchetPreflight({problem,inspected,prNumber,readNative,tempRoot,repository}){
  const {config,best}=await nativeRatchetConfig({problem,submission:inspected.submission,readNative});
+ if(config.checker==='rattle-json-v1'||config.checker==='antt-false-v1'){
+  const rawText=typeof inspected.artifactText==='string'?inspected.artifactText:Buffer.from(inspected.artifactBytes).toString('utf8');
+  validateRatchetArtifact(JSON.parse(rawText),config);
+ }
  const workDir=fs.mkdtempSync(path.join(tempRoot,'open-preflight-work-'));
  const artifactPath=path.join(workDir,'artifact.json');
  fs.writeFileSync(artifactPath,inspected.artifactBytes,{mode:0o600});

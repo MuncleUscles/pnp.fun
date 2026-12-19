@@ -11,7 +11,7 @@ import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {getProblemTrack, submissionTracks, initiativeScope, trackNames} from '../public/open/problem-directory.mjs';
 import {withContributionHistory} from '../public/open/contribution-pages.mjs';
 import {initiativeIds} from '../public/open/initiative-activity.mjs';
-import {season1Summary, initiativeTrackScope, selectionStandings, usablePublishedStandings} from '../public/open/standings.mjs';
+import {season1Summary, v6TrackSummary, initiativeTrackScope, selectionStandings, usablePublishedStandings} from '../public/open/standings.mjs';
 import {openSnapshotIdentity, validateOpenSnapshot} from '../src/open-snapshot.mjs';
 import {validateFederationSnapshot} from '../src/federation-snapshot.mjs';
 
@@ -39,7 +39,11 @@ export function publishedStandings(directory, {now = () => new Date().toISOStrin
   return problem && summary ? {identity: openSnapshotIdentity(problem), count: summary.count, points: summary.points} : undefined;
  };
  const scopeFor = track => {
-  if (!initiativeIds.includes(track)) return {track, attribution: attribution.get(track) ?? undefined, research: researchFor(track)};
+  if (!initiativeIds.includes(track)) {
+   if (track !== 'p-vs-np' && (data.trackProblems?.[track]?.federation === false || activity.get(track)?.protocolVersion === 6))
+    return initiativeTrackScope(track, v6TrackSummary(activity.get(track), merged.get(track)));
+   return {track, attribution: attribution.get(track) ?? undefined, research: researchFor(track)};
+  }
   const s1 = season1Summary(track, activity.get(track), merged.get(track), Boolean(archive?.tracks?.[track]));
   return initiativeTrackScope(track, s1, id => attribution.get(track)?.contributions.rows.find(row => row.record.evidence.id === id)?.attribution);
  };

@@ -1,0 +1,210 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+pub from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+use Rattle.json_candidate.crate.needs {𝓁} as needs
+use Rattle.json_candidate.specs as specs
+from Rattle.json_candidate.specs use
+    JsonSummary, SummaryBounded, add_summary, add_summary_bounded, array_summary, encode_len_le4,
+    object_summary, parse_escape_le, parse_member_key_le, parse_string_le, parse_unescaped_le,
+    parse_value_le, skip_digits_le, skip_ws_le, widen_summary_bounded
+from native.List use drop, elements, length, lengths
+from std.List use append-nil, append_assoc
+from std.Option use none, some
+from std.Path use ap, subst, ◌≡◌
+
+pub ruleset default_tactic = (
+  auto,
+  with_elements,
+  with_lists,
+  elements,
+  lengths,
+  append-nil,
+  append_assoc,
+  encode_len_le4,
+  skip_ws_le,
+  skip_digits_le,
+  parse_string_le,
+  parse_member_key_le,
+  parse_value_le,
+  add_summary_bounded,
+  widen_summary_bounded,
+)
+
+sb_array_one : SummaryBounded array_summary 1
+sb_array_one = record {
+  nulls = omega;
+  bools = omega;
+  numbers = omega;
+  strings = omega;
+  arrays = omega;
+  objects = omega;
+  string_utf8_bytes = omega;
+}
+
+sb_object_one : SummaryBounded object_summary 1
+sb_object_one = record {
+  nulls = omega;
+  bools = omega;
+  numbers = omega;
+  strings = omega;
+  arrays = omega;
+  objects = omega;
+  string_utf8_bytes = omega;
+}
+
+pub parse_value-arr_loop-init : needs.parse_value-arr_loop-init-goal
+parse_value-arr_loop-init k =
+    let f_eq : k.args.fuel ≡ suc k.f0.result = omega only (k.if-fuel-eq0.is, k.f0.is) in
+    let d_eq : k.args.depth ≡ suc k.d.result = omega only (k.if-depth-eq0.is, k.d.is) in
+    let rest_eq : drop 1 k.skip_ws-ws.result.now ≡ k.middle-rest.result.now =
+      grind_qf only k.middle-rest.ensures.rest in
+    let pv_eq : specs.parse_value k.f0.result k.d.result k.skip_ws-aws.result.now
+        ≡ some (k.in-Some-parse_value.field-0.0, k.in-Some-parse_value.field-0.1.now) =
+      grind_qf only (k.parse_value-vsum.ensures.value, k.in-Some-parse_value.is) in
+    let (vb, vl) = parse_value_le k.f0.result k.d.result k.skip_ws-aws.result.now
+        k.in-Some-parse_value.field-0.1.now k.in-Some-parse_value.field-0.0 pv_eq in
+    let ws1 = skip_ws_le k.args.bytes.now in
+    let ws2 = skip_ws_le k.middle-rest.result.now in
+    let l_ws = ap length k.skip_ws-ws.ensures.value in
+    let l_aws = ap length k.skip_ws-aws.ensures.value in
+    let cur_le : length k.in-Some-parse_value.field-0.1.now ≤ length k.args.bytes.now =
+      omega only (ws1, ws2, vl, l_ws, l_aws, k.middle-rest.ensures.count) in
+    let k_le : 1 + (length k.skip_ws-aws.result.now - length k.in-Some-parse_value.field-0.1.now)
+        ≤ length k.args.bytes.now - length k.in-Some-parse_value.field-0.1.now =
+      omega only (ws1, ws2, vl, l_ws, l_aws, k.middle-rest.ensures.count) in
+    let sb0 = widen_summary_bounded (add_summary_bounded sb_array_one vb) k_le in
+    let acc_eq : add_summary array_summary k.in-Some-parse_value.field-0.0 ≡ k.add_sum-acc.result =
+      grind_qf only (k.array_sum-then-b-eq91.ensures.value, k.add_sum-acc.ensures.value) in
+    let sb_acc : SummaryBounded k.add_sum-acc.result
+        (length k.args.bytes.now - length k.in-Some-parse_value.field-0.1.now) =
+      subst (λ s. SummaryBounded s (length k.args.bytes.now - length k.in-Some-parse_value.field-0.1.now)) acc_eq sb0 in
+    let eq_goal : specs.parse_array_rest k.f0.result k.d.result k.add_sum-acc.result k.in-Some-parse_value.field-0.1.now
+        ≡ specs.parse_value k.args.fuel k.args.depth k.args.bytes.now =
+      grind_qf only (
+        f_eq, d_eq, rest_eq, pv_eq, acc_eq,
+        k.skip_ws-ws.ensures.value, k.element-ws.starts, k.if-b-eq34.is, k.if-b-eq91.is,
+        k.skip_ws-aws.ensures.value, k.element-aws.starts, k.if-b1-eq93.is
+      ) in
+    (omega only f_eq, omega only d_eq, cur_le, sb_acc, eq_goal)
+
+pub parse_value-returns-else-parse_value-3 : needs.parse_value-returns-else-parse_value-3-goal
+parse_value-returns-else-parse_value-3 k =
+    let f_eq : k.args.fuel ≡ suc k.f0.result = omega only (k.if-fuel-eq0.is, k.f0.is) in
+    let d_eq : k.args.depth ≡ suc k.d.result = omega only (k.if-depth-eq0-then-b-eq123.is, k.d.is) in
+    let rest_eq : drop 1 k.skip_ws-ws.result.now ≡ k.middle-rest.result.now =
+      grind_qf only k.middle-rest.ensures.rest in
+    let km_eq : specs.parse_member_key k.skip_ws-ows.result.now
+        ≡ some (k.in-Some-parse_member_key.field-0.0, k.in-Some-parse_member_key.field-0.1.now) =
+      grind_qf only (k.parse_member_key-ksum.ensures.value, k.in-Some-parse_member_key.is) in
+    let pv_none : specs.parse_value k.f0.result k.d.result k.in-Some-parse_member_key.field-0.1.now ≡ none =
+      grind_qf only (k.parse_value-vsum-then-b-eq123.ensures.value, k.in-None-parse_value-3.is) in
+    grind_qf only (
+      f_eq, d_eq, rest_eq, km_eq, pv_none,
+      k.skip_ws-ws.ensures.value, k.element-ws.starts, k.if-b-eq34.is, k.if-b-eq91.is, k.if-b-eq123.is,
+      k.skip_ws-ows.ensures.value, k.element-ows.starts, k.if-b1-eq125.is
+    )
+
+pub parse_value-obj_loop-init : needs.parse_value-obj_loop-init-goal
+parse_value-obj_loop-init k =
+    let f_eq : k.args.fuel ≡ suc k.f0.result = omega only (k.if-fuel-eq0.is, k.f0.is) in
+    let d_eq : k.args.depth ≡ suc k.d.result = omega only (k.if-depth-eq0-then-b-eq123.is, k.d.is) in
+    let rest_eq : drop 1 k.skip_ws-ws.result.now ≡ k.middle-rest.result.now =
+      grind_qf only k.middle-rest.ensures.rest in
+    let km_eq : specs.parse_member_key k.skip_ws-ows.result.now
+        ≡ some (k.in-Some-parse_member_key.field-0.0, k.in-Some-parse_member_key.field-0.1.now) =
+      grind_qf only (k.parse_member_key-ksum.ensures.value, k.in-Some-parse_member_key.is) in
+    let pv_eq : specs.parse_value k.f0.result k.d.result k.in-Some-parse_member_key.field-0.1.now
+        ≡ some (k.in-Some-parse_value-3.field-0.0, k.in-Some-parse_value-3.field-0.1.now) =
+      grind_qf only (k.parse_value-vsum-then-b-eq123.ensures.value, k.in-Some-parse_value-3.is) in
+    let (kb, kl) = parse_member_key_le k.skip_ws-ows.result.now
+        k.in-Some-parse_member_key.field-0.1.now k.in-Some-parse_member_key.field-0.0 km_eq in
+    let (vb, vl) = parse_value_le k.f0.result k.d.result k.in-Some-parse_member_key.field-0.1.now
+        k.in-Some-parse_value-3.field-0.1.now k.in-Some-parse_value-3.field-0.0 pv_eq in
+    let ws1 = skip_ws_le k.args.bytes.now in
+    let ws2 = skip_ws_le k.middle-rest.result.now in
+    let l_ws = ap length k.skip_ws-ws.ensures.value in
+    let l_ows = ap length k.skip_ws-ows.ensures.value in
+    let cur_le : length k.in-Some-parse_value-3.field-0.1.now ≤ length k.args.bytes.now =
+      omega only (ws1, ws2, kl, vl, l_ws, l_ows, k.middle-rest.ensures.count) in
+    let k_le : 1 + ((length k.skip_ws-ows.result.now - length k.in-Some-parse_member_key.field-0.1.now)
+          + (length k.in-Some-parse_member_key.field-0.1.now - length k.in-Some-parse_value-3.field-0.1.now))
+        ≤ length k.args.bytes.now - length k.in-Some-parse_value-3.field-0.1.now =
+      omega only (ws1, ws2, kl, vl, l_ws, l_ows, k.middle-rest.ensures.count) in
+    let sb0 = widen_summary_bounded (add_summary_bounded sb_object_one (add_summary_bounded kb vb)) k_le in
+    let acc_eq : add_summary object_summary
+          (add_summary k.in-Some-parse_member_key.field-0.0 k.in-Some-parse_value-3.field-0.0)
+        ≡ k.add_sum-acc-then-b-eq123.result =
+      grind_qf only (
+        k.add_sum-kv.ensures.value,
+        k.object_sum-then-b-eq123.ensures.value,
+        k.add_sum-acc-then-b-eq123.ensures.value
+      ) in
+    let sb_acc : SummaryBounded k.add_sum-acc-then-b-eq123.result
+        (length k.args.bytes.now - length k.in-Some-parse_value-3.field-0.1.now) =
+      subst (λ s. SummaryBounded s (length k.args.bytes.now - length k.in-Some-parse_value-3.field-0.1.now)) acc_eq sb0 in
+    let eq_goal : specs.parse_object_rest k.f0.result k.d.result k.add_sum-acc-then-b-eq123.result
+          k.in-Some-parse_value-3.field-0.1.now
+        ≡ specs.parse_value k.args.fuel k.args.depth k.args.bytes.now =
+      grind_qf only (
+        f_eq, d_eq, rest_eq, km_eq, pv_eq, acc_eq,
+        k.skip_ws-ws.ensures.value, k.element-ws.starts, k.if-b-eq34.is, k.if-b-eq91.is, k.if-b-eq123.is,
+        k.skip_ws-ows.ensures.value, k.element-ows.starts, k.if-b1-eq125.is
+      ) in
+    (omega only f_eq, omega only d_eq, cur_le, sb_acc, eq_goal)
+
+pub parse_value-obj_loop-preserved : needs.parse_value-obj_loop-preserved-goal
+parse_value-obj_loop-preserved k =
+    let f_eq : k.obj_loop.f ≡ suc k.f.result = omega only (k.obj_loop-test.is, k.f.is) in
+    let (inv_f, inv_d, inv_len, inv_sb, inv_eq) = k.obj_loop.invariant in
+    let orest_eq : drop 1 k.skip_ws-lws-then-b-eq123.result.now ≡ k.middle-orest.result.now =
+      grind_qf only k.middle-orest.ensures.rest in
+    let km_eq : specs.parse_member_key k.skip_ws-key_in.result.now
+        ≡ some (k.in-Some-parse_member_key-2.field-0.0, k.in-Some-parse_member_key-2.field-0.1.now) =
+      grind_qf only (k.parse_member_key-mksum.ensures.value, k.in-Some-parse_member_key-2.is) in
+    let pv_eq0 : specs.parse_value (k.obj_loop.f - 1) k.d.result k.in-Some-parse_member_key-2.field-0.1.now
+        ≡ some (k.in-Some-parse_value-4.field-0.0, k.in-Some-parse_value-4.field-0.1.now) =
+      grind_qf only (k.parse_value-mvsum.ensures.value, k.in-Some-parse_value-4.is) in
+    let pv_eq : specs.parse_value k.f.result k.d.result k.in-Some-parse_member_key-2.field-0.1.now
+        ≡ some (k.in-Some-parse_value-4.field-0.0, k.in-Some-parse_value-4.field-0.1.now) =
+      subst (λ fm. specs.parse_value fm k.d.result k.in-Some-parse_member_key-2.field-0.1.now
+          ≡ some (k.in-Some-parse_value-4.field-0.0, k.in-Some-parse_value-4.field-0.1.now))
+        (omega only k.f.is) pv_eq0 in
+    let (kb, kl) = parse_member_key_le k.skip_ws-key_in.result.now
+        k.in-Some-parse_member_key-2.field-0.1.now k.in-Some-parse_member_key-2.field-0.0 km_eq in
+    let (vb, vl) = parse_value_le k.f.result k.d.result k.in-Some-parse_member_key-2.field-0.1.now
+        k.in-Some-parse_value-4.field-0.1.now k.in-Some-parse_value-4.field-0.0 pv_eq in
+    let ws1 = skip_ws_le k.obj_loop.cur.now in
+    let ws2 = skip_ws_le k.middle-orest.result.now in
+    let l_lws = ap length k.skip_ws-lws-then-b-eq123.ensures.value in
+    let l_kin = ap length k.skip_ws-key_in.ensures.value in
+    let f_lt : k.f.result < k.args.fuel = omega only (f_eq, inv_f) in
+    let cur_le : length k.in-Some-parse_value-4.field-0.1.now ≤ length k.args.bytes.now =
+      omega only (inv_len, ws1, ws2, kl, vl, l_lws, l_kin, k.middle-orest.ensures.count) in
+    let k_le : (length k.args.bytes.now - length k.obj_loop.cur.now)
+          + ((length k.skip_ws-key_in.result.now - length k.in-Some-parse_member_key-2.field-0.1.now)
+            + (length k.in-Some-parse_member_key-2.field-0.1.now - length k.in-Some-parse_value-4.field-0.1.now))
+        ≤ length k.args.bytes.now - length k.in-Some-parse_value-4.field-0.1.now =
+      omega only (inv_len, ws1, ws2, kl, vl, l_lws, l_kin, k.middle-orest.ensures.count) in
+    let sb0 = widen_summary_bounded (add_summary_bounded inv_sb (add_summary_bounded kb vb)) k_le in
+    let acc_eq : add_summary k.obj_loop.acc
+          (add_summary k.in-Some-parse_member_key-2.field-0.0 k.in-Some-parse_value-4.field-0.0)
+        ≡ k.add_sum-acc-then-b-eq123-2.result =
+      grind_qf only (k.add_sum-mkv.ensures.value, k.add_sum-acc-then-b-eq123-2.ensures.value) in
+    let sb_acc : SummaryBounded k.add_sum-acc-then-b-eq123-2.result
+        (length k.args.bytes.now - length k.in-Some-parse_value-4.field-0.1.now) =
+      subst (λ s. SummaryBounded s (length k.args.bytes.now - length k.in-Some-parse_value-4.field-0.1.now)) acc_eq sb0 in
+    let step_eq : specs.parse_object_rest k.obj_loop.f k.d.result k.obj_loop.acc k.obj_loop.cur.now
+        ≡ specs.parse_object_rest k.f.result k.d.result k.add_sum-acc-then-b-eq123-2.result
+            k.in-Some-parse_value-4.field-0.1.now =
+      grind_qf only (
+        f_eq, orest_eq, km_eq, pv_eq, acc_eq,
+        k.skip_ws-lws-then-b-eq123.ensures.value, k.element-lws.starts,
+        k.if-ob-eq125.is, k.if-ob-ne44.is, k.skip_ws-key_in.ensures.value
+      ) in
+    let eq_goal : specs.parse_object_rest k.f.result k.d.result k.add_sum-acc-then-b-eq123-2.result
+          k.in-Some-parse_value-4.field-0.1.now
+        ≡ specs.parse_value k.args.fuel k.args.depth k.args.bytes.now =
+      grind_qf only (step_eq, inv_eq) in
+    (f_lt, inv_d, cur_le, sb_acc, eq_goal)

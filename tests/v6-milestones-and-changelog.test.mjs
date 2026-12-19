@@ -29,6 +29,7 @@ import {FULL_LEAN, V7_LIBRARIES} from '../src/full-lean.mjs';
 import {SEASON_1_CUTOFF, initiativeIds} from '../public/open/initiative-activity.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type: 'json'};
 import updates from '../public/open/changelog.json' with {type: 'json'};
+import {isEthpqChangelogEntry} from '../src/whats-new.mjs';
 import {ROOT, json, hash, commit, address, CODE_HASH, writeProblem, tempDir} from './fixtures/open-v6-moved.mjs';
 
 const M1 = {
@@ -398,6 +399,7 @@ test('open-snapshot validates ResearchV6 compact_reason impact allocations + mil
   const trackActivity = {
     'keccak-proving': {...feed, offset: 0, checkedAt: after(60)},
     'yang-mills': {...simpleFeed('yang-mills', 303, 0), count: '0', rows: []},
+    'rattle-json-ratchets': {...simpleFeed('rattle-json-ratchets', 505, 0), protocolVersion: 6, count: '0', rows: []},
     ...Object.fromEntries(initiativeIds.filter(id => id !== 'keccak-proving').map((id, idx) => [id, simpleFeed(id, 400 + idx, 225)])),
   };
   const pnpProblem = {
@@ -464,9 +466,22 @@ test('open-snapshot validates ResearchV6 compact_reason impact allocations + mil
   fs.writeFileSync(path.join(siteDir, 'tracks/yang-mills/federation.json'), JSON.stringify(await makeFed({
     ...ymProblem, federation: true,
   })));
+  const rattleProblem = {
+    descriptor: {id: 'rattle-json-ratchets', repository: 'MuncleUscles/rattle-json-ratchets', branch: 'research', configBranch: 'main', protocol: {repository: 'MuncleUscles/pnp.fun', commit: commit('1')}},
+    policyHash: deployments['rattle-json-ratchets'].policy,
+    policy: {version: 8, objective: 'Build a machine-verified Rattle + AnTT RFC 8259 JSON parser.'},
+    deployment: {
+      protocolVersion: 6, problem: 'rattle-json-ratchets', repository: 'MuncleUscles/rattle-json-ratchets', branch: 'research',
+      chainId: 61999, contract: deployments['rattle-json-ratchets'].ledger, codeHash: hash('e'),
+      verifier: address('1'), executor: address('2'), windowSeconds: 300, minimumGitHubAccountAgeDays: 30, legacyLedgers: [],
+    },
+  };
   fs.writeFileSync(path.join(siteDir, 'problem.json'), JSON.stringify({
     ...pnpProblem, federation: true, trackActivity,
-    trackProblems: {'yang-mills': {...ymProblem, federation: true}},
+    trackProblems: {
+      'yang-mills': {...ymProblem, federation: true},
+      'rattle-json-ratchets': {...rattleProblem, federation: false},
+    },
   }));
 
   const standings = publishedStandings(siteDir, {now: () => completedAt});
@@ -497,14 +512,15 @@ test('ethpq/changelog/index.html has permanent date and entry anchors, linked tr
   assert.ok(ethpqLog.includes('class="theme-ethpq"'));
   assert.ok(ethpqLog.includes('<p class="eyebrow">ethpq</p>'));
   assert.ok(ethpqLog.includes('href="../changelog.json"'));
+  const ethpqEntries = updates.entries.filter(isEthpqChangelogEntry);
   // Every distinct date has an id="YYYY-MM-DD" anchor and self-link.
-  for (const date of new Set(updates.entries.map(e => e.date))) {
+  for (const date of new Set(ethpqEntries.map(e => e.date))) {
     assert.ok(ethpqLog.includes(`<li id="${date}"><h2><a href="#${date}"><time datetime="${date}">`), date);
   }
   // Every entry has a unique <article id="..."> and a matching # permalink.
   const articleIds = [...ethpqLog.matchAll(/<article id="([^"]+)"/g)].map(m => m[1]);
-  assert.equal(articleIds.length, updates.entries.length);
-  assert.equal(new Set(articleIds).size, updates.entries.length);
+  assert.equal(articleIds.length, ethpqEntries.length);
+  assert.equal(new Set(articleIds).size, ethpqEntries.length);
   for (const id of articleIds) assert.ok(ethpqLog.includes(`class="log-anchor" href="#${id}"`), id);
   // Affected tracks on ethpq/changelog/ link into the ethpq app track pages.
   assert.ok(ethpqLog.includes('href="../app/#/problems/pq-evm-blueprints">On-Chain Blueprints</a>'));

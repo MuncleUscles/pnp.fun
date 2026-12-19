@@ -35,6 +35,13 @@ export function season1Summary(track, raw, merged, archiveLoaded) {
   rows: season1Rows, season0Rows, season0Count: String(season0Count), season1Complete};
 }
 
+// Summary view for a non-initiative ResearchV6 track (no Season 0 calibration split and no federation.json).
+export function v6TrackSummary(raw, merged) {
+ if (!raw || !Array.isArray(raw.rows)) return null;
+ const rows = (merged ?? raw).rows ?? raw.rows;
+ return {...raw, rows, season0Rows: [], season0Count: '0', season1Complete: BigInt(rows.length) === BigInt(raw.count)};
+}
+
 // What the standings need from one initiative track: every account's credit, added up from the
 // track's complete Season 1 rows. `attributionFor(id)` gives a row's current attribution where the
 // track publishes one. Nothing is returned for a track whose rows are not all there yet.

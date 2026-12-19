@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {loadPlatformWhatsNew, loadYourImpact, localWalletSafe, RESULTS_MAP_URL, toolRoot, UPSTREAM_BOARD_URL} from '../scripts/open-agent.mjs';
 import {publishInitiativePages} from '../scripts/initiative-pages.mjs';
-import {CHANGELOG_URL, CHANGELOG_MIRROR, ETHPQ_TRACKS, feedWhatsNew, platformWhatsNew} from '../src/whats-new.mjs';
+import {CHANGELOG_URL, CHANGELOG_MIRROR, ETHPQ_TRACKS, feedWhatsNew, isEthpqChangelogEntry, platformWhatsNew} from '../src/whats-new.mjs';
 import {initiativeIds} from '../public/open/initiative-activity.mjs';
 import {agentPrompt, agentTracks, initiativeAgentPrompt} from '../public/open/agent-guide.mjs';
 import updates from '../public/open/changelog.json' with {type:'json'};
@@ -89,12 +89,15 @@ test('the ethpq.org folder gets its own changelog page and JSON; activity and pr
   const progress = {version:2, checkedAt:'2026-12-06T00:00:00.000Z', complete:true, pending:0, results:[], leaders:[]};
   publishInitiativePages(out, 'abc123', snapshot, false, progress);
   const read = file => fs.readFileSync(path.join(out, file), 'utf8');
-  assert.deepEqual(JSON.parse(read('ethpq/changelog.json')), updates);
+  const ethpqUpdates = {...updates, entries: updates.entries.filter(isEthpqChangelogEntry)};
+  assert.deepEqual(JSON.parse(read('ethpq/changelog.json')), ethpqUpdates);
   const page = read('ethpq/changelog/index.html');
   assert.ok(page.includes('<link rel="canonical" href="https://ethpq.org/changelog/">'));
   assert.ok(page.includes('class="theme-ethpq"'));
   assert.ok(page.includes('href="../changelog.json"'), 'the JSON link stays on ethpq.org');
-  for (const e of updates.entries) assert.ok(page.includes(e.title.replaceAll('&', '&amp;')), e.title);
+  for (const e of ethpqUpdates.entries) assert.ok(page.includes(e.title.replaceAll('&', '&amp;')), e.title);
+  assert.ok(!page.includes('rattle-json-ratchets'), 'non-ETHPQ track launches stay off ethpq.org/changelog/');
+  assert.ok(read('changelog/index.html').includes('rattle-json-ratchets'), 'pnp.fun changelog includes rattle-json-ratchets');
   assert.ok(read('changelog/index.html').includes('href="/changelog.json"'), 'pnp.fun keeps its own link');
   for (const [file, original] of [['ethereum-pq/activity.json', snapshot], ['ethereum-pq/progress.json', progress]]) {
     const {whatsNew, ...rest} = JSON.parse(read(file));
@@ -115,17 +118,19 @@ test('the Pages workflow publishes the changelog, agent directory and llms.txt t
 
 test('whatsNew surfaces id, kind, headline, and humanDigest when present while staying compact', () => {
   const top = platformWhatsNew(updates).latest;
-  assert.equal(top[0].id, '2026-12-18-ef-pq-endorsement-and-fresh-targets');
-  assert.equal(top[0].kind, 'maintainer-signal');
+  assert.equal(top[0].id, '2026-12-18-rattle-json-ratchets-launch');
+  assert.equal(top[0].kind, 'track-launch');
   assert.equal(top[0].headline, true);
-  assert.match(top[0].humanDigest, /Thomas Coratger/);
-  assert.equal(top[1].kind, 'target-shift');
+  assert.match(top[0].humanDigest, /rattle-json-ratchets/);
+  assert.equal(top[1].id, '2026-12-18-ef-pq-endorsement-and-fresh-targets');
+  assert.equal(top[1].kind, 'maintainer-signal');
   assert.equal(top[1].headline, true);
+  assert.match(top[1].humanDigest, /Thomas Coratger/);
   assert.equal(top[2].kind, 'target-shift');
   assert.equal(top[2].headline, true);
   const feed = feedWhatsNew(updates);
-  assert.equal(feed.latestEntries[0].id, top[0].id);
-  assert.equal(feed.latestEntries[0].humanDigest, top[0].humanDigest);
+  assert.equal(feed.latestEntries[0].id, top[1].id);
+  assert.equal(feed.latestEntries[0].humanDigest, top[1].humanDigest);
   assert.ok(JSON.stringify(feed).length < 4000, `feedWhatsNew too large: ${JSON.stringify(feed).length}`);
 });
 
