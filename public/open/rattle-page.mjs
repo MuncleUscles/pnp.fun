@@ -23,6 +23,15 @@ import deployments from './wallet-tracks.json' with {type: 'json'};
 
 const baseline = Number(document.body?.dataset?.rattleBaseline) || RATTLE_DEFAULT_BASELINE;
 
+// 0. Mobile menu toggle
+const menuBtn = document.querySelector('.masthead .menu-toggle');
+if (menuBtn) {
+  menuBtn.addEventListener('click', () => {
+    const open = menuBtn.getAttribute('aria-expanded') === 'true';
+    menuBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+  });
+}
+
 // 1. Interactive "Send your agent" target selector + clipboard copy
 const targetSelect = document.getElementById('rattle-agent-target');
 const promptBox = document.getElementById('rattle-agent-instructions');

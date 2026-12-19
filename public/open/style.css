@@ -3465,6 +3465,7 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .rattle-page .rattle-tier-unit { font-size: .8125rem; color: var(--muted); }
 .rattle-page .rattle-nanoclimb-box { border-color: rgba(241, 215, 169, .38); background: rgba(241, 215, 169, .04); }
 .rattle-page .rattle-hero h1.rattle-headline { font: 500 clamp(2.85rem, 4.8vw, 4.9rem)/1.07 var(--serif); letter-spacing: -.03em; margin: 0 0 26px; font-style: normal; text-transform: none; }
+.rattle-page .rattle-hero h1.rattle-headline .rattle-nowrap { font-weight: inherit; white-space: nowrap; }
 .rattle-page .rattle-hero h1.rattle-headline span { font-style: italic; }
 .rattle-page .rattle-hero h1.rattle-headline span:after { bottom: -8px; height: 4px; }
 .rattle-page .rattle-hero .motto { font-size: clamp(1.3rem, 2.1vw, 1.75rem); color: var(--paper); margin-bottom: 18px; }
@@ -3535,8 +3536,20 @@ h3 > .track-new { vertical-align: .22em; margin-left: .2rem; }
 .rattle-page .rattle-select-wrap label { display: block; font-weight: 700; margin-bottom: 6px; font-size: .875rem; }
 .rattle-page #rattle-copy-status:empty { display: none; }
 @media (max-width: 960px) {
-  .rattle-page .rattle-hero, .rattle-page .rattle-board-grid, .rattle-page .rattle-ctf-box, .rattle-page .rattle-rung-grid, .rattle-page .rattle-stretch-grid { grid-template-columns: 1fr; gap: 24px; }
+  .rattle-page .rattle-board-grid, .rattle-page .rattle-ctf-box, .rattle-page .rattle-rung-grid, .rattle-page .rattle-stretch-grid { grid-template-columns: 1fr; gap: 24px; }
   .rattle-page .rattle-ctf-box { padding: 26px 22px; }
+}
+@media (max-width: 960px) and (min-width: 761px) {
+  .rattle-page .rattle-hero { grid-template-columns: 1fr; gap: 24px; min-height: 0; }
+}
+@media (max-width: 760px) {
+  .rattle-page .rattle-hero { grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr); gap: 0 12px; min-height: 0; padding: 24px 5% 28px; }
+  .rattle-page .rattle-hero h1.rattle-headline { font-size: clamp(1.7rem, 7.2vw, 2.75rem); line-height: 1.08; margin: 0 0 10px; }
+  .rattle-page .rattle-hero h1.rattle-headline span:after { bottom: -5px; height: 3px; }
+  .rattle-page .rattle-hero .motto { font-size: clamp(1.25rem, 4.8vw, 1.65rem); margin: 16px 0 12px; }
+}
+@media (max-width: 560px) {
+  .rattle-page .header-actions .github { display: none; }
 }
 
 /* ethpq.org, the menu (Pablo de Pablo, 8 and 9 Dec 2026). These rules were written by ethpq-nav.js into the page;
