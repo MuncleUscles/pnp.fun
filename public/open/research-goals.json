@@ -2053,6 +2053,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6795",
       "changed": "https://github.com/ethereum/EthLib/commit/62bf933a1b64db72781db86749c03c5dd0ec99d2",
       "by": "zuotu295"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3838,
+      "by": "luclu",
+      "short": "RemoteSigningApi eip3076Policy enforces genesis_validators_root against the slashing-protection record.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6803",
+      "changed": "https://github.com/ethereum/EthLib/commit/d904b3c1bda6a8ac2c1b98d31e6669c6cfd765b6"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3852,
+      "by": "gqzy1",
+      "short": "Discv5 WHOAREYOU challenge bytes decode iff makeWhoareyou writes them for some masking IV.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6804",
+      "changed": "https://github.com/ethereum/EthLib/commit/5119684811e21a7fd307fc46684bf0bcd73c0b89"
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3894,
+      "by": "JspIIV",
+      "short": "Base32 decodeList fails with invalidLength iff length mod 8 is 1, 3, or 6 and prior characters decode.",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6805",
+      "changed": "https://github.com/ethereum/EthLib/commit/f4f052ca1a62dc4bcbd7f6567e2fce40bf99d136"
     }
   ],
   "watching": [
