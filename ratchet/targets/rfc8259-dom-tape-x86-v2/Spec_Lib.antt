@@ -28,7 +28,9 @@ pub from Rattle.core.specs.Text.Utf8 use encode
 from Prim.Native.Nat use ℕ, suc, ◌≤◌, ◌-◌, ◌+◌, ◌*◌
 from RattleOwnership.References use RefValue
 from std.Bool use Bool
+from std.Option use Option
 from native.List use length, take, drop
+pub from native.List use set
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -116,6 +118,15 @@ read_rows slots pos = contents (take pos slots)
 abbrev pub ReadyRows : List (Option ℕ) → ℕ → Type 0
 ReadyRows slots pos =
     (take pos slots ≡ filled (read_rows slots pos)) × (length (read_rows slots pos) ≡ pos)
+
+abbrev pub close_pair : ℕ
+close_pair = pack_tag TAG_ARRAY_CLOSE 2
+
+abbrev pub open_pair : ℕ
+open_pair = pack_tag TAG_ARRAY_OPEN 6
+
+abbrev pub ended : List ℕ → List ℕ
+ended tape = tape ++ [ close_pair ]
 
 abbrev pub put_pair : List ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ
 put_pair tape w0 m0 w1 m1 = tape ++ [ pack_tag TAG_ARRAY_OPEN 6, w0, m0, w1, m1, pack_tag TAG_ARRAY_CLOSE 2 ]
@@ -213,6 +224,14 @@ pending_object fuel depth idx count tape strs input =
         bind_opt (parse_value fuel depth kp.0 kp.1 kp.2) λ vp.
             parse_object_rest fuel depth idx (count + 1) vp.0 vp.1 vp.2
 
+abbrev pub MemberTail : List ℕ → Option (ℕ × RefValue (List ℕ)) → Type 0
+MemberTail s none = (skip_ws s ≡ [])
+MemberTail s (some q) =
+    (length q.1.now + 1 ≤ length s)
+    × (skip_ws s ≡ q.0 ∷ drop 1 (skip_ws s))
+    × (skip_ws q.1.now ≡ skip_ws (drop 1 (skip_ws s)))
+    × (q.0 ≡ 125 → q.1.now ≡ drop 1 (skip_ws s))
+
 abbrev pub MemberStep : ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List ℕ → List ℕ → List ℕ →
     Option (RefValue (List ℕ)) → Type 0
 MemberStep f d idx count tape strs input new_tape new_strs none =
@@ -224,6 +243,50 @@ MemberStep f d idx count tape strs input new_tape new_strs (some rest) =
     × (length new_strs + length rest.now ≤ length strs + length input)
     × (pending_object f d idx count tape strs input
         ≡ parse_object_rest f d idx (count + 1) new_tape new_strs rest.now)
+
+
+abbrev pub MatchesStrSlots : Option (List ℕ × List ℕ) → List (Option ℕ) → Option (ℕ × RefValue (List ℕ)) → Type 0
+MatchesStrSlots expected new_slots (some q) =
+    (q.0 ≤ length new_slots)
+    × ReadyRows new_slots q.0
+    × (expected ≡ some (read_rows new_slots q.0, q.1.now))
+MatchesStrSlots expected _ none = expected ≡ none
+
+abbrev pub MatchesDomSlots : Option (List ℕ × List ℕ × List ℕ) → List (Option ℕ) → List (Option ℕ) →
+    Option (ℕ × ℕ × RefValue (List ℕ)) → Type 0
+MatchesDomSlots expected new_tape new_strs (some q) =
+    (q.0 ≤ length new_tape)
+    × ReadyRows new_tape q.0
+    × (q.1 ≤ length new_strs)
+    × ReadyRows new_strs q.1
+    × (expected ≡ some (read_rows new_tape q.0, read_rows new_strs q.1, q.2.now))
+MatchesDomSlots expected _ _ none = expected ≡ none
+
+abbrev pub MatchesDomCur : Option (List ℕ × List ℕ × List ℕ) → List (Option ℕ) → ℕ → List (Option ℕ) → ℕ →
+    Option (RefValue (List ℕ)) → Type 0
+MatchesDomCur expected new_tape tp new_strs sp (some rest) =
+    (tp ≤ length new_tape)
+    × ReadyRows new_tape tp
+    × (sp ≤ length new_strs)
+    × ReadyRows new_strs sp
+    × (expected ≡ some (read_rows new_tape tp, read_rows new_strs sp, rest.now))
+MatchesDomCur expected _ _ _ _ none = expected ≡ none
+
+abbrev pub MemberStepSlots : ℕ → ℕ → ℕ → ℕ → List (Option ℕ) → ℕ → List (Option ℕ) → ℕ → List ℕ →
+    List (Option ℕ) → List (Option ℕ) → Option (ℕ × ℕ × RefValue (List ℕ)) → Type 0
+MemberStepSlots f d idx count tape tpos strs spos input _ _ none =
+    pending_object f d idx count (read_rows tape tpos) (read_rows strs spos) input ≡ none
+MemberStepSlots f d idx count tape tpos strs spos input new_tape new_strs (some q) =
+    (tpos ≤ q.0)
+    × (q.0 ≤ length new_tape)
+    × ReadyRows new_tape q.0
+    × (q.1 ≤ length new_strs)
+    × ReadyRows new_strs q.1
+    × (length q.2.now + 1 ≤ length input)
+    × (q.0 + 2 * length q.2.now ≤ tpos + 2 * length input)
+    × (q.1 + length q.2.now ≤ spos + length input)
+    × (pending_object f d idx count (read_rows tape tpos) (read_rows strs spos) input
+        ≡ parse_object_rest f d idx (count + 1) (read_rows new_tape q.0) (read_rows new_strs q.1) q.2.now)
 
 abbrev pub MatchesDomStep : Option (List ℕ × List ℕ × List ℕ) → List ℕ → List ℕ → Option (RefValue (List ℕ)) → Type 0
 MatchesDomStep expected new_tape new_strings (some rest) =

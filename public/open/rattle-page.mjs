@@ -15,16 +15,23 @@ import {
   RATTLE_DEFAULT_BASELINE,
   RATTLE_DOM_BASELINE,
   RATTLE_DOM_MIN_STEP,
+  RATTLE_DOM_V2_BASELINE,
+  RATTLE_DOM_V2_MIN_STEP,
   RATTLE_TRACK_ID,
   creditedMinimizeStaircase,
   extractCtfScoreFromRow,
   extractDomMetricFromRow,
+  extractDomV2MetricFromRow,
   extractMetricFromRow,
   formatDomFrontierSub,
   formatDomStatNote,
+  formatDomV2FrontierSub,
+  formatDomV2StatNote,
   mergeLiveArenaFeeds,
   rattleDomRaceChartSvg,
   rattleDomStepChartSvg,
+  rattleDomV2RaceChartSvg,
+  rattleDomV2StepChartSvg,
   rattleLeaderboardRowsMarkup,
   rattlePromptForTarget,
   rattleRaceChartSvg,
@@ -40,6 +47,7 @@ import deployments from './wallet-tracks.json' with {type: 'json'};
 
 const baseline = Number(document.body?.dataset?.rattleBaseline) || RATTLE_DEFAULT_BASELINE;
 const domBaseline = Number(document.body?.dataset?.rattleDomBaseline) || RATTLE_DOM_BASELINE;
+const domV2Baseline = Number(document.body?.dataset?.rattleDomV2Baseline) || RATTLE_DOM_V2_BASELINE;
 const EVIDENCE_RAW_BASE = `https://raw.githubusercontent.com/MuncleUscles/${RATTLE_TRACK_ID}/evidence`;
 const REPORT_CACHE_KEY = 'rattle_arena_report_meta_v1';
 const AUTO_POLL_INTERVAL_MS = 25_000;
@@ -159,12 +167,19 @@ function renderLiveArena() {
   const credited = rows.filter(r => r.status === 'credited');
   const bestByWallet = new Map();
   const domBestByWallet = new Map();
+  const domV2BestByWallet = new Map();
   const countByAuthor = new Map();
   let bestCtf = 0;
 
   for (const row of sortRowsOldestFirst(credited)) {
     const authorKey = String(row.githubAuthorId ?? '');
     if (authorKey) countByAuthor.set(authorKey, (countByAuthor.get(authorKey) ?? 0) + 1);
+    const dv2 = extractDomV2MetricFromRow(row);
+    if (dv2) {
+      const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
+      if (w && (!domV2BestByWallet.has(w) || dv2 < domV2BestByWallet.get(w))) domV2BestByWallet.set(w, dv2);
+      if (authorKey && (!domV2BestByWallet.has(authorKey) || dv2 < domV2BestByWallet.get(authorKey))) domV2BestByWallet.set(authorKey, dv2);
+    }
     const dm = extractDomMetricFromRow(row);
     if (dm) {
       const w = String(row.evidence?.wallet ?? row.wallet ?? '').toLowerCase();
@@ -183,12 +198,44 @@ function renderLiveArena() {
 
   const valStaircase = creditedMinimizeStaircase(credited, extractMetricFromRow, baseline);
   const domStaircase = creditedMinimizeStaircase(credited, extractDomMetricFromRow, domBaseline);
+  const domV2Staircase = creditedMinimizeStaircase(credited, extractDomV2MetricFromRow, domV2Baseline);
   const bestMetric = valStaircase.incumbentRow ? valStaircase.incumbent : null;
   const bestRow = valStaircase.incumbentRow;
   const stepRecords = valStaircase.steps;
   const bestDomMetric = domStaircase.incumbentRow ? domStaircase.incumbent : null;
   const bestDomRow = domStaircase.incumbentRow;
   const domStepRecords = domStaircase.steps;
+  const bestDomV2Metric = domV2Staircase.incumbentRow ? domV2Staircase.incumbent : null;
+  const bestDomV2Row = domV2Staircase.incumbentRow;
+  const domV2StepRecords = domV2Staircase.steps;
+
+  // Hydrate Boss Level 2 (Primary): Universal 9-File DOM (`rfc8259-dom-tape-x86-v2`)
+  const domV2StatBest = document.getElementById('rattle-dom-v2-stat-best');
+  const domV2StatNote = document.getElementById('rattle-dom-v2-stat-note');
+  const domV2ActiveInline = document.getElementById('rattle-dom-v2-active-inline');
+  const domV2StretchBox = document.getElementById('rattle-dom-v2-stretch-targets');
+  const domV2RaceBox = document.getElementById('rattle-dom-v2-race-chart');
+  const domV2StepBox = document.getElementById('rattle-dom-v2-step-chart');
+
+  const activeDomV2Record = bestDomV2Metric ?? domV2Baseline;
+  if (domV2ActiveInline) domV2ActiveInline.textContent = activeDomV2Record.toLocaleString('en-US');
+  if (domV2StretchBox) domV2StretchBox.innerHTML = stretchTargetsMarkup(activeDomV2Record, RATTLE_DOM_V2_MIN_STEP, 'rattle-dom-v2-tier');
+  if (domV2StatBest) {
+    domV2StatBest.textContent = activeDomV2Record.toLocaleString('en-US');
+    if (domV2StatNote) {
+      domV2StatNote.textContent = formatDomV2StatNote(bestDomV2Metric, bestDomV2Row?.pr);
+    }
+  }
+  if (domV2RaceBox) {
+    domV2RaceBox.innerHTML = rattleDomV2RaceChartSvg({
+      baseline: domV2Baseline,
+      best: bestDomV2Metric,
+      bestSub: formatDomV2FrontierSub(bestDomV2Metric, bestDomV2Row?.pr),
+    });
+  }
+  if (domV2StepBox) {
+    domV2StepBox.innerHTML = rattleDomV2StepChartSvg(domV2StepRecords, domV2Baseline);
+  }
 
   // Hydrate Main Track: Full 64-bit DOM Tape (`rfc8259-dom-tape-x86`)
   const domStatBest = document.getElementById('rattle-dom-stat-best');
@@ -270,7 +317,7 @@ function renderLiveArena() {
 
   const lbBody = document.getElementById('rattle-leaderboard-body');
   if (lbBody && Array.isArray(rankRows)) {
-    lbBody.innerHTML = rattleLeaderboardRowsMarkup(rankRows, profileMap, bestByWallet, countByAuthor, domBestByWallet);
+    lbBody.innerHTML = rattleLeaderboardRowsMarkup(rankRows, profileMap, bestByWallet, countByAuthor, domBestByWallet, domV2BestByWallet);
   }
 
   const feedList = document.getElementById('rattle-submissions-list');

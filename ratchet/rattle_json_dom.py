@@ -77,10 +77,13 @@ CORPUS_SPECS = (
 )
 TOTAL_CORPUS_BYTES = sum(item[1] for item in CORPUS_SPECS)
 
-# Stage 2 Universal 8-File Corpus (`rfc8259-dom-tape-x86-v2`): adds 4 diverse out-of-distribution
+# Stage 2 Universal 9-File Corpus (`rfc8259-dom-tape-x86-v2`): adds 4 diverse out-of-distribution
 # `simdjson-data` schemas (`mesh.json` 3D float/int arrays, `apache_builds.json` pretty-printed API JSON,
-# `gsoc-2018.json` 3.3 MB HTML string blobs, `instruments.json` heterogeneous arities) scored by
-# `(mean_8 + worst_8) // 2` so every slow scalar fallback must be eliminated across the board.
+# `gsoc-2018.json` 3.3 MB HTML string blobs, `instruments.json` heterogeneous arities) PLUS deterministic
+# `adversarial_stress.json` (heavy `\\uXXXX` + UTF-16 surrogates + embedded NUL escapes, 98-level deep
+# nesting, 2,400 tiny keys, tabs/CRLF, and 40-digit/subnormal/extreme decimals) scored by
+# `(mean_9 + worst_9) // 2` under a `<= 288 KiB` static ELF cap so every slow scalar fallback must be
+# replaced by compact general SIMD.
 CORPUS_SPECS_V2 = CORPUS_SPECS + (
     ('mesh.json', 723597, '45bc8bf429340a874a7af8ea7056d60497402f80f55dba1e6ecc4ca8f1e46aff',
      (0, 0, 73013, 11, 3610, 3, 92)),
@@ -90,6 +93,8 @@ CORPUS_SPECS_V2 = CORPUS_SPECS + (
      (0, 0, 0, 34128, 0, 3793, 2945815)),
     ('instruments.json', 220346, 'f3069235d4e2695d36c0c7735a435a7abb279fc4d64bbcf4ed9f888b8da1fdb9',
      (431, 126, 4935, 6889, 194, 1012, 69760)),
+    ('adversarial_stress.json', 174219, '60f4748442866b9ed514d56aea77deeff622481349a7d5f87f3ebb9bc974b057',
+     (686, 686, 4904, 4907, 753, 370, 64383)),
 )
 
 # Empirically measured Apples-to-Apples Full DOM Materialization baselines on `pop` (AMD Ryzen 9 5900X Zen 3,
@@ -104,16 +109,16 @@ BOSS_MARKERS = {
     'simdjson_dom_struct_3f_cg_cycles_per_kb': 4951,
 }
 
-# Stage 2 (`(mean_8 + worst_8) // 2` across all 8 `simdjson-data` files in Valgrind 3.22.0):
+# Stage 2 (`(mean_9 + worst_9) // 2` across all 9 workloads incl. `adversarial_stress.json` in Valgrind 3.22.0):
 BOSS_MARKERS_V2 = {
-    'serde_json_value_cg_cycles_per_kb': 45744,
-    'serde_json_value_mean8_cg_cycles_per_kb': 38922,
-    'serde_json_flat_tape_cg_cycles_per_kb': 25945,
-    'serde_json_flat_tape_mean8_cg_cycles_per_kb': 19934,
-    'simdjson_dom_cg_cycles_per_kb': 12208,
-    'simdjson_dom_mean8_cg_cycles_per_kb': 7797,
-    'simdjson_dom_walk_cg_cycles_per_kb': 14472,
-    'simdjson_dom_walk_mean8_cg_cycles_per_kb': 9532,
+    'serde_json_value_cg_cycles_per_kb': 54052,
+    'serde_json_value_mean9_cg_cycles_per_kb': 41948,
+    'serde_json_flat_tape_cg_cycles_per_kb': 26385,
+    'serde_json_flat_tape_mean9_cg_cycles_per_kb': 20813,
+    'simdjson_dom_cg_cycles_per_kb': 12532,
+    'simdjson_dom_mean9_cg_cycles_per_kb': 8445,
+    'simdjson_dom_walk_cg_cycles_per_kb': 14830,
+    'simdjson_dom_walk_mean9_cg_cycles_per_kb': 10248,
 }
 
 # Pinned-core hardware APERF / wall-clock throughput markers on `pop` (Zen 3, x86-64-v3):
@@ -142,18 +147,20 @@ TARGET_SPECS = {
         'max_antt_files': MAX_ANTT_FILES,
         'max_antt_total_bytes': MAX_ANTT_TOTAL_BYTES,
         'max_candidate_object_bytes': MAX_CANDIDATE_OBJECT_BYTES,
+        'max_elf_bytes': None,
     },
     TARGET_V2_ID: {
-        'baseline_value': 16866,
+        'baseline_value': 16700,
         'min_step_delta': 150,
         'hard_bound': 0,
-        'aggregation': 'mean_plus_worst_8file_half',
+        'aggregation': 'mean_plus_worst_9file_half',
         'corpus_specs': CORPUS_SPECS_V2,
         'boss_markers': BOSS_MARKERS_V2,
-        'max_source_bytes': 196608,
-        'max_antt_files': 32,
-        'max_antt_total_bytes': 524288,
+        'max_source_bytes': 180224,
+        'max_antt_files': 40,
+        'max_antt_total_bytes': 655360,
         'max_candidate_object_bytes': MAX_CANDIDATE_OBJECT_BYTES,
+        'max_elf_bytes': 294912,
     },
 }
 
@@ -207,6 +214,7 @@ def reference_hash(target_id=TARGET_ID):
         'corpus': [{'name': n, 'bytes': b, 'sha256': h, 'expected': list(e)} for n, b, h, e in tspec['corpus_specs']],
         'max_source_bytes': tspec['max_source_bytes'],
         'max_candidate_object_bytes': tspec['max_candidate_object_bytes'],
+        **({'max_elf_bytes': tspec['max_elf_bytes']} if tspec['max_elf_bytes'] is not None else {}),
     }
     return sha256_hex(canonical(pin))
 
@@ -243,7 +251,8 @@ def static_check_artifact(artifact):
     require(re.search(r'\bREPLACE\s*:', source) is None, 'Unmodified REPLACE: template placeholder rejected')
     fingerprint_re = (
         r'"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment'
-        r'|morphTargets|assignedLabels|nodeDescription|overallLoad|graphstate|pluginstate)"'
+        r'|morphTargets|assignedLabels|nodeDescription|overallLoad|graphstate|pluginstate'
+        r'|stress_suite_v1|escaped_unicode_strings|heterogeneous_map|irregular_number_tuples|deep_nesting_spine)"'
         if target_id == TARGET_V2_ID
         else r'"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment)"'
     )
@@ -890,7 +899,7 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir, target_id=TARGET_I
         )
 
         # 3-point K=1, 3, 5 linearity check on smaller files (<700 KB); K=1, 5 on >=700 KB
-        iters_to_run = (1, 3, 5) if name in ('twitter.json', 'github_events.json', 'apache_builds.json', 'instruments.json') else (1, 5)
+        iters_to_run = (1, 3, 5) if name in ('twitter.json', 'github_events.json', 'apache_builds.json', 'instruments.json', 'adversarial_stress.json') else (1, 5)
         vecs = {}
         for k in iters_to_run:
             cg_out = cg_dir / f'cg_{name}_{k}.out'
@@ -924,7 +933,8 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir, target_id=TARGET_I
         if 3 in vecs:
             step_1_3 = vecs[3][0] - vecs[1][0]
             step_3_5 = vecs[5][0] - vecs[3][0]
-            require(abs(step_3_5 - step_1_3) <= 256,
+            lin_tol = 512 if target_id == TARGET_V2_ID else 256
+            require(abs(step_3_5 - step_1_3) <= lin_tol,
                     f'Non-linear iteration scaling on {name} (Ir[3]-Ir[1]={step_1_3} vs Ir[5]-Ir[3]={step_3_5}): cross-call state rejected')
 
         cyc4 = cg_virtual_cycles(delta)
@@ -960,7 +970,7 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir, target_id=TARGET_I
     mean_cg = sum(eq_cg_list) // len(corpus_specs)
     worst_cg = max(eq_cg_list)
     worst_file = max(per_file.items(), key=lambda kv: kv[1]['cg_cycles_per_kb'])[0]
-    if tspec['aggregation'] == 'mean_plus_worst_8file_half':
+    if tspec['aggregation'] == 'mean_plus_worst_9file_half':
         metric_value = (mean_cg + worst_cg) // 2
     else:
         metric_value = mean_cg
@@ -975,7 +985,7 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir, target_id=TARGET_I
 
     extra_v2 = (
         {
-            'mean_8file_cg_cycles_per_kb': mean_cg,
+            'mean_9file_cg_cycles_per_kb': mean_cg,
             'worst_file_cg_cycles_per_kb': worst_cg,
             'worst_file_name': worst_file,
         }
@@ -1024,6 +1034,11 @@ def verify_bytes(raw):
         work_dir = Path(work_tmp)
         exec_dir = Path(exec_tmp)
         elf_path, elf_sha256, elf_bytes = compile_and_prove_candidate(artifact, work_dir, exec_dir)
+        if tspec['max_elf_bytes'] is not None:
+            require(
+                elf_bytes <= tspec['max_elf_bytes'],
+                f"Compiled static ELF size {elf_bytes} exceeds Stage 2 anti-bloat cap {tspec['max_elf_bytes']} bytes (unify specialized fast paths into compact general SIMD)",
+            )
         check_conformance_and_mutation(elf_path, corpus_dir, work_dir, target_id=target_id)
         metric_value, bench_report = measure_corpus_cachegrind(elf_path, corpus_dir, work_dir, target_id=target_id)
 

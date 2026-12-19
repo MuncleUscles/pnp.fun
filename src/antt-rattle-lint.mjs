@@ -13,9 +13,9 @@ export const RATTLE_JSON_MAX_ANTT_TOTAL_BYTES = 196608;
 export const RATTLE_JSON_V2_MAX_SOURCE_BYTES = 131072;
 export const RATTLE_JSON_V2_MAX_ANTT_FILES = 24;
 export const RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES = 393216;
-export const RATTLE_DOM_V2_MAX_SOURCE_BYTES = 196608;
-export const RATTLE_DOM_V2_MAX_ANTT_FILES = 32;
-export const RATTLE_DOM_V2_MAX_ANTT_TOTAL_BYTES = 524288;
+export const RATTLE_DOM_V2_MAX_SOURCE_BYTES = 180224;
+export const RATTLE_DOM_V2_MAX_ANTT_FILES = 40;
+export const RATTLE_DOM_V2_MAX_ANTT_TOTAL_BYTES = 655360;
 export const ANTT_FALSE_MAX_SOURCE_BYTES = 65536;
 
 const ANTT_PATH_RE = /^[A-Za-z][A-Za-z0-9_]{0,47}(?:\/[A-Za-z][A-Za-z0-9_]{0,47}){0,3}\.antt$/;
@@ -326,7 +326,7 @@ export function lintRattleJsonArtifact(artifact, {entrypoint} = {}) {
 
   // Check raw corpus memorization fingerprints even inside string literals before stripping strings.
   const corpusRe = isDomV2
-    ? /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment|morphTargets|assignedLabels|nodeDescription|overallLoad|graphstate|pluginstate)"/
+    ? /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment|morphTargets|assignedLabels|nodeDescription|overallLoad|graphstate|pluginstate|stress_suite_v1|escaped_unicode_strings|heterogeneous_map|irregular_number_tuples|deep_nesting_spine)"/
     : /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment)"/;
   pushMatch(
     violations,
