@@ -37,8 +37,18 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
         self.assertEqual(cfg_dom['id'], 'rfc8259-dom-tape-x86')
         self.assertEqual(cfg_dom['checker'], 'rattle-json-dom-v1')
         self.assertEqual(cfg_dom['direction'], 'minimize')
-        self.assertEqual(len(cfg_dom['reference_hash']), 64)
+        self.assertEqual(cfg_dom['reference_hash'], '56c3e8c9792d816a6569afc8b5f535beef3c958cb1d3e744d4129e330b4e3c70')
         self.assertEqual(len(rattle_json_dom.CORPUS_SPECS), 4)
+
+        cfg_dom_v2 = rattle_json_dom.ratchet_config('rfc8259-dom-tape-x86-v2')
+        self.assertEqual(cfg_dom_v2['id'], 'rfc8259-dom-tape-x86-v2')
+        self.assertEqual(cfg_dom_v2['checker'], 'rattle-json-dom-v1')
+        self.assertEqual(cfg_dom_v2['baseline_value'], 16866)
+        self.assertEqual(cfg_dom_v2['min_step_delta'], 150)
+        self.assertEqual(cfg_dom_v2['hard_bound'], 0)
+        self.assertEqual(len(cfg_dom_v2['reference_hash']), 64)
+        self.assertNotEqual(cfg_dom_v2['reference_hash'], cfg_dom['reference_hash'])
+        self.assertEqual(len(rattle_json_dom.CORPUS_SPECS_V2), 8)
 
     def test_verify_ratchet_docker_flags_keep_tmp_noexec_and_isolate_exec_tmpfs(self):
         evm_cmd = verify_ratchet.docker_command(Path('/tmp/in'), 'sha256:' + 'a' * 64, 'c1', checker='evm-equivalence-v1')

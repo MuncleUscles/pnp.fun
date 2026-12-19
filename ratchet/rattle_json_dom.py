@@ -59,6 +59,7 @@ MAX_ANTT_TOTAL_BYTES = 393216
 
 CHECKER = 'rattle-json-dom-v1'
 TARGET_ID = 'rfc8259-dom-tape-x86'
+TARGET_V2_ID = 'rfc8259-dom-tape-x86-v2'
 METRIC = 'cg_cycles_per_kb'
 MAX_DEPTH = 1024
 
@@ -76,6 +77,21 @@ CORPUS_SPECS = (
 )
 TOTAL_CORPUS_BYTES = sum(item[1] for item in CORPUS_SPECS)
 
+# Stage 2 Universal 8-File Corpus (`rfc8259-dom-tape-x86-v2`): adds 4 diverse out-of-distribution
+# `simdjson-data` schemas (`mesh.json` 3D float/int arrays, `apache_builds.json` pretty-printed API JSON,
+# `gsoc-2018.json` 3.3 MB HTML string blobs, `instruments.json` heterogeneous arities) scored by
+# `(mean_8 + worst_8) // 2` so every slow scalar fallback must be eliminated across the board.
+CORPUS_SPECS_V2 = CORPUS_SPECS + (
+    ('mesh.json', 723597, '45bc8bf429340a874a7af8ea7056d60497402f80f55dba1e6ecc4ca8f1e46aff',
+     (0, 0, 73013, 11, 3610, 3, 92)),
+    ('apache_builds.json', 127275, 'f8e3422ac7d3c3550674afcb37e979e4e9bbeccffdb66933423495d55b6f5c74',
+     (0, 3, 2, 5289, 3, 884, 76964)),
+    ('gsoc-2018.json', 3327831, '72f1ef4898d88049da856c2ab8f4ec3e2c968ce209b2bbfd16cef842eb2e185f',
+     (0, 0, 0, 34128, 0, 3793, 2945815)),
+    ('instruments.json', 220346, 'f3069235d4e2695d36c0c7735a435a7abb279fc4d64bbcf4ed9f888b8da1fdb9',
+     (431, 126, 4935, 6889, 194, 1012, 69760)),
+)
+
 # Empirically measured Apples-to-Apples Full DOM Materialization baselines on `pop` (AMD Ryzen 9 5900X Zen 3,
 # x86-64-v3 AVX2, Valgrind 3.22.0 `I1=32K,D1=32K,LL=8M` `(K=5 - K=1)/4` equal-weight 4-file mean):
 BOSS_MARKERS = {
@@ -86,6 +102,18 @@ BOSS_MARKERS = {
     'simdjson_dom_cg_cycles_per_kb': 7789,
     'simdjson_dom_walk_cg_cycles_per_kb': 9557,
     'simdjson_dom_struct_3f_cg_cycles_per_kb': 4951,
+}
+
+# Stage 2 (`(mean_8 + worst_8) // 2` across all 8 `simdjson-data` files in Valgrind 3.22.0):
+BOSS_MARKERS_V2 = {
+    'serde_json_value_cg_cycles_per_kb': 45744,
+    'serde_json_value_mean8_cg_cycles_per_kb': 38922,
+    'serde_json_flat_tape_cg_cycles_per_kb': 25945,
+    'serde_json_flat_tape_mean8_cg_cycles_per_kb': 19934,
+    'simdjson_dom_cg_cycles_per_kb': 12208,
+    'simdjson_dom_mean8_cg_cycles_per_kb': 7797,
+    'simdjson_dom_walk_cg_cycles_per_kb': 14472,
+    'simdjson_dom_walk_mean8_cg_cycles_per_kb': 9532,
 }
 
 # Pinned-core hardware APERF / wall-clock throughput markers on `pop` (Zen 3, x86-64-v3):
@@ -101,6 +129,33 @@ NATIVE_BOSS_MARKERS = {
 BASELINE_VALUE = 22664
 MIN_STEP_DELTA = 250
 HARD_BOUND = 0
+
+TARGET_SPECS = {
+    TARGET_ID: {
+        'baseline_value': BASELINE_VALUE,
+        'min_step_delta': MIN_STEP_DELTA,
+        'hard_bound': HARD_BOUND,
+        'aggregation': 'equal_weight_4file_mean',
+        'corpus_specs': CORPUS_SPECS,
+        'boss_markers': BOSS_MARKERS,
+        'max_source_bytes': MAX_SOURCE_BYTES,
+        'max_antt_files': MAX_ANTT_FILES,
+        'max_antt_total_bytes': MAX_ANTT_TOTAL_BYTES,
+        'max_candidate_object_bytes': MAX_CANDIDATE_OBJECT_BYTES,
+    },
+    TARGET_V2_ID: {
+        'baseline_value': 16866,
+        'min_step_delta': 150,
+        'hard_bound': 0,
+        'aggregation': 'mean_plus_worst_8file_half',
+        'corpus_specs': CORPUS_SPECS_V2,
+        'boss_markers': BOSS_MARKERS_V2,
+        'max_source_bytes': 196608,
+        'max_antt_files': 32,
+        'max_antt_total_bytes': 524288,
+        'max_candidate_object_bytes': MAX_CANDIDATE_OBJECT_BYTES,
+    },
+}
 
 # Canonical 64-bit flat DOM tape tags & arithmetic number constants (matching `Rfc8259Dom.antt` & `Lib.antt` bit-for-bit):
 TAG_UNIT = 1 << 56
@@ -127,8 +182,10 @@ EXP10_MAX_BIASED = EXP10_BIAS + EXP10_MAX_MAG
 MAX_INPUT_BYTES = 0xFFFF_FFFF
 
 
-def reference_hash():
-    target_dir = Path(__file__).resolve().parent / 'targets' / TARGET_ID
+def reference_hash(target_id=TARGET_ID):
+    require(target_id in TARGET_SPECS, f'Unknown rattle-json-dom-v1 target {target_id}')
+    tspec = TARGET_SPECS[target_id]
+    target_dir = Path(__file__).resolve().parent / 'targets' / target_id
     spec_file = target_dir / 'Rfc8259Dom.antt'
     spec_lib_file = target_dir / 'DomSpecLib.antt'
     spec_lemmas_file = target_dir / 'SpecLemmas.antt'
@@ -139,49 +196,59 @@ def reference_hash():
     require(guar_file.is_file(), f'Missing pinned Guarantee {guar_file}')
     pin = {
         'checker': CHECKER,
-        'target': TARGET_ID,
+        'target': target_id,
         'metric': METRIC,
-        'aggregation': 'equal_weight_4file_mean',
+        'aggregation': tspec['aggregation'],
         'tool_pins': TOOL_PINS,
         'rfc8259_dom_antt_sha256': sha256_hex(spec_file.read_bytes()),
         'dom_spec_lib_antt_sha256': sha256_hex(spec_lib_file.read_bytes()),
         'spec_lemmas_antt_sha256': sha256_hex(spec_lemmas_file.read_bytes()),
         'guarantee_antt_sha256': sha256_hex(guar_file.read_bytes()),
-        'corpus': [{'name': n, 'bytes': b, 'sha256': h, 'expected': list(e)} for n, b, h, e in CORPUS_SPECS],
-        'max_source_bytes': MAX_SOURCE_BYTES,
-        'max_candidate_object_bytes': MAX_CANDIDATE_OBJECT_BYTES,
+        'corpus': [{'name': n, 'bytes': b, 'sha256': h, 'expected': list(e)} for n, b, h, e in tspec['corpus_specs']],
+        'max_source_bytes': tspec['max_source_bytes'],
+        'max_candidate_object_bytes': tspec['max_candidate_object_bytes'],
     }
     return sha256_hex(canonical(pin))
 
 
 def ratchet_config(target_id=TARGET_ID):
-    require(target_id == TARGET_ID, f'Unknown rattle-json-dom-v1 target {target_id}')
+    require(target_id in TARGET_SPECS, f'Unknown rattle-json-dom-v1 target {target_id}')
+    tspec = TARGET_SPECS[target_id]
     return {
-        'id': TARGET_ID,
+        'id': target_id,
         'metric': METRIC,
         'direction': 'minimize',
-        'baseline_value': BASELINE_VALUE,
-        'min_step_delta': MIN_STEP_DELTA,
-        'hard_bound': HARD_BOUND,
+        'baseline_value': tspec['baseline_value'],
+        'min_step_delta': tspec['min_step_delta'],
+        'hard_bound': tspec['hard_bound'],
         'checker': CHECKER,
-        'reference_hash': reference_hash(),
+        'reference_hash': reference_hash(target_id),
     }
 
 
 def static_check_artifact(artifact):
+    target_id = artifact.get('target', TARGET_ID)
+    require(target_id in TARGET_SPECS, f'Expected target in {tuple(TARGET_SPECS)}')
+    tspec = TARGET_SPECS[target_id]
+    max_source_bytes = tspec['max_source_bytes']
+    max_antt_files = tspec['max_antt_files']
+    max_antt_total_bytes = tspec['max_antt_total_bytes']
     source = artifact['source']
     require(isinstance(source, str), 'source must be a UTF-8 string')
     src_bytes = len(source.encode('utf-8'))
-    require(16 <= src_bytes <= MAX_SOURCE_BYTES, f'src/lib.rt must be 16..{MAX_SOURCE_BYTES} UTF-8 bytes')
+    require(16 <= src_bytes <= max_source_bytes, f'src/lib.rt must be 16..{max_source_bytes} UTF-8 bytes')
     require(DISALLOWED_CONTROL_RE.search(source) is None, 'ASCII control characters are forbidden')
     require(DECEPTIVE_UNICODE_RE.search(source) is None, 'Deceptive Unicode characters are forbidden')
     require('\t--' not in source, '`\\t--` is forbidden')
     require(re.search(r'\bREPLACE\s*:', source) is None, 'Unmodified REPLACE: template placeholder rejected')
+    fingerprint_re = (
+        r'"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment'
+        r'|morphTargets|assignedLabels|nodeDescription|overallLoad|graphstate|pluginstate)"'
+        if target_id == TARGET_V2_ID
+        else r'"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment)"'
+    )
     require(
-        re.search(
-            r'"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment)"',
-            source,
-        ) is None,
+        re.search(fingerprint_re, source) is None,
         'Benchmark corpus literal fingerprint rejected',
     )
 
@@ -252,8 +319,8 @@ def static_check_artifact(artifact):
             require(re.search(r'(?:^|\n)[ \t]*(?:pub[ \t]+)?mod[ \t]+Prim\b', st) is None,
                     f'`mod Prim` forbidden in {section}/{rel}')
 
-    require(1 <= antt_files <= MAX_ANTT_FILES, f'Expected 1..{MAX_ANTT_FILES} AnTT files (got {antt_files})')
-    require(antt_bytes <= MAX_ANTT_TOTAL_BYTES, f'AnTT files exceed {MAX_ANTT_TOTAL_BYTES} bytes')
+    require(1 <= antt_files <= max_antt_files, f'Expected 1..{max_antt_files} AnTT files (got {antt_files})')
+    require(antt_bytes <= max_antt_total_bytes, f'AnTT files exceed {max_antt_total_bytes} bytes')
     return {'source_bytes': src_bytes, 'antt_files': antt_files, 'antt_bytes': antt_bytes}
 
 
@@ -747,7 +814,18 @@ def run_binary_once(elf_path, payload, iters=1, work_dir=None):
     raise RatchetError(f'Verified DOM binary aborted with exit code {proc.returncode}')
 
 
-def check_conformance_and_mutation(elf_path, corpus_dir, work_dir):
+def resolve_corpus_file(corpus_dir: Path, target_id: str, name: str) -> Path:
+    primary = corpus_dir / name
+    if primary.is_file():
+        return primary
+    fallback = Path(__file__).resolve().parent / 'targets' / target_id / 'corpus' / name
+    if fallback.is_file():
+        return fallback
+    return primary
+
+
+def check_conformance_and_mutation(elf_path, corpus_dir, work_dir, target_id=TARGET_ID):
+    tspec = TARGET_SPECS[target_id]
     child_tmp = work_dir / 'child_tmp'
     child_tmp.mkdir(exist_ok=True)
     for idx, (payload, expected_tuple) in enumerate(CONFORMANCE_VECTORS):
@@ -764,10 +842,10 @@ def check_conformance_and_mutation(elf_path, corpus_dir, work_dir):
             require(got is not None, f'RFC 8259 DOM conformance vector #{idx} unexpectedly rejected')
             verify_decoded_dom_against_reference(got, ref_dom, f'conformance vector #{idx}')
 
-    # Adversarial runtime randomized mutation across ALL 4 corpus files
+    # Adversarial runtime randomized mutation across ALL target corpus files
     rng = random.Random(int.from_bytes(os.urandom(8), 'little'))
-    for name, _expected_size, _expected_sha, _exp in CORPUS_SPECS:
-        raw_bytes = (corpus_dir / name).read_bytes()
+    for name, _expected_size, _expected_sha, _exp in tspec['corpus_specs']:
+        raw_bytes = resolve_corpus_file(corpus_dir, target_id, name).read_bytes()
         mutated = build_adversarial_mutated_payload(raw_bytes, rng)
         ref_mut = encode_canonical_dom_tape(mutated, max_depth=MAX_DEPTH)
         require(ref_mut is not None, f'Internal mutated payload failed reference parse on {name}')
@@ -776,7 +854,11 @@ def check_conformance_and_mutation(elf_path, corpus_dir, work_dir):
         verify_decoded_dom_against_reference(got_mut, ref_mut, f'mutated {name}')
 
 
-def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir):
+def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir, target_id=TARGET_ID):
+    tspec = TARGET_SPECS[target_id]
+    corpus_specs = tspec['corpus_specs']
+    boss_markers = tspec['boss_markers']
+    total_corpus_bytes = sum(item[1] for item in corpus_specs)
     valgrind = os.environ.get('RATCHET_VALGRIND', 'valgrind')
     vg_loader = os.environ.get('RATCHET_VG_LOADER', '/opt/rattle/bin/vg_rattle_loader')
     target_cmd = [vg_loader, str(elf_path)] if Path(vg_loader).is_file() else [str(elf_path)]
@@ -794,8 +876,8 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir):
     eq_ir_list = []
     eq_gbps_x1000_list = []
 
-    for name, expected_size, expected_sha, expected_tuple in CORPUS_SPECS:
-        fpath = corpus_dir / name
+    for name, expected_size, expected_sha, expected_tuple in corpus_specs:
+        fpath = resolve_corpus_file(corpus_dir, target_id, name)
         require(fpath.is_file(), f'Pinned corpus file missing: {fpath}')
         data = fpath.read_bytes()
         require(len(data) == expected_size and sha256_hex(data) == expected_sha,
@@ -807,8 +889,8 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir):
             f'Internal corpus {name} canonical DOM reference mismatch',
         )
 
-        # 3-point K=1, 3, 5 linearity check on twitter.json and github_events.json; K=1, 5 on citm & canada
-        iters_to_run = (1, 3, 5) if name in ('twitter.json', 'github_events.json') else (1, 5)
+        # 3-point K=1, 3, 5 linearity check on smaller files (<700 KB); K=1, 5 on >=700 KB
+        iters_to_run = (1, 3, 5) if name in ('twitter.json', 'github_events.json', 'apache_builds.json', 'instruments.json') else (1, 5)
         vecs = {}
         for k in iters_to_run:
             cg_out = cg_dir / f'cg_{name}_{k}.out'
@@ -875,43 +957,61 @@ def measure_corpus_cachegrind(elf_path, corpus_dir, work_dir):
             'native_wall_gbps_x1000': file_wall_gbps_x1000,
         }
 
-    # Primary deterministic metric: 4-file equal-weight mean `(cg_twitter + cg_citm + cg_canada + cg_github_events) // 4`
-    metric_value = sum(eq_cg_list) // len(CORPUS_SPECS)
-    eq_insn_per_kb = sum(eq_ir_list) // len(CORPUS_SPECS)
-    byte_weighted_cg_per_kb = (total_delta_cycles * 1000) // (4 * TOTAL_CORPUS_BYTES)
-    byte_weighted_insn_per_kb = (total_delta_ir * 1000) // (4 * TOTAL_CORPUS_BYTES)
+    mean_cg = sum(eq_cg_list) // len(corpus_specs)
+    worst_cg = max(eq_cg_list)
+    worst_file = max(per_file.items(), key=lambda kv: kv[1]['cg_cycles_per_kb'])[0]
+    if tspec['aggregation'] == 'mean_plus_worst_8file_half':
+        metric_value = (mean_cg + worst_cg) // 2
+    else:
+        metric_value = mean_cg
+    eq_insn_per_kb = sum(eq_ir_list) // len(corpus_specs)
+    byte_weighted_cg_per_kb = (total_delta_cycles * 1000) // (4 * total_corpus_bytes)
+    byte_weighted_insn_per_kb = (total_delta_ir * 1000) // (4 * total_corpus_bytes)
 
     eq_arith_gbps_x1000 = sum(eq_gbps_x1000_list) // len(eq_gbps_x1000_list)
     inv_gbps_sum = sum(1.0 / g for g in eq_gbps_x1000_list)
     eq_harm_gbps_x1000 = int(len(eq_gbps_x1000_list) / inv_gbps_sum) if inv_gbps_sum > 0 else 0
     byte_weighted_wall_gbps_x1000 = int((total_wall_bytes * 1000) // max(1, total_wall_ns))
 
+    extra_v2 = (
+        {
+            'mean_8file_cg_cycles_per_kb': mean_cg,
+            'worst_file_cg_cycles_per_kb': worst_cg,
+            'worst_file_name': worst_file,
+        }
+        if target_id == TARGET_V2_ID
+        else {}
+    )
+
     return metric_value, {
         'cg_cycles_per_kb': metric_value,
         'insn_per_kb': eq_insn_per_kb,
-        'aggregation': 'equal_weight_4file_mean',
+        'aggregation': tspec['aggregation'],
+        **extra_v2,
         'byte_weighted_cg_cycles_per_kb': byte_weighted_cg_per_kb,
         'byte_weighted_insn_per_kb': byte_weighted_insn_per_kb,
         'native_wall_gbps_x1000': eq_harm_gbps_x1000,
         'native_arith_mean_gbps_x1000': eq_arith_gbps_x1000,
         'native_byte_weighted_gbps_x1000': byte_weighted_wall_gbps_x1000,
-        'vs_serde_json_value_cg_x100': (BOSS_MARKERS['serde_json_value_cg_cycles_per_kb'] * 100) // max(1, metric_value),
-        'vs_serde_json_flat_tape_cg_x100': (BOSS_MARKERS['serde_json_flat_tape_cg_cycles_per_kb'] * 100) // max(1, metric_value),
-        'vs_simdjson_dom_cg_x100': (BOSS_MARKERS['simdjson_dom_cg_cycles_per_kb'] * 100) // max(1, metric_value),
+        'vs_serde_json_value_cg_x100': (boss_markers['serde_json_value_cg_cycles_per_kb'] * 100) // max(1, metric_value),
+        'vs_serde_json_flat_tape_cg_x100': (boss_markers['serde_json_flat_tape_cg_cycles_per_kb'] * 100) // max(1, metric_value),
+        'vs_simdjson_dom_cg_x100': (boss_markers['simdjson_dom_cg_cycles_per_kb'] * 100) // max(1, metric_value),
         'vs_serde_json_value_native_x100': (eq_harm_gbps_x1000 * 100) // max(1, NATIVE_BOSS_MARKERS['serde_json_value_harm_gbps_x1000']),
         'vs_serde_json_flat_tape_native_x100': (eq_harm_gbps_x1000 * 100) // max(1, NATIVE_BOSS_MARKERS['serde_json_flat_tape_harm_gbps_x1000']),
         'vs_simdjson_dom_native_x100': (eq_harm_gbps_x1000 * 100) // max(1, NATIVE_BOSS_MARKERS['simdjson_dom_harm_gbps_x1000']),
-        'boss_markers': BOSS_MARKERS,
+        'boss_markers': boss_markers,
         'native_boss_markers': NATIVE_BOSS_MARKERS,
         'files': per_file,
     }
 
 
 def verify_bytes(raw):
-    artifact = strict_json(raw, 1024 * 1024)
+    artifact = strict_json(raw, 2 * 1024 * 1024)
     exact_keys(artifact, ('format', 'target', 'source', 'proofs'), optional=('specs',))
     require(artifact['format'] == CHECKER, f'Expected format {CHECKER}')
-    require(artifact['target'] == TARGET_ID, f'Expected target {TARGET_ID}')
+    target_id = artifact['target']
+    require(target_id in TARGET_SPECS, f'Expected target in {tuple(TARGET_SPECS)}')
+    tspec = TARGET_SPECS[target_id]
     static_stats = static_check_artifact(artifact)
 
     corpus_dir = Path(os.environ.get('RATCHET_CORPUS_DIR', '/opt/rattle/corpus'))
@@ -924,16 +1024,16 @@ def verify_bytes(raw):
         work_dir = Path(work_tmp)
         exec_dir = Path(exec_tmp)
         elf_path, elf_sha256, elf_bytes = compile_and_prove_candidate(artifact, work_dir, exec_dir)
-        check_conformance_and_mutation(elf_path, corpus_dir, work_dir)
-        metric_value, bench_report = measure_corpus_cachegrind(elf_path, corpus_dir, work_dir)
+        check_conformance_and_mutation(elf_path, corpus_dir, work_dir, target_id=target_id)
+        metric_value, bench_report = measure_corpus_cachegrind(elf_path, corpus_dir, work_dir, target_id=target_id)
 
     return {
         'checker': CHECKER,
-        'target': TARGET_ID,
+        'target': target_id,
         'metric': METRIC,
         'metric_value': metric_value,
-        'reference_hash': reference_hash(),
-        'baseline_value': BASELINE_VALUE,
+        'reference_hash': reference_hash(target_id),
+        'baseline_value': tspec['baseline_value'],
         'bytecode_sha256': elf_sha256,
         'report': {
             **static_stats,

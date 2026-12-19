@@ -1,0 +1,2799 @@
+//! Verified RFC 8259 DOM Tape JSON parser (`json_dom_candidate`).
+//! Proved functionally equivalent to `Rfc8259Dom.antt` (`MatchesDom`) with zero axioms.
+
+#![targets("x86_64-linux")]
+#![total]
+
+extern crate alloc;
+use alloc::vec::Vec;
+use alloc::slot::{Slot, Slots};
+use core::simd::prelude::*;
+
+use json_dom_spec::{
+    EXP10_BIAS, EXP10_MAX_BIASED, EXP10_MAX_MAG, EXP10_MIN_BIASED, MANT_MAX_DIV10, MANT_MAX_REM10,
+    MAX_DEPTH, MAX_INPUT_BYTES, TAG_ARRAY_CLOSE, TAG_ARRAY_OPEN, TAG_OBJECT_CLOSE, TAG_OBJECT_OPEN,
+    TAG_STRING, WORD_FALSE, WORD_NULL, WORD_TRUE, pack_number_word0, pack_tag,
+};
+
+#[inline(always)]
+fn is_ws_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_ws b }
+{
+    b == 0x20 || b == 0x09 || b == 0x0a || b == 0x0d
+}
+
+/// In a 32-lane byte mask, trailing_zeros gives the full width for an empty mask.
+#[inline(always)]
+fn prefix32(mask: mask8x32) -> usize
+    ensures fits { result ≤ 32 }
+    ensures first { result ≡ specs.prefix32 mask }
+{
+    let word = mask.to_bitmask() as u32;
+    let count = word.trailing_zeros();
+    count as usize
+}
+
+#[inline(always)]
+fn space_prefix(s: &[u8]) -> usize
+    requires { 32 ≤ length s.now }
+    ensures fits { result ≤ 32 }
+    ensures step { specs.skip_ws (drop result s.now) ≡ specs.skip_ws s.now }
+{
+    let v = unsafe { u8x32::from_slice_unchecked(s) };
+    let other = v.simd_ne(u8x32::splat(b' '));
+    prefix32(other)
+}
+
+/// Compare the line feed and up to 31 spaces together. A mismatched
+/// first byte leaves the entire input for the caller.
+#[inline(always)]
+fn line_prefix(s: &[u8]) -> usize
+    requires { 32 ≤ length s.now }
+    ensures fits { result ≤ 32 }
+    ensures step { specs.skip_ws (drop result s.now) ≡ specs.skip_ws s.now }
+{
+    let v = unsafe { u8x32::from_slice_unchecked(s) };
+    let expected = u8x32::from_array([
+        10, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
+        32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32,
+    ]);
+    let other = v.simd_ne(expected);
+    prefix32(other)
+}
+
+/// Skip at most one indentation block. Any remaining whitespace stays
+/// in the slice for the next check or the full scalar scan.
+#[inline(always)]
+fn trim_indent(s: &[u8]) -> &[u8]
+    ensures { specs.skip_ws result.now ≡ specs.skip_ws s.now }
+{
+    if s.len() >= 33 {
+        return &s[line_prefix(s)..];
+    }
+    s
+}
+
+#[inline(always)]
+fn skip_ws(s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    if let [b, ..] = s {
+        if *b > 0x20 {
+            return s;
+        }
+    }
+    skip_general_ws(s)
+}
+
+/// Array elements may begin immediately or on a new indented line.
+#[inline(always)]
+fn skip_line_ws(s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    skip_ws(trim_indent(s))
+}
+
+/// Fast punctuation check for indented closing delimiters and opening
+/// quotes. Other layouts are trimmed by the scalar whitespace scan.
+#[inline(always)]
+fn skip_before(s: &[u8], end: u8) -> &[u8]
+    requires { 32 < end }
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    let tail = trim_indent(s);
+    if let [next, ..] = tail {
+        if *next == end {
+            return tail;
+        }
+    }
+    skip_general_ws(tail)
+}
+
+#[inline(always)]
+fn skip_array_end(s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    if let [b, ..] = s {
+        if *b > 0x20 {
+            return s;
+        }
+    }
+    skip_before(s, b']')
+}
+
+#[inline(always)]
+fn skip_object_start(s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    if let [b, ..] = s {
+        if *b == b'"' {
+            return s;
+        }
+    }
+    skip_before(s, b'"')
+}
+
+#[inline(always)]
+fn skip_object_end(s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    if let [b, ..] = s {
+        if *b == b',' {
+            return s;
+        }
+    }
+    skip_before(s, b'}')
+}
+
+#[inline(never)]
+fn skip_general_ws(mut s: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_ws s.now }
+{
+    'ws: while let [b, rest @ ..] = s {
+        if *b > 0x20 || !is_ws_byte(*b) {
+            return s;
+        }
+        // Large indentation and leading space runs can span many blocks.
+        if rest.len() >= 32 && rest[0] == b' ' {
+            s = &rest[space_prefix(rest)..];
+        } else {
+            s = rest;
+        }
+    }
+    s
+}
+
+#[inline(always)]
+fn is_digit_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_digit b }
+{
+    b >= b'0' && b <= b'9'
+}
+
+#[inline(always)]
+fn is_digit1_9_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_digit1_9 b }
+{
+    b >= b'1' && b <= b'9'
+}
+
+#[inline(always)]
+fn starts_with_digit(s: &[u8]) -> bool
+    ensures { result ≡ specs.starts_with_digit s.now }
+{
+    match s {
+        [] => false,
+        [b, ..] => is_digit_byte(*b),
+    }
+}
+
+#[inline(always)]
+fn can_push_digit(trunc: bool, mant: u64, d: u64) -> bool
+    ensures twin { result ≡ specs.can_push_digit trunc mant d }
+    ensures bound { d ≤ 9 → result ≡ true → mant * 10 + d < 2 ^ 64 }
+{
+    !trunc && (mant < MANT_MAX_DIV10 || (mant == MANT_MAX_DIV10 && d <= MANT_MAX_REM10))
+}
+
+#[inline(always)]
+fn scan_int_digits(mut trunc: bool, mut mant: u64, mut exp_b: u64, mut s: &[u8]) -> (bool, u64, u64, &[u8])
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures { specs.scan4_of result ≡ specs.scan_int_digits trunc mant exp_b s.now }
+{
+    'int_dig: while let [b, rest @ ..] = s {
+        if !is_digit_byte(*b) {
+            return (trunc, mant, exp_b, s);
+        }
+        let d = (*b - b'0') as u64;
+        if !trunc && mant < MANT_MAX_DIV10 {
+            mant = mant * 10 + d;
+        } else if can_push_digit(trunc, mant, d) {
+            mant = mant * 10 + d;
+        } else {
+            trunc = true;
+            if exp_b < EXP10_MAX_BIASED {
+                exp_b += 1;
+            }
+        }
+        s = rest;
+    }
+    (trunc, mant, exp_b, s)
+}
+
+#[inline(always)]
+fn all_digits8(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8) -> bool
+    ensures {
+        result ≡ true →
+          (specs.is_digit b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (specs.is_digit b2 ≡ true)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+    }
+{
+    let v = u8x8::from_array([b0, b1, b2, b3, b4, b5, b6, b7]);
+    let d = v - u8x8::splat(b'0');
+    d.simd_le(u8x8::splat(9)).all()
+}
+
+/// Continue a nine-digit prefix. Another nine digits still fit
+/// exactly in u64, so the grouped multiply is within bounds.
+#[inline(always)]
+fn scan_big(m9: u64, s: &[u8]) -> (bool, u64, u64, &[u8])
+    requires { m9 < 1_000_000_000 }
+    ensures { specs.scan4_of result ≡ specs.scan_int_digits false m9 specs.EXP10_BIAS s.now }
+{
+    if let [b9, r10 @ ..] = s {
+        if is_digit_byte(*b9) {
+            let m10 = m9 * 10 + *b9 as u64 - 48;
+            if let [b10, b11, b12, b13, b14, b15, b16, b17, r18 @ ..] = r10 {
+                if all_digits8(*b10, *b11, *b12, *b13, *b14, *b15, *b16, *b17) {
+                    let lo = weight8(*b10, *b11, *b12, *b13, *b14, *b15, *b16, *b17);
+                    let m18 = m10 * 100_000_000 + lo - 533_333_328;
+                    return scan_int_digits(false, m18, EXP10_BIAS, r18);
+                }
+            }
+            return scan_int_digits(false, m10, EXP10_BIAS, r10);
+        }
+    }
+    (false, m9, EXP10_BIAS, s)
+}
+
+/// For medium-length integers, absorb four further digits without
+/// testing the truncation threshold or updating the exponent.
+#[inline(always)]
+fn scan_medium(m3: u64, s: &[u8]) -> (bool, u64, u64, &[u8])
+    requires { m3 < 1_000 }
+    ensures { specs.scan4_of result ≡ specs.scan_int_digits false m3 specs.EXP10_BIAS s.now }
+{
+    let r3 = s;
+    if let [b3, r4 @ ..] = r3 {
+        if !is_digit_byte(*b3) { return (false, m3, EXP10_BIAS, r3); }
+        let m4 = m3 * 10 + *b3 as u64 - 48;
+        if let [b4, r5 @ ..] = r4 {
+            if !is_digit_byte(*b4) { return (false, m4, EXP10_BIAS, r4); }
+            let m5 = m4 * 10 + *b4 as u64 - 48;
+            if let [b5, r6 @ ..] = r5 {
+                if !is_digit_byte(*b5) { return (false, m5, EXP10_BIAS, r5); }
+                let m6 = m5 * 10 + *b5 as u64 - 48;
+                if let [b6, r7 @ ..] = r6 {
+                    if !is_digit_byte(*b6) { return (false, m6, EXP10_BIAS, r6); }
+                    let m7 = m6 * 10 + *b6 as u64 - 48;
+                    return scan_int_digits(false, m7, EXP10_BIAS, r7);
+                }
+                return (false, m6, EXP10_BIAS, r6);
+            }
+            return (false, m5, EXP10_BIAS, r5);
+        }
+        return (false, m4, EXP10_BIAS, r4);
+    }
+    return (false, m3, EXP10_BIAS, r3);
+}
+
+#[inline(always)]
+fn parse_int_digits(s: &[u8]) -> Option<(bool, u64, u64, &[u8])>
+    ensures twin { specs.opt_scan4_of result ≡ specs.parse_int_digits s.now }
+    ensures bound { (q : _) → result ≡ Some q → (specs.EXP10_MIN_BIASED ≤ q.2) × (q.2 ≤ specs.EXP10_MAX_BIASED) }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if *b == b'0' {
+        if starts_with_digit(rest) {
+            return None;
+        } else {
+            return Some((false, 0, EXP10_BIAS, rest));
+        }
+    } else if is_digit1_9_byte(*b) {
+        let m1 = (*b - b'0') as u64;
+        let r1 = rest;
+        if let [b1, r2 @ ..] = r1 {
+            if is_digit_byte(*b1) {
+                let m2 = (m1 * 10 + *b1 as u64 - 48);
+                if let [b2, r3 @ ..] = r2 {
+                    if is_digit_byte(*b2) {
+                        if let [b3, b4, b5, b6, b7, b8, r9 @ ..] = r3 {
+                            if all_digits8(*b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8) {
+                                let lo = weight8(*b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8);
+                                let m9 = m1 * 100_000_000 + lo - 533_333_328;
+                                return Some(scan_big(m9, r9));
+                            }
+                        }
+                        let m3 = (m2 * 10 + *b2 as u64 - 48);
+                        return Some(scan_medium(m3, r3));
+                    } else {
+                        return Some((false, m2, EXP10_BIAS, r2));
+                    }
+                } else {
+                    return Some((false, m2, EXP10_BIAS, r2));
+                }
+            } else {
+                return Some((false, m1, EXP10_BIAS, r1));
+            }
+        } else {
+            return Some((false, m1, EXP10_BIAS, r1));
+        }
+    } else {
+        return None;
+    }
+}
+
+#[inline(never)]
+fn scan_frac_digits(mut trunc: bool, mut mant: u64, mut exp_b: u64, mut s: &[u8]) -> (bool, u64, u64, &[u8])
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures { specs.scan4_of result ≡ specs.scan_frac_digits trunc mant exp_b s.now }
+{
+    'frac_dig: while let [b, rest @ ..] = s {
+        if !is_digit_byte(*b) {
+            return (trunc, mant, exp_b, s);
+        }
+        if !trunc && mant < 1_844_674_407_370_955 && EXP10_MIN_BIASED + 4 <= exp_b {
+            if mant < 184_467_440_737_095 && EXP10_MIN_BIASED + 5 <= exp_b {
+                if let [b1, b2, b3, b4, rest5 @ ..] = rest {
+                    if is_digit_byte(*b1) && is_digit_byte(*b2) && is_digit_byte(*b3) && is_digit_byte(*b4) {
+                        let d0 = (*b - b'0') as u64;
+                        let d1 = (*b1 - b'0') as u64;
+                        let d2 = (*b2 - b'0') as u64;
+                        let d3 = (*b3 - b'0') as u64;
+                        let d4 = (*b4 - b'0') as u64;
+                        mant = (((((mant * 10 + d0) * 10 + d1) * 10 + d2) * 10 + d3) * 10 + d4);
+                        exp_b -= 5;
+                        s = rest5;
+                        continue;
+                    }
+                }
+            }
+            if let [b1, b2, b3, rest4 @ ..] = rest {
+                if is_digit_byte(*b1) && is_digit_byte(*b2) && is_digit_byte(*b3) {
+                    let d0 = (*b - b'0') as u64;
+                    let d1 = (*b1 - b'0') as u64;
+                    let d2 = (*b2 - b'0') as u64;
+                    let d3 = (*b3 - b'0') as u64;
+                    mant = (((mant * 10 + d0) * 10 + d1) * 10 + d2) * 10 + d3;
+                    exp_b -= 4;
+                    s = rest4;
+                    continue;
+                }
+            }
+            if let [b1, b2, rest3 @ ..] = rest {
+                if is_digit_byte(*b1) && is_digit_byte(*b2) {
+                    let d0 = (*b - b'0') as u64;
+                    let d1 = (*b1 - b'0') as u64;
+                    let d2 = (*b2 - b'0') as u64;
+                    mant = ((mant * 10 + d0) * 10 + d1) * 10 + d2;
+                    exp_b -= 3;
+                    s = rest3;
+                    continue;
+                }
+            }
+            if let [b1, rest2 @ ..] = rest {
+                if is_digit_byte(*b1) {
+                    let d0 = (*b - b'0') as u64;
+                    let d1 = (*b1 - b'0') as u64;
+                    mant = (mant * 10 + d0) * 10 + d1;
+                    exp_b -= 2;
+                    s = rest2;
+                    continue;
+                }
+            }
+            let d = (*b - b'0') as u64;
+            mant = mant * 10 + d;
+            exp_b -= 1;
+            s = rest;
+            continue;
+        }
+        let d = (*b - b'0') as u64;
+        if can_push_digit(trunc, mant, d) {
+            mant = mant * 10 + d;
+            if EXP10_MIN_BIASED < exp_b {
+                exp_b -= 1;
+            }
+        } else {
+            trunc = true;
+        }
+        s = rest;
+    }
+    (trunc, mant, exp_b, s)
+}
+
+#[inline(always)]
+fn weight8(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8) -> u64
+    ensures { result ≡ b0 * 10000000 + b1 * 1000000 + b2 * 100000 + b3 * 10000 + b4 * 1000 + b5 * 100 + b6 * 10 + b7 }
+{
+    let v = u8x8::from_array([b0, b1, b2, b3, b4, b5, b6, b7]);
+    let weighted = v.cast::<u32>() * u32x8::from_array([10_000_000, 1_000_000, 100_000, 10_000, 1_000, 100, 10, 1]);
+    weighted.reduce_sum() as u64
+}
+
+#[inline(always)]
+fn swar_decimal(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8, b9: u8, b10: u8, b11: u8, b12: u8, b13: u8, b14: u8, b15: u8) -> u64
+    requires {
+          (specs.is_digit1_9 b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (b2 ≡ 46)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (specs.is_digit b9 ≡ true)
+        × (specs.is_digit b10 ≡ true)
+        × (specs.is_digit b11 ≡ true)
+        × (specs.is_digit b12 ≡ true)
+        × (specs.is_digit b13 ≡ true)
+        × (specs.is_digit b14 ≡ true)
+        × (specs.is_digit b15 ≡ true)
+    }
+    ensures { result ≡ (b0 - 48) * 100000000000000 + (b1 - 48) * 10000000000000 + (b3 - 48) * 1000000000000 + (b4 - 48) * 100000000000 + (b5 - 48) * 10000000000 + (b6 - 48) * 1000000000 + (b7 - 48) * 100000000 + (b8 - 48) * 10000000 + (b9 - 48) * 1000000 + (b10 - 48) * 100000 + (b11 - 48) * 10000 + (b12 - 48) * 1000 + (b13 - 48) * 100 + (b14 - 48) * 10 + (b15 - 48) * 1 }
+{
+    let words = u32x4::from_array([
+        u32::from_le_bytes([b0, b1, b2, b3]),
+        u32::from_le_bytes([b4, b5, b6, b7]),
+        u32::from_le_bytes([b8, b9, b10, b11]),
+        u32::from_le_bytes([b12, b13, b14, b15]),
+    ]);
+    let d = words - u32x4::from_array([0x302e_3030, 0x3030_3030, 0x3030_3030, 0x3030_3030]);
+    let weighted = d * u32x4::splat(2561);
+    let first = (weighted << u32x4::splat(16)) >> u32x4::splat(24);
+    let second = weighted >> u32x4::splat(24);
+    let quads = first * u32x4::from_array([10, 100, 100, 100]) + second;
+    let [p0, p1, p2, p3] = quads.to_array();
+    // Multiplication by 1 + (scale << 32) adds the weighted first lane
+    // to the second lane in the top half of each packed 64-bit word.
+    let packed01 = p0 as u64 + ((p1 as u64) << 32);
+    let packed23 = p2 as u64 + ((p3 as u64) << 32);
+    let hi = packed01.wrapping_mul(42_949_672_960_001) >> 32;
+    let lo = packed23.wrapping_mul(42_949_672_960_001) >> 32;
+    hi.wrapping_mul(100_000_000).wrapping_add(lo)
+}
+
+#[inline(always)]
+fn is_decimal_full(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8, b9: u8, b10: u8, b11: u8, b12: u8, b13: u8, b14: u8, b15: u8, b16: u8, b17: u8, b18: u8, tail: &[u8], end: u8) -> bool
+    requires { (end ≡ 44) ⊎ (end ≡ 93) }
+    ensures {
+        result ≡ true →
+          (specs.is_digit1_9 b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (b2 ≡ 46)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (specs.is_digit b9 ≡ true)
+        × (specs.is_digit b10 ≡ true)
+        × (specs.is_digit b11 ≡ true)
+        × (specs.is_digit b12 ≡ true)
+        × (specs.is_digit b13 ≡ true)
+        × (specs.is_digit b14 ≡ true)
+        × (specs.is_digit b15 ≡ true)
+        × (specs.is_digit b16 ≡ true)
+        × (specs.is_digit b17 ≡ true)
+        × (b18 ≡ end)
+    }
+{
+    let [b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, ..] = tail else { return false; };
+    let v = u8x32::from_array([b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, *b19, *b20, *b21, *b22, *b23, *b24, *b25, *b26, *b27, *b28, *b29, *b30, *b31]);
+    let biased = v - u8x32::from_array([177, 176, 174, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, end + 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let hi = u8x32::from_array([136, 137, 128, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 128, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127]);
+    !hi.cast::<i8>().simd_lt(biased.cast::<i8>()).any()
+}
+
+#[inline(always)]
+fn is_decimal_head(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8, b9: u8, b10: u8, b11: u8, b12: u8, b13: u8, b14: u8, b15: u8, b16: u8, b17: u8, b18: u8, tail: &[u8]) -> bool
+    ensures {
+        result ≡ true →
+          (specs.is_digit1_9 b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (b2 ≡ 46)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (specs.is_digit b9 ≡ true)
+        × (specs.is_digit b10 ≡ true)
+        × (specs.is_digit b11 ≡ true)
+        × (specs.is_digit b12 ≡ true)
+        × (specs.is_digit b13 ≡ true)
+        × (specs.is_digit b14 ≡ true)
+        × (specs.is_digit b15 ≡ true)
+        × (specs.is_digit b16 ≡ true)
+    }
+{
+    let [b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, ..] = tail else { return false; };
+    let v = u8x32::from_array([b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, *b19, *b20, *b21, *b22, *b23, *b24, *b25, *b26, *b27, *b28, *b29, *b30, *b31]);
+    let biased = v - u8x32::from_array([177, 176, 174, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let hi = u8x32::from_array([136, 137, 128, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127]);
+    !hi.cast::<i8>().simd_lt(biased.cast::<i8>()).any()
+}
+
+#[inline(always)]
+fn swar_third(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8, b9: u8, b10: u8, b11: u8, b12: u8, b13: u8, b14: u8, b15: u8) -> u64
+    requires {
+          (specs.is_digit1_9 b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (specs.is_digit b2 ≡ true)
+        × (b3 ≡ 46)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (specs.is_digit b9 ≡ true)
+        × (specs.is_digit b10 ≡ true)
+        × (specs.is_digit b11 ≡ true)
+        × (specs.is_digit b12 ≡ true)
+        × (specs.is_digit b13 ≡ true)
+        × (specs.is_digit b14 ≡ true)
+        × (specs.is_digit b15 ≡ true)
+    }
+    ensures { result ≡ (b0 - 48) * 100000000000000 + (b1 - 48) * 10000000000000 + (b2 - 48) * 1000000000000 + (b4 - 48) * 100000000000 + (b5 - 48) * 10000000000 + (b6 - 48) * 1000000000 + (b7 - 48) * 100000000 + (b8 - 48) * 10000000 + (b9 - 48) * 1000000 + (b10 - 48) * 100000 + (b11 - 48) * 10000 + (b12 - 48) * 1000 + (b13 - 48) * 100 + (b14 - 48) * 10 + (b15 - 48) * 1 }
+{
+    let words = u32x4::from_array([
+        u32::from_le_bytes([b0, b1, b2, b3]),
+        u32::from_le_bytes([b4, b5, b6, b7]),
+        u32::from_le_bytes([b8, b9, b10, b11]),
+        u32::from_le_bytes([b12, b13, b14, b15]),
+    ]);
+    let d = words - u32x4::from_array([0x2e30_3030, 0x3030_3030, 0x3030_3030, 0x3030_3030]);
+    // The dot in the fourth position behaves like a trailing zero.
+    // Keeping that zero costs no extra shifts. Scale this lane by 1,000.
+    let weighted = d * u32x4::splat(2561);
+    let first = (weighted << u32x4::splat(16)) >> u32x4::splat(24);
+    let second = weighted >> u32x4::splat(24);
+    let quads = first * u32x4::splat(100) + second;
+    let [p0, p1, p2, p3] = quads.to_array();
+    // Multiplication by 1 + (scale << 32) adds the weighted first lane
+    // to the second lane in the top half of each packed 64-bit word.
+    let packed01 = p0 as u64 + ((p1 as u64) << 32);
+    let packed23 = p2 as u64 + ((p3 as u64) << 32);
+    let hi = packed01.wrapping_mul(4_294_967_296_001) >> 32;
+    let lo = packed23.wrapping_mul(42_949_672_960_001) >> 32;
+    hi.wrapping_mul(100_000_000).wrapping_add(lo)
+}
+
+#[inline(always)]
+fn is_decimal_third(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8, b9: u8, b10: u8, b11: u8, b12: u8, b13: u8, b14: u8, b15: u8, b16: u8, b17: u8, b18: u8, tail: &[u8], end: u8) -> bool
+    requires { (end ≡ 44) ⊎ (end ≡ 93) }
+    ensures {
+        result ≡ true →
+          (specs.is_digit1_9 b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (specs.is_digit b2 ≡ true)
+        × (b3 ≡ 46)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (specs.is_digit b9 ≡ true)
+        × (specs.is_digit b10 ≡ true)
+        × (specs.is_digit b11 ≡ true)
+        × (specs.is_digit b12 ≡ true)
+        × (specs.is_digit b13 ≡ true)
+        × (specs.is_digit b14 ≡ true)
+        × (specs.is_digit b15 ≡ true)
+        × (specs.is_digit b16 ≡ true)
+        × (specs.is_digit b17 ≡ true)
+        × (b18 ≡ end)
+    }
+{
+    let [b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, ..] = tail else { return false; };
+    let v = u8x32::from_array([b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, *b19, *b20, *b21, *b22, *b23, *b24, *b25, *b26, *b27, *b28, *b29, *b30, *b31]);
+    let biased = v - u8x32::from_array([177, 176, 176, 174, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, 176, end + 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let hi = u8x32::from_array([136, 137, 137, 128, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 137, 128, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127]);
+    !hi.cast::<i8>().simd_lt(biased.cast::<i8>()).any()
+}
+
+#[inline(always)]
+fn try_fixed_third(s: &[u8], end: u8) -> Option<(u64, u64, &[u8])>
+    requires { (end ≡ 44) ⊎ (end ≡ 93) }
+    ensures { specs.TriesFixed s.now end result }
+{
+    let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, tail @ ..] = s else { return None; };
+    if is_decimal_third(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15, *b16, *b17, *b18, tail, end) {
+        let m = swar_third(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15);
+        let n = m * 100 + *b16 as u64 * 10 + *b17 as u64 - 528;
+        return Some((n, EXP10_BIAS - 14, tail));
+    }
+    None
+}
+
+/// Match a two-digit integer and fourteen fractional digits. The
+/// ordinary parser handles all spellings outside these bounded scans.
+#[inline(always)]
+fn try_medium_decimal(s: &[u8], end: u8) -> Option<(u64, u64, &[u8])>
+    requires { (end ≡ 44) ⊎ (end ≡ 93) }
+    ensures { specs.TriesFixed s.now end result }
+{
+    let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, tail @ ..] = s else { return None; };
+    if *b17 == end && is_decimal_head(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15, *b16, *b17, *b18, tail) {
+        let m = swar_decimal(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15);
+        return Some((m * 10 + *b16 as u64 - 48, EXP10_BIAS - 14, &s[18..]));
+    }
+    None
+}
+
+/// Check digits, point and terminating delimiter in the same vector.
+#[inline(always)]
+fn try_fixed_decimal(s: &[u8], end: u8) -> Option<(u64, u64, &[u8])>
+    requires { (end ≡ 44) ⊎ (end ≡ 93) }
+    ensures { specs.TriesFixed s.now end result }
+{
+    let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, tail @ ..] = s else { return None; };
+    if is_decimal_full(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15, *b16, *b17, *b18, tail, end) {
+        let m = swar_decimal(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15);
+        return Some((m * 100 + *b16 as u64 * 10 + *b17 as u64 - 528, EXP10_BIAS - 15, tail));
+    }
+    None
+}
+
+#[inline(always)]
+fn swar14(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8, b9: u8, b10: u8, b11: u8, b12: u8, b13: u8, b14: u8, b15: u8) -> u64
+    requires {
+          (specs.is_digit b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (specs.is_digit b2 ≡ true)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (specs.is_digit b9 ≡ true)
+        × (specs.is_digit b10 ≡ true)
+        × (specs.is_digit b11 ≡ true)
+        × (specs.is_digit b12 ≡ true)
+        × (specs.is_digit b13 ≡ true)
+    }
+    ensures { result ≡ (b0 - 48) * 10000000000000 + (b1 - 48) * 1000000000000 + (b2 - 48) * 100000000000 + (b3 - 48) * 10000000000 + (b4 - 48) * 1000000000 + (b5 - 48) * 100000000 + (b6 - 48) * 10000000 + (b7 - 48) * 1000000 + (b8 - 48) * 100000 + (b9 - 48) * 10000 + (b10 - 48) * 1000 + (b11 - 48) * 100 + (b12 - 48) * 10 + (b13 - 48) * 1 }
+{
+    let words = u32x4::from_array([
+        u32::from_le_bytes([b0, b1, b2, b3]),
+        u32::from_le_bytes([b4, b5, b6, b7]),
+        u32::from_le_bytes([b8, b9, b10, b11]),
+        u32::from_le_bytes([b12, b13, b14, b15]),
+    ]);
+    let d = words - u32x4::splat(0x3030_3030);
+    let weighted = d * u32x4::splat(2561);
+    let first = (weighted << u32x4::splat(16)) >> u32x4::splat(24);
+    let second = weighted >> u32x4::splat(24);
+    let quads = first * u32x4::splat(100) + second;
+    let [p0, p1, p2, _] = quads.to_array();
+    let hi = p0 as u64 * 10_000 + p1 as u64;
+    let lo = p2 as u64 * 100 + b12 as u64 * 10 + b13 as u64 - 528;
+    hi.wrapping_mul(1_000_000).wrapping_add(lo)
+}
+
+#[inline(always)]
+fn all_digits14(b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8, b9: u8, b10: u8, b11: u8, b12: u8, b13: u8, b14: u8, b15: u8) -> bool
+    ensures {
+        result ≡ true →
+            (specs.is_digit b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (specs.is_digit b2 ≡ true)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (specs.is_digit b9 ≡ true)
+        × (specs.is_digit b10 ≡ true)
+        × (specs.is_digit b11 ≡ true)
+        × (specs.is_digit b12 ≡ true)
+        × (specs.is_digit b13 ≡ true)
+    }
+{
+    let v = u8x16::from_array([b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15]);
+    let d = v - u8x16::splat(b'0');
+    d.simd_le(u8x16::from_array([9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 255, 255])).all()
+}
+
+#[inline(always)]
+fn parse_frac_digits<'a>(trunc: bool, mant: u64, exp_b: u64, s: &'a [u8]) -> Option<(bool, bool, u64, u64, &'a [u8])>
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures twin { specs.opt_frac5_of result ≡ specs.parse_frac_digits trunc mant exp_b s.now }
+    ensures bound { (q : _) → result ≡ Some q → (specs.EXP10_MIN_BIASED ≤ q.3) × (q.3 ≤ specs.EXP10_MAX_BIASED) }
+{
+    let [b, rest @ ..] = s else {
+        return Some((false, trunc, mant, exp_b, s));
+    };
+    if *b == b'.' {
+        if starts_with_digit(rest) {
+            let (t2, m2, e2, r2) = scan_frac_digits(trunc, mant, exp_b, rest);
+            Some((true, t2, m2, e2, r2))
+        } else {
+            None
+        }
+    } else {
+        Some((false, trunc, mant, exp_b, s))
+    }
+}
+
+#[inline(never)]
+fn scan_exp_digits(mut emag: u64, mut s: &[u8]) -> (u64, &[u8])
+    requires { emag ≤ 10 * specs.EXP10_MAX_MAG + 9 }
+    ensures { specs.scan2_of result ≡ specs.scan_exp_digits emag s.now }
+{
+    'exp_dig: while let [b, rest @ ..] = s {
+        if !is_digit_byte(*b) {
+            return (emag, s);
+        }
+        let d = (*b - b'0') as u64;
+        if emag < EXP10_MAX_MAG {
+            emag = emag * 10 + d;
+        }
+        s = rest;
+    }
+    (emag, s)
+}
+
+#[inline(always)]
+fn apply_exp_mag(eneg: bool, exp_b: u64, emag: u64) -> u64
+    requires {
+        (specs.EXP10_MIN_BIASED ≤ exp_b)
+        × (exp_b ≤ specs.EXP10_MAX_BIASED)
+        × (emag ≤ 10 * specs.EXP10_MAX_MAG + 9)
+    }
+    ensures { result ≡ specs.apply_exp_mag eneg exp_b emag }
+{
+    if eneg {
+        if EXP10_MIN_BIASED + emag < exp_b {
+            exp_b - emag
+        } else {
+            EXP10_MIN_BIASED
+        }
+    } else if exp_b + emag < EXP10_MAX_BIASED {
+        exp_b + emag
+    } else {
+        EXP10_MAX_BIASED
+    }
+}
+
+#[inline(always)]
+fn take_exp_digits<'a>(eneg: bool, exp_b: u64, s: &'a [u8]) -> Option<(bool, u64, &'a [u8])>
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures { specs.opt_exp3_of result ≡ specs.take_exp_digits eneg exp_b s.now }
+{
+    if starts_with_digit(s) {
+        let (emag, r2) = scan_exp_digits(0, s);
+        Some((true, apply_exp_mag(eneg, exp_b, emag), r2))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn parse_exp_digits<'a>(exp_b: u64, s: &'a [u8]) -> Option<(bool, u64, &'a [u8])>
+    requires { (specs.EXP10_MIN_BIASED ≤ exp_b) × (exp_b ≤ specs.EXP10_MAX_BIASED) }
+    ensures twin { specs.opt_exp3_of result ≡ specs.parse_exp_digits exp_b s.now }
+    ensures bound { (q : _) → result ≡ Some q → (specs.EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ specs.EXP10_MAX_BIASED) }
+{
+    let [b, rest @ ..] = s else {
+        return Some((false, exp_b, s));
+    };
+    if *b == b'e' || *b == b'E' {
+        let [sign, r2 @ ..] = rest else {
+            return None;
+        };
+        if *sign == b'-' {
+            take_exp_digits(true, exp_b, r2)
+        } else if *sign == b'+' {
+            take_exp_digits(false, exp_b, r2)
+        } else {
+            take_exp_digits(false, exp_b, rest)
+        }
+    } else {
+        Some((false, exp_b, s))
+    }
+}
+
+#[inline(always)]
+fn try_decimal_tail(mant: u64, s: &[u8]) -> Option<(u64, u64, &[u8])>
+    requires { mant < 10_000 }
+    ensures { specs.TriesDecimal mant s.now result }
+{
+    let [dot, ds @ ..] = s else { return None; };
+    if *dot == b'.' {
+        return try_decimal_scan(mant, ds);
+    }
+    None
+}
+
+#[inline(always)]
+fn finish_mantissa(m: u64, tail: &[u8]) -> Option<(u64, u64, &[u8])>
+    requires { m < 1_000_000_000_000_000_000 }
+    ensures { specs.TriesFinish m tail.now result }
+{
+    let [b14, rest @ ..] = tail else { return None; };
+    if is_digit_byte(*b14) {
+        let [b15, ..] = rest else { return None; };
+        if !is_digit_byte(*b15) && *b15 != b'e' && *b15 != b'E' {
+            return Some((m * 10 + *b14 as u64 - 48, EXP10_BIAS - 15, rest));
+        }
+    } else if !is_digit_byte(*b14) && *b14 != b'e' && *b14 != b'E' {
+        return Some((m, EXP10_BIAS - 14, tail));
+    }
+    None
+}
+
+#[inline(always)]
+fn try_decimal_scan(mant: u64, s: &[u8]) -> Option<(u64, u64, &[u8])>
+    requires { mant < 10_000 }
+    ensures { specs.TriesScan mant s.now result }
+{
+    let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, ..] = s else {
+        return None;
+    };
+    if all_digits14(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15) {
+        let m = mant * 100_000_000_000_000 + swar14(*b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *b9, *b10, *b11, *b12, *b13, *b14, *b15);
+        return finish_mantissa(m, &s[14..]);
+    }
+    None
+}
+
+#[inline(always)]
+fn parse_number_dom(s: &[u8]) -> Option<((u64, u64), &[u8])>
+    ensures { specs.opt_num_of result ≡ specs.parse_number_dom s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    let neg = *b == b'-';
+    let int_in = if neg { rest } else { s };
+    let Some((t1, m1, e1, r1)) = parse_int_digits(int_in) else {
+        return None;
+    };
+    if let [term, ..] = r1 {
+        if *term == b'.' {
+            if !t1 && e1 == EXP10_BIAS && m1 < 10_000 {
+                if let Some((m, exp, r)) = try_decimal_tail(m1, r1) {
+                    return Some(((pack_number_word0(neg, false, exp), m), r));
+                }
+            }
+        } else if *term != b'e' && *term != b'E' {
+            return Some(((pack_number_word0(neg, !t1, e1), m1), r1));
+        }
+    }
+    let Some((has_frac, t2, m2, e2, r2)) = parse_frac_digits(t1, m1, e1, r1) else {
+        return None;
+    };
+    let Some((has_exp, e3, r3)) = parse_exp_digits(e2, r2) else {
+        return None;
+    };
+    let exact_int = !has_frac && !has_exp && !t2;
+    Some(((pack_number_word0(neg, exact_int, e3), m2), r3))
+}
+
+#[inline(always)]
+fn is_scalar_u32(c: u32) -> bool
+    ensures { result ≡ specs.is_scalar_bool c }
+{
+    c < 0xd800 || (c >= 0xe000 && c < 0x11_0000)
+}
+
+#[inline(always)]
+fn is_cont_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_cont_byte b }
+{
+    b >= 0x80 && b <= 0xbf
+}
+
+#[inline(always)]
+fn hex_val_byte(b: u8) -> Option<u32>
+    ensures twin { result ≡ specs.hex_val b }
+    ensures bound { (v : ℕ) → result ≡ Some v → v < 16 }
+{
+    if b >= b'0' && b <= b'9' {
+        Some((b - b'0') as u32)
+    } else if b >= b'A' && b <= b'F' {
+        Some(10 + (b - b'A') as u32)
+    } else if b >= b'a' && b <= b'f' {
+        Some(10 + (b - b'a') as u32)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn hex4_bytes(a: u8, b: u8, c: u8, d: u8) -> Option<u32>
+    ensures twin { result ≡ specs.hex4 a b c d }
+    ensures bound { (u : ℕ) → result ≡ Some u → u < 65536 }
+{
+    let Some(va) = hex_val_byte(a) else { return None; };
+    let Some(vb) = hex_val_byte(b) else { return None; };
+    let Some(vc) = hex_val_byte(c) else { return None; };
+    let Some(vd) = hex_val_byte(d) else { return None; };
+    Some(((va * 16 + vb) * 16 + vc) * 16 + vd)
+}
+
+#[inline(always)]
+fn push_utf8(out: &mut Vec<u8>, c: u32)
+    requires { c < 0x11_0000 }
+    ensures { out.new ≡ out.old ++ specs.encode c }
+{
+    if c < 0x80 {
+        out.push(c as u8);
+    } else if c < 0x800 {
+        out.push((0xc0 + c / 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    } else if c < 0x1_0000 {
+        out.push((0xe0 + c / 0x1000) as u8);
+        out.push((0x80 + (c / 0x40) % 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    } else {
+        out.push((0xf0 + c / 0x4_0000) as u8);
+        out.push((0x80 + (c / 0x1000) % 0x40) as u8);
+        out.push((0x80 + (c / 0x40) % 0x40) as u8);
+        out.push((0x80 + c % 0x40) as u8);
+    }
+}
+
+#[inline(always)]
+fn simple_escape_byte(b: u8) -> Option<u8>
+    ensures { result ≡ specs.simple_escape_byte b }
+{
+    if b == b'"' {
+        Some(0x22)
+    } else if b == b'\\' {
+        Some(0x5c)
+    } else if b == b'/' {
+        Some(0x2f)
+    } else if b == b'b' {
+        Some(0x08)
+    } else if b == b'f' {
+        Some(0x0c)
+    } else if b == b'n' {
+        Some(0x0a)
+    } else if b == b'r' {
+        Some(0x0d)
+    } else if b == b't' {
+        Some(0x09)
+    } else {
+        None
+    }
+}
+
+#[inline(never)]
+fn parse_low_surrogate_into<'a>(out: &mut Vec<u8>, u: u32, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xd800 ≤ u) × (u ≤ 0xdbff) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_low_surrogate_bytes u s.now)) out.new result }
+    ensures progress { (r : _) → result ≡ Some r → length r.now ≤ length s.now }
+{
+    let [b0, b1, l1, l2, l3, l4, rest2 @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'\\' && *b1 == b'u' {
+        let Some(v) = hex4_bytes(*l1, *l2, *l3, *l4) else {
+            return None;
+        };
+        if v >= 0xdc00 && v <= 0xdfff {
+            let cp = 0x1_0000 + (u - 0xd800) * 0x400 + (v - 0xdc00);
+            push_utf8(out, cp);
+            Some(rest2)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+#[inline(never)]
+fn parse_u_escape_into<'a>(out: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_u_escape_bytes s.now)) out.new result }
+    ensures progress { (r : _) → result ≡ Some r → length r.now ≤ length s.now }
+{
+    let [h1, h2, h3, h4, rest @ ..] = s else {
+        return None;
+    };
+    let Some(u) = hex4_bytes(*h1, *h2, *h3, *h4) else {
+        return None;
+    };
+    if is_scalar_u32(u) {
+        push_utf8(out, u);
+        Some(rest)
+    } else if u >= 0xd800 && u <= 0xdbff {
+        parse_low_surrogate_into(out, u, rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn parse_escape_into<'a>(out: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_escape_bytes s.now)) out.new result }
+    ensures progress { (r : _) → result ≡ Some r → length r.now ≤ length s.now }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if let Some(out_b) = simple_escape_byte(*b) {
+        out.push(out_b);
+        Some(rest)
+    } else if *b == b'u' {
+        parse_u_escape_into(out, rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn check_encode_4(c: u32, b0: u8, b1: u8, b2: u8, b3: u8) -> bool
+    requires { c < 0x20_0000 }
+    ensures { result ≡ specs.eq_bytes (specs.encode c) [ b0, b1, b2, b3 ] }
+{
+    c >= 0x1_0000
+        && (0xf0 + c / 0x4_0000) == (b0 as u32)
+        && (0x80 + (c / 0x1000) % 0x40) == (b1 as u32)
+        && (0x80 + (c / 0x40) % 0x40) == (b2 as u32)
+        && (0x80 + c % 0x40) == (b3 as u32)
+}
+
+#[inline(always)]
+fn take_utf8_2_into<'a>(out: &mut Vec<u8>, b0: u8, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xc2 ≤ b0) × (b0 ≤ 0xdf) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.take_utf8_2_bytes b0 s.now)) out.new result }
+    ensures progress { (r : _) → result ≡ Some r → length r.now ≤ length s.now }
+{
+    let [b1, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) {
+        return None;
+    }
+    out.extend_from_bytes(&[b0, *b1]);
+    Some(rest)
+}
+
+#[inline(always)]
+fn take_utf8_3_into<'a>(out: &mut Vec<u8>, b0: u8, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xe0 ≤ b0) × (b0 ≤ 0xef) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.take_utf8_3_bytes b0 s.now)) out.new result }
+    ensures progress { (r : _) → result ≡ Some r → length r.now ≤ length s.now }
+{
+    let [b1, b2, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) || !is_cont_byte(*b2) {
+        return None;
+    }
+    if (b0 == 0xe0 && *b1 < 0xa0) || (b0 == 0xed && *b1 >= 0xa0) {
+        return None;
+    }
+    out.extend_from_bytes(&[b0, *b1, *b2]);
+    Some(rest)
+}
+
+#[inline(never)]
+fn take_utf8_4_into<'a>(out: &mut Vec<u8>, b0: u8, s: &'a [u8]) -> Option<&'a [u8]>
+    requires { (0xf0 ≤ b0) × (b0 ≤ 0xf4) }
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.take_utf8_4_bytes b0 s.now)) out.new result }
+    ensures progress { (r : _) → result ≡ Some r → length r.now ≤ length s.now }
+{
+    let [b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if !is_cont_byte(*b1) || !is_cont_byte(*b2) || !is_cont_byte(*b3) {
+        return None;
+    }
+    let c = ((b0 as u32) - 0xf0) * 0x4_0000
+        + ((*b1 as u32) - 0x80) * 0x1000
+        + ((*b2 as u32) - 0x80) * 0x40
+        + ((*b3 as u32) - 0x80);
+    if is_scalar_u32(c) && check_encode_4(c, b0, *b1, *b2, *b3) {
+        out.extend_from_slice(&[b0, *b1, *b2, *b3]);
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn parse_unescaped_into<'a>(out: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.apply_byte_step out.old (specs.parse_unescaped_bytes s.now)) out.new result }
+    ensures progress { (r : _) → result ≡ Some r → length r.now < length s.now }
+{
+    let [b0, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 < 0x80 {
+        if *b0 >= 0x20 && *b0 != b'"' && *b0 != b'\\' {
+            out.push(*b0);
+            Some(rest)
+        } else {
+            None
+        }
+    } else if *b0 >= 0xc2 && *b0 <= 0xdf {
+        take_utf8_2_into(out, *b0, rest)
+    } else if *b0 >= 0xe0 && *b0 <= 0xef {
+        take_utf8_3_into(out, *b0, rest)
+    } else if *b0 >= 0xf0 && *b0 <= 0xf4 {
+        take_utf8_4_into(out, *b0, rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn ascii_prefix(s: &[u8]) -> usize
+    requires { 32 ≤ length s.now }
+    ensures fits { result ≤ 32 }
+    ensures step {
+        (out : List ℕ) →
+        specs.parse_string_body_into (length s.now + 1) out s.now
+          ≡ specs.parse_string_body_into (length s.now + 1 - result) (out ++ take result s.now) (drop result s.now)
+    }
+    ensures body {
+        (f : ℕ) (out : List ℕ) → 32 ≤ f →
+        specs.parse_string_body_into f out s.now
+          ≡ specs.parse_string_body_into (f - result) (out ++ take result s.now) (drop result s.now)
+    }
+{
+    core::slice::are_bytes(s);
+    let v = unsafe { u8x32::from_slice_unchecked(s) };
+    // Flipping bit one preserves the control/non-ASCII classes and
+    // maps only a quote to 32, allowing one signed range comparison.
+    let flipped = v ^ u8x32::splat(2);
+    let low = flipped.cast::<i8>().simd_lt(i8x32::splat(33));
+    let slash = v.simd_eq(u8x32::splat(b'\\'));
+    let stop = low | slash;
+    prefix32(stop)
+}
+
+#[inline(always)]
+fn long_prefix(s: &[u8]) -> usize
+    requires { 64 ≤ length s.now }
+    ensures fits { result ≤ 64 }
+    ensures step {
+        (out : List ℕ) →
+        specs.parse_string_body_into (length s.now + 1) out s.now
+          ≡ specs.parse_string_body_into (length s.now + 1 - result) (out ++ take result s.now) (drop result s.now)
+    }
+    ensures body {
+        (f : ℕ) (out : List ℕ) → 64 ≤ f →
+        specs.parse_string_body_into f out s.now
+          ≡ specs.parse_string_body_into (f - result) (out ++ take result s.now) (drop result s.now)
+    }
+{
+    // Most values fit in 32 bytes. Scan a second block only after
+    // validating the whole first block, then append both at once.
+    let first = ascii_prefix(s);
+    if first < 32 {
+        return first;
+    }
+    let (_, next) = unsafe { s.split_at_unchecked(32) };
+    let more = ascii_prefix(next);
+    32 + more
+}
+
+// The regular three-byte UTF-8 range excludes overlongs and surrogates.
+// Count whole code points before the first mismatched lane. The final
+// two lookahead bytes need no validation because they are not consumed.
+#[inline(always)]
+fn utf8_triples(s: &[u8], fuel: usize) -> usize
+    requires { (32 ≤ length s.now) × (10 ≤ fuel) }
+    ensures fits { result ≤ 10 }
+    ensures step {
+        (out : List ℕ) →
+        specs.parse_string_body_into fuel out s.now
+          ≡ specs.parse_string_body_into (fuel - result) (out ++ take (result * 3) s.now) (drop (result * 3) s.now)
+    }
+{
+    // Subtract the lower endpoint minus 128 in each lane. Valid
+    // bytes then start at -128, so a signed upper test suffices.
+    core::slice::are_bytes(s);
+    let v = u8x32::from_slice(s);
+    let bias = u8x32::from_array([
+        97, 0, 0, 97, 0, 0, 97, 0, 0, 97, 0, 0, 97, 0, 0,
+        97, 0, 0, 97, 0, 0, 97, 0, 0, 97, 0, 0, 97, 0, 0,
+        0, 0,
+    ]);
+    let hi = u8x32::from_array([
+        142, 191, 191, 142, 191, 191, 142, 191, 191, 142, 191, 191, 142, 191, 191,
+        142, 191, 191, 142, 191, 191, 142, 191, 191, 142, 191, 191, 142, 191, 191,
+        127, 127,
+    ]);
+    let invalid = hi.cast::<i8>().simd_lt((v - bias).cast::<i8>());
+    // E0 and ED need special continuation ranges. The scalar path
+    // validates them, while EE and EF use regular continuations.
+    let special = v.simd_eq(u8x32::splat(0xed));
+    prefix32(invalid | special) / 3
+}
+
+#[inline(always)]
+fn consecutive_triples(s: &[u8], fuel: usize) -> usize
+    requires { (64 ≤ length s.now) × (20 ≤ fuel) }
+    ensures fits { result ≤ 20 }
+    ensures step {
+        (out : List ℕ) →
+        specs.parse_string_body_into fuel out s.now
+          ≡ specs.parse_string_body_into (fuel - result) (out ++ take (result * 3) s.now) (drop (result * 3) s.now)
+    }
+{
+    let first = utf8_triples(s, fuel);
+    if first < 10 {
+        return first;
+    }
+    let (_, next) = unsafe { s.split_at_unchecked(30) };
+    let more = utf8_triples(next, fuel - 10);
+    10 + more
+}
+
+/// Retain the vector allocation, exposing its spare bytes as slots.
+/// Only the prefix that was already part of the string buffer starts full.
+#[inline(always)]
+fn begin_text(out: &mut Vec<u8>) -> Slots<u8>
+    ensures fits { length out.old ≤ length result }
+    ensures prefix { (specs.read_rows result (length out.old) ≡ out.old) × specs.ReadyRows result (length out.old) }
+{
+    let bytes = core::mem::replace(out, Vec::new());
+    Slots::from_vec(bytes)
+}
+
+/// Recover a vector from the initialized prefix of the allocation.
+#[inline(always)]
+fn finish_text(slots: Slots<u8>, pos: usize) -> Vec<u8>
+    requires fits { pos ≤ length slots }
+    requires ready { specs.ReadyRows slots pos }
+    ensures length_ok { length result ≡ pos }
+    ensures prefix { result ≡ specs.read_rows slots pos }
+{
+    slots.into_vec(pos)
+}
+
+/// Store a whole lookahead block while committing only the decoded
+/// prefix. A later block is allowed to overwrite the uncommitted bytes.
+#[inline(always)]
+fn stage_bytes(out: &mut Slots<u8>, pos: usize, s: &[u8], n: usize) -> usize
+    requires room { pos + 64 ≤ length out.old }
+    requires width { 64 ≤ length s.now }
+    requires span { n ≤ 64 }
+    requires ready { specs.ReadyRows out.old pos }
+    ensures end { result ≡ pos + n }
+    ensures size { length out.new ≡ length out.old }
+    ensures prefix {
+        (specs.read_rows out.new result ≡ specs.read_rows out.old pos ++ take n s.now)
+        × specs.ReadyRows out.new result
+    }
+{
+    // SAFETY: the lookahead and destination both contain at least 64 bytes.
+    let v = unsafe { u8x64::from_slice_unchecked(s) };
+    *core::slice::chunk_at_mut::<Slot<u8>, 64>(out.as_mut_slice(), pos) =
+        core::slot::from_array(v.to_array());
+    pos + n
+}
+
+#[inline(always)]
+fn stage_break(out: &mut Slots<u8>, pos: usize) -> usize
+    requires room { pos + 2 ≤ length out.old }
+    requires ready { specs.ReadyRows out.old pos }
+    ensures end { result ≡ pos + 2 }
+    ensures size { length out.new ≡ length out.old }
+    ensures prefix {
+        (specs.read_rows out.new result ≡ specs.read_rows out.old pos ++ [ 13, 10 ])
+        × specs.ReadyRows out.new result
+    }
+{
+    *core::slice::chunk_at_mut::<Slot<u8>, 2>(out.as_mut_slice(), pos) =
+        core::slot::from_array([13, 10]);
+    pos + 2
+}
+
+#[inline(always)]
+fn stage_escape(out: &mut Slots<u8>, pos: usize, b: u8) -> usize
+    requires room { pos + 1 ≤ length out.old }
+    requires ready { specs.ReadyRows out.old pos }
+    ensures end { result ≡ pos + 1 }
+    ensures size { length out.new ≡ length out.old }
+    ensures prefix {
+        (specs.read_rows out.new result ≡ specs.read_rows out.old pos ++ [ b ])
+        × specs.ReadyRows out.new result
+    }
+{
+    *core::slice::chunk_at_mut::<Slot<u8>, 1>(out.as_mut_slice(), pos) =
+        core::slot::from_array([b]);
+    pos + 1
+}
+
+/// Bound every block store by the remaining input once. An incomplete
+/// sequence falls back to the ordinary decoder at the unconsumed byte.
+#[inline(never)]
+fn parse_string_body_into<'a>(mut fuel: usize, out_strings: &mut Vec<u8>, mut s: &'a [u8]) -> Option<&'a [u8]>
+    requires { length s.now < fuel }
+    ensures { specs.MatchesStrStep (specs.parse_string_body_into fuel out_strings.old s.now) out_strings.new result }
+{
+    let mut pos = out_strings.len();
+    let mut slots = begin_text(out_strings);
+    if slots.capacity() - pos < s.len() {
+        *out_strings = finish_text(slots, pos);
+        return slow_body_into(fuel, out_strings, s);
+    }
+    'blocks: while let [b, rest @ ..] = s {
+        if *b == b'"' {
+            *out_strings = finish_text(slots, pos);
+            return Some(rest);
+        }
+        if s.len() < 65 {
+            break;
+        }
+        if *b >= 0xe0 {
+            let count = consecutive_triples(s, fuel);
+            if count != 0 {
+                let width = count * 3;
+                pos = stage_bytes(&mut slots, pos, s, width);
+                s = &s[width..];
+                fuel -= count;
+                continue;
+            }
+        } else if *b >= 0x80 {
+            if *b >= 0xc2 && *b <= 0xdf {
+                if let [cont, suffix2 @ ..] = rest {
+                    if is_cont_byte(*cont) {
+                        pos = stage_bytes(&mut slots, pos, s, 2);
+                        s = suffix2;
+                        fuel -= 1;
+                        continue;
+                    }
+                }
+            }
+        } else if *b != b'\\' {
+            let n = long_prefix(s);
+            if n != 0 {
+                pos = stage_bytes(&mut slots, pos, s, n);
+                s = &s[n..];
+                fuel -= n;
+                continue;
+            }
+        } else if *b == b'\\' {
+            if let [symbol, next @ ..] = rest {
+                if *symbol == b'"' && rest.len() >= 64 {
+                    let more = ascii_prefix(next);
+                    let prefix = more + 1;
+                    pos = stage_bytes(&mut slots, pos, rest, prefix);
+                    s = &rest[prefix..];
+                    fuel -= prefix;
+                    continue;
+                }
+            }
+            if let [r, slash, n, after @ ..] = rest {
+                if *r == b'r' && *slash == b'\\' && *n == b'n' {
+                    pos = stage_break(&mut slots, pos);
+                    s = after;
+                    fuel -= 2;
+                    continue;
+                }
+            }
+            if let [esc, suffix @ ..] = rest {
+                if let Some(ch) = simple_escape_byte(*esc) {
+                    pos = stage_escape(&mut slots, pos, ch);
+                    s = suffix;
+                    fuel -= 1;
+                    continue;
+                }
+            }
+        }
+        break;
+    }
+    *out_strings = finish_text(slots, pos);
+    slow_body_into(fuel, out_strings, s)
+}
+
+#[inline(never)]
+fn slow_body_into<'a>(mut fuel: usize, out_strings: &mut Vec<u8>, mut s: &'a [u8]) -> Option<&'a [u8]>
+    requires { length s.now < fuel }
+    ensures { specs.MatchesStrStep (specs.parse_string_body_into fuel out_strings.old s.now) out_strings.new result }
+{
+    'str_loop: while let [b, rest @ ..] = s {
+        if *b >= 0x80 {
+            if s.len() >= 64 {
+                let count = consecutive_triples(s, fuel);
+                if count != 0 {
+                    let width = count * 3;
+                    append_long(out_strings, s, width);
+                    s = &s[width..];
+                    fuel -= count;
+                    continue;
+                }
+            }
+            let Some(next_s) = parse_unescaped_into(out_strings, s) else {
+                return None;
+            };
+            s = next_s;
+            fuel -= 1;
+        } else {
+            if *b == b'"' {
+                return Some(rest);
+            }
+            if *b >= 0x20 && *b != b'\\' {
+                if s.len() >= 64 {
+                    let n = long_prefix(s);
+                    if n != 0 {
+                        append_long(out_strings, s, n);
+                        s = &s[n..];
+                        fuel -= n;
+                        continue;
+                    }
+                }
+                out_strings.push(*b);
+                s = rest;
+                fuel -= 1;
+            } else if *b == b'\\' {
+                // Escaped quotes have the same byte in the output.
+                // Coalesce the following plain text into the same store.
+                if let [symbol, next @ ..] = rest {
+                    if *symbol == b'"' && rest.len() >= 64 {
+                        let more = ascii_prefix(next);
+                        let prefix = more + 1;
+                        append_long(out_strings, rest, prefix);
+                        s = &rest[prefix..];
+                        fuel -= prefix;
+                        continue;
+                    }
+                }
+                if let [r, slash, n, after @ ..] = rest {
+                    if *r == b'r' && *slash == b'\\' && *n == b'n' {
+                        out_strings.extend_from_bytes(&[13, 10]);
+                        s = after;
+                        fuel -= 2;
+                        continue;
+                    }
+                }
+                let Some(next_s) = parse_escape_into(out_strings, rest) else {
+                    return None;
+                };
+                s = next_s;
+                fuel -= 1;
+            } else {
+                return None;
+            }
+        }
+    }
+    None
+}
+
+/// Copy two decoded ASCII spans into one freshly initialized block.
+/// The second store starts at the first span's logical end. It only
+/// overwrites padding, so one length update removes all unused bytes.
+#[inline(always)]
+fn append_names(out: &mut Vec<u8>, name: &[u8], n: usize, value: &[u8], m: usize)
+    requires { (64 ≤ length name.now) × (n ≤ 32) × (32 ≤ length value.now) × (m ≤ 32) }
+    ensures { out.new ≡ (out.old ++ take n name.now) ++ take m value.now }
+{
+    let base = out.len();
+    let (block, _) = name.split_at(64);
+    out.extend_from_bytes(block);
+    let mid = base + n;
+    // SAFETY: the initialized block starts at base and n is at most 32.
+    let (_, dest) = unsafe { out.as_mut_slice().split_at_mut_unchecked(mid) };
+    // Both slices contain at least 32 initialized bytes.
+    let v = unsafe { u8x32::from_slice_unchecked(value) };
+    unsafe { v.copy_to_slice_unchecked(dest) };
+    // SAFETY: m is bounded by the number of bytes just copied.
+    unsafe { out.set_len(mid + m) };
+}
+
+/// Cache the value block in the output buffer before computing
+/// the validated prefix so the store and prefix scan share a load.
+#[inline(always)]
+fn append_quoted(out: &mut Vec<u8>, name: &[u8], n: usize, value: &[u8]) -> usize
+    requires { (64 ≤ length name.now) × (n ≤ 32) × (32 ≤ length value.now) }
+    ensures fits { result ≤ 32 }
+    ensures value { out.new ≡ (out.old ++ take n name.now) ++ take result value.now }
+    ensures step {
+        (out : List ℕ) →
+        specs.parse_string_body_into (length value.now + 1) out value.now
+          ≡ specs.parse_string_body_into (length value.now + 1 - result)
+              (out ++ take result value.now) (drop result value.now)
+    }
+{
+    let base = out.len();
+    let (block, _) = name.split_at(64);
+    out.extend_from_bytes(block);
+    let mid = base + n;
+    // SAFETY: the initialized block starts at base and n is at most 32.
+    let (_, dest) = unsafe { out.as_mut_slice().split_at_mut_unchecked(mid) };
+    // Both slices contain at least 32 initialized bytes.
+    core::slice::are_bytes(value);
+    let v = unsafe { u8x32::from_slice_unchecked(value) };
+    // Flipping bit one preserves the control/non-ASCII classes and
+    // maps only a quote to 32, allowing one signed range comparison.
+    let flipped = v ^ u8x32::splat(2);
+    let low = flipped.cast::<i8>().simd_lt(i8x32::splat(33));
+    let slash = v.simd_eq(u8x32::splat(b'\\'));
+    let stop = low | slash;
+    unsafe { v.copy_to_slice_unchecked(dest) };
+    let m = prefix32(stop);
+    // SAFETY: m is bounded by the number of bytes just copied.
+    unsafe { out.set_len(mid + m) };
+    m
+}
+
+#[inline(always)]
+fn append_ascii(out: &mut Vec<u8>, s: &[u8], n: usize)
+    requires { (32 ≤ length s.now) × (n ≤ 32) }
+    ensures { out.new ≡ out.old ++ take n s.now }
+{
+    // A full-width store avoids a size-dependent copy for short strings.
+    // The logical length includes only the validated prefix.
+    let base = out.len();
+    let (block, _) = s.split_at(32);
+    out.extend_from_bytes(block);
+    // SAFETY: n <= 32, so this only removes initialized u8 elements.
+    unsafe { out.set_len(base + n) };
+}
+
+#[inline(always)]
+fn append_long(out: &mut Vec<u8>, s: &[u8], n: usize)
+    requires { (64 ≤ length s.now) × (n ≤ 64) }
+    ensures { out.new ≡ out.old ++ take n s.now }
+{
+    // A full-width store avoids a size-dependent copy for short strings.
+    // The logical length includes only the validated prefix.
+    let base = out.len();
+    let (block, _) = s.split_at(64);
+    out.extend_from_bytes(block);
+    // SAFETY: n <= 64, so this only removes initialized u8 elements.
+    unsafe { out.set_len(base + n) };
+}
+
+#[inline(always)]
+fn scan_string_into<'a>(out_strings: &mut Vec<u8>, mut s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.parse_string_body_into (length s.now + 1) out_strings.old s.now) out_strings.new result }
+{
+    'plain: while s.len() >= 64 {
+        let n = long_prefix(s);
+        let (chunk, tail) = s.split_at(n);
+        append_long(out_strings, s, n);
+        if n < 64 {
+            let [b, rest @ ..] = tail else {
+                return None;
+            };
+            if *b == b'"' {
+                return Some(rest);
+            }
+            return parse_string_body_into(tail.len() + 1, out_strings, tail);
+        }
+        s = tail;
+    }
+    parse_string_body_into(s.len() + 1, out_strings, s)
+}
+
+#[inline(always)]
+fn parse_string_into<'a>(out_strings: &mut Vec<u8>, s: &'a [u8]) -> Option<&'a [u8]>
+    ensures { specs.MatchesStrStep (specs.parse_string_into out_strings.old s.now) out_strings.new result }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if *b == b'"' {
+        scan_string_into(out_strings, rest)
+    } else {
+        None
+    }
+}
+
+#[inline(never)]
+fn parse_member_key_slow<'a>(out_tape: &Vec<u64>, out_strings: &mut Vec<u8>, s: &'a [u8]) -> Option<(usize, &'a [u8])>
+    requires { length out_strings.old + length s.now < 70000000000000000 }
+    ensures twin {
+        specs.MatchesKey out_tape.now out_strings.old s.now
+          out_strings.new result
+    }
+    ensures bounds {
+        (r : _) → result ≡ Some r →
+            (length out_strings.old ≤ length out_strings.new)
+            × (length out_strings.new + 3 + length r.1.now ≤ length out_strings.old + length s.now)
+    }
+    ensures offset {
+        (r : _) → result ≡ Some r → length out_strings.new ≡ length out_strings.old + r.0
+    }
+{
+    let str_off = out_strings.len();
+    let Some(krest) = parse_string_into(out_strings, s) else {
+        return None;
+    };
+    let ws = skip_ws(krest);
+    let [c, rest @ ..] = ws else {
+        return None;
+    };
+    if *c == b':' {
+        let str_len = out_strings.len() - str_off;
+        Some((str_len, skip_ws(rest)))
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn push_key(tape: &mut Vec<u64>, word: u64, len: u64)
+    ensures { tape.new ≡ (tape.old ++ [ word ]) ++ [ len ] }
+{
+    tape.extend_from_copies(&[word, len]);
+}
+
+/// Fold the backslash down to 64 while keeping control and non-ASCII
+/// bytes below the signed threshold. Remaining bytes are plain ASCII.
+/// The regular key decoder handles digits and many punctuation marks.
+#[inline(always)]
+fn name_prefix(s: &[u8]) -> usize
+    requires { 32 ≤ length s.now }
+    ensures fits { result ≤ 32 }
+    ensures step {
+        (out : List ℕ) →
+        specs.parse_string_body_into (length s.now + 1) out s.now
+          ≡ specs.parse_string_body_into (length s.now + 1 - result) (out ++ take result s.now) (drop result s.now)
+    }
+{
+    core::slice::are_bytes(s);
+    let v = unsafe { u8x32::from_slice_unchecked(s) };
+    let mapped = v ^ u8x32::splat(28);
+    prefix32(mapped.cast::<i8>().simd_lt(i8x32::splat(65)))
+}
+
+/// Putting the value byte in the low lane maps the sequence
+/// quote, colon, space, non-whitespace to one integer interval.
+#[inline(always)]
+fn field_delimiter(end: u8, colon: u8, gap: u8, first: u8) -> bool
+    ensures { result ≡ true → (end ≡ 34) × (colon ≡ 58) × (gap ≡ 32) × (32 < first) }
+{
+    let bytes = u32::from_le_bytes([end, colon, gap, first]);
+    let word = bytes.rotate_left(8);
+    word >= 0x203a2221 && word <= 0x203a22ff
+}
+
+#[inline(always)]
+fn strip_null(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b'n', b'u', b'l', b'l' ] s.now }
+{
+    let [b0, b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if u32::from_le_bytes([*b0, *b1, *b2, *b3]) == 0x6c6c756e {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn strip_true(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b't', b'r', b'u', b'e' ] s.now }
+{
+    let [b0, b1, b2, b3, rest @ ..] = s else {
+        return None;
+    };
+    if u32::from_le_bytes([*b0, *b1, *b2, *b3]) == 0x65757274 {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn strip_false(s: &[u8]) -> Option<&[u8]>
+    ensures { specs.bytes_of result ≡ specs.strip_prefix [ b'f', b'a', b'l', b's', b'e' ] s.now }
+{
+    let [b0, b1, b2, b3, b4, rest @ ..] = s else {
+        return None;
+    };
+    if *b0 == b'f' && u32::from_le_bytes([*b1, *b2, *b3, *b4]) == 0x65736c61 {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+#[inline(always)]
+fn short_fraction(m: u64, s: &[u8], end: u8) -> Option<(u64, u64, &[u8])>
+    requires { (m < 1_000) × ((end ≡ 44) ⊎ (end ≡ 93)) }
+    ensures { specs.PairFraction m s.now end result }
+{
+    let [dot, a, b, c, d, e, f, g, rest @ ..] = s else { return None; };
+    if *dot != b'.' || !is_digit_byte(*a) {
+        return None;
+    }
+    let m1 = m * 10 + *a as u64 - 48;
+    if *b == end { return Some((m1, EXP10_BIAS - 1, &s[3..])); }
+    if !is_digit_byte(*b) { return None; }
+    let m2 = m1 * 10 + *b as u64 - 48;
+    if *c == end { return Some((m2, EXP10_BIAS - 2, &s[4..])); }
+    if !is_digit_byte(*c) { return None; }
+    let m3 = m2 * 10 + *c as u64 - 48;
+    if *d == end { return Some((m3, EXP10_BIAS - 3, &s[5..])); }
+    if !is_digit_byte(*d) { return None; }
+    let m4 = m3 * 10 + *d as u64 - 48;
+    if *e == end { return Some((m4, EXP10_BIAS - 4, &s[6..])); }
+    if !is_digit_byte(*e) { return None; }
+    let m5 = m4 * 10 + *e as u64 - 48;
+    if *f == end { return Some((m5, EXP10_BIAS - 5, &s[7..])); }
+    if !is_digit_byte(*f) { return None; }
+    if *g == end {
+        return Some((m5 * 10 + *f as u64 - 48, EXP10_BIAS - 6, rest));
+    }
+    if let [c0, c1, c2, c3, c4, c5, last, rem @ ..] = rest {
+        if *last == end && all_digits8(*f, *g, *c0, *c1, *c2, *c3, *c4, *c5) {
+            let low = weight8(*f, *g, *c0, *c1, *c2, *c3, *c4, *c5) - 533_333_328;
+            return Some((m5 * 100_000_000 + low, EXP10_BIAS - 13, rem));
+        }
+    }
+    None
+}
+
+#[inline(never)]
+fn short_pair(s: &[u8], end: u8) -> Option<((u64, u64), &[u8])>
+    requires { (end ≡ 44) ⊎ (end ≡ 93) }
+    ensures { specs.TriesNumber s.now end result }
+{
+    let [first, after @ ..] = s else { return None; };
+    let neg = *first == b'-';
+    let body = if neg { after } else { s };
+    if let Some((mant, exp, more)) = try_medium_decimal(body, end) {
+        return Some(((pack_number_word0(neg, false, exp), mant), more));
+    }
+    let [a, b, c, ..] = body else { return None; };
+    if is_digit1_9_byte(*a) && is_digit_byte(*b) {
+        let m = *a as u64 * 10 + *b as u64 - 528;
+        if is_digit_byte(*c) {
+            let val = m * 10 + *c as u64 - 48;
+            if let Some((mant, exp, more)) = short_fraction(val, &body[3..], end) {
+                return Some(((pack_number_word0(neg, false, exp), mant), more));
+            }
+        } else if let Some((mant, exp, more)) = short_fraction(m, &body[2..], end) {
+            return Some(((pack_number_word0(neg, false, exp), mant), more));
+        }
+    }
+    None
+}
+
+/// Decode a signed decimal only if its entire mantissa and suffix fit
+/// a proved block. A miss leaves the input and both output buffers intact.
+#[inline(always)]
+fn parse_pair_number(s: &[u8], end: u8) -> Option<((u64, u64), &[u8])>
+    requires { (end ≡ 44) ⊎ (end ≡ 93) }
+    ensures { specs.TriesNumber s.now end result }
+{
+    let [b, rest @ ..] = s else {
+        return None;
+    };
+    if *b == b'-' {
+        if let Some((mant, exp, rem)) = try_fixed_decimal(rest, end) {
+            return Some(((pack_number_word0(true, false, exp), mant), rem));
+        }
+        if let Some((mant, exp, rem)) = try_fixed_third(rest, end) {
+            return Some(((pack_number_word0(true, false, exp), mant), rem));
+        }
+    } else {
+        if let Some((mant, exp, rem)) = try_fixed_decimal(s, end) {
+            return Some(((pack_number_word0(false, false, exp), mant), rem));
+        }
+        if let Some((mant, exp, rem)) = try_fixed_third(s, end) {
+            return Some(((pack_number_word0(false, false, exp), mant), rem));
+        }
+    }
+    short_pair(s, end)
+}
+
+/// Commit a pair only after both numbers and the closing bracket match.
+#[inline(always)]
+fn number_pair(s: &[u8]) -> Option<((u64, u64, u64, u64), &[u8])>
+    ensures { specs.TriesPair s.now result }
+{
+    // The first decimal occupies at most 20 bytes including its sign
+    // and delimiter. Reserve one more sign and a full vector after it.
+    if s.len() < 53 {
+        return None;
+    }
+    let [a, ..] = s else { return None; };
+    let Some(((w0, m0), tail1)) = parse_pair_number(s, b',') else { return None; };
+    if tail1.len() < 33 {
+        return None;
+    }
+    let [b, ..] = tail1 else { return None; };
+    let Some(((w1, m1), rest)) = parse_pair_number(tail1, b']') else { return None; };
+    Some(((w0, m0, w1, m1), rest))
+}
+
+#[inline(always)]
+fn put_pair(out: &mut Vec<u64>, w0: u64, m0: u64, w1: u64, m1: u64)
+    ensures { out.new ≡ specs.put_pair out.old w0 m0 w1 m1 }
+{
+    let start = out.len();
+    out.extend_from_copies(&[0, 0, 0, 0, 0, 0]);
+    *core::slice::chunk_at_mut::<u64, 6>(out.as_mut_slice(), start) = [pack_tag(TAG_ARRAY_OPEN, 6), w0, m0, w1, m1, pack_tag(TAG_ARRAY_CLOSE, 2)];
+}
+
+/// Retain the vector allocation, exposing its spare words as slots.
+/// Only the prefix that was already part of the tape starts full.
+#[inline(always)]
+fn begin_rows(out: &mut Vec<u64>) -> Slots<u64>
+    ensures fits { length out.old ≤ length result }
+    ensures prefix { (specs.read_rows result (length out.old) ≡ out.old) × specs.ReadyRows result (length out.old) }
+{
+    let tape = core::mem::replace(out, Vec::new());
+    Slots::from_vec(tape)
+}
+
+/// Recover a vector from the initialized prefix of the allocation.
+#[inline(always)]
+fn finish_rows(slots: Slots<u64>, pos: usize) -> Vec<u64>
+    requires fits { pos ≤ length slots }
+    requires ready { specs.ReadyRows slots pos }
+    ensures length_ok { length result ≡ pos }
+    ensures prefix { result ≡ specs.read_rows slots pos }
+{
+    slots.into_vec(pos)
+}
+
+#[inline(always)]
+fn stage_pair(out: &mut Slots<u64>, pos: usize, w0: u64, m0: u64, w1: u64, m1: u64) -> usize
+    requires room { pos + 6 ≤ length out.old }
+    requires size { pos < 70000000000000000 }
+    requires ready { specs.ReadyRows out.old pos }
+    ensures end { result ≡ pos + 6 }
+    ensures bound { result ≤ length out.new }
+    ensures size { length out.new ≡ length out.old }
+    ensures prefix {
+        (specs.read_rows out.new result ≡ specs.put_pair (specs.read_rows out.old pos) w0 m0 w1 m1)
+        × specs.ReadyRows out.new result
+    }
+{
+    *core::slice::chunk_at_mut::<Slot<u64>, 6>(out.as_mut_slice(), pos) =
+        core::slot::from_array([
+            pack_tag(TAG_ARRAY_OPEN, 6), w0, m0, w1, m1, pack_tag(TAG_ARRAY_CLOSE, 2)
+        ]);
+    pos + 6
+}
+
+/// Decode adjacent compact decimal pairs. The invariant relates the
+/// initialized output prefix to the ordinary array decoder at each row.
+#[inline(never)]
+fn take_rows<'a>(out: &mut Vec<u64>, input: &'a [u8], start: usize) -> (usize, &'a [u8])
+    requires { length out.old + 2 * length input.now < 70000000000000000 }
+    ensures counted { result.0 + length result.1.now ≤ length input.now }
+    ensures steps { result.0 ≤ start }
+    ensures span { length out.old ≤ length out.new }
+    ensures bounds { length out.new + 2 * length result.1.now ≤ length out.old + 2 * length input.now }
+    ensures rest {
+        (d idx count : ℕ) (strs : List ℕ) →
+        specs.parse_array_rest start (d + 1) idx count out.old strs input.now
+          ≡ specs.parse_array_rest (start - result.0) (d + 1) idx (count + result.0) out.new strs result.1.now
+    }
+{
+    // The remaining byte count bounds the number of additional rows.
+    // The slow path also handles any caller with a smaller fuel budget.
+    if start < input.len() {
+        return (0, input);
+    }
+    let mut cur = input;
+    let begin = out.len();
+    let mut cursor = begin;
+    let mut slots = begin_rows(out);
+    // A DOM consumes at most two tape words per input byte. Check
+    // that bound once before entering the sequence of direct writes.
+    if slots.capacity() < begin + 2 * input.len() {
+        *out = finish_rows(slots, begin);
+        return (0, input);
+    }
+    'rows: while cur.len() >= 55 {
+        if let [sep, bracket, row @ ..] = cur {
+            if row_prefix(*sep, *bracket) {
+                if let Some(((w0, m0, w1, m1), more)) = number_pair(row) {
+                    cursor = stage_pair(&mut slots, cursor, w0, m0, w1, m1);
+                    cur = more;
+                    continue;
+                }
+            }
+        }
+        break;
+    }
+    *out = finish_rows(slots, cursor);
+    ((cursor - begin) / 6, cur)
+}
+
+/// Recognize a comma and the next opening delimiter with a single load.
+#[inline(always)]
+fn row_prefix(comma: u8, bracket: u8) -> bool
+    ensures { result ≡ true → (comma ≡ 44) × (bracket ≡ 91) }
+{
+    u16::from_le_bytes([comma, bracket]) == 0x5b2c
+}
+
+/// Inspect a plain key without changing the string buffer. Keep a full
+/// block available for the eventual store, along with the logical length.
+#[inline(always)]
+fn inspect_key(s: &[u8]) -> Option<(usize, &[u8], &[u8])>
+    ensures { specs.PeekKey s.now result }
+{
+    let ws = skip_object_start(s);
+    if let [open, name @ ..] = ws {
+        if *open == b'"' && name.len() >= 68 {
+            let n = name_prefix(name);
+            let (key, tail) = unsafe { name.split_at_unchecked(n) };
+            if let [end, colon, gap, rest @ ..] = tail {
+                if let [value, ..] = rest {
+                    if field_delimiter(*end, *colon, *gap, *value) {
+                        return Some((n, name, rest));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// A number or an empty container takes two tape words and no string bytes.
+#[inline(always)]
+fn inspect_atom(s: &[u8]) -> Option<(u64, u64, &[u8])>
+    ensures { specs.PeekAtom s.now result }
+{
+    if let [b, tail @ ..] = s {
+        if *b == b'[' {
+            if let [close, after @ ..] = tail {
+                if *close == b']' {
+                    return Some((pack_tag(TAG_ARRAY_OPEN, 2), pack_tag(TAG_ARRAY_CLOSE, 0), after));
+                }
+            }
+        }
+        if *b == b'{' {
+            if let [close, after @ ..] = tail {
+                if *close == b'}' {
+                    return Some((pack_tag(TAG_OBJECT_OPEN, 2), pack_tag(TAG_OBJECT_CLOSE, 0), after));
+                }
+            }
+        }
+        // A leading nonzero digit followed by an eight-digit block.
+        if let [b1, b2, b3, b4, b5, b6, b7, b8, term, ..] = tail {
+            if *term < b'.' || *term == b'}' {
+                if is_digit1_9_byte(*b) && all_digits8(*b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8) {
+                    let lo = weight8(*b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8);
+                    let mant = *b as u64 * 100_000_000 + lo - 5_333_333_328;
+                    return Some((pack_number_word0(false, true, EXP10_BIAS), mant, &tail[8..]));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Read two members without a write. A miss can always retry the ordinary parser.
+#[inline(always)]
+fn inspect_both(s: &[u8]) -> Option<((usize, &[u8], u64, u64), (usize, &[u8], u64, u64), &[u8])>
+    ensures { specs.PeekBoth s.now result }
+{
+    let Some((n, name, left)) = inspect_line(s) else { return None; };
+    let Some((w, x, after)) = inspect_atom(left) else { return None; };
+    let [comma, input @ ..] = after else { return None; };
+    if *comma != b',' { return None; }
+    let Some((m, next, right)) = inspect_line(input) else { return None; };
+    let Some((u, v, last)) = inspect_atom(right) else { return None; };
+    let [close, tail @ ..] = trim_indent(last) else { return None; };
+    if *close != b'}' { return None; }
+    Some(((n, name, w, x), (m, next, u, v), tail))
+}
+
+/// Reduce two groups of four decimal digits in parallel, then combine
+/// their place values using the shared eight-digit scale.
+#[inline(always)]
+fn atom_digits(b0:u8, b1:u8, b2:u8, b3:u8, b4:u8, b5:u8, b6:u8, b7:u8) -> u64
+    requires {
+          (specs.is_digit b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (specs.is_digit b2 ≡ true)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+    }
+    ensures { result ≡ (b0 - 48) * 10000000 + (b1 - 48) * 1000000 + (b2 - 48) * 100000 + (b3 - 48) * 10000 + (b4 - 48) * 1000 + (b5 - 48) * 100 + (b6 - 48) * 10 + (b7 - 48) }
+{
+    let words = u32x2::from_array([
+        u32::from_le_bytes([b0, b1, b2, b3]),
+        u32::from_le_bytes([b4, b5, b6, b7]),
+    ]);
+    let d = words - u32x2::splat(0x3030_3030);
+    let pairs = d * u32x2::splat(2561);
+    let first = (pairs << u32x2::splat(16)) >> u32x2::splat(24);
+    let second = pairs >> u32x2::splat(24);
+    let quads = first * u32x2::splat(100) + second;
+    let [high, low] = quads.to_array();
+    high as u64 * 10_000 + low as u64
+}
+
+/// Check the closing quote, colon, space, nine integer digits and comma
+/// in one block. The final three bytes of lookahead remain unrestricted.
+#[inline(always)]
+fn quantity(end: u8, colon: u8, gap: u8,
+    b0: u8, b1: u8, b2: u8, b3: u8, b4: u8, b5: u8, b6: u8, b7: u8, b8: u8,
+    comma: u8, x: u8, y: u8, z: u8) -> bool
+    ensures {
+        result ≡ true →
+          (end ≡ 34) × (colon ≡ 58) × (gap ≡ 32)
+        × (specs.is_digit1_9 b0 ≡ true)
+        × (specs.is_digit b1 ≡ true)
+        × (specs.is_digit b2 ≡ true)
+        × (specs.is_digit b3 ≡ true)
+        × (specs.is_digit b4 ≡ true)
+        × (specs.is_digit b5 ≡ true)
+        × (specs.is_digit b6 ≡ true)
+        × (specs.is_digit b7 ≡ true)
+        × (specs.is_digit b8 ≡ true)
+        × (comma ≡ 44)
+    }
+{
+    let block = u8x16::from_array([end, colon, gap, b0, b1, b2, b3, b4, b5, b6, b7, b8, comma, x, y, z]);
+    let bias = u8x16::from_array([162, 186, 160, 177, 176, 176, 176, 176, 176, 176, 176, 176, 172, 0, 0, 0]);
+    let hi = u8x16::from_array([128, 128, 128, 136, 137, 137, 137, 137, 137, 137, 137, 137, 128, 127, 127, 127]);
+    !hi.cast::<i8>().simd_lt((block - bias).cast::<i8>()).any()
+}
+
+/// Each indentation block consumes at most 32 bytes. The object loop
+/// reserves the largest supported lookahead for both complete members.
+#[inline(always)]
+fn row_indent(s: &[u8]) -> &[u8]
+    requires long { 32 ≤ length s.now }
+    ensures { specs.skip_ws result.now ≡ specs.skip_ws s.now }
+    ensures bound { length s.now ≤ length result.now + 32 }
+{
+    &s[line_prefix(s)..]
+}
+
+#[inline(always)]
+fn inspect_column(s: &[u8], number: bool) -> Option<((u64, u64, &[u8]), &[u8])>
+    ensures { specs.PeekColumn s.now result }
+    ensures bound { (q : _) → result ≡ Some q → (length s.now ≤ length q.0.2.now + 12) × (number ≡ false → length s.now ≤ length q.0.2.now + 5) }
+    ensures sep { (q : _) → result ≡ Some q → number ≡ true → q.0.2.now ≡ 44 ∷ drop 1 q.0.2.now }
+{
+    if let [end, colon, gap, rest @ ..] = s {
+        if number {
+            if let [b0, b1, b2, b3, b4, b5, b6, b7, b8, sep, x, y, z, ..] = rest {
+                if quantity(*end, *colon, *gap, *b0, *b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8, *sep, *x, *y, *z) {
+                    let lo = atom_digits(*b1, *b2, *b3, *b4, *b5, *b6, *b7, *b8);
+                    let mant = (*b0 - b'0') as u64 * 100_000_000 + lo;
+                    return Some(((pack_number_word0(false, true, EXP10_BIAS), mant, &rest[9..]), rest));
+                }
+            }
+        } else {
+            if let [open, close, after @ ..] = rest {
+                let word = u32::from_le_bytes([*end, *colon, *gap, *open]);
+                if word == 0x5b203a22 && *close == b']' {
+                    return Some(((pack_tag(TAG_ARRAY_OPEN, 2), pack_tag(TAG_ARRAY_CLOSE, 0), after), rest));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[inline(always)]
+fn inspect_item(s: &[u8], number: bool) -> Option<((usize, &[u8], &[u8]), (u64, u64, &[u8]))>
+    requires long { 103 ≤ length s.now }
+    ensures { specs.PeekItem s.now result }
+    ensures bound { (q : _) → result ≡ Some q → (length s.now ≤ length q.1.2.now + 77) × (number ≡ false → length s.now ≤ length q.1.2.now + 70) }
+    ensures sep { (q : _) → result ≡ Some q → number ≡ true → q.1.2.now ≡ 44 ∷ drop 1 q.1.2.now }
+{
+    let pad = line_prefix(s);
+    let (_, field) = unsafe { s.split_at_unchecked(pad) };
+    if let [open, name @ ..] = field {
+        if *open == b'"' {
+            let n = name_prefix(name);
+            let (key, tail) = unsafe { name.split_at_unchecked(n) };
+            if let Some((v, rest)) = inspect_column(tail, number) {
+                return Some(((n, name, rest), v));
+            }
+        }
+    }
+    None
+}
+
+/// Read a nine-digit positive integer and an empty array under arbitrary
+/// plain keys. Validate both complete fields before changing either buffer.
+/// The caller retries other object shapes using the ordinary parser.
+#[inline(always)]
+fn inspect_run(s: &[u8]) -> Option<((usize, &[u8], u64, u64), (usize, &[u8], u64, u64), &[u8])>
+    requires long { 181 ≤ length s.now }
+    ensures { specs.PeekBoth s.now result }
+{
+    let Some(((n, name, _), (w, x, after))) = inspect_item(s, true) else { return None; };
+    let [_, input @ ..] = after else { return None; };
+    let Some(((m, next, _), (u, v, last))) = inspect_item(input, false) else { return None; };
+    let [close, tail @ ..] = row_indent(last) else { return None; };
+    if *close != b'}' { return None; }
+    Some(((n, name, w, x), (m, next, u, v), tail))
+}
+
+/// The span, key offsets and count are now known. Append the ten words as a group.
+#[inline(always)]
+fn put_both(out: &mut Vec<u64>, off: usize, n: usize, w: u64, x: u64, m: usize, u: u64, v: u64)
+    requires { (off < 70000000000000000) × (n ≤ 32) }
+    ensures { out.new ≡ specs.put_both out.old off n w x m u v }
+{
+    let start = out.len();
+    out.extend_from_copies(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    *core::slice::chunk_at_mut::<u64, 10>(out.as_mut_slice(), start) = [
+        pack_tag(TAG_OBJECT_OPEN, 10),
+        pack_tag(TAG_STRING, off as u64), n as u64, w, x,
+        pack_tag(TAG_STRING, (off + n) as u64), m as u64, u, v,
+        pack_tag(TAG_OBJECT_CLOSE, 2),
+    ];
+}
+
+/// Consume the comma and brace only when the next object is recognizable.
+/// A partial indentation scan leaves any further whitespace for fallback.
+#[inline(always)]
+fn indented_object(s: &[u8]) -> Option<&[u8]>
+    requires long { 215 ≤ length s.now }
+    ensures { specs.AfterBrace s.now result }
+    ensures bound { (q : _) → result ≡ Some q → 181 ≤ length q.now }
+{
+    if let [sep, rest @ ..] = s {
+        if *sep == b',' {
+            if let [open, body @ ..] = row_indent(rest) {
+                if *open == b'{' {
+                    return Some(body);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Copy one bounded key block. Only the validated name contributes
+/// to the string cursor, so a later copy may overlap its spare bytes.
+#[inline(always)]
+fn stage_name(out: &mut Slots<u8>, pos: usize, source: &[u8], n: usize) -> usize
+    requires room { pos + 32 ≤ length out.old }
+    requires size { pos < 80000000000000000 }
+    requires valid { (32 ≤ length source.now) × (n ≤ 32) }
+    requires ready { specs.ReadyRows out.old pos }
+    ensures end { result ≡ pos + n }
+    ensures bound { result ≤ length out.new }
+    ensures size { length out.new ≡ length out.old }
+    ensures prefix {
+        (specs.read_rows out.new result ≡ specs.read_rows out.old pos ++ take n source.now)
+        × specs.ReadyRows out.new result
+    }
+{
+    let (block, _) = source.split_at(32);
+    let dst = core::slice::chunk_at_mut::<Slot<u8>, 32>(out.as_mut_slice(), pos);
+    core::slot::copy_from(dst, block);
+    pos + n
+}
+
+#[inline(always)]
+fn stage_names(out: &mut Slots<u8>, pos: usize, name: &[u8], n: usize,
+    next: &[u8], m: usize) -> usize
+    requires room { pos + 64 ≤ length out.old }
+    requires size { pos < 70000000000000000 }
+    requires valid { (32 ≤ length name.now) × (n ≤ 32) × (32 ≤ length next.now) × (m ≤ 32) }
+    requires ready { specs.ReadyRows out.old pos }
+    ensures end { result ≡ pos + n + m }
+    ensures bound { result ≤ length out.new }
+    ensures size { length out.new ≡ length out.old }
+    ensures prefix {
+        (specs.read_rows out.new result ≡ (specs.read_rows out.old pos ++ take n name.now) ++ take m next.now)
+        × specs.ReadyRows out.new result
+    }
+{
+    let mid = stage_name(out, pos, name, n);
+    stage_name(out, mid, next, m)
+}
+
+/// Fill one complete object in the existing allocation. Both members
+/// were recognized before any of the ten words became visible.
+#[inline(always)]
+fn stage_object(out: &mut Slots<u64>, pos: usize, off: usize, n: usize,
+    w: u64, x: u64, m: usize, u: u64, v: u64) -> usize
+    requires room { pos + 10 ≤ length out.old }
+    requires size { pos < 70000000000000000 }
+    requires names { (off < 70000000000000000) × (n ≤ 32) }
+    requires ready { specs.ReadyRows out.old pos }
+    ensures end { result ≡ pos + 10 }
+    ensures bound { result ≤ length out.new }
+    ensures size { length out.new ≡ length out.old }
+    ensures prefix {
+        (specs.read_rows out.new result ≡ specs.put_both (specs.read_rows out.old pos) off n w x m u v)
+        × specs.ReadyRows out.new result
+    }
+{
+    *core::slice::chunk_at_mut::<Slot<u64>, 10>(out.as_mut_slice(), pos) =
+        core::slot::from_array([
+            pack_tag(TAG_OBJECT_OPEN, 10),
+            pack_tag(TAG_STRING, off as u64), n as u64, w, x,
+            pack_tag(TAG_STRING, (off + n) as u64), m as u64, u, v,
+            pack_tag(TAG_OBJECT_CLOSE, 2),
+        ]);
+    pos + 10
+}
+
+/// A ten-word first child is a hint. Every subsequent object is validated.
+/// Any unrecognized input remains available to the ordinary array loop.
+#[inline(always)]
+fn try_objects<'a>(
+    tape: &mut Vec<u64>,
+    strings: &mut Vec<u8>,
+    input: &'a [u8],
+    start: usize,
+    depth: usize,
+    open_idx: usize,
+) -> (usize, &'a [u8])
+    requires tapes { length tape.old + 2 * length input.now < 70000000000000000 }
+    requires space { length strings.old + length input.now < 70000000000000000 }
+    ensures counted { result.0 + length result.1.now ≤ length input.now }
+    ensures steps { result.0 ≤ start }
+    ensures span { length tape.old ≤ length tape.new }
+    ensures room { length tape.new + 2 * length result.1.now ≤ length tape.old + 2 * length input.now }
+    ensures left { length strings.new + length result.1.now ≤ length strings.old + length input.now }
+    ensures rest {
+        (idx count : ℕ) →
+        specs.parse_array_rest start depth idx count tape.old strings.old input.now
+          ≡ specs.parse_array_rest (start - result.0) depth idx (count + result.0) tape.new strings.new result.1.now
+    }
+{
+    if tape.len() == open_idx.wrapping_add(11) {
+        if let [comma, ..] = input {
+            if *comma == b',' {
+                return take_objects(tape, strings, input, start, depth);
+            }
+        }
+    }
+    (0, input)
+}
+
+/// Parse successive two-member objects following an array element.
+/// Inspect an entire object before committing to either output vector.
+/// A miss, including a shape change, leaves the comma for the caller.
+#[inline(never)]
+fn take_objects<'a>(
+    tape: &mut Vec<u64>,
+    strings: &mut Vec<u8>,
+    input: &'a [u8],
+    start: usize,
+    depth: usize,
+) -> (usize, &'a [u8])
+    requires tapes { length tape.old + 2 * length input.now < 70000000000000000 }
+    requires space { length strings.old + length input.now < 70000000000000000 }
+    ensures counted { result.0 + length result.1.now ≤ length input.now }
+    ensures steps { result.0 ≤ start }
+    ensures span { length tape.old ≤ length tape.new }
+    ensures room { length tape.new + 2 * length result.1.now ≤ length tape.old + 2 * length input.now }
+    ensures left { length strings.new + length result.1.now ≤ length strings.old + length input.now }
+    ensures rest {
+        (idx count : ℕ) →
+        specs.parse_array_rest start depth idx count tape.old strings.old input.now
+          ≡ specs.parse_array_rest (start - result.0) depth idx (count + result.0) tape.new strings.new result.1.now
+    }
+{
+    if depth < 2 {
+        return (0, input);
+    }
+    if input.len() < 215 || start < input.len() {
+        return (0, input);
+    }
+    let mut cur = input;
+    let begin = tape.len();
+    let mut cursor = begin;
+    let mut slots = begin_rows(tape);
+    if slots.capacity() < begin + 2 * input.len() {
+        *tape = finish_rows(slots, begin);
+        return (0, input);
+    }
+    let mut off = strings.len();
+    let mut names = begin_text(strings);
+    if names.capacity() < off + input.len() {
+        *tape = finish_rows(slots, begin);
+        *strings = finish_text(names, off);
+        return (0, input);
+    }
+    'objects: while cur.len() >= 215 {
+        if let Some(body) = indented_object(cur) {
+            if let Some(((n, name, w, x), (m, next, u, v), tail)) = inspect_run(body) {
+                cursor = stage_object(&mut slots, cursor, off, n, w, x, m, u, v);
+                off = stage_names(&mut names, off, name, n, next, m);
+                cur = tail;
+                continue;
+            }
+        }
+        break;
+    }
+    *tape = finish_rows(slots, cursor);
+    *strings = finish_text(names, off);
+    ((cursor - begin) / 10, cur)
+}
+
+/// Keep the one-object recognizer outside the general recursive parser.
+/// The consecutive object loop inlines the same checks.
+#[inline(never)]
+fn inspect_head(s: &[u8]) -> Option<((usize, &[u8], u64, u64), (usize, &[u8], u64, u64), &[u8])>
+    ensures { specs.PeekBoth s.now result }
+{
+    inspect_both(s)
+}
+
+#[inline(always)]
+fn parse_child<'a>(
+    fuel: usize,
+    depth: usize,
+    out_tape: &mut Vec<u64>,
+    out_strings: &mut Vec<u8>,
+    bytes: &'a [u8],
+    first: bool,
+) -> Option<&'a [u8]>
+    requires tape_room { length out_tape.old + 2 * length bytes.now < 70000000000000000 }
+    requires str_room { length out_strings.old + length bytes.now < 70000000000000000 }
+    ensures {
+        specs.MatchesDomStep (specs.parse_value fuel depth out_tape.old out_strings.old bytes.now)
+          out_tape.new out_strings.new result
+    }
+{
+    if fuel == 0 {
+        return None;
+    }
+    if let [b, rest @ ..] = bytes {
+        // The batch loop already tried consecutive objects after the first.
+        if first && *b == b'{' && depth >= 2 && fuel >= 3 {
+            if let Some(((n, name, w, x), (m, next, u, v), tail)) = inspect_head(rest) {
+                let off = out_strings.len();
+                put_both(out_tape, off, n, w, x, m, u, v);
+                append_names(out_strings, name, n, next, m);
+                return Some(tail);
+            }
+        }
+        if *b >= b'-' && *b <= b'9' {
+            let Some(((w0, mant), r)) = parse_number_dom(bytes) else {
+                return None;
+            };
+            out_tape.push(w0);
+            out_tape.push(mant);
+            return Some(r);
+        }
+        if *b == b'"' {
+            let off = out_strings.len();
+            let Some(tail) = parse_string_into(out_strings, bytes) else {
+                return None;
+            };
+            let n = out_strings.len() - off;
+            push_key(out_tape, pack_tag(TAG_STRING, off as u64), n as u64);
+            return Some(tail);
+        }
+        if *b == b'[' && depth > 0 {
+            if let [end, after @ ..] = rest {
+                if *end == b']' {
+                    push_key(out_tape, pack_tag(TAG_ARRAY_OPEN, 2), pack_tag(TAG_ARRAY_CLOSE, 0));
+                    return Some(after);
+                }
+            }
+        }
+        if *b == b'n' {
+            let Some(r) = strip_null(bytes) else { return None; };
+            out_tape.push(WORD_NULL);
+            return Some(r);
+        }
+        if *b == b't' {
+            let Some(r) = strip_true(bytes) else { return None; };
+            out_tape.push(WORD_TRUE);
+            return Some(r);
+        }
+        if *b == b'f' {
+            let Some(r) = strip_false(bytes) else { return None; };
+            out_tape.push(WORD_FALSE);
+            return Some(r);
+        }
+    }
+    parse_value(fuel, depth, out_tape, out_strings, bytes)
+}
+
+#[inline(always)]
+fn push_field(tape: &mut Vec<u64>, tag: u64, len: u64, value: u64)
+    ensures { tape.new ≡ ((tape.old ++ [ tag ]) ++ [ len ]) ++ [ value ] }
+{
+    tape.extend_from_copies(&[tag, len, value]);
+}
+
+#[inline(always)]
+fn push_field_pair(tape: &mut Vec<u64>, tag: u64, len: u64, first: u64, second: u64)
+    ensures { tape.new ≡ (((tape.old ++ [ tag ]) ++ [ len ]) ++ [ first ]) ++ [ second ] }
+{
+    tape.extend_from_copies(&[tag, len, first, second]);
+}
+
+/// Read the leading word once for all three scalar literals.
+#[inline(always)]
+fn inspect_literal(s: &[u8]) -> Option<(u64, &[u8])>
+    ensures { specs.PeekLiteral s.now result }
+{
+    if let [a, b, c, d, tail @ ..] = s {
+        let word = u32::from_le_bytes([*a, *b, *c, *d]);
+        if word == 0x736c6166 {
+            if let [e, rest @ ..] = tail {
+                if *e == b'e' {
+                    return Some((WORD_FALSE, rest));
+                }
+            }
+        }
+        if word == 0x6c6c756e {
+            return Some((WORD_NULL, tail));
+        }
+        if word == 0x65757274 {
+            return Some((WORD_TRUE, tail));
+        }
+    }
+    None
+}
+
+/// Commit the key together with scalar values or the two tags for an empty
+/// array. The recursive case commits the key before entering the child.
+#[inline(always)]
+fn parse_field<'a>(
+    fuel: usize,
+    depth: usize,
+    out_tape: &mut Vec<u64>,
+    out_strings: &mut Vec<u8>,
+    key_off: usize,
+    key_len: usize,
+    bytes: &'a [u8],
+) -> Option<&'a [u8]>
+    requires tape_room { length out_tape.old + 2 + 2 * length bytes.now < 70000000000000000 }
+    requires str_room { length out_strings.old + length bytes.now < 70000000000000000 }
+    requires key_room { key_off < 70000000000000000 }
+    requires key_end { key_off + key_len ≡ length out_strings.old }
+    ensures {
+        specs.MatchesDomStep (specs.parse_value fuel depth (specs.with_key out_tape.old key_off key_len)
+          out_strings.old bytes.now) out_tape.new out_strings.new result
+    }
+{
+    if fuel == 0 {
+        return None;
+    }
+    let tag = pack_tag(TAG_STRING, key_off as u64);
+    if let [b, rest @ ..] = bytes {
+        if *b >= b'-' && *b <= b'9' {
+            let Some(((w0, mant), r)) = parse_number_dom(bytes) else {
+                return None;
+            };
+            push_field_pair(out_tape, tag, key_len as u64, w0, mant);
+            return Some(r);
+        }
+        if *b >= b'f' && *b <= b't' {
+            if let Some((word, tail)) = inspect_literal(bytes) {
+                push_field(out_tape, tag, key_len as u64, word);
+                return Some(tail);
+            }
+        }
+        if let [a, z, after @ ..] = bytes {
+            if u16::from_le_bytes([*a, *z]) == 0x5d5b && depth > 0 {
+                push_field_pair(out_tape, tag, key_len as u64, pack_tag(TAG_ARRAY_OPEN, 2), pack_tag(TAG_ARRAY_CLOSE, 0));
+                return Some(after);
+            }
+        }
+    }
+    push_key(out_tape, tag, key_len as u64);
+    parse_value(fuel, depth, out_tape, out_strings, bytes)
+}
+
+/// Fast inspection of a following member with line-feed indentation.
+/// A miss leaves both output buffers intact for the ordinary decoder.
+#[inline(always)]
+fn inspect_line(s: &[u8]) -> Option<(usize, &[u8], &[u8])>
+    ensures { specs.PeekKey s.now result }
+{
+    // Leave room for a full 32-byte indentation prefix and a field.
+    if s.len() >= 102 {
+        let pad = line_prefix(s);
+        let (_, field) = unsafe { s.split_at_unchecked(pad) };
+        if let [open, ..] = field {
+            if *open == b'"' {
+                return inspect_key(field);
+            }
+        }
+    }
+    None
+}
+
+/// Validate a plain key and the first block of its value as a unit.
+/// Continue the decoder at the first unconsumed byte without rescanning.
+#[inline(always)]
+fn decode_both<'a>(
+    out: &mut Vec<u8>,
+    name: &[u8],
+    n: usize,
+    value: &'a [u8],
+) -> Option<&'a [u8]>
+    requires { (64 ≤ length name.now) × (n ≤ 32) × (33 ≤ length value.now) }
+    ensures {
+        specs.MatchesStrStep (specs.parse_string_into (out.old ++ take n name.now) (34 ∷ value.now))
+            out.new result
+    }
+{
+    let m = append_quoted(out, name, n, value);
+    let (_, end) = unsafe { value.split_at_unchecked(m) };
+    if let [quote, tail @ ..] = end {
+        if *quote == b'"' {
+            return Some(tail);
+        }
+    }
+    // A stop inside the first block always needs the full decoder here.
+    // For longer runs, consume at most one additional 64-byte block.
+    if m == 32 && end.len() >= 65 {
+        let extra = long_prefix(end);
+        let (_, next) = unsafe { end.split_at_unchecked(extra) };
+        append_long(out, end, extra);
+        let [b, rest @ ..] = next else { return None; };
+        if *b == b'"' {
+            return Some(rest);
+        }
+        return parse_string_body_into(next.len() + 1, out, next);
+    }
+    parse_string_body_into(end.len() + 1, out, end)
+}
+
+/// Decode one object member. The plain key and quoted ASCII value can
+/// share one string-buffer allocation and a single tape append.
+#[inline(always)]
+fn parse_next<'a>(
+    fuel: usize,
+    depth: usize,
+    out_tape: &mut Vec<u64>,
+    out_strings: &mut Vec<u8>,
+    bytes: &'a [u8],
+) -> Option<&'a [u8]>
+    requires tape_room { length out_tape.old + 2 * length bytes.now < 70000000000000000 }
+    requires str_room { length out_strings.old + length bytes.now < 70000000000000000 }
+    ensures {
+        specs.MatchesDomStep (specs.parse_next fuel depth out_tape.old out_strings.old bytes.now)
+            out_tape.new out_strings.new result
+    }
+{
+    let off = out_strings.len();
+    if let Some((n, name, left)) = inspect_line(bytes) {
+        if let [open, value @ ..] = left {
+            if *open == b'"' && value.len() >= 33 && name.len() >= 64 && fuel > 0 {
+                let Some(tail) = decode_both(out_strings, name, n, value) else {
+                    return None;
+                };
+                let second = off + n;
+                let m = out_strings.len() - second;
+                push_field_pair(out_tape, pack_tag(TAG_STRING, off as u64), n as u64,
+                    pack_tag(TAG_STRING, second as u64), m as u64);
+                return Some(tail);
+            }
+        }
+        append_ascii(out_strings, name, n);
+        return parse_field(fuel, depth, out_tape, out_strings, off, n, left);
+    }
+    let Some((len, rest)) = parse_member_key_slow(out_tape, out_strings, skip_ws(bytes)) else {
+        return None;
+    };
+    parse_field(fuel, depth, out_tape, out_strings, off, len, rest)
+}
+
+/// Relate a complete key and value to the remaining object grammar.
+#[inline(always)]
+fn parse_member_step<'a>(
+    fuel: usize,
+    depth: usize,
+    idx: usize,
+    count: usize,
+    out_tape: &mut Vec<u64>,
+    out_strings: &mut Vec<u8>,
+    bytes: &'a [u8],
+) -> Option<&'a [u8]>
+    requires tape_room { length out_tape.old + 2 * length bytes.now < 70000000000000000 }
+    requires str_room { length out_strings.old + length bytes.now < 70000000000000000 }
+    ensures {
+        specs.MemberStep fuel depth idx count out_tape.old out_strings.old bytes.now
+           out_tape.new out_strings.new result
+    }
+{
+    parse_next(fuel, depth, out_tape, out_strings, bytes)
+}
+
+fn parse_value<'a>(
+    fuel: usize,
+    depth: usize,
+    out_tape: &mut Vec<u64>,
+    out_strings: &mut Vec<u8>,
+    bytes: &'a [u8],
+) -> Option<&'a [u8]>
+    requires tape_room { length out_tape.old + 2 * length bytes.now < 70000000000000000 }
+    requires str_room { length out_strings.old + length bytes.now < 70000000000000000 }
+    ensures {
+        specs.MatchesDomStep (specs.parse_value fuel depth out_tape.old out_strings.old bytes.now)
+          out_tape.new out_strings.new result
+    }
+{
+    if fuel == 0 {
+        return None;
+    }
+    let f0 = fuel - 1;
+    let ws = skip_ws(bytes);
+    let [b, rest @ ..] = ws else {
+        return None;
+    };
+    if *b == b'"' {
+        let str_off = out_strings.len();
+        let Some(srest) = parse_string_into(out_strings, ws) else {
+            return None;
+        };
+        let str_len = out_strings.len() - str_off;
+        out_tape.push(pack_tag(TAG_STRING, str_off as u64));
+        out_tape.push(str_len as u64);
+        Some(srest)
+    } else if *b == b'[' {
+        if depth == 0 {
+            return None;
+        }
+        let d = depth - 1;
+        let aws = skip_line_ws(rest);
+        let [b1, after @ ..] = aws else {
+            return None;
+        };
+        if *b1 == b']' {
+            out_tape.push(pack_tag(TAG_ARRAY_OPEN, 2));
+            out_tape.push(pack_tag(TAG_ARRAY_CLOSE, 0));
+            return Some(after);
+        }
+        let open_idx = out_tape.len();
+        out_tape.push(0);
+        let Some(head_rest) = parse_child(f0, d, out_tape, out_strings, aws, true) else {
+            return None;
+        };
+        let (extra, mut cur) = try_objects(out_tape, out_strings, head_rest, f0, d, open_idx);
+        let mut count: usize = 1 + extra;
+        let mut f = f0 - extra;
+        'arr_loop: while f > 0 {
+            if let [sep, bracket, row @ ..] = cur {
+                if row_prefix(*sep, *bracket) && d > 0 && f >= 4 {
+                    if let Some(((w0, m0, w1, m1), more)) = number_pair(row) {
+                        put_pair(out_tape, w0, m0, w1, m1);
+                        let (extra, end) = take_rows(out_tape, more, f - 1);
+                        count += 1 + extra;
+                        cur = end;
+                        f -= 1 + extra;
+                        continue;
+                    }
+                }
+            }
+            let lws = skip_array_end(cur);
+            let [ab, arest @ ..] = lws else {
+                return None;
+            };
+            if *ab == b']' {
+                out_tape.push(pack_tag(TAG_ARRAY_CLOSE, count as u64));
+                let span = out_tape.len() - open_idx;
+                out_tape[open_idx] = pack_tag(TAG_ARRAY_OPEN, span as u64);
+                return Some(arest);
+            }
+            if *ab != b',' {
+                return None;
+            }
+            let elem_in = skip_line_ws(arest);
+            let Some(next_cur) = parse_child(f - 1, d, out_tape, out_strings, elem_in, false) else {
+                return None;
+            };
+            count += 1;
+            cur = next_cur;
+            f -= 1;
+        }
+        None
+    } else if *b == b'{' {
+        if depth == 0 {
+            return None;
+        }
+        let d = depth - 1;
+        let ows = skip_before(rest, b'"');
+        let [b1, after @ ..] = ows else {
+            return None;
+        };
+        if *b1 == b'}' {
+            out_tape.push(pack_tag(TAG_OBJECT_OPEN, 2));
+            out_tape.push(pack_tag(TAG_OBJECT_CLOSE, 0));
+            return Some(after);
+        }
+        let open_idx = out_tape.len();
+        out_tape.push(0);
+        // The first and later members use the same decoder. Each entry
+        // starts immediately before the optional whitespace of its key.
+        let mut f = f0;
+        let mut cur = rest;
+        // Each comma consumes one unit of fuel. The difference is the
+        // number of members already emitted, so one loop counter suffices.
+        'obj_loop: while f > 0 {
+            let count = f0 - f;
+            let Some(next_cur) = parse_member_step(f, d, open_idx, count, out_tape, out_strings, cur) else {
+                return None;
+            };
+            let lws = skip_object_end(next_cur);
+            let [ob, orest @ ..] = lws else {
+                return None;
+            };
+            if *ob == b'}' {
+                let size = count + 1;
+                out_tape.push(pack_tag(TAG_OBJECT_CLOSE, size as u64));
+                let span = out_tape.len() - open_idx;
+                out_tape[open_idx] = pack_tag(TAG_OBJECT_OPEN, span as u64);
+                return Some(orest);
+            }
+            if *ob != b',' {
+                return None;
+            }
+            cur = orest;
+            f -= 1;
+        }
+        None
+    } else if *b == b'n' {
+        let Some(r) = strip_null(ws) else {
+            return None;
+        };
+        out_tape.push(WORD_NULL);
+        Some(r)
+    } else if *b == b't' {
+        let Some(r) = strip_true(ws) else {
+            return None;
+        };
+        out_tape.push(WORD_TRUE);
+        Some(r)
+    } else if *b == b'f' {
+        let Some(r) = strip_false(ws) else {
+            return None;
+        };
+        out_tape.push(WORD_FALSE);
+        Some(r)
+    } else {
+        let Some(((w0, mant), r)) = parse_number_dom(ws) else {
+            return None;
+        };
+        out_tape.push(w0);
+        out_tape.push(mant);
+        Some(r)
+    }
+}
+
+/// Verified RFC 8259 DOM Tape parser reusing pre-allocated `out_tape` and `out_strings` buffers.
+#[inline(never)]
+#[total]
+pub fn parse_dom_into(bytes: &[u8], out_tape: &mut Vec<u64>, out_strings: &mut Vec<u8>) -> bool
+    ensures { specs.MatchesDom (specs.parse_dom bytes.now) result out_tape.new out_strings.new }
+{
+    out_tape.clear();
+    out_strings.clear();
+    if bytes.len() <= MAX_INPUT_BYTES {
+        if let Some(rest) = parse_value(bytes.len() + 1, MAX_DEPTH, out_tape, out_strings, bytes) {
+            if skip_ws(rest).is_empty() {
+                return true;
+            }
+        }
+    }
+    out_tape.clear();
+    out_strings.clear();
+    false
+}

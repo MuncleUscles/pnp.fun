@@ -1,0 +1,154 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌, ◌/◌
+use Rattle.json_dom_candidate.crate.given {𝓁} as given
+use Rattle.json_dom_candidate.specs as specs
+from RattleOwnership.References use MutValue, RefValue
+from native.List use length, take
+from std.List use List
+from std.Path use ◌≡◌
+
+from std.Bool use Bool
+abbrev pub parse_member_step-size : ℕ → ℕ → ℕ → ℕ → MutValue (List ℕ) → MutValue (List ℕ) → RefValue (List ℕ) → ℕ
+parse_member_step-size fuel _ _ _ _ _ _ = fuel + fuel + fuel + fuel + 3
+
+abbrev pub parse_value-size : ℕ → ℕ → MutValue (List ℕ) → MutValue (List ℕ) → RefValue (List ℕ) → ℕ
+parse_value-size fuel _ _ _ _ = fuel + fuel + fuel + fuel
+
+abbrev pub parse_child-size : ℕ → ℕ → MutValue (List ℕ) → MutValue (List ℕ) → RefValue (List ℕ) → Bool → ℕ
+parse_child-size fuel _ _ _ _ _ = fuel + fuel + fuel + fuel + 1
+
+abbrev pub parse_next-size : ℕ → ℕ → MutValue (List ℕ) → MutValue (List ℕ) → RefValue (List ℕ) → ℕ
+parse_next-size fuel _ _ _ _ = fuel + fuel + fuel + fuel + 2
+
+abbrev pub parse_field-size : ℕ → ℕ → MutValue (List ℕ) → MutValue (List ℕ) → ℕ → ℕ → RefValue (List ℕ) → ℕ
+parse_field-size fuel _ _ _ _ _ _ = fuel + fuel + fuel + fuel + 1
+
+abbrev pub skip_general_ws : given.skip_general_ws-given {0}
+skip_general_ws = record {
+  ws = λ now. specs.skip_ws now.s.now ≡ specs.skip_ws now.args.s.now;
+  ws-measure = λ now. length now.s;
+}
+
+abbrev pub scan_int_digits : given.scan_int_digits-given {0}
+scan_int_digits = record {
+  int_dig = λ now.
+      (specs.EXP10_MIN_BIASED ≤ now.exp_b)
+      × (now.exp_b ≤ specs.EXP10_MAX_BIASED)
+      × (specs.scan_int_digits now.trunc now.mant now.exp_b now.s.now
+          ≡ specs.scan_int_digits now.args.trunc now.args.mant now.args.exp_b now.args.s.now);
+  int_dig-measure = λ now. length now.s;
+}
+
+abbrev pub scan_frac_digits : given.scan_frac_digits-given {0}
+scan_frac_digits = record {
+  frac_dig = λ now.
+      (specs.EXP10_MIN_BIASED ≤ now.exp_b)
+      × (now.exp_b ≤ specs.EXP10_MAX_BIASED)
+      × (specs.scan_frac_digits now.trunc now.mant now.exp_b now.s.now
+          ≡ specs.scan_frac_digits now.args.trunc now.args.mant now.args.exp_b now.args.s.now);
+  frac_dig-measure = λ now. length now.s;
+}
+
+abbrev pub scan_exp_digits : given.scan_exp_digits-given {0}
+scan_exp_digits = record {
+  exp_dig = λ now.
+      (now.emag ≤ 10 * specs.EXP10_MAX_MAG + 9)
+      × (specs.scan_exp_digits now.emag now.s.now
+          ≡ specs.scan_exp_digits now.args.emag now.args.s.now);
+  exp_dig-measure = λ now. length now.s;
+}
+
+abbrev pub parse_string_body_into : given.parse_string_body_into-given {0}
+parse_string_body_into = record {
+  blocks = λ now.
+      (length now.s.now < now.fuel)
+      × (now.pos + length now.s.now ≤ length now.slots)
+      × specs.ReadyRows now.slots now.pos
+      × (specs.parse_string_body_into now.fuel (specs.read_rows now.slots now.pos) now.s.now
+          ≡ specs.parse_string_body_into now.args.fuel now.args.out_strings.old now.args.s.now);
+  blocks-measure = λ now. now.fuel;
+}
+
+abbrev pub slow_body_into : given.slow_body_into-given {0}
+slow_body_into = record {
+  str_loop = λ now.
+      (length now.s.now < now.fuel)
+      × (specs.parse_string_body_into now.fuel now.out_strings.old now.s.now
+          ≡ specs.parse_string_body_into now.args.fuel now.args.out_strings.old now.args.s.now);
+  str_loop-measure = λ now. now.fuel;
+}
+
+abbrev pub take_rows : given.take_rows-given {0}
+take_rows = record {
+  rows = λ now.
+      let steps = (now.cursor - length now.args.out.old) / 6 in
+      (now.cursor ≡ length now.args.out.old + steps * 6)
+      × (steps + length now.cur.now ≤ length now.args.input.now)
+      × (length now.args.input.now ≤ now.args.start)
+      × (now.cursor + 2 * length now.cur.now ≤ length now.args.out.old + 2 * length now.args.input.now)
+      × (now.cursor ≤ length now.slots)
+      × (length now.args.out.old + 2 * length now.args.input.now ≤ length now.slots)
+      × specs.ReadyRows now.slots now.cursor
+      × ((d idx count : ℕ) (strs : List ℕ) →
+          specs.parse_array_rest now.args.start (d + 1) idx count now.args.out.old strs now.args.input.now
+            ≡ specs.parse_array_rest (now.args.start - steps) (d + 1) idx (count + steps) (specs.read_rows now.slots now.cursor) strs now.cur.now);
+  rows-measure = λ now. 70000000000000000 - now.cursor;
+}
+
+abbrev pub take_objects : given.take_objects-given {0}
+take_objects = record {
+  objects = λ now.
+      let steps = (now.cursor - length now.args.tape.old) / 10 in
+      (now.cursor ≡ length now.args.tape.old + steps * 10)
+      × (steps + length now.cur.now ≤ length now.args.input.now)
+      × (length now.args.input.now ≤ now.args.start)
+      × (now.cursor + 2 * length now.cur.now ≤ length now.args.tape.old + 2 * length now.args.input.now)
+      × (now.cursor ≤ length now.slots)
+      × (length now.args.tape.old + 2 * length now.args.input.now ≤ length now.slots)
+      × specs.ReadyRows now.slots now.cursor
+      × (now.off + length now.cur.now ≤ length now.args.strings.old + length now.args.input.now)
+      × (now.off ≤ length now.names)
+      × (length now.args.strings.old + length now.args.input.now ≤ length now.names)
+      × specs.ReadyRows now.names now.off
+      × ((idx count : ℕ) →
+          specs.parse_array_rest now.args.start now.args.depth idx count now.args.tape.old now.args.strings.old now.args.input.now
+            ≡ specs.parse_array_rest (now.args.start - steps) now.args.depth idx (count + steps)
+                (specs.read_rows now.slots now.cursor) (specs.read_rows now.names now.off) now.cur.now);
+  objects-measure = λ now. 70000000000000000 - now.cursor;
+}
+
+abbrev pub parse_value : given.parse_value-given {0}
+parse_value = record {
+  arr_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (now.open_idx < length now.out_tape.old)
+      × (now.count + length now.cur.now ≤ length now.args.bytes.now)
+      × (length now.args.bytes.now < 70000000000000000)
+      × (length now.out_tape.old + 2 * length now.cur.now < 70000000000000000)
+      × (length now.out_strings.old + length now.cur.now < 70000000000000000)
+      × (specs.parse_array_rest now.f now.d now.open_idx now.count now.out_tape.old now.out_strings.old now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.out_tape.old now.args.out_strings.old now.args.bytes.now);
+  arr_loop-measure = λ now. now.f;
+  obj_loop = λ now.
+      (now.f < now.args.fuel)
+      × (now.d + 1 ≡ now.args.depth)
+      × (now.open_idx < length now.out_tape.old)
+      × ((now.f0 - now.f) + length now.cur.now ≤ length now.args.bytes.now)
+      × (length now.args.bytes.now < 70000000000000000)
+      × (length now.out_tape.old + 2 * length now.cur.now < 70000000000000000)
+      × (length now.out_strings.old + length now.cur.now < 70000000000000000)
+      × (specs.pending_object now.f now.d now.open_idx (now.f0 - now.f) now.out_tape.old now.out_strings.old now.cur.now
+          ≡ specs.parse_value now.args.fuel now.args.depth now.args.out_tape.old now.args.out_strings.old now.args.bytes.now);
+  obj_loop-measure = λ now. now.f;
+}
+
+abbrev pub scan_string_into : given.scan_string_into-given {0}
+scan_string_into = record {
+  plain = λ now.
+      specs.parse_string_body_into (length now.s.now + 1) now.out_strings.old now.s.now
+      ≡ specs.parse_string_body_into (length now.args.s.now + 1) now.args.out_strings.old now.args.s.now;
+  plain-measure = λ now. length now.s;
+}

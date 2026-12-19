@@ -13,6 +13,9 @@ export const RATTLE_JSON_MAX_ANTT_TOTAL_BYTES = 196608;
 export const RATTLE_JSON_V2_MAX_SOURCE_BYTES = 131072;
 export const RATTLE_JSON_V2_MAX_ANTT_FILES = 24;
 export const RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES = 393216;
+export const RATTLE_DOM_V2_MAX_SOURCE_BYTES = 196608;
+export const RATTLE_DOM_V2_MAX_ANTT_FILES = 32;
+export const RATTLE_DOM_V2_MAX_ANTT_TOTAL_BYTES = 524288;
 export const ANTT_FALSE_MAX_SOURCE_BYTES = 65536;
 
 const ANTT_PATH_RE = /^[A-Za-z][A-Za-z0-9_]{0,47}(?:\/[A-Za-z][A-Za-z0-9_]{0,47}){0,3}\.antt$/;
@@ -301,10 +304,11 @@ export function lintRattleJsonArtifact(artifact, {entrypoint} = {}) {
   if (!artifact || typeof artifact !== 'object' || Array.isArray(artifact)) {
     return {violations: [{file: 'artifact.json', line: 1, column: 1, rule: 'shape', message: 'JSON object required'}], stats: null};
   }
-  const isLarge = artifact.target === 'rfc8259-json-x86-v2' || artifact.format === 'rattle-json-dom-v1';
-  const maxSourceBytes = isLarge ? RATTLE_JSON_V2_MAX_SOURCE_BYTES : RATTLE_JSON_MAX_SOURCE_BYTES;
-  const maxAnttFiles = isLarge ? RATTLE_JSON_V2_MAX_ANTT_FILES : RATTLE_JSON_MAX_ANTT_FILES;
-  const maxAnttTotalBytes = isLarge ? RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES : RATTLE_JSON_MAX_ANTT_TOTAL_BYTES;
+  const isDomV2 = artifact.target === 'rfc8259-dom-tape-x86-v2';
+  const isLarge = isDomV2 || artifact.target === 'rfc8259-json-x86-v2' || artifact.format === 'rattle-json-dom-v1';
+  const maxSourceBytes = isDomV2 ? RATTLE_DOM_V2_MAX_SOURCE_BYTES : isLarge ? RATTLE_JSON_V2_MAX_SOURCE_BYTES : RATTLE_JSON_MAX_SOURCE_BYTES;
+  const maxAnttFiles = isDomV2 ? RATTLE_DOM_V2_MAX_ANTT_FILES : isLarge ? RATTLE_JSON_V2_MAX_ANTT_FILES : RATTLE_JSON_MAX_ANTT_FILES;
+  const maxAnttTotalBytes = isDomV2 ? RATTLE_DOM_V2_MAX_ANTT_TOTAL_BYTES : isLarge ? RATTLE_JSON_V2_MAX_ANTT_TOTAL_BYTES : RATTLE_JSON_MAX_ANTT_TOTAL_BYTES;
   const requiredFn = entrypoint || (artifact.format === 'rattle-json-dom-v1' ? 'parse_dom_into' : 'parse_json');
   const source = typeof artifact.source === 'string' ? artifact.source : '';
   const sourceBytes = Buffer.byteLength(source, 'utf8');
@@ -321,11 +325,14 @@ export function lintRattleJsonArtifact(artifact, {entrypoint} = {}) {
   checkHygiene(violations, 'src/lib.rt', source, {allowAnttMathUnicode: true, isRattle: true});
 
   // Check raw corpus memorization fingerprints even inside string literals before stripping strings.
+  const corpusRe = isDomV2
+    ? /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment|morphTargets|assignedLabels|nodeDescription|overallLoad|graphstate|pluginstate)"/
+    : /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment)"/;
   pushMatch(
     violations,
     'src/lib.rt',
     source,
-    /"(?:search_metadata|seatCategoryNames|subTopicIds|FeatureCollection|pull_request_review_comment)"/,
+    corpusRe,
     'corpus-hardcoding',
     'Benchmark corpus literal fingerprint detected in candidate source; parser must be general RFC 8259',
   );

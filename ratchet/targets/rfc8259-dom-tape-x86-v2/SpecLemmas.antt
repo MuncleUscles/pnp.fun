@@ -1,0 +1,1041 @@
+-- Machine-checked arithmetic, UTF-8 length, progress, and tape/string conservation lemmas
+-- for `Rfc8259Dom.antt`. Zero axioms, zero holes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Text.Utf8 use encode
+from Rattle.json_dom_spec.specs.Rfc8259Dom use
+    EXP10_BIAS, EXP10_MAX_BIASED, EXP10_MAX_MAG, EXP10_MIN_BIASED, MANT_MAX_DIV10, MANT_MAX_REM10,
+    ParsedNumber, TAG_ARRAY_CLOSE, TAG_ARRAY_OPEN, TAG_FALSE, TAG_NULL, TAG_NUMBER,
+    TAG_OBJECT_CLOSE, TAG_OBJECT_OPEN, TAG_STRING, TAG_TRUE, TAG_UNIT, U32_UNIT, WORD_FALSE,
+    WORD_NULL, WORD_TRUE, apply_exp_mag, bind_opt, can_push_digit, emit_string_token, hex4,
+    is_digit, is_digit1_9, is_scalar_bool, is_ws, pack_number_word0, pack_tag, parse_array_rest,
+    parse_escape_bytes, parse_exp_digits, parse_frac_digits, parse_int_digits,
+    parse_low_surrogate_bytes, parse_member_key_into, parse_number_dom, parse_object_rest,
+    parse_string_body_into, parse_string_into, parse_u_escape_bytes, parse_unescaped_bytes,
+    parse_value, scan_exp_digits, scan_frac_digits, scan_int_digits, simple_escape_byte, skip_ws,
+    starts_with_digit, strip_prefix, take_exp_digits, take_utf8_2_bytes, take_utf8_3_bytes,
+    take_utf8_4_bytes
+from native.Bool use eqb, leb, ltb
+from native.List use length, lengths, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub split_opt {ℓ κ} : {A : Type ℓ} {P : Type κ} (oa : Option A)
+    → (oa ≡ none → P)
+    → ((x : A) → oa ≡ some x → P)
+    → P
+split_opt none on_none _ = on_none refl
+split_opt (some x) _ on_some = on_some x refl
+
+pub skip_ws_le : (s : List ℕ) → length (skip_ws s) ≤ length s
+skip_ws_le [] = omega
+skip_ws_le (_ ∷ rest) = grind_qf (skip_ws_le rest)
+
+pub strip_prefix_le : (p s r : List ℕ) → strip_prefix p s ≡ some r → length r + length p ≡ length s
+strip_prefix_le [] _ _ eq = grind_qf only eq
+strip_prefix_le (_ ∷ _) [] _ eq = absurd (grind_qf only eq)
+strip_prefix_le (p ∷ ps) (x ∷ xs) r eq =
+    by_eq (λ eq2. strip_prefix_le ps xs r eq2) (eqb p x) refl
+  where
+    by_eq : (ih : strip_prefix ps xs ≡ some r → length r + length ps ≡ length xs)
+        (ef : Bool) → eqb p x ≡ ef → length r + length (p ∷ ps) ≡ length (x ∷ xs)
+    by_eq _ false eeq = absurd (grind_qf only (eq, eeq))
+    by_eq ih true eeq =
+        let eq2 : strip_prefix ps xs ≡ some r = grind_qf only (eq, eeq) in
+        let step = ih eq2 in
+        omega only step
+
+pub encode_len_le4 : (u : ℕ) → length (encode u) ≤ 4
+encode_len_le4 _ = grind_qf
+
+-- ---- Number arithmetic bounds
+pub can_push_digit_lt : (trunc : Bool) (mant d : ℕ)
+    → d ≤ 9
+    → can_push_digit trunc mant d ≡ true
+    → mant * 10 + d < 2 ^ 64
+can_push_digit_lt _ _ _ dle eq = grind_qf only (dle, eq)
+
+pub record ScanNumBounds (q : Bool × ℕ × ℕ × List ℕ) (slen : ℕ) : Type 0 where
+  pub mant_lt : q.1 < 2 ^ 64
+  pub exp_lo : EXP10_MIN_BIASED ≤ q.2
+  pub exp_hi : q.2 ≤ EXP10_MAX_BIASED
+  pub rem_le : length q.3 ≤ slen
+
+pub scan_int_digits_bounds : (trunc : Bool) (mant exp_b : ℕ) (s : List ℕ)
+    → mant < 2 ^ 64
+    → EXP10_MIN_BIASED ≤ exp_b
+    → exp_b ≤ EXP10_MAX_BIASED
+    → ScanNumBounds (scan_int_digits trunc mant exp_b s) (length s)
+scan_int_digits_bounds _ _ _ [] mlt elo ehi = record {
+  mant_lt = mlt; exp_lo = elo; exp_hi = ehi; rem_le = omega;
+}
+scan_int_digits_bounds trunc mant exp_b (b ∷ rest) mlt elo ehi =
+    by_dig (λ t2 m2 e2 m2lt e2lo e2hi. scan_int_digits_bounds t2 m2 e2 rest m2lt e2lo e2hi)
+      (is_digit b) refl
+  where
+    by_dig : (ih : (t2 : Bool) (m2 e2 : ℕ) → m2 < 2 ^ 64 → EXP10_MIN_BIASED ≤ e2 → e2 ≤ EXP10_MAX_BIASED
+          → ScanNumBounds (scan_int_digits t2 m2 e2 rest) (length rest))
+        (df : Bool) → is_digit b ≡ df
+        → ScanNumBounds (scan_int_digits trunc mant exp_b (b ∷ rest)) (length (b ∷ rest))
+    by_dig _ false deq =
+        let eq_q : scan_int_digits trunc mant exp_b (b ∷ rest) ≡ (trunc, mant, exp_b, b ∷ rest) =
+          grind_qf only deq in
+        let base : ScanNumBounds (trunc, mant, exp_b, b ∷ rest) (length (b ∷ rest)) = record {
+          mant_lt = mlt; exp_lo = elo; exp_hi = ehi; rem_le = omega;
+        } in
+        rw (sym eq_q) at base
+    by_dig ih true deq = by_push (can_push_digit trunc mant (b - b'0')) refl
+      where
+        by_push : (pf : Bool) → can_push_digit trunc mant (b - b'0') ≡ pf
+            → ScanNumBounds (scan_int_digits trunc mant exp_b (b ∷ rest)) (length (b ∷ rest))
+        by_push true peq =
+            let dle : b - b'0' ≤ 9 = grind_qf only deq in
+            let m2lt = can_push_digit_lt trunc mant (b - b'0') dle peq in
+            let rec = ih trunc (mant * 10 + (b - b'0')) exp_b m2lt elo ehi in
+            let eq_q : scan_int_digits trunc mant exp_b (b ∷ rest)
+                ≡ scan_int_digits trunc (mant * 10 + (b - b'0')) exp_b rest =
+              grind_qf only (deq, peq) in
+            let widened : ScanNumBounds (scan_int_digits trunc (mant * 10 + (b - b'0')) exp_b rest) (length (b ∷ rest)) =
+              record {
+                mant_lt = rec.mant_lt; exp_lo = rec.exp_lo; exp_hi = rec.exp_hi;
+                rem_le = omega only rec.rem_le;
+              } in
+            rw (sym eq_q) at widened
+        by_push false peq =
+            let e2 = cond (ltb exp_b EXP10_MAX_BIASED) (exp_b + 1) exp_b in
+            let e2lo : EXP10_MIN_BIASED ≤ e2 = grind_qf only elo in
+            let e2hi : e2 ≤ EXP10_MAX_BIASED = grind_qf only ehi in
+            let rec = ih true mant e2 mlt e2lo e2hi in
+            let eq_q : scan_int_digits trunc mant exp_b (b ∷ rest) ≡ scan_int_digits true mant e2 rest =
+              grind_qf only (deq, peq) in
+            let widened : ScanNumBounds (scan_int_digits true mant e2 rest) (length (b ∷ rest)) =
+              record {
+                mant_lt = rec.mant_lt; exp_lo = rec.exp_lo; exp_hi = rec.exp_hi;
+                rem_le = omega only rec.rem_le;
+              } in
+            rw (sym eq_q) at widened
+
+pub scan_frac_digits_bounds : (trunc : Bool) (mant exp_b : ℕ) (s : List ℕ)
+    → mant < 2 ^ 64
+    → EXP10_MIN_BIASED ≤ exp_b
+    → exp_b ≤ EXP10_MAX_BIASED
+    → ScanNumBounds (scan_frac_digits trunc mant exp_b s) (length s)
+scan_frac_digits_bounds _ _ _ [] mlt elo ehi = record {
+  mant_lt = mlt; exp_lo = elo; exp_hi = ehi; rem_le = omega;
+}
+scan_frac_digits_bounds trunc mant exp_b (b ∷ rest) mlt elo ehi =
+    by_dig (λ t2 m2 e2 m2lt e2lo e2hi. scan_frac_digits_bounds t2 m2 e2 rest m2lt e2lo e2hi)
+      (is_digit b) refl
+  where
+    by_dig : (ih : (t2 : Bool) (m2 e2 : ℕ) → m2 < 2 ^ 64 → EXP10_MIN_BIASED ≤ e2 → e2 ≤ EXP10_MAX_BIASED
+          → ScanNumBounds (scan_frac_digits t2 m2 e2 rest) (length rest))
+        (df : Bool) → is_digit b ≡ df
+        → ScanNumBounds (scan_frac_digits trunc mant exp_b (b ∷ rest)) (length (b ∷ rest))
+    by_dig _ false deq =
+        let eq_q : scan_frac_digits trunc mant exp_b (b ∷ rest) ≡ (trunc, mant, exp_b, b ∷ rest) =
+          grind_qf only deq in
+        let base : ScanNumBounds (trunc, mant, exp_b, b ∷ rest) (length (b ∷ rest)) = record {
+          mant_lt = mlt; exp_lo = elo; exp_hi = ehi; rem_le = omega;
+        } in
+        rw (sym eq_q) at base
+    by_dig ih true deq = by_push (can_push_digit trunc mant (b - b'0')) refl
+      where
+        by_push : (pf : Bool) → can_push_digit trunc mant (b - b'0') ≡ pf
+            → ScanNumBounds (scan_frac_digits trunc mant exp_b (b ∷ rest)) (length (b ∷ rest))
+        by_push true peq =
+            let dle : b - b'0' ≤ 9 = grind_qf only deq in
+            let m2lt = can_push_digit_lt trunc mant (b - b'0') dle peq in
+            let e2 = cond (ltb EXP10_MIN_BIASED exp_b) (exp_b - 1) exp_b in
+            let e2lo : EXP10_MIN_BIASED ≤ e2 = grind_qf only elo in
+            let e2hi : e2 ≤ EXP10_MAX_BIASED = grind_qf only ehi in
+            let rec = ih trunc (mant * 10 + (b - b'0')) e2 m2lt e2lo e2hi in
+            let eq_q : scan_frac_digits trunc mant exp_b (b ∷ rest)
+                ≡ scan_frac_digits trunc (mant * 10 + (b - b'0')) e2 rest =
+              grind_qf only (deq, peq) in
+            let widened : ScanNumBounds (scan_frac_digits trunc (mant * 10 + (b - b'0')) e2 rest) (length (b ∷ rest)) =
+              record {
+                mant_lt = rec.mant_lt; exp_lo = rec.exp_lo; exp_hi = rec.exp_hi;
+                rem_le = omega only rec.rem_le;
+              } in
+            rw (sym eq_q) at widened
+        by_push false peq =
+            let rec = ih true mant exp_b mlt elo ehi in
+            let eq_q : scan_frac_digits trunc mant exp_b (b ∷ rest) ≡ scan_frac_digits true mant exp_b rest =
+              grind_qf only (deq, peq) in
+            let widened : ScanNumBounds (scan_frac_digits true mant exp_b rest) (length (b ∷ rest)) =
+              record {
+                mant_lt = rec.mant_lt; exp_lo = rec.exp_lo; exp_hi = rec.exp_hi;
+                rem_le = omega only rec.rem_le;
+              } in
+            rw (sym eq_q) at widened
+
+pub parse_int_digits_bounds : (s : List ℕ) (q : Bool × ℕ × ℕ × List ℕ)
+    → parse_int_digits s ≡ some q
+    → (q.1 < 2 ^ 64) × (EXP10_MIN_BIASED ≤ q.2) × (q.2 ≤ EXP10_MAX_BIASED) × (length q.3 + 1 ≤ length s)
+parse_int_digits_bounds [] _ eq = absurd (grind_qf only eq)
+parse_int_digits_bounds (b ∷ rest) q eq = by_zero (eqb b b'0') refl
+  where
+    by_zero : (zf : Bool) → eqb b b'0' ≡ zf
+        → (q.1 < 2 ^ 64) × (EXP10_MIN_BIASED ≤ q.2) × (q.2 ≤ EXP10_MAX_BIASED) × (length q.3 + 1 ≤ length (b ∷ rest))
+    by_zero true zeq = grind_qf only (eq, zeq)
+    by_zero false zeq = by_d19 (is_digit1_9 b) refl
+      where
+        by_d19 : (df : Bool) → is_digit1_9 b ≡ df
+            → (q.1 < 2 ^ 64) × (EXP10_MIN_BIASED ≤ q.2) × (q.2 ≤ EXP10_MAX_BIASED) × (length q.3 + 1 ≤ length (b ∷ rest))
+        by_d19 false deq = absurd (grind_qf only (eq, zeq, deq))
+        by_d19 true deq =
+            let m0lt : b - b'0' < 2 ^ 64 = grind_qf only deq in
+            let sb = scan_int_digits_bounds false (b - b'0') EXP10_BIAS rest m0lt omega omega in
+            let q_eq : scan_int_digits false (b - b'0') EXP10_BIAS rest ≡ q = grind_qf only (eq, zeq, deq) in
+            let sb_q : ScanNumBounds q (length rest) = rw q_eq at sb in
+            (sb_q.mant_lt, sb_q.exp_lo, sb_q.exp_hi, omega only sb_q.rem_le)
+
+pub parse_frac_digits_bounds : (trunc : Bool) (mant exp_b : ℕ) (s : List ℕ) (q : Bool × Bool × ℕ × ℕ × List ℕ)
+    → mant < 2 ^ 64
+    → EXP10_MIN_BIASED ≤ exp_b
+    → exp_b ≤ EXP10_MAX_BIASED
+    → parse_frac_digits trunc mant exp_b s ≡ some q
+    → (q.2 < 2 ^ 64) × (EXP10_MIN_BIASED ≤ q.3) × (q.3 ≤ EXP10_MAX_BIASED) × (length q.4 ≤ length s)
+parse_frac_digits_bounds _ _ _ [] _ mlt elo ehi eq = grind_qf only (mlt, elo, ehi, eq)
+parse_frac_digits_bounds trunc mant exp_b (b ∷ rest) q mlt elo ehi eq = by_dot (eqb b b'.') refl
+  where
+    by_dot : (df : Bool) → eqb b b'.' ≡ df
+        → (q.2 < 2 ^ 64) × (EXP10_MIN_BIASED ≤ q.3) × (q.3 ≤ EXP10_MAX_BIASED) × (length q.4 ≤ length (b ∷ rest))
+    by_dot false deq = grind_qf only (mlt, elo, ehi, eq, deq)
+    by_dot true deq =
+        let sb = scan_frac_digits_bounds trunc mant exp_b rest mlt elo ehi in
+        grind_qf only (eq, deq, sb.mant_lt, sb.exp_lo, sb.exp_hi, sb.rem_le)
+
+pub scan_exp_digits_bounds : (emag : ℕ) (s : List ℕ)
+    → emag ≤ 10 * EXP10_MAX_MAG + 9
+    → (scan_exp_digits emag s).0 ≤ 10 * EXP10_MAX_MAG + 9 × (length (scan_exp_digits emag s).1 ≤ length s)
+scan_exp_digits_bounds _ [] ele = (ele, omega)
+scan_exp_digits_bounds emag (b ∷ rest) ele =
+    by_dig (λ e2 e2le. scan_exp_digits_bounds e2 rest e2le) (is_digit b) refl
+  where
+    by_dig : (ih : (e2 : ℕ) → e2 ≤ 10 * EXP10_MAX_MAG + 9
+          → (scan_exp_digits e2 rest).0 ≤ 10 * EXP10_MAX_MAG + 9 × (length (scan_exp_digits e2 rest).1 ≤ length rest))
+        (df : Bool) → is_digit b ≡ df
+        → (scan_exp_digits emag (b ∷ rest)).0 ≤ 10 * EXP10_MAX_MAG + 9
+          × (length (scan_exp_digits emag (b ∷ rest)).1 ≤ length (b ∷ rest))
+    by_dig _ false deq = grind_qf only (ele, deq)
+    by_dig ih true deq =
+        let e2 = cond (ltb emag EXP10_MAX_MAG) (emag * 10 + (b - b'0')) emag in
+        let e2le : e2 ≤ 10 * EXP10_MAX_MAG + 9 = grind_qf only (ele, deq) in
+        let (r0, r1) = ih e2 e2le in
+        let eq_q : scan_exp_digits emag (b ∷ rest) ≡ scan_exp_digits e2 rest = grind_qf only deq in
+        grind_qf only (r0, r1, eq_q)
+
+pub apply_exp_mag_bounds : (eneg : Bool) (exp_b emag : ℕ)
+    → EXP10_MIN_BIASED ≤ exp_b
+    → exp_b ≤ EXP10_MAX_BIASED
+    → (EXP10_MIN_BIASED ≤ apply_exp_mag eneg exp_b emag) × (apply_exp_mag eneg exp_b emag ≤ EXP10_MAX_BIASED)
+apply_exp_mag_bounds _ _ _ elo ehi = grind_qf only (elo, ehi)
+
+pub take_exp_digits_bounds : (eneg : Bool) (exp_b : ℕ) (s : List ℕ) (q : Bool × ℕ × List ℕ)
+    → EXP10_MIN_BIASED ≤ exp_b
+    → exp_b ≤ EXP10_MAX_BIASED
+    → take_exp_digits eneg exp_b s ≡ some q
+    → (EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ EXP10_MAX_BIASED) × (length q.2 ≤ length s)
+take_exp_digits_bounds eneg exp_b s _ elo ehi eq =
+    let (_, slen) = scan_exp_digits_bounds 0 s omega in
+    let (alo, ahi) = apply_exp_mag_bounds eneg exp_b (scan_exp_digits 0 s).0 elo ehi in
+    grind_qf only (eq, slen, alo, ahi)
+
+pub parse_exp_digits_bounds : (exp_b : ℕ) (s : List ℕ) (q : Bool × ℕ × List ℕ)
+    → EXP10_MIN_BIASED ≤ exp_b
+    → exp_b ≤ EXP10_MAX_BIASED
+    → parse_exp_digits exp_b s ≡ some q
+    → (EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ EXP10_MAX_BIASED) × (length q.2 ≤ length s)
+parse_exp_digits_bounds _ [] _ elo ehi eq = grind_qf only (elo, ehi, eq)
+parse_exp_digits_bounds exp_b (b ∷ rest) q elo ehi eq = by_e (eqb b b'e' || eqb b b'E') refl
+  where
+    by_e : (ef : Bool) → (eqb b b'e' || eqb b b'E') ≡ ef
+        → (EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ EXP10_MAX_BIASED) × (length q.2 ≤ length (b ∷ rest))
+    by_e false eeq = grind_qf only (elo, ehi, eq, eeq)
+    by_e true eeq = by_rest rest eq
+      where
+        by_rest : (xs : List ℕ) → parse_exp_digits exp_b (b ∷ xs) ≡ some q
+            → (EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ EXP10_MAX_BIASED) × (length q.2 ≤ length (b ∷ xs))
+        by_rest [] eq0 = absurd (grind_qf only (eq0, eeq))
+        by_rest (s ∷ r2) eq1 = by_m (eqb s b'-') refl
+          where
+            by_m : (mf : Bool) → eqb s b'-' ≡ mf
+                → (EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ EXP10_MAX_BIASED) × (length q.2 ≤ length (b ∷ s ∷ r2))
+            by_m true meq =
+                let teq : take_exp_digits true exp_b r2 ≡ some q = grind_qf only (eq1, eeq, meq) in
+                let (b0, b1, b2) = take_exp_digits_bounds true exp_b r2 q elo ehi teq in
+                (b0, b1, omega only b2)
+            by_m false meq = by_p (eqb s b'+') refl
+              where
+                by_p : (pf : Bool) → eqb s b'+' ≡ pf
+                    → (EXP10_MIN_BIASED ≤ q.1) × (q.1 ≤ EXP10_MAX_BIASED) × (length q.2 ≤ length (b ∷ s ∷ r2))
+                by_p true peq =
+                    let teq : take_exp_digits false exp_b r2 ≡ some q = grind_qf only (eq1, eeq, meq, peq) in
+                    let (b0, b1, b2) = take_exp_digits_bounds false exp_b r2 q elo ehi teq in
+                    (b0, b1, omega only b2)
+                by_p false peq =
+                    let teq : take_exp_digits false exp_b (s ∷ r2) ≡ some q = grind_qf only (eq1, eeq, meq, peq) in
+                    let (b0, b1, b2) = take_exp_digits_bounds false exp_b (s ∷ r2) q elo ehi teq in
+                    (b0, b1, omega only b2)
+
+pub parse_number_dom_bounds : (s : List ℕ) (num : ParsedNumber) (r : List ℕ)
+    → parse_number_dom s ≡ some (num, r)
+    → (num.word0 < 2 ^ 64) × (num.mantissa < 2 ^ 64) × (length r + 1 ≤ length s)
+parse_number_dom_bounds [] _ _ eq = absurd (grind_qf only eq)
+parse_number_dom_bounds (b ∷ rest) num r eq =
+    let int_in = cond (eqb b b'-') rest (b ∷ rest) in
+    let in_le : length int_in ≤ length (b ∷ rest) = grind_qf in
+    split_opt (parse_int_digits int_in)
+      (λ n1. absurd (grind_qf only (eq, n1)))
+      (λ p1 s1.
+        let (m1, elo1, ehi1, l1) = parse_int_digits_bounds int_in p1 s1 in
+        split_opt (parse_frac_digits p1.0 p1.1 p1.2 p1.3)
+          (λ n2. absurd (grind_qf only (eq, s1, n2)))
+          (λ p2 s2.
+            let (m2, elo2, ehi2, l2) = parse_frac_digits_bounds p1.0 p1.1 p1.2 p1.3 p2 m1 elo1 ehi1 s2 in
+            split_opt (parse_exp_digits p2.3 p2.4)
+              (λ n3. absurd (grind_qf only (eq, s1, s2, n3)))
+              (λ p3 s3.
+                let (elo3, ehi3, l3) = parse_exp_digits_bounds p2.3 p2.4 p3 elo2 ehi2 s3 in
+                let w0_lt : pack_number_word0 (eqb b b'-') (not p2.0 && not p3.0 && not p2.1) p3.1 < 2 ^ 64 =
+                  grind_qf only ehi3 in
+                grind_qf only (eq, s1, s2, s3, in_le, l1, l2, l3, m2, elo3, w0_lt))))
+
+-- ---- String unescaping length & progress bounds
+pub parse_low_surrogate_bytes_le : (u : ℕ) (s out r : List ℕ)
+    → parse_low_surrogate_bytes u s ≡ some (out, r)
+    → length out + 2 + length r ≤ length s
+parse_low_surrogate_bytes_le u (b0 ∷ b1 ∷ l1 ∷ l2 ∷ l3 ∷ l4 ∷ rest2) out r eq =
+    by_hdr (eqb b0 b'\\' && eqb b1 b'u') refl
+  where
+    by_hdr : (hf : Bool) → (eqb b0 b'\\' && eqb b1 b'u') ≡ hf
+        → length out + 2 + length r ≤ length (b0 ∷ b1 ∷ l1 ∷ l2 ∷ l3 ∷ l4 ∷ rest2)
+    by_hdr false heq = absurd (grind_qf only (eq, heq))
+    by_hdr true heq =
+        split_opt (hex4 l1 l2 l3 l4)
+          (λ hn. absurd (grind_qf only (eq, heq, hn)))
+          (λ v hv.
+            let elen = encode_len_le4 (0x1_0000 + (u - 0xd800) * 0x400 + (v - 0xdc00)) in
+            grind_qf only (eq, heq, hv, elen))
+parse_low_surrogate_bytes_le _ [] _ _ eq = absurd (grind_qf only eq)
+parse_low_surrogate_bytes_le _ [ _ ] _ _ eq = absurd (grind_qf only eq)
+parse_low_surrogate_bytes_le _ [ _, _ ] _ _ eq = absurd (grind_qf only eq)
+parse_low_surrogate_bytes_le _ [ _, _, _ ] _ _ eq = absurd (grind_qf only eq)
+parse_low_surrogate_bytes_le _ [ _, _, _, _ ] _ _ eq = absurd (grind_qf only eq)
+parse_low_surrogate_bytes_le _ [ _, _, _, _, _ ] _ _ eq = absurd (grind_qf only eq)
+
+pub parse_u_escape_bytes_le : (s out r : List ℕ)
+    → parse_u_escape_bytes s ≡ some (out, r)
+    → length out + length r ≤ length s
+parse_u_escape_bytes_le (h1 ∷ h2 ∷ h3 ∷ h4 ∷ rest) out r eq =
+    split_opt (hex4 h1 h2 h3 h4)
+      (λ hn. absurd (grind_qf only (eq, hn)))
+      (λ u hu. by_sc u hu (is_scalar_bool u) refl)
+  where
+    by_sc : (u : ℕ) → hex4 h1 h2 h3 h4 ≡ some u → (sf : Bool) → is_scalar_bool u ≡ sf
+        → length out + length r ≤ length (h1 ∷ h2 ∷ h3 ∷ h4 ∷ rest)
+    by_sc u hu true seq =
+        let elen = encode_len_le4 u in
+        grind_qf only (eq, hu, seq, elen)
+    by_sc u hu false seq = by_hi (leb 0xd800 u && leb u 0xdbff) refl
+      where
+        by_hi : (hf : Bool) → (leb 0xd800 u && leb u 0xdbff) ≡ hf
+            → length out + length r ≤ length (h1 ∷ h2 ∷ h3 ∷ h4 ∷ rest)
+        by_hi false heq = absurd (grind_qf only (eq, hu, seq, heq))
+        by_hi true heq =
+            let op : List ℕ × List ℕ = (out, r) in
+            let eq_lo : parse_low_surrogate_bytes u rest ≡ some op = grind_qf only (eq, hu, seq, heq) in
+            let lo = parse_low_surrogate_bytes_le u rest out r eq_lo in
+            omega only lo
+parse_u_escape_bytes_le [] _ _ eq = absurd (grind_qf only eq)
+parse_u_escape_bytes_le [ _ ] _ _ eq = absurd (grind_qf only eq)
+parse_u_escape_bytes_le [ _, _ ] _ _ eq = absurd (grind_qf only eq)
+parse_u_escape_bytes_le [ _, _, _ ] _ _ eq = absurd (grind_qf only eq)
+
+pub parse_escape_bytes_le : (s out r : List ℕ)
+    → parse_escape_bytes s ≡ some (out, r)
+    → length out + length r ≤ length s
+parse_escape_bytes_le [] _ _ eq = absurd (grind_qf only eq)
+parse_escape_bytes_le (b ∷ rest) out r eq =
+    split_opt (simple_escape_byte b)
+      (λ sn. by_u sn (eqb b b'u') refl)
+      (λ ob sob. grind_qf only (eq, sob))
+  where
+    by_u : simple_escape_byte b ≡ none → (uf : Bool) → eqb b b'u' ≡ uf → length out + length r ≤ length (b ∷ rest)
+    by_u sn false ueq = absurd (grind_qf only (eq, sn, ueq))
+    by_u sn true ueq =
+        let op : List ℕ × List ℕ = (out, r) in
+        let eq2 : parse_u_escape_bytes rest ≡ some op = grind_qf only (eq, sn, ueq) in
+        let ue = parse_u_escape_bytes_le rest out r eq2 in
+        omega only ue
+
+pub take_utf8_2_bytes_le : (b0 : ℕ) (s out r : List ℕ)
+    → take_utf8_2_bytes b0 s ≡ some (out, r)
+    → length out + length r ≡ suc (length s)
+take_utf8_2_bytes_le _ [] _ _ eq = absurd (grind_qf only eq)
+take_utf8_2_bytes_le _ (_ ∷ _) _ _ eq = grind_qf only eq
+
+pub take_utf8_3_bytes_le : (b0 : ℕ) (s out r : List ℕ)
+    → take_utf8_3_bytes b0 s ≡ some (out, r)
+    → length out + length r ≡ suc (length s)
+take_utf8_3_bytes_le _ [] _ _ eq = absurd (grind_qf only eq)
+take_utf8_3_bytes_le _ [ _ ] _ _ eq = absurd (grind_qf only eq)
+take_utf8_3_bytes_le _ (_ ∷ _ ∷ _) _ _ eq = grind_qf only eq
+
+pub take_utf8_4_bytes_le : (b0 : ℕ) (s out r : List ℕ)
+    → take_utf8_4_bytes b0 s ≡ some (out, r)
+    → length out + length r ≡ suc (length s)
+take_utf8_4_bytes_le _ [] _ _ eq = absurd (grind_qf only eq)
+take_utf8_4_bytes_le _ [ _ ] _ _ eq = absurd (grind_qf only eq)
+take_utf8_4_bytes_le _ [ _, _ ] _ _ eq = absurd (grind_qf only eq)
+take_utf8_4_bytes_le _ (_ ∷ _ ∷ _ ∷ _) _ _ eq = grind_qf only eq
+
+pub parse_unescaped_bytes_le : (s out r : List ℕ)
+    → parse_unescaped_bytes s ≡ some (out, r)
+    → length out + length r ≡ length s
+parse_unescaped_bytes_le [] _ _ eq = absurd (grind_qf only eq)
+parse_unescaped_bytes_le (b0 ∷ rest) out r eq = by_ascii (ltb b0 0x80) refl
+  where
+    by_ascii : (af : Bool) → ltb b0 0x80 ≡ af → length out + length r ≡ length (b0 ∷ rest)
+    by_ascii true aeq = grind_qf only (eq, aeq)
+    by_ascii false aeq = by_2 (leb 0xc2 b0 && leb b0 0xdf) refl
+      where
+        by_2 : (f2 : Bool) → (leb 0xc2 b0 && leb b0 0xdf) ≡ f2 → length out + length r ≡ length (b0 ∷ rest)
+        by_2 true eq2 =
+            let op : List ℕ × List ℕ = (out, r) in
+            let t2 : take_utf8_2_bytes b0 rest ≡ some op = grind_qf only (eq, aeq, eq2) in
+            take_utf8_2_bytes_le b0 rest out r t2
+        by_2 false eq2 = by_3 (leb 0xe0 b0 && leb b0 0xef) refl
+          where
+            by_3 : (f3 : Bool) → (leb 0xe0 b0 && leb b0 0xef) ≡ f3 → length out + length r ≡ length (b0 ∷ rest)
+            by_3 true eq3 =
+                let op : List ℕ × List ℕ = (out, r) in
+                let t3 : take_utf8_3_bytes b0 rest ≡ some op = grind_qf only (eq, aeq, eq2, eq3) in
+                take_utf8_3_bytes_le b0 rest out r t3
+            by_3 false eq3 = by_4 (leb 0xf0 b0 && leb b0 0xf4) refl
+              where
+                by_4 : (f4 : Bool) → (leb 0xf0 b0 && leb b0 0xf4) ≡ f4 → length out + length r ≡ length (b0 ∷ rest)
+                by_4 false eq4 = absurd (grind_qf only (eq, aeq, eq2, eq3, eq4))
+                by_4 true eq4 =
+                    let op : List ℕ × List ℕ = (out, r) in
+                    let t4 : take_utf8_4_bytes b0 rest ≡ some op = grind_qf only (eq, aeq, eq2, eq3, eq4) in
+                    take_utf8_4_bytes_le b0 rest out r t4
+
+pub parse_string_body_into_le : (fuel : ℕ) (strings s strings1 r : List ℕ)
+    → parse_string_body_into fuel strings s ≡ some (strings1, r)
+    → (length strings ≤ length strings1) × (length strings1 + 1 + length r ≤ length strings + length s)
+parse_string_body_into_le zero _ _ _ _ eq = absurd (grind_qf only eq)
+parse_string_body_into_le (suc _) _ [] _ _ eq = absurd (grind_qf only eq)
+parse_string_body_into_le (suc fuel) strings (b ∷ rest) strings1 r eq =
+    by_q (λ st2 s2 eq_rec. parse_string_body_into_le fuel st2 s2 strings1 r eq_rec) (eqb b b'"') refl
+  where
+    by_q : (ih : (st2 s2 : List ℕ) → parse_string_body_into fuel st2 s2 ≡ some (strings1, r)
+          → (length st2 ≤ length strings1) × (length strings1 + 1 + length r ≤ length st2 + length s2))
+        (qf : Bool) → eqb b b'"' ≡ qf
+        → (length strings ≤ length strings1) × (length strings1 + 1 + length r ≤ length strings + length (b ∷ rest))
+    by_q _ true qeq = grind_qf only (eq, qeq)
+    by_q ih false qeq = by_bs (eqb b b'\\') refl
+      where
+        by_bs : (bf : Bool) → eqb b b'\\' ≡ bf
+            → (length strings ≤ length strings1) × (length strings1 + 1 + length r ≤ length strings + length (b ∷ rest))
+        by_bs true beq =
+            split_opt (parse_escape_bytes rest)
+              (λ en. absurd (grind_qf only (eq, qeq, beq, en)))
+              (λ p ep.
+                let op : List ℕ × List ℕ = (strings1, r) in
+                let eq_rec : parse_string_body_into fuel (strings ++ p.0) p.1 ≡ some op =
+                  grind_qf only (eq, qeq, beq, ep) in
+                let l_esc = parse_escape_bytes_le rest p.0 p.1 ep in
+                let (m_rec, b_rec) = ih (strings ++ p.0) p.1 eq_rec in
+                let l_app : length (strings ++ p.0) ≡ length strings + length p.0 = grind lengths in
+                (omega only (m_rec, l_app), omega only (l_esc, b_rec, l_app)))
+        by_bs false beq =
+            split_opt (parse_unescaped_bytes (b ∷ rest))
+              (λ un. absurd (grind_qf only (eq, qeq, beq, un)))
+              (λ p up.
+                let op : List ℕ × List ℕ = (strings1, r) in
+                let eq_rec : parse_string_body_into fuel (strings ++ p.0) p.1 ≡ some op =
+                  grind_qf only (eq, qeq, beq, up) in
+                let l_un = parse_unescaped_bytes_le (b ∷ rest) p.0 p.1 up in
+                let (m_rec, b_rec) = ih (strings ++ p.0) p.1 eq_rec in
+                let l_app : length (strings ++ p.0) ≡ length strings + length p.0 = grind lengths in
+                (omega only (m_rec, l_app), omega only (l_un, b_rec, l_app)))
+
+pub parse_string_into_le : (strings s strings1 r : List ℕ)
+    → parse_string_into strings s ≡ some (strings1, r)
+    → (length strings ≤ length strings1) × (length strings1 + 2 + length r ≤ length strings + length s)
+parse_string_into_le _ [] _ _ eq = absurd (grind_qf only eq)
+parse_string_into_le strings (b ∷ rest) strings1 r eq = by_q (eqb b b'"') refl
+  where
+    by_q : (qf : Bool) → eqb b b'"' ≡ qf
+        → (length strings ≤ length strings1) × (length strings1 + 2 + length r ≤ length strings + length (b ∷ rest))
+    by_q false qeq = absurd (grind_qf only (eq, qeq))
+    by_q true qeq =
+        let op : List ℕ × List ℕ = (strings1, r) in
+        let eq2 : parse_string_body_into (suc (length rest)) strings rest ≡ some op = grind_qf only (eq, qeq) in
+        let (m, sb) = parse_string_body_into_le (suc (length rest)) strings rest strings1 r eq2 in
+        (m, omega only sb)
+
+abbrev Triple : Type 0
+Triple = List ℕ × List ℕ × List ℕ
+
+abbrev mk_triple : List ℕ → List ℕ → List ℕ → Triple
+mk_triple t st r = (t, st, r)
+
+pub parse_member_key_into_le : (tape strings s tape1 strings1 r : List ℕ)
+    → parse_member_key_into tape strings s ≡ some (tape1, strings1, r)
+    → (length tape1 ≡ length tape + 2)
+      × (length strings ≤ length strings1)
+      × (length strings1 + 3 + length r ≤ length strings + length s)
+parse_member_key_into_le tape strings s tape1 strings1 r eq =
+    split_opt (parse_string_into strings s)
+      (λ sn. absurd (grind_qf only (eq, sn)))
+      (λ kp eq_s.
+        let (sm, sl) = parse_string_into_le strings s kp.0 kp.1 eq_s in
+        let ws1 = skip_ws_le kp.1 in
+        let eq_c : elim (skip_ws kp.1) [
+            | [] ↦ none
+            | c ∷ rest ↦ cond (eqb c b':') (some (emit_string_token tape (length strings) kp.0, kp.0, skip_ws rest)) none
+          ] ≡ some (mk_triple tape1 strings1 r) = grind_qf only (eq, eq_s) in
+        by_ws kp.0 kp.1 sm sl (skip_ws kp.1) ws1 eq_c)
+  where
+    by_ws : (st1 krest : List ℕ)
+        → length strings ≤ length st1
+        → length st1 + 2 + length krest ≤ length strings + length s
+        → (ws : List ℕ) → length ws ≤ length krest
+        → elim ws [
+            | [] ↦ none
+            | c ∷ rest ↦ cond (eqb c b':') (some (emit_string_token tape (length strings) st1, st1, skip_ws rest)) none
+          ] ≡ some (mk_triple tape1 strings1 r)
+        → (length tape1 ≡ length tape + 2)
+          × (length strings ≤ length strings1)
+          × (length strings1 + 3 + length r ≤ length strings + length s)
+    by_ws _ _ _ _ [] _ eq0 = absurd (grind_qf only eq0)
+    by_ws st1 _ sm0 sl0 (c ∷ rest) ws_le eq1 = by_col (eqb c b':') refl
+      where
+        by_col : (cf : Bool) → eqb c b':' ≡ cf
+            → (length tape1 ≡ length tape + 2)
+              × (length strings ≤ length strings1)
+              × (length strings1 + 3 + length r ≤ length strings + length s)
+        by_col false ceq = absurd (grind_qf only (eq1, ceq))
+        by_col true ceq =
+            let t_eq : emit_string_token tape (length strings) st1 ≡ tape1 = grind_qf only (eq1, ceq) in
+            let st_eq : st1 ≡ strings1 = grind_qf only (eq1, ceq) in
+            let r_eq : skip_ws rest ≡ r = grind_qf only (eq1, ceq) in
+            let t_len : length tape1 ≡ length tape + 2 = grind (lengths, t_eq) in
+            let st_len = ap length st_eq in
+            let r_len = ap length r_eq in
+            let ws2 = skip_ws_le rest in
+            (t_len, omega only (sm0, st_len), omega only (sl0, ws_le, ws2, st_len, r_len))
+
+-- ---- Mutual DOM Tape & Strings Conservation Bounds
+pub record DomStepBounds (tape strings s tape1 strings1 r : List ℕ) : Type 0 where
+  pub tape_grow : length tape + 1 ≤ length tape1
+  pub tape_cap : length tape1 ≤ length tape + 2 * (length s - length r)
+  pub str_mono : length strings ≤ length strings1
+  pub str_cap : length strings1 ≤ length strings + (length s - length r)
+  pub progress : length r + 1 ≤ length s
+
+abbrev DomValueIH : ℕ → Type 0
+DomValueIH fuel =
+    (depth : ℕ) (tape strings s tape1 strings1 r : List ℕ)
+    → parse_value fuel depth tape strings s ≡ some (tape1, strings1, r)
+    → DomStepBounds tape strings s tape1 strings1 r
+
+abbrev DomArrayIH : ℕ → Type 0
+DomArrayIH fuel =
+    (d open_idx count : ℕ) (tape strings s tape1 strings1 r : List ℕ)
+    → parse_array_rest fuel d open_idx count tape strings s ≡ some (tape1, strings1, r)
+    → DomStepBounds tape strings s tape1 strings1 r
+
+abbrev DomObjectIH : ℕ → Type 0
+DomObjectIH fuel =
+    (d open_idx count : ℕ) (tape strings s tape1 strings1 r : List ℕ)
+    → parse_object_rest fuel d open_idx count tape strings s ≡ some (tape1, strings1, r)
+    → DomStepBounds tape strings s tape1 strings1 r
+
+step_dom_value : (fuel : ℕ) → DomValueIH fuel → DomArrayIH fuel → DomObjectIH fuel → DomValueIH (suc fuel)
+step_dom_value fuel ih_v ih_a ih_o depth tape strings s tape1 strings1 r eq =
+    by_ws (skip_ws s) (skip_ws_le s) eq
+  where
+    by_ws : (ws : List ℕ) → length ws ≤ length s
+        → elim ws [
+            | [] ↦ none
+            | b ∷ rest ↦
+                cond (eqb b b'"')
+                  (let str_off = length strings in
+                    bind_opt (parse_string_into strings (b ∷ rest)) λ sp.
+                      some (emit_string_token tape str_off sp.0, sp.0, sp.1))
+                  (cond (eqb b b'[')
+                    (elim depth [
+                      | zero ↦ none
+                      | suc d ↦
+                          elim (skip_ws rest) [
+                            | [] ↦ none
+                            | b1 ∷ after ↦
+                                cond (eqb b1 b']')
+                                  (some ((tape ++ [ pack_tag TAG_ARRAY_OPEN 2 ]) ++ [ pack_tag TAG_ARRAY_CLOSE 0 ], strings, after))
+                                  (let open_idx = length tape in
+                                    bind_opt (parse_value fuel d (tape ++ [ 0 ]) strings (b1 ∷ after)) λ vp.
+                                      parse_array_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                          ]
+                    ])
+                    (cond (eqb b b'{')
+                      (elim depth [
+                        | zero ↦ none
+                        | suc d ↦
+                            elim (skip_ws rest) [
+                              | [] ↦ none
+                              | b1 ∷ after ↦
+                                  cond (eqb b1 b'}')
+                                    (some ((tape ++ [ pack_tag TAG_OBJECT_OPEN 2 ]) ++ [ pack_tag TAG_OBJECT_CLOSE 0 ], strings, after))
+                                    (let open_idx = length tape in
+                                      bind_opt (parse_member_key_into (tape ++ [ 0 ]) strings (b1 ∷ after)) λ kp.
+                                        bind_opt (parse_value fuel d kp.0 kp.1 kp.2) λ vp.
+                                          parse_object_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                            ]
+                      ])
+                      (cond (eqb b b'n')
+                        (bind_opt (strip_prefix [ b'n', b'u', b'l', b'l' ] (b ∷ rest)) λ r1.
+                          some (tape ++ [ WORD_NULL ], strings, r1))
+                        (cond (eqb b b't')
+                          (bind_opt (strip_prefix [ b't', b'r', b'u', b'e' ] (b ∷ rest)) λ r1.
+                            some (tape ++ [ WORD_TRUE ], strings, r1))
+                          (cond (eqb b b'f')
+                            (bind_opt (strip_prefix [ b'f', b'a', b'l', b's', b'e' ] (b ∷ rest)) λ r1.
+                              some (tape ++ [ WORD_FALSE ], strings, r1))
+                            (bind_opt (parse_number_dom (b ∷ rest)) λ np.
+                              some ((tape ++ [ np.0.word0 ]) ++ [ np.0.mantissa ], strings, np.1)))))))
+          ] ≡ some (mk_triple tape1 strings1 r)
+        → DomStepBounds tape strings s tape1 strings1 r
+    by_ws [] _ eq0 = absurd (grind_qf only eq0)
+    by_ws (b ∷ rest) ws_le eq1 = by_str (eqb b b'"') refl
+      where
+        by_str : (qf : Bool) → eqb b b'"' ≡ qf → DomStepBounds tape strings s tape1 strings1 r
+        by_str true qeq =
+            split_opt (parse_string_into strings (b ∷ rest))
+              (λ sn. absurd (grind_qf only (eq1, qeq, sn)))
+              (λ sp eq_ps.
+                let (sm, sl) = parse_string_into_le strings (b ∷ rest) sp.0 sp.1 eq_ps in
+                let t_eq : emit_string_token tape (length strings) sp.0 ≡ tape1 = grind_qf only (eq1, qeq, eq_ps) in
+                let st_eq : sp.0 ≡ strings1 = grind_qf only (eq1, qeq, eq_ps) in
+                let r_eq : sp.1 ≡ r = grind_qf only (eq1, qeq, eq_ps) in
+                let t_len : length tape1 ≡ length tape + 2 = grind (lengths, t_eq) in
+                let st_len = ap length st_eq in
+                let r_len = ap length r_eq in
+                record {
+                  tape_grow = omega only t_len;
+                  tape_cap = omega only (t_len, sm, sl, ws_le, r_len);
+                  str_mono = omega only (sm, st_len);
+                  str_cap = omega only (sl, ws_le, st_len, r_len);
+                  progress = omega only (sm, sl, ws_le, r_len);
+                })
+        by_str false qeq = by_arr (eqb b b'[') refl
+          where
+            by_arr : (af : Bool) → eqb b b'[' ≡ af → DomStepBounds tape strings s tape1 strings1 r
+            by_arr true aeq =
+                let eq_d : elim depth [
+                    | zero ↦ none
+                    | suc d ↦
+                        elim (skip_ws rest) [
+                          | [] ↦ none
+                          | b1 ∷ after ↦
+                              cond (eqb b1 b']')
+                                (some ((tape ++ [ pack_tag TAG_ARRAY_OPEN 2 ]) ++ [ pack_tag TAG_ARRAY_CLOSE 0 ], strings, after))
+                                (let open_idx = length tape in
+                                  bind_opt (parse_value fuel d (tape ++ [ 0 ]) strings (b1 ∷ after)) λ vp.
+                                    parse_array_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                        ]
+                  ] ≡ some (mk_triple tape1 strings1 r) = grind_qf only (eq1, qeq, aeq) in
+                by_d depth eq_d
+              where
+                by_d : (dp : ℕ)
+                    → elim dp [
+                        | zero ↦ none
+                        | suc d ↦
+                            elim (skip_ws rest) [
+                              | [] ↦ none
+                              | b1 ∷ after ↦
+                                  cond (eqb b1 b']')
+                                    (some ((tape ++ [ pack_tag TAG_ARRAY_OPEN 2 ]) ++ [ pack_tag TAG_ARRAY_CLOSE 0 ], strings, after))
+                                    (let open_idx = length tape in
+                                      bind_opt (parse_value fuel d (tape ++ [ 0 ]) strings (b1 ∷ after)) λ vp.
+                                        parse_array_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                            ]
+                      ] ≡ some (mk_triple tape1 strings1 r)
+                    → DomStepBounds tape strings s tape1 strings1 r
+                by_d zero deq0 = absurd (grind_qf only deq0)
+                by_d (suc d) deq1 = by_aws (skip_ws rest) (skip_ws_le rest) deq1
+                  where
+                    by_aws : (aws : List ℕ) → length aws ≤ length rest
+                        → elim aws [
+                            | [] ↦ none
+                            | b1 ∷ after ↦
+                                cond (eqb b1 b']')
+                                  (some ((tape ++ [ pack_tag TAG_ARRAY_OPEN 2 ]) ++ [ pack_tag TAG_ARRAY_CLOSE 0 ], strings, after))
+                                  (let open_idx = length tape in
+                                    bind_opt (parse_value fuel d (tape ++ [ 0 ]) strings (b1 ∷ after)) λ vp.
+                                      parse_array_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                          ] ≡ some (mk_triple tape1 strings1 r)
+                        → DomStepBounds tape strings s tape1 strings1 r
+                    by_aws [] _ aeq0 = absurd (grind_qf only aeq0)
+                    by_aws (b1 ∷ after) aws_le aeq1 = by_close (eqb b1 b']') refl
+                      where
+                        by_close : (cf : Bool) → eqb b1 b']' ≡ cf → DomStepBounds tape strings s tape1 strings1 r
+                        by_close true ceq =
+                            let t_eq : (tape ++ [ pack_tag TAG_ARRAY_OPEN 2 ]) ++ [ pack_tag TAG_ARRAY_CLOSE 0 ] ≡ tape1 =
+                              grind_qf only (aeq1, ceq) in
+                            let st_eq : strings ≡ strings1 = grind_qf only (aeq1, ceq) in
+                            let r_eq : after ≡ r = grind_qf only (aeq1, ceq) in
+                            let t_len : length tape1 ≡ length tape + 2 = grind (lengths, t_eq) in
+                            let st_len = ap length st_eq in
+                            let r_len = ap length r_eq in
+                            record {
+                              tape_grow = omega only t_len;
+                              tape_cap = omega only (t_len, ws_le, aws_le, r_len);
+                              str_mono = omega only st_len;
+                              str_cap = omega only st_len;
+                              progress = omega only (ws_le, aws_le, r_len);
+                            }
+                        by_close false ceq =
+                            split_opt (parse_value fuel d (tape ++ [ 0 ]) strings (b1 ∷ after))
+                              (λ vn. absurd (grind_qf only (aeq1, ceq, vn)))
+                              (λ vp eq_v.
+                                let eq_ar : parse_array_rest fuel d (length tape) 1 vp.0 vp.1 vp.2 ≡ some (mk_triple tape1 strings1 r) =
+                                  grind_qf only (aeq1, ceq, eq_v) in
+                                let bv = ih_v d (tape ++ [ 0 ]) strings (b1 ∷ after) vp.0 vp.1 vp.2 eq_v in
+                                let ba = ih_a d (length tape) 1 vp.0 vp.1 vp.2 tape1 strings1 r eq_ar in
+                                let t0_len : length (tape ++ [ 0 ]) ≡ length tape + 1 = grind lengths in
+                                record {
+                                  tape_grow = omega only (t0_len, bv.tape_grow, ba.tape_grow);
+                                  tape_cap = omega only (t0_len, ws_le, aws_le, bv.tape_cap, bv.progress, ba.tape_cap, ba.progress);
+                                  str_mono = omega only (bv.str_mono, ba.str_mono);
+                                  str_cap = omega only (ws_le, aws_le, bv.str_cap, bv.progress, ba.str_cap, ba.progress);
+                                  progress = omega only (ws_le, aws_le, bv.progress, ba.progress);
+                                })
+            by_arr false aeq = by_obj (eqb b b'{') refl
+              where
+                by_obj : (of : Bool) → eqb b b'{' ≡ of → DomStepBounds tape strings s tape1 strings1 r
+                by_obj true oeq =
+                    let eq_d : elim depth [
+                        | zero ↦ none
+                        | suc d ↦
+                            elim (skip_ws rest) [
+                              | [] ↦ none
+                              | b1 ∷ after ↦
+                                  cond (eqb b1 b'}')
+                                    (some ((tape ++ [ pack_tag TAG_OBJECT_OPEN 2 ]) ++ [ pack_tag TAG_OBJECT_CLOSE 0 ], strings, after))
+                                    (let open_idx = length tape in
+                                      bind_opt (parse_member_key_into (tape ++ [ 0 ]) strings (b1 ∷ after)) λ kp.
+                                        bind_opt (parse_value fuel d kp.0 kp.1 kp.2) λ vp.
+                                          parse_object_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                            ]
+                      ] ≡ some (mk_triple tape1 strings1 r) = grind_qf only (eq1, qeq, aeq, oeq) in
+                    by_od depth eq_d
+                  where
+                    by_od : (dp : ℕ)
+                        → elim dp [
+                            | zero ↦ none
+                            | suc d ↦
+                                elim (skip_ws rest) [
+                                  | [] ↦ none
+                                  | b1 ∷ after ↦
+                                      cond (eqb b1 b'}')
+                                        (some ((tape ++ [ pack_tag TAG_OBJECT_OPEN 2 ]) ++ [ pack_tag TAG_OBJECT_CLOSE 0 ], strings, after))
+                                        (let open_idx = length tape in
+                                          bind_opt (parse_member_key_into (tape ++ [ 0 ]) strings (b1 ∷ after)) λ kp.
+                                            bind_opt (parse_value fuel d kp.0 kp.1 kp.2) λ vp.
+                                              parse_object_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                                ]
+                          ] ≡ some (mk_triple tape1 strings1 r)
+                        → DomStepBounds tape strings s tape1 strings1 r
+                    by_od zero oeq0 = absurd (grind_qf only oeq0)
+                    by_od (suc d) oeq1 = by_ows (skip_ws rest) (skip_ws_le rest) oeq1
+                      where
+                        by_ows : (ows : List ℕ) → length ows ≤ length rest
+                            → elim ows [
+                                | [] ↦ none
+                                | b1 ∷ after ↦
+                                    cond (eqb b1 b'}')
+                                      (some ((tape ++ [ pack_tag TAG_OBJECT_OPEN 2 ]) ++ [ pack_tag TAG_OBJECT_CLOSE 0 ], strings, after))
+                                      (let open_idx = length tape in
+                                        bind_opt (parse_member_key_into (tape ++ [ 0 ]) strings (b1 ∷ after)) λ kp.
+                                          bind_opt (parse_value fuel d kp.0 kp.1 kp.2) λ vp.
+                                            parse_object_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                              ] ≡ some (mk_triple tape1 strings1 r)
+                            → DomStepBounds tape strings s tape1 strings1 r
+                        by_ows [] _ oeq0 = absurd (grind_qf only oeq0)
+                        by_ows (b1 ∷ after) ows_le oeq2 = by_oclose (eqb b1 b'}') refl
+                          where
+                            by_oclose : (cf : Bool) → eqb b1 b'}' ≡ cf → DomStepBounds tape strings s tape1 strings1 r
+                            by_oclose true ceq =
+                                let t_eq : (tape ++ [ pack_tag TAG_OBJECT_OPEN 2 ]) ++ [ pack_tag TAG_OBJECT_CLOSE 0 ] ≡ tape1 =
+                                  grind_qf only (oeq2, ceq) in
+                                let st_eq : strings ≡ strings1 = grind_qf only (oeq2, ceq) in
+                                let r_eq : after ≡ r = grind_qf only (oeq2, ceq) in
+                                let t_len : length tape1 ≡ length tape + 2 = grind (lengths, t_eq) in
+                                let st_len = ap length st_eq in
+                                let r_len = ap length r_eq in
+                                record {
+                                  tape_grow = omega only t_len;
+                                  tape_cap = omega only (t_len, ws_le, ows_le, r_len);
+                                  str_mono = omega only st_len;
+                                  str_cap = omega only st_len;
+                                  progress = omega only (ws_le, ows_le, r_len);
+                                }
+                            by_oclose false ceq =
+                                split_opt (parse_member_key_into (tape ++ [ 0 ]) strings (b1 ∷ after))
+                                  (λ kn. absurd (grind_qf only (oeq2, ceq, kn)))
+                                  (λ kp eq_k.
+                                    split_opt (parse_value fuel d kp.0 kp.1 kp.2)
+                                      (λ vn. absurd (grind_qf only (oeq2, ceq, eq_k, vn)))
+                                      (λ vp eq_v.
+                                        let eq_or : parse_object_rest fuel d (length tape) 1 vp.0 vp.1 vp.2 ≡ some (mk_triple tape1 strings1 r) =
+                                          grind_qf only (oeq2, ceq, eq_k, eq_v) in
+                                        let (kt, ksm, ksl) = parse_member_key_into_le (tape ++ [ 0 ]) strings (b1 ∷ after) kp.0 kp.1 kp.2 eq_k in
+                                        let bv = ih_v d kp.0 kp.1 kp.2 vp.0 vp.1 vp.2 eq_v in
+                                        let bo = ih_o d (length tape) 1 vp.0 vp.1 vp.2 tape1 strings1 r eq_or in
+                                        let t0_len : length (tape ++ [ 0 ]) ≡ length tape + 1 = grind lengths in
+                                        record {
+                                          tape_grow = omega only (t0_len, kt, bv.tape_grow, bo.tape_grow);
+                                          tape_cap = omega only (t0_len, ws_le, ows_le, kt, ksm, ksl, bv.tape_cap, bv.progress, bo.tape_cap, bo.progress);
+                                          str_mono = omega only (ksm, bv.str_mono, bo.str_mono);
+                                          str_cap = omega only (ws_le, ows_le, ksl, bv.str_cap, bv.progress, bo.str_cap, bo.progress);
+                                          progress = omega only (ws_le, ows_le, ksm, ksl, bv.progress, bo.progress);
+                                        }))
+                by_obj false oeq = by_n (eqb b b'n') refl
+                  where
+                    by_n : (nf : Bool) → eqb b b'n' ≡ nf → DomStepBounds tape strings s tape1 strings1 r
+                    by_n true neq =
+                        split_opt (strip_prefix [ b'n', b'u', b'l', b'l' ] (b ∷ rest))
+                          (λ sn. absurd (grind_qf only (eq1, qeq, aeq, oeq, neq, sn)))
+                          (λ r1 eq_sp.
+                            let sp_le = strip_prefix_le [ b'n', b'u', b'l', b'l' ] (b ∷ rest) r1 eq_sp in
+                            let t_eq : tape ++ [ WORD_NULL ] ≡ tape1 = grind_qf only (eq1, qeq, aeq, oeq, neq, eq_sp) in
+                            let st_eq : strings ≡ strings1 = grind_qf only (eq1, qeq, aeq, oeq, neq, eq_sp) in
+                            let r_eq : r1 ≡ r = grind_qf only (eq1, qeq, aeq, oeq, neq, eq_sp) in
+                            let t_len : length tape1 ≡ length tape + 1 = grind (lengths, t_eq) in
+                            let st_len = ap length st_eq in
+                            let r_len = ap length r_eq in
+                            record {
+                              tape_grow = omega only t_len;
+                              tape_cap = omega only (t_len, ws_le, sp_le, r_len);
+                              str_mono = omega only st_len;
+                              str_cap = omega only st_len;
+                              progress = omega only (ws_le, sp_le, r_len);
+                            })
+                    by_n false neq = by_t (eqb b b't') refl
+                      where
+                        by_t : (tf : Bool) → eqb b b't' ≡ tf → DomStepBounds tape strings s tape1 strings1 r
+                        by_t true teq =
+                            split_opt (strip_prefix [ b't', b'r', b'u', b'e' ] (b ∷ rest))
+                              (λ sn. absurd (grind_qf only (eq1, qeq, aeq, oeq, neq, teq, sn)))
+                              (λ r1 eq_sp.
+                                let sp_le = strip_prefix_le [ b't', b'r', b'u', b'e' ] (b ∷ rest) r1 eq_sp in
+                                let t_eq : tape ++ [ WORD_TRUE ] ≡ tape1 = grind_qf only (eq1, qeq, aeq, oeq, neq, teq, eq_sp) in
+                                let st_eq : strings ≡ strings1 = grind_qf only (eq1, qeq, aeq, oeq, neq, teq, eq_sp) in
+                                let r_eq : r1 ≡ r = grind_qf only (eq1, qeq, aeq, oeq, neq, teq, eq_sp) in
+                                let t_len : length tape1 ≡ length tape + 1 = grind (lengths, t_eq) in
+                                let st_len = ap length st_eq in
+                                let r_len = ap length r_eq in
+                                record {
+                                  tape_grow = omega only t_len;
+                                  tape_cap = omega only (t_len, ws_le, sp_le, r_len);
+                                  str_mono = omega only st_len;
+                                  str_cap = omega only st_len;
+                                  progress = omega only (ws_le, sp_le, r_len);
+                                })
+                        by_t false teq = by_f (eqb b b'f') refl
+                          where
+                            by_f : (ff : Bool) → eqb b b'f' ≡ ff → DomStepBounds tape strings s tape1 strings1 r
+                            by_f true feq =
+                                split_opt (strip_prefix [ b'f', b'a', b'l', b's', b'e' ] (b ∷ rest))
+                                  (λ sn. absurd (grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, sn)))
+                                  (λ r1 eq_sp.
+                                    let sp_le = strip_prefix_le [ b'f', b'a', b'l', b's', b'e' ] (b ∷ rest) r1 eq_sp in
+                                    let t_eq : tape ++ [ WORD_FALSE ] ≡ tape1 = grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, eq_sp) in
+                                    let st_eq : strings ≡ strings1 = grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, eq_sp) in
+                                    let r_eq : r1 ≡ r = grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, eq_sp) in
+                                    let t_len : length tape1 ≡ length tape + 1 = grind (lengths, t_eq) in
+                                    let st_len = ap length st_eq in
+                                    let r_len = ap length r_eq in
+                                    record {
+                                      tape_grow = omega only t_len;
+                                      tape_cap = omega only (t_len, ws_le, sp_le, r_len);
+                                      str_mono = omega only st_len;
+                                      str_cap = omega only st_len;
+                                      progress = omega only (ws_le, sp_le, r_len);
+                                    })
+                            by_f false feq =
+                                split_opt (parse_number_dom (b ∷ rest))
+                                  (λ nn. absurd (grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, nn)))
+                                  (λ np eq_num.
+                                    let (_, _, nl) = parse_number_dom_bounds (b ∷ rest) np.0 np.1 eq_num in
+                                    let t_eq : (tape ++ [ np.0.word0 ]) ++ [ np.0.mantissa ] ≡ tape1 =
+                                      grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, eq_num) in
+                                    let st_eq : strings ≡ strings1 =
+                                      grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, eq_num) in
+                                    let r_eq : np.1 ≡ r =
+                                      grind_qf only (eq1, qeq, aeq, oeq, neq, teq, feq, eq_num) in
+                                    let t_len : length tape1 ≡ length tape + 2 = grind (lengths, t_eq) in
+                                    let st_len = ap length st_eq in
+                                    let r_len = ap length r_eq in
+                                    record {
+                                      tape_grow = omega only t_len;
+                                      tape_cap = omega only (t_len, ws_le, nl, r_len);
+                                      str_mono = omega only st_len;
+                                      str_cap = omega only st_len;
+                                      progress = omega only (ws_le, nl, r_len);
+                                    })
+
+step_dom_array : (fuel : ℕ) → DomValueIH fuel → DomArrayIH fuel → DomArrayIH (suc fuel)
+step_dom_array fuel ih_v ih_a d open_idx count tape strings s tape1 strings1 r eq =
+    by_ws (skip_ws s) (skip_ws_le s) eq
+  where
+    by_ws : (ws : List ℕ) → length ws ≤ length s
+        → elim ws [
+            | [] ↦ none
+            | b ∷ rest ↦
+                cond (eqb b b']')
+                  (let tape_closed = tape ++ [ pack_tag TAG_ARRAY_CLOSE count ] in
+                    let span = length tape_closed - open_idx in
+                    some (set tape_closed open_idx (pack_tag TAG_ARRAY_OPEN span), strings, rest))
+                  (cond (eqb b b',')
+                    (bind_opt (parse_value fuel d tape strings (skip_ws rest)) λ vp.
+                      parse_array_rest fuel d open_idx (count + 1) vp.0 vp.1 vp.2)
+                    none)
+          ] ≡ some (mk_triple tape1 strings1 r)
+        → DomStepBounds tape strings s tape1 strings1 r
+    by_ws [] _ eq0 = absurd (grind_qf only eq0)
+    by_ws (b ∷ rest) ws_le eq1 = by_cl (eqb b b']') refl
+      where
+        by_cl : (cf : Bool) → eqb b b']' ≡ cf → DomStepBounds tape strings s tape1 strings1 r
+        by_cl true ceq =
+            let tc = tape ++ [ pack_tag TAG_ARRAY_CLOSE count ] in
+            let t_eq : set tc open_idx (pack_tag TAG_ARRAY_OPEN (length tc - open_idx)) ≡ tape1 =
+              grind_qf only (eq1, ceq) in
+            let st_eq : strings ≡ strings1 = grind_qf only (eq1, ceq) in
+            let r_eq : rest ≡ r = grind_qf only (eq1, ceq) in
+            let t_len : length tape1 ≡ length tape + 1 = grind (lengths, t_eq) in
+            let st_len = ap length st_eq in
+            let r_len = ap length r_eq in
+            record {
+              tape_grow = omega only t_len;
+              tape_cap = omega only (t_len, ws_le, r_len);
+              str_mono = omega only st_len;
+              str_cap = omega only st_len;
+              progress = omega only (ws_le, r_len);
+            }
+        by_cl false ceq = by_cm (eqb b b',') refl
+          where
+            by_cm : (mf : Bool) → eqb b b',' ≡ mf → DomStepBounds tape strings s tape1 strings1 r
+            by_cm false meq = absurd (grind_qf only (eq1, ceq, meq))
+            by_cm true meq =
+                split_opt (parse_value fuel d tape strings (skip_ws rest))
+                  (λ vn. absurd (grind_qf only (eq1, ceq, meq, vn)))
+                  (λ vp eq_v.
+                    let eq_ar : parse_array_rest fuel d open_idx (count + 1) vp.0 vp.1 vp.2 ≡ some (mk_triple tape1 strings1 r) =
+                      grind_qf only (eq1, ceq, meq, eq_v) in
+                    let ws2 = skip_ws_le rest in
+                    let bv = ih_v d tape strings (skip_ws rest) vp.0 vp.1 vp.2 eq_v in
+                    let ba = ih_a d open_idx (count + 1) vp.0 vp.1 vp.2 tape1 strings1 r eq_ar in
+                    record {
+                      tape_grow = omega only (bv.tape_grow, ba.tape_grow);
+                      tape_cap = omega only (ws_le, ws2, bv.tape_cap, bv.progress, ba.tape_cap, ba.progress);
+                      str_mono = omega only (bv.str_mono, ba.str_mono);
+                      str_cap = omega only (ws_le, ws2, bv.str_cap, bv.progress, ba.str_cap, ba.progress);
+                      progress = omega only (ws_le, ws2, bv.progress, ba.progress);
+                    })
+
+step_dom_object : (fuel : ℕ) → DomValueIH fuel → DomObjectIH fuel → DomObjectIH (suc fuel)
+step_dom_object fuel ih_v ih_o d open_idx count tape strings s tape1 strings1 r eq =
+    by_ws (skip_ws s) (skip_ws_le s) eq
+  where
+    by_ws : (ws : List ℕ) → length ws ≤ length s
+        → elim ws [
+            | [] ↦ none
+            | b ∷ rest ↦
+                cond (eqb b b'}')
+                  (let tape_closed = tape ++ [ pack_tag TAG_OBJECT_CLOSE count ] in
+                    let span = length tape_closed - open_idx in
+                    some (set tape_closed open_idx (pack_tag TAG_OBJECT_OPEN span), strings, rest))
+                  (cond (eqb b b',')
+                    (bind_opt (parse_member_key_into tape strings (skip_ws rest)) λ kp.
+                      bind_opt (parse_value fuel d kp.0 kp.1 kp.2) λ vp.
+                        parse_object_rest fuel d open_idx (count + 1) vp.0 vp.1 vp.2)
+                    none)
+          ] ≡ some (mk_triple tape1 strings1 r)
+        → DomStepBounds tape strings s tape1 strings1 r
+    by_ws [] _ eq0 = absurd (grind_qf only eq0)
+    by_ws (b ∷ rest) ws_le eq1 = by_cl (eqb b b'}') refl
+      where
+        by_cl : (cf : Bool) → eqb b b'}' ≡ cf → DomStepBounds tape strings s tape1 strings1 r
+        by_cl true ceq =
+            let tc = tape ++ [ pack_tag TAG_OBJECT_CLOSE count ] in
+            let t_eq : set tc open_idx (pack_tag TAG_OBJECT_OPEN (length tc - open_idx)) ≡ tape1 =
+              grind_qf only (eq1, ceq) in
+            let st_eq : strings ≡ strings1 = grind_qf only (eq1, ceq) in
+            let r_eq : rest ≡ r = grind_qf only (eq1, ceq) in
+            let t_len : length tape1 ≡ length tape + 1 = grind (lengths, t_eq) in
+            let st_len = ap length st_eq in
+            let r_len = ap length r_eq in
+            record {
+              tape_grow = omega only t_len;
+              tape_cap = omega only (t_len, ws_le, r_len);
+              str_mono = omega only st_len;
+              str_cap = omega only st_len;
+              progress = omega only (ws_le, r_len);
+            }
+        by_cl false ceq = by_cm (eqb b b',') refl
+          where
+            by_cm : (mf : Bool) → eqb b b',' ≡ mf → DomStepBounds tape strings s tape1 strings1 r
+            by_cm false meq = absurd (grind_qf only (eq1, ceq, meq))
+            by_cm true meq =
+                split_opt (parse_member_key_into tape strings (skip_ws rest))
+                  (λ kn. absurd (grind_qf only (eq1, ceq, meq, kn)))
+                  (λ kp eq_k.
+                    split_opt (parse_value fuel d kp.0 kp.1 kp.2)
+                      (λ vn. absurd (grind_qf only (eq1, ceq, meq, eq_k, vn)))
+                      (λ vp eq_v.
+                        let eq_or : parse_object_rest fuel d open_idx (count + 1) vp.0 vp.1 vp.2 ≡ some (mk_triple tape1 strings1 r) =
+                          grind_qf only (eq1, ceq, meq, eq_k, eq_v) in
+                        let ws2 = skip_ws_le rest in
+                        let (kt, ksm, ksl) = parse_member_key_into_le tape strings (skip_ws rest) kp.0 kp.1 kp.2 eq_k in
+                        let bv = ih_v d kp.0 kp.1 kp.2 vp.0 vp.1 vp.2 eq_v in
+                        let bo = ih_o d open_idx (count + 1) vp.0 vp.1 vp.2 tape1 strings1 r eq_or in
+                        record {
+                          tape_grow = omega only (kt, bv.tape_grow, bo.tape_grow);
+                          tape_cap = omega only (ws_le, ws2, kt, ksm, ksl, bv.tape_cap, bv.progress, bo.tape_cap, bo.progress);
+                          str_mono = omega only (ksm, bv.str_mono, bo.str_mono);
+                          str_cap = omega only (ws_le, ws2, ksl, bv.str_cap, bv.progress, bo.str_cap, bo.progress);
+                          progress = omega only (ws_le, ws2, ksm, ksl, bv.progress, bo.progress);
+                        }))
+
+pub all_dom_bounds : (fuel : ℕ) → DomValueIH fuel × DomArrayIH fuel × DomObjectIH fuel
+all_dom_bounds zero =
+    (λ _ _ _ _ _ _ _ eq. absurd (grind_qf only eq),
+      λ _ _ _ _ _ _ _ _ _ eq. absurd (grind_qf only eq),
+      λ _ _ _ _ _ _ _ _ _ eq. absurd (grind_qf only eq))
+all_dom_bounds (suc fuel) =
+    let (ih_v, ih_a, ih_o) = all_dom_bounds fuel in
+    (step_dom_value fuel ih_v ih_a ih_o,
+      step_dom_array fuel ih_v ih_a,
+      step_dom_object fuel ih_v ih_o)
+
+pub parse_value_le : (fuel depth : ℕ) (tape strings s tape1 strings1 r : List ℕ)
+    → parse_value fuel depth tape strings s ≡ some (tape1, strings1, r)
+    → DomStepBounds tape strings s tape1 strings1 r
+parse_value_le fuel = (all_dom_bounds fuel).0
+
+pub parse_array_rest_le : (fuel d open_idx count : ℕ) (tape strings s tape1 strings1 r : List ℕ)
+    → parse_array_rest fuel d open_idx count tape strings s ≡ some (tape1, strings1, r)
+    → DomStepBounds tape strings s tape1 strings1 r
+parse_array_rest_le fuel = (all_dom_bounds fuel).1
+
+pub parse_object_rest_le : (fuel d open_idx count : ℕ) (tape strings s tape1 strings1 r : List ℕ)
+    → parse_object_rest fuel d open_idx count tape strings s ≡ some (tape1, strings1, r)
+    → DomStepBounds tape strings s tape1 strings1 r
+parse_object_rest_le fuel = (all_dom_bounds fuel).2

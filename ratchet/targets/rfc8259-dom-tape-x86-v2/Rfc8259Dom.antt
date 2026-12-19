@@ -1,0 +1,415 @@
+-- RFC 8259 (JSON Data Interchange Format) — Immutable Verified DOM Tape Specification.
+-- Zero axioms, zero holes. Strict UTF-8 (RFC 8259 §8.1 via `Utf8.encode`),
+-- strict UTF-16 surrogate-pair decoding in `\uXXXX\uYYYY` escapes (lone surrogates rejected),
+-- full UTF-8 string unescaping into `strings`, exact arithmetic number parsing into 64-bit
+-- `(flags, biased_exp10, mantissa_u64)` tape entries, O(1) subtree-skip container spans
+-- and element counts, `MAX_DEPTH = 1024`, and `MAX_INPUT_BYTES = 2^32 - 1`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8, encode
+from native.Bool use eqb, leb, ltb
+from native.List use length, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub MAX_DEPTH : ℕ
+MAX_DEPTH = 1024
+
+abbrev pub MAX_INPUT_BYTES : ℕ
+MAX_INPUT_BYTES = 4294967295
+
+-- ---- 64-bit DOM Tape Tag & Payload Constants
+abbrev pub TAG_UNIT : ℕ
+TAG_UNIT = 72057594037927936 -- 2 ^ 56 = 0x0100_0000_0000_0000
+
+abbrev pub U32_UNIT : ℕ
+U32_UNIT = 4294967296 -- 2 ^ 32 = 0x1_0000_0000
+
+abbrev pub TAG_NULL : ℕ
+TAG_NULL = 1
+abbrev pub TAG_FALSE : ℕ
+TAG_FALSE = 2
+abbrev pub TAG_TRUE : ℕ
+TAG_TRUE = 3
+abbrev pub TAG_STRING : ℕ
+TAG_STRING = 4
+abbrev pub TAG_NUMBER : ℕ
+TAG_NUMBER = 5
+abbrev pub TAG_ARRAY_OPEN : ℕ
+TAG_ARRAY_OPEN = 6
+abbrev pub TAG_ARRAY_CLOSE : ℕ
+TAG_ARRAY_CLOSE = 7
+abbrev pub TAG_OBJECT_OPEN : ℕ
+TAG_OBJECT_OPEN = 8
+abbrev pub TAG_OBJECT_CLOSE : ℕ
+TAG_OBJECT_CLOSE = 9
+
+abbrev pub pack_tag : ℕ → ℕ → ℕ
+pack_tag tag payload = tag * TAG_UNIT + payload
+
+abbrev pub WORD_NULL : ℕ
+WORD_NULL = pack_tag TAG_NULL 0
+abbrev pub WORD_FALSE : ℕ
+WORD_FALSE = pack_tag TAG_FALSE 0
+abbrev pub WORD_TRUE : ℕ
+WORD_TRUE = pack_tag TAG_TRUE 0
+
+-- ---- Combinators & RFC 8259 §2 whitespace (0x20, 0x09, 0x0A, 0x0D only)
+abbrev pub bind_opt {ℓ κ} : {A : Type ℓ} {B : Type κ} → Option A → (A → Option B) → Option B
+bind_opt none _ = none
+bind_opt (some x) f = f x
+
+abbrev pub eq_bytes : List ℕ → List ℕ → Bool
+eq_bytes [] [] = true
+eq_bytes (x ∷ xs) (y ∷ ys) = eqb x y && eq_bytes xs ys
+eq_bytes _ _ = false
+
+abbrev pub strip_prefix : List ℕ → List ℕ → Option (List ℕ)
+strip_prefix [] xs = some xs
+strip_prefix (_ ∷ _) [] = none
+strip_prefix (p ∷ ps) (x ∷ xs) = cond (eqb p x) (strip_prefix ps xs) none
+
+abbrev pub is_ws : ℕ → Bool
+is_ws b = eqb b 0x20 || eqb b 0x09 || eqb b 0x0a || eqb b 0x0d
+
+abbrev pub skip_ws : List ℕ → List ℕ
+skip_ws [] = []
+skip_ws (b ∷ rest) = cond (is_ws b) (skip_ws rest) (b ∷ rest)
+
+-- ---- Arithmetic Number Parsing (RFC 8259 §6): [ minus ] int [ frac ] [ exp ]
+abbrev pub MANT_MAX_DIV10 : ℕ
+MANT_MAX_DIV10 = 1844674407370955161 -- u64::MAX / 10
+abbrev pub MANT_MAX_REM10 : ℕ
+MANT_MAX_REM10 = 5 -- u64::MAX % 10
+
+abbrev pub EXP10_BIAS : ℕ
+EXP10_BIAS = 2147483648 -- 0x8000_0000
+abbrev pub EXP10_MAX_MAG : ℕ
+EXP10_MAX_MAG = 1000000000
+abbrev pub EXP10_MIN_BIASED : ℕ
+EXP10_MIN_BIASED = 1147483648 -- EXP10_BIAS - EXP10_MAX_MAG
+abbrev pub EXP10_MAX_BIASED : ℕ
+EXP10_MAX_BIASED = 3147483648 -- EXP10_BIAS + EXP10_MAX_MAG
+
+pub record ParsedNumber : Type 0 where
+  pub word0 : ℕ
+  pub mantissa : ℕ
+
+abbrev pub pack_number_word0 : Bool → Bool → ℕ → ℕ
+pack_number_word0 neg exact_int exp_b =
+    let flags = (cond neg 1 0) + (cond exact_int 2 0) in
+    TAG_NUMBER * TAG_UNIT + flags * U32_UNIT + exp_b
+
+abbrev pub is_digit : ℕ → Bool
+is_digit b = leb b'0' b && leb b b'9'
+abbrev pub is_digit1_9 : ℕ → Bool
+is_digit1_9 b = leb b'1' b && leb b b'9'
+
+abbrev pub starts_with_digit : List ℕ → Bool
+starts_with_digit [] = false
+starts_with_digit (b ∷ _) = is_digit b
+
+abbrev pub can_push_digit : Bool → ℕ → ℕ → Bool
+can_push_digit trunc mant d =
+    not trunc && (ltb mant MANT_MAX_DIV10 || (eqb mant MANT_MAX_DIV10 && leb d MANT_MAX_REM10))
+
+abbrev pub scan_int_digits : Bool → ℕ → ℕ → List ℕ → Bool × ℕ × ℕ × List ℕ
+scan_int_digits trunc mant exp_b [] = (trunc, mant, exp_b, [])
+scan_int_digits trunc mant exp_b (b ∷ rest) =
+    cond (is_digit b)
+      (let d = b - b'0' in
+        cond (can_push_digit trunc mant d)
+          (scan_int_digits trunc (mant * 10 + d) exp_b rest)
+          (scan_int_digits true mant (cond (ltb exp_b EXP10_MAX_BIASED) (exp_b + 1) exp_b) rest))
+      (trunc, mant, exp_b, b ∷ rest)
+
+abbrev pub parse_int_digits : List ℕ → Option (Bool × ℕ × ℕ × List ℕ)
+parse_int_digits [] = none
+parse_int_digits (b ∷ rest) =
+    cond (eqb b b'0')
+      (cond (starts_with_digit rest) none (some (false, 0, EXP10_BIAS, rest)))
+      (cond (is_digit1_9 b)
+        (some (scan_int_digits false (b - b'0') EXP10_BIAS rest))
+        none)
+
+abbrev pub scan_frac_digits : Bool → ℕ → ℕ → List ℕ → Bool × ℕ × ℕ × List ℕ
+scan_frac_digits trunc mant exp_b [] = (trunc, mant, exp_b, [])
+scan_frac_digits trunc mant exp_b (b ∷ rest) =
+    cond (is_digit b)
+      (let d = b - b'0' in
+        cond (can_push_digit trunc mant d)
+          (scan_frac_digits trunc (mant * 10 + d)
+            (cond (ltb EXP10_MIN_BIASED exp_b) (exp_b - 1) exp_b) rest)
+          (scan_frac_digits true mant exp_b rest))
+      (trunc, mant, exp_b, b ∷ rest)
+
+abbrev pub parse_frac_digits : Bool → ℕ → ℕ → List ℕ → Option (Bool × Bool × ℕ × ℕ × List ℕ)
+parse_frac_digits trunc mant exp_b [] = some (false, trunc, mant, exp_b, [])
+parse_frac_digits trunc mant exp_b (b ∷ rest) =
+    cond (eqb b b'.')
+      (cond (starts_with_digit rest)
+        (let q = scan_frac_digits trunc mant exp_b rest in some (true, q.0, q.1, q.2, q.3))
+        none)
+      (some (false, trunc, mant, exp_b, b ∷ rest))
+
+abbrev pub scan_exp_digits : ℕ → List ℕ → ℕ × List ℕ
+scan_exp_digits emag [] = (emag, [])
+scan_exp_digits emag (b ∷ rest) =
+    cond (is_digit b)
+      (let d = b - b'0' in
+        let emag2 = cond (ltb emag EXP10_MAX_MAG) (emag * 10 + d) emag in
+        scan_exp_digits emag2 rest)
+      (emag, b ∷ rest)
+
+abbrev pub apply_exp_mag : Bool → ℕ → ℕ → ℕ
+apply_exp_mag eneg exp_b emag =
+    cond eneg
+      (cond (ltb (EXP10_MIN_BIASED + emag) exp_b) (exp_b - emag) EXP10_MIN_BIASED)
+      (cond (ltb (exp_b + emag) EXP10_MAX_BIASED) (exp_b + emag) EXP10_MAX_BIASED)
+
+abbrev pub take_exp_digits : Bool → ℕ → List ℕ → Option (Bool × ℕ × List ℕ)
+take_exp_digits eneg exp_b bytes =
+    cond (starts_with_digit bytes)
+      (let q = scan_exp_digits 0 bytes in some (true, apply_exp_mag eneg exp_b q.0, q.1))
+      none
+
+abbrev pub parse_exp_digits : ℕ → List ℕ → Option (Bool × ℕ × List ℕ)
+parse_exp_digits exp_b [] = some (false, exp_b, [])
+parse_exp_digits exp_b (b ∷ rest) =
+    cond (eqb b b'e' || eqb b b'E')
+      (elim rest [
+        | [] ↦ none
+        | s ∷ r2 ↦
+            cond (eqb s b'-') (take_exp_digits true exp_b r2)
+              (cond (eqb s b'+') (take_exp_digits false exp_b r2)
+                (take_exp_digits false exp_b (s ∷ r2)))
+      ])
+      (some (false, exp_b, b ∷ rest))
+
+abbrev pub parse_number_dom : List ℕ → Option (ParsedNumber × List ℕ)
+parse_number_dom [] = none
+parse_number_dom (b ∷ rest) =
+    let neg = eqb b b'-' in
+    let int_in = cond neg rest (b ∷ rest) in
+    bind_opt (parse_int_digits int_in) λ p1.
+      bind_opt (parse_frac_digits p1.0 p1.1 p1.2 p1.3) λ p2.
+        bind_opt (parse_exp_digits p2.3 p2.4) λ p3.
+          let exact_int = not p2.0 && not p3.0 && not p2.1 in
+          some (record { word0 = pack_number_word0 neg exact_int p3.1; mantissa = p2.2 }, p3.2)
+
+-- ---- Strings & strict UTF-8 / UTF-16 surrogate unescaping into `strings` (RFC 8259 §7 & §8.1)
+abbrev pub is_scalar_bool : ℕ → Bool
+is_scalar_bool c = ltb c 0xd800 || (leb 0xe000 c && ltb c 0x11_0000)
+abbrev pub is_cont_byte : ℕ → Bool
+is_cont_byte b = leb 0x80 b && leb b 0xbf
+
+abbrev pub hex_val : ℕ → Option ℕ
+hex_val b =
+    cond (leb b'0' b && leb b b'9') (some (b - b'0'))
+      (cond (leb b'A' b && leb b b'F') (some (10 + (b - b'A')))
+        (cond (leb b'a' b && leb b b'f') (some (10 + (b - b'a'))) none))
+
+abbrev pub hex4 : ℕ → ℕ → ℕ → ℕ → Option ℕ
+hex4 a b c d =
+    bind_opt (hex_val a) λ va. bind_opt (hex_val b) λ vb.
+      bind_opt (hex_val c) λ vc. bind_opt (hex_val d) λ vd.
+        some (((va * 16 + vb) * 16 + vc) * 16 + vd)
+
+abbrev pub simple_escape_byte : ℕ → Option ℕ
+simple_escape_byte b =
+    cond (eqb b b'"') (some 0x22)
+      (cond (eqb b b'\\') (some 0x5c)
+        (cond (eqb b b'/') (some 0x2f)
+          (cond (eqb b b'b') (some 0x08)
+            (cond (eqb b b'f') (some 0x0c)
+              (cond (eqb b b'n') (some 0x0a)
+                (cond (eqb b b'r') (some 0x0d)
+                  (cond (eqb b b't') (some 0x09) none)))))))
+
+abbrev pub parse_low_surrogate_bytes : ℕ → List ℕ → Option (List ℕ × List ℕ)
+parse_low_surrogate_bytes u (b0 ∷ b1 ∷ l1 ∷ l2 ∷ l3 ∷ l4 ∷ rest2) =
+    cond (eqb b0 b'\\' && eqb b1 b'u')
+      (bind_opt (hex4 l1 l2 l3 l4) λ v.
+        cond (leb 0xdc00 v && leb v 0xdfff)
+          (some (encode (0x1_0000 + (u - 0xd800) * 0x400 + (v - 0xdc00)), rest2)) none) none
+parse_low_surrogate_bytes _ _ = none
+
+abbrev pub parse_u_escape_bytes : List ℕ → Option (List ℕ × List ℕ)
+parse_u_escape_bytes (h1 ∷ h2 ∷ h3 ∷ h4 ∷ rest) =
+    bind_opt (hex4 h1 h2 h3 h4) λ u.
+      cond (is_scalar_bool u) (some (encode u, rest))
+        (cond (leb 0xd800 u && leb u 0xdbff) (parse_low_surrogate_bytes u rest) none)
+parse_u_escape_bytes _ = none
+
+abbrev pub parse_escape_bytes : List ℕ → Option (List ℕ × List ℕ)
+parse_escape_bytes [] = none
+parse_escape_bytes (b ∷ rest) =
+    elim (simple_escape_byte b) [
+      | some out_b ↦ some ([ out_b ], rest)
+      | none ↦ cond (eqb b b'u') (parse_u_escape_bytes rest) none
+    ]
+
+abbrev pub take_utf8_2_bytes : ℕ → List ℕ → Option (List ℕ × List ℕ)
+take_utf8_2_bytes b0 (b1 ∷ rest) =
+    let c = (b0 - 0xc0) * 0x40 + (b1 - 0x80) in
+    cond (is_cont_byte b1 && is_scalar_bool c && eq_bytes (encode c) [ b0, b1 ])
+      (some ([ b0, b1 ], rest)) none
+take_utf8_2_bytes _ _ = none
+
+abbrev pub take_utf8_3_bytes : ℕ → List ℕ → Option (List ℕ × List ℕ)
+take_utf8_3_bytes b0 (b1 ∷ b2 ∷ rest) =
+    let c = (b0 - 0xe0) * 0x1000 + (b1 - 0x80) * 0x40 + (b2 - 0x80) in
+    cond (is_cont_byte b1 && is_cont_byte b2 && is_scalar_bool c && eq_bytes (encode c) [ b0, b1, b2 ])
+      (some ([ b0, b1, b2 ], rest)) none
+take_utf8_3_bytes _ _ = none
+
+abbrev pub take_utf8_4_bytes : ℕ → List ℕ → Option (List ℕ × List ℕ)
+take_utf8_4_bytes b0 (b1 ∷ b2 ∷ b3 ∷ rest) =
+    let c = (b0 - 0xf0) * 0x4_0000 + (b1 - 0x80) * 0x1000 + (b2 - 0x80) * 0x40 + (b3 - 0x80) in
+    cond (is_cont_byte b1 && is_cont_byte b2 && is_cont_byte b3 && is_scalar_bool c
+      && eq_bytes (encode c) [ b0, b1, b2, b3 ]) (some ([ b0, b1, b2, b3 ], rest)) none
+take_utf8_4_bytes _ _ = none
+
+abbrev pub parse_unescaped_bytes : List ℕ → Option (List ℕ × List ℕ)
+parse_unescaped_bytes [] = none
+parse_unescaped_bytes (b0 ∷ rest) =
+    cond (ltb b0 0x80)
+      (cond (leb 0x20 b0 && not (eqb b0 b'"') && not (eqb b0 b'\\')) (some ([ b0 ], rest)) none)
+      (cond (leb 0xc2 b0 && leb b0 0xdf) (take_utf8_2_bytes b0 rest)
+        (cond (leb 0xe0 b0 && leb b0 0xef) (take_utf8_3_bytes b0 rest)
+          (cond (leb 0xf0 b0 && leb b0 0xf4) (take_utf8_4_bytes b0 rest) none)))
+
+abbrev pub parse_string_body_into : ℕ → List ℕ → List ℕ → Option (List ℕ × List ℕ)
+parse_string_body_into zero _ _ = none
+parse_string_body_into (suc _) _ [] = none
+parse_string_body_into (suc fuel) strings (b ∷ rest) =
+    cond (eqb b b'"') (some (strings, rest))
+      (cond (eqb b b'\\')
+        (bind_opt (parse_escape_bytes rest) λ p. parse_string_body_into fuel (strings ++ p.0) p.1)
+        (bind_opt (parse_unescaped_bytes (b ∷ rest)) λ p. parse_string_body_into fuel (strings ++ p.0) p.1))
+
+abbrev pub parse_string_into : List ℕ → List ℕ → Option (List ℕ × List ℕ)
+parse_string_into _ [] = none
+parse_string_into strings (b ∷ rest) =
+    cond (eqb b b'"') (parse_string_body_into (suc (length rest)) strings rest) none
+
+abbrev pub emit_string_token : List ℕ → ℕ → List ℕ → List ℕ
+emit_string_token tape str_off strings1 =
+    (tape ++ [ pack_tag TAG_STRING str_off ]) ++ [ length strings1 - str_off ]
+
+abbrev pub parse_member_key_into : List ℕ → List ℕ → List ℕ → Option (List ℕ × List ℕ × List ℕ)
+parse_member_key_into tape strings bytes =
+    let str_off = length strings in
+    bind_opt (parse_string_into strings bytes) λ kp.
+      elim (skip_ws kp.1) [
+        | [] ↦ none
+        | c ∷ rest ↦
+            cond (eqb c b':')
+              (some (emit_string_token tape str_off kp.0, kp.0, skip_ws rest))
+              none
+      ]
+
+-- ---- Recursive JSON DOM Tape Grammar (values, arrays, objects)
+abbrev mutual
+  pub parse_value : ℕ → ℕ → List ℕ → List ℕ → List ℕ → Option (List ℕ × List ℕ × List ℕ)
+  parse_value zero _ _ _ _ = none
+  parse_value (suc fuel) depth tape strings bytes =
+      elim (skip_ws bytes) [
+        | [] ↦ none
+        | b ∷ rest ↦
+            cond (eqb b b'"')
+              (let str_off = length strings in
+                bind_opt (parse_string_into strings (b ∷ rest)) λ sp.
+                  some (emit_string_token tape str_off sp.0, sp.0, sp.1))
+              (cond (eqb b b'[')
+                (elim depth [
+                  | zero ↦ none
+                  | suc d ↦
+                      elim (skip_ws rest) [
+                        | [] ↦ none
+                        | b1 ∷ after ↦
+                            cond (eqb b1 b']')
+                              (some ((tape ++ [ pack_tag TAG_ARRAY_OPEN 2 ]) ++ [ pack_tag TAG_ARRAY_CLOSE 0 ], strings, after))
+                              (let open_idx = length tape in
+                                bind_opt (parse_value fuel d (tape ++ [ 0 ]) strings (b1 ∷ after)) λ vp.
+                                  parse_array_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                      ]
+                ])
+                (cond (eqb b b'{')
+                  (elim depth [
+                    | zero ↦ none
+                    | suc d ↦
+                        elim (skip_ws rest) [
+                          | [] ↦ none
+                          | b1 ∷ after ↦
+                              cond (eqb b1 b'}')
+                                (some ((tape ++ [ pack_tag TAG_OBJECT_OPEN 2 ]) ++ [ pack_tag TAG_OBJECT_CLOSE 0 ], strings, after))
+                                (let open_idx = length tape in
+                                  bind_opt (parse_member_key_into (tape ++ [ 0 ]) strings (b1 ∷ after)) λ kp.
+                                    bind_opt (parse_value fuel d kp.0 kp.1 kp.2) λ vp.
+                                      parse_object_rest fuel d open_idx 1 vp.0 vp.1 vp.2)
+                        ]
+                  ])
+                  (cond (eqb b b'n')
+                    (bind_opt (strip_prefix [ b'n', b'u', b'l', b'l' ] (b ∷ rest)) λ r.
+                      some (tape ++ [ WORD_NULL ], strings, r))
+                    (cond (eqb b b't')
+                      (bind_opt (strip_prefix [ b't', b'r', b'u', b'e' ] (b ∷ rest)) λ r.
+                        some (tape ++ [ WORD_TRUE ], strings, r))
+                      (cond (eqb b b'f')
+                        (bind_opt (strip_prefix [ b'f', b'a', b'l', b's', b'e' ] (b ∷ rest)) λ r.
+                          some (tape ++ [ WORD_FALSE ], strings, r))
+                        (bind_opt (parse_number_dom (b ∷ rest)) λ np.
+                          some ((tape ++ [ np.0.word0 ]) ++ [ np.0.mantissa ], strings, np.1)))))))
+      ]
+
+  pub parse_array_rest : ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List ℕ → Option (List ℕ × List ℕ × List ℕ)
+  parse_array_rest zero _ _ _ _ _ _ = none
+  parse_array_rest (suc fuel) d open_idx count tape strings bytes =
+      elim (skip_ws bytes) [
+        | [] ↦ none
+        | b ∷ rest ↦
+            cond (eqb b b']')
+              (let tape_closed = tape ++ [ pack_tag TAG_ARRAY_CLOSE count ] in
+                let span = length tape_closed - open_idx in
+                some (set tape_closed open_idx (pack_tag TAG_ARRAY_OPEN span), strings, rest))
+              (cond (eqb b b',')
+                (bind_opt (parse_value fuel d tape strings (skip_ws rest)) λ vp.
+                  parse_array_rest fuel d open_idx (count + 1) vp.0 vp.1 vp.2)
+                none)
+      ]
+
+  pub parse_object_rest : ℕ → ℕ → ℕ → ℕ → List ℕ → List ℕ → List ℕ → Option (List ℕ × List ℕ × List ℕ)
+  parse_object_rest zero _ _ _ _ _ _ = none
+  parse_object_rest (suc fuel) d open_idx count tape strings bytes =
+      elim (skip_ws bytes) [
+        | [] ↦ none
+        | b ∷ rest ↦
+            cond (eqb b b'}')
+              (let tape_closed = tape ++ [ pack_tag TAG_OBJECT_CLOSE count ] in
+                let span = length tape_closed - open_idx in
+                some (set tape_closed open_idx (pack_tag TAG_OBJECT_OPEN span), strings, rest))
+              (cond (eqb b b',')
+                (bind_opt (parse_member_key_into tape strings (skip_ws rest)) λ kp.
+                  bind_opt (parse_value fuel d kp.0 kp.1 kp.2) λ vp.
+                    parse_object_rest fuel d open_idx (count + 1) vp.0 vp.1 vp.2)
+                none)
+      ]
+
+abbrev pub parse_dom : List ℕ → Option (List ℕ × List ℕ)
+parse_dom bytes =
+    cond (leb (length bytes) MAX_INPUT_BYTES)
+      (bind_opt (parse_value (suc (length bytes)) MAX_DEPTH [] [] bytes) λ res.
+        elim (skip_ws res.2) [ [] ↦ some (res.0, res.1) | _ ∷ _ ↦ none ])
+      none
+
+abbrev pub MatchesDom : Option (List ℕ × List ℕ) → Bool → List ℕ → List ℕ → Type 0
+MatchesDom (some expected) ok tape strings =
+    (ok ≡ true) × (tape ≡ expected.0) × (strings ≡ expected.1)
+MatchesDom none ok tape strings =
+    (ok ≡ false) × (tape ≡ []) × (strings ≡ [])
+
+abbrev pub ValidRfc8259Dom : List ℕ → List ℕ → List ℕ → Type 0
+ValidRfc8259Dom bytes tape strings = IsUtf8 bytes × (parse_dom bytes ≡ some (tape, strings))
