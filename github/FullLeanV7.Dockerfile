@@ -2,7 +2,7 @@
 #
 # Stage 1 builds the con-leche and con-ron kernels from pinned upstream commits
 # (with the leanprover/con-leche#16 whnfCore fuel fix) and runs leanVM's pinned
-# guest-export tool to materialize formal/Statement/Data/*.lean (pure Lean source
+# guest-export tool to materialize formal/Spec/Data/*.lean (pure Lean source
 # data scanned by formal/tools/escape-scan.py). Only the two checker binaries and
 # those pure .lean data files cross into the runtime image.
 FROM ubuntu@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289 AS checkers
@@ -37,16 +37,16 @@ RUN mkdir -p /src/con-ron && cd /src/con-ron && git init \
     && install -D -m 0755 target/release/con-ron /out/con-ron
 RUN mkdir -p /src/leanvm && cd /src/leanvm && git init \
     && git remote add origin https://github.com/leanEthereum/leanVM.git \
-    && git fetch --depth=1 origin ae8153db6b1d4e1baa47e4921bbf64352d99e7f0 \
+    && git fetch --depth=1 origin 9e2be15fa108cebd2b374f20e7e5955af6cacdbf \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = ae8153db6b1d4e1baa47e4921bbf64352d99e7f0 \
-    && test "$(cat formal/Statement/lean-toolchain)" = leanprover/lean4:v4.36.0 \
-    && cargo build --locked --release --manifest-path formal/lean_vm/scripts/guest-export/Cargo.toml \
-    && ./formal/lean_vm/scripts/target/release/guest-export formal/lean_vm \
-    && python3 -I formal/tools/escape-scan.py formal/Statement \
-    && mkdir -p /out/statement-data \
-    && install -m 0644 formal/Statement/Data/*.lean /out/statement-data/ \
-    && test -f /out/statement-data/Bytecode00.lean
+    && test "$(git rev-parse HEAD)" = 9e2be15fa108cebd2b374f20e7e5955af6cacdbf \
+    && test "$(cat formal/Spec/lean-toolchain)" = leanprover/lean4:v4.36.0 \
+    && cargo build --locked --release --manifest-path formal/Proofs/lean_vm/scripts/guest-export/Cargo.toml \
+    && ./formal/Proofs/lean_vm/scripts/target/release/guest-export formal/Proofs/lean_vm \
+    && python3 -I formal/tools/escape-scan.py formal/Spec \
+    && mkdir -p /out/spec-data \
+    && install -m 0644 formal/Spec/Data/*.lean /out/spec-data/ \
+    && test -f /out/spec-data/Bytecode00.lean
 RUN /out/con-leche --help >/dev/null && /out/con-ron --help >/dev/null
 
 # Stage 2: runtime verifier image (Lean 4.36.0 + Python 3 + Git only; no native compilers).
@@ -61,41 +61,40 @@ RUN curl --fail --location --retry 3 -o /tmp/lean.tar.zst https://github.com/lea
 ENV PATH="/opt/lean/bin:${PATH}"
 RUN mkdir -p /opt/leanvm && cd /opt/leanvm && git init \
     && git remote add origin https://github.com/leanEthereum/leanVM.git \
-    && git fetch --depth=1 origin ae8153db6b1d4e1baa47e4921bbf64352d99e7f0 \
+    && git fetch --depth=1 origin 9e2be15fa108cebd2b374f20e7e5955af6cacdbf \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = ae8153db6b1d4e1baa47e4921bbf64352d99e7f0 \
-    && for sub in Statement common lean_xmss lean_sphincs lean_da; do \
+    && test "$(git rev-parse HEAD)" = 9e2be15fa108cebd2b374f20e7e5955af6cacdbf \
+    && for sub in Spec Security Proofs/fast Proofs/common; do \
          test "$(cat formal/$sub/lean-toolchain)" = leanprover/lean4:v4.36.0; \
        done
-COPY --from=checkers --chmod=0644 /out/statement-data/ /opt/leanvm/formal/Statement/Data/
+COPY --from=checkers --chmod=0644 /out/spec-data/ /opt/leanvm/formal/Spec/Data/
 RUN python3 -I /opt/leanvm/formal/tools/escape-scan.py \
-      /opt/leanvm/formal/Statement \
-      /opt/leanvm/formal/common \
-      /opt/leanvm/formal/lean_xmss \
-      /opt/leanvm/formal/lean_sphincs \
-      /opt/leanvm/formal/lean_da
-# EthLib@pq (102cfcdc) shares the exact same mathlib/VCVio/PolyFun/QuantumFoundations/CompPoly
-# revisions as leanVM@ae8153db. Pre-linking .lake/packages/{statement,lean-xmss-security} to
-# /opt/leanvm and symlinking /opt/full-lean/.lake/packages into each leanVM formal subproject
+      /opt/leanvm/formal/Spec \
+      /opt/leanvm/formal/Security \
+      /opt/leanvm/formal/Proofs/fast \
+      /opt/leanvm/formal/Proofs/common
+# EthLib@pq (e01e5968) shares the exact same mathlib/VCVio/PolyFun/QuantumFoundations/CompPoly
+# revisions as leanVM@9e2be15f. Pre-linking .lake/packages/{spec,common} to /opt/leanvm
+# and symlinking /opt/full-lean/.lake/packages into /opt/leanvm/formal/Proofs/common
 # builds one shared .olean tree with zero duplicated mathlib or dependency objects.
 RUN mkdir -p /opt/full-lean && cd /opt/full-lean && git init \
     && git remote add origin https://github.com/ethereum/EthLib.git \
-    && git fetch --depth=1 origin 102cfcdca98a8fd0979a0ca5d354147007f1ec96 \
+    && git fetch --depth=1 origin e01e59681bcd8bafc31f57d379922995829e2a2c \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = 102cfcdca98a8fd0979a0ca5d354147007f1ec96 \
+    && test "$(git rev-parse HEAD)" = e01e59681bcd8bafc31f57d379922995829e2a2c \
     && test "$(cat lean-toolchain)" = leanprover/lean4:v4.36.0 \
     && mkdir -p .lake/packages \
-    && ln -sfn /opt/leanvm .lake/packages/statement \
-    && ln -sfn /opt/leanvm .lake/packages/lean-xmss-security \
+    && ln -sfn /opt/leanvm .lake/packages/spec \
+    && ln -sfn /opt/leanvm .lake/packages/common \
     && lake exe cache get \
     && test "$(git -C .lake/packages/mathlib rev-parse HEAD)" = fc4f59e577feb1a4956671bc04ac18aaaf8cd842 \
     && test "$(git -C .lake/packages/VCVio rev-parse HEAD)" = de1c84d6a948a3f7f6b379d94dd4358904188b34 \
     && test "$(git -C .lake/packages/QuantumFoundations rev-parse HEAD)" = 5ecbeec205ce3e9e4a5b7cb900c181884856ba19 \
     && test "$(git -C .lake/packages/PolyFun rev-parse HEAD)" = 7f64d8b21a0e52d5f84b1a9477e9e65e44edf429 \
     && test "$(git -C .lake/packages/CompPoly rev-parse HEAD)" = afb9b1363984a70f10e24bd597f6ff40ebc8afbb \
-    && test "$(git -C .lake/packages/statement rev-parse HEAD)" = ae8153db6b1d4e1baa47e4921bbf64352d99e7f0 \
-    && test "$(git -C .lake/packages/lean-xmss-security rev-parse HEAD)" = ae8153db6b1d4e1baa47e4921bbf64352d99e7f0 \
-    && test "$(git -C .lake/packages/leansphincs rev-parse HEAD)" = e03316dff00781c6e11a9ddaba15d3f6b63a87d5 \
+    && test "$(git -C .lake/packages/spec rev-parse HEAD)" = 9e2be15fa108cebd2b374f20e7e5955af6cacdbf \
+    && test "$(git -C .lake/packages/common rev-parse HEAD)" = 9e2be15fa108cebd2b374f20e7e5955af6cacdbf \
+    && test "$(git -C .lake/packages/leansphincs rev-parse HEAD)" = 27c690a43fef4df2077002ab50bbbd0fd5c79f49 \
     && test "$(git -C .lake/packages/plausible rev-parse HEAD)" = 054b228ce0ac61d767c6e71ba73a24728f191b72 \
     && test "$(git -C .lake/packages/LeanSearchClient rev-parse HEAD)" = 4fb58e749ef3fc0395fe274f6cab70c2ea85f1c9 \
     && test "$(git -C .lake/packages/importGraph rev-parse HEAD)" = 8370c640afcd1cc3fb1cb9bf1560cc66eafee5e0 \
@@ -105,17 +104,14 @@ RUN mkdir -p /opt/full-lean && cd /opt/full-lean && git init \
     && test "$(git -C .lake/packages/batteries rev-parse HEAD)" = b4b25a3886a16daacaf6615c2eea7170a6e8f458 \
     && test "$(git -C .lake/packages/cslib rev-parse HEAD)" = 22b39634cb3dc80d829683ad1f65c5680b722309 \
     && test "$(git -C .lake/packages/Cli rev-parse HEAD)" = 50810f72af7618bee62fe9800dc26e806c188703 \
-    && for sub in Statement common lean_xmss lean_sphincs lean_da; do \
-         mkdir -p "/opt/leanvm/formal/$sub/.lake/packages"; \
-         for pkg in CompPoly VCVio PolyFun QuantumFoundations cslib mathlib batteries aesop Qq plausible proofwidgets importGraph LeanSearchClient Cli; do \
-           ln -sfn "/opt/full-lean/.lake/packages/$pkg" "/opt/leanvm/formal/$sub/.lake/packages/$pkg"; \
-         done; \
+    && mkdir -p /opt/leanvm/formal/Proofs/common/.lake/packages \
+    && for pkg in CompPoly VCVio PolyFun QuantumFoundations cslib mathlib batteries aesop Qq plausible proofwidgets importGraph LeanSearchClient Cli; do \
+         ln -sfn "/opt/full-lean/.lake/packages/$pkg" "/opt/leanvm/formal/Proofs/common/.lake/packages/$pkg"; \
        done \
-    && (cd /opt/leanvm/formal/Statement && lake build Statement) \
-    && (cd /opt/leanvm/formal/common && lake build Common) \
-    && (cd /opt/leanvm/formal/lean_xmss && lake build LeanXmss XmssSecurity) \
-    && (cd /opt/leanvm/formal/lean_sphincs && lake build Sphincs LeanSphincs) \
-    && (cd /opt/leanvm/formal/lean_da && lake build LeanDa PqDas) \
+    && (cd /opt/leanvm/formal/Spec && lake build Spec) \
+    && (cd /opt/leanvm/formal/Security && lake build Security) \
+    && (cd /opt/leanvm/formal/Proofs/fast && lake build Fast) \
+    && (cd /opt/leanvm/formal/Proofs/common && lake build Common) \
     && lake build \
          EthLib \
          Proofs \
@@ -123,7 +119,7 @@ RUN mkdir -p /opt/full-lean && cd /opt/full-lean && git init \
          QuantumFoundations \
          PolyFun \
          CompPoly \
-    && for m in Execution/Proofs/Evm/Call/Parent Execution/Proofs/FrameTransactions \
+    && for m in Execution/Proofs/Evm/Call/MessageCall Execution/Proofs/FrameTransactions \
                 Execution/Proofs/Evm/Instructions/SetSelfDelegate Consensus/Proofs/Transition/UpgradePq \
                 Consensus/Proofs/XmssLeaves Cryptography/Proofs/HashSignatures \
                 Cryptography/Proofs/Xmss/LeanVM; do \
@@ -152,11 +148,7 @@ RUN mkdir -p /opt/riscv-zkvm && cd /opt/riscv-zkvm && git init \
     && mkdir -p /opt/extra-lean/lib/OptimalOTS /opt/extra-lean/lib/LeanVM/Facts \
                 /opt/extra-lean/lib/LeanVM/Parameters /opt/extra-lean/lib/LeanVM/Protocol \
                 /opt/extra-lean/lib/LeanVM/Semantics \
-    && for item in /opt/leanvm/formal/lean_sphincs/.lake/build/lib/lean/Sphincs* \
-                   /opt/leanvm/formal/lean_sphincs/.lake/build/lib/lean/LeanSphincs* \
-                   /opt/leanvm/formal/lean_da/.lake/build/lib/lean/LeanDa* \
-                   /opt/leanvm/formal/lean_da/.lake/build/lib/lean/PqDas* \
-                   /opt/riscv-zkvm/.lake/build/lib/lean/RiscvZkvm*; do \
+    && for item in /opt/riscv-zkvm/.lake/build/lib/lean/RiscvZkvm*; do \
          [ -e "$item" ] && ln -sfn "$item" "/opt/extra-lean/lib/$(basename "$item")"; \
        done \
     && cd /opt/full-lean && lake env sh -eu -c ' \
@@ -173,7 +165,7 @@ RUN mkdir -p /opt/riscv-zkvm && cd /opt/riscv-zkvm && git init \
                     LeanVM/Parameters/Isa LeanVM/Parameters/Whir \
                     LeanVM/Semantics/Lemmas LeanVM/Protocol/KeccakHash \
                     LeanVM/Semantics/KeccakBytes LeanVM/Semantics/KeccakCells; do \
-           lean -R /opt/leanvm/formal/lean_vm "/opt/leanvm/formal/lean_vm/$mod.lean" \
+           lean -R /opt/leanvm/formal/Proofs/lean_vm "/opt/leanvm/formal/Proofs/lean_vm/$mod.lean" \
              -o "/opt/extra-lean/lib/$mod.olean" -i "/opt/extra-lean/lib/$mod.ilean"; \
          done; \
          python3 -c "import os, pathlib; seen = {}; \
@@ -181,13 +173,15 @@ RUN mkdir -p /opt/riscv-zkvm && cd /opt/riscv-zkvm && git init \
  for r in filter(None, os.environ[\"LEAN_PATH\"].split(\":\")) if pathlib.Path(r).is_dir() \
  for dp, _, fns in os.walk(r, followlinks=True) for fn in fns if fn.endswith(\".olean\") \
  for rel, p in [(str(pathlib.Path(dp, fn).relative_to(r)), str(pathlib.Path(dp, fn).resolve()))]]; \
-req = [\"CompPoly/Fields/Binary/BF64.olean\", \"Statement/Theorems.olean\", \
-       \"Common/Indiff.olean\", \"LeanXmss/Codec.olean\", \"XmssSecurity/Rpm.olean\", \
-       \"Sphincs/Security.olean\", \"LeanSphincs/Model/SignatureScheme.olean\", \"LeanDa/End.olean\", \
-       \"PqDas/Defs.olean\", \"LeanVM/Parameters/Field.olean\", \"OptimalOTS/WholeWords.olean\", \
+req = [\"CompPoly/Fields/Binary/BF64.olean\", \"Spec/LeanVm.olean\", \"Spec/Aggregate.olean\", \
+       \"Spec/Data/Bytecode00.olean\", \"Spec/Schemes/LeanXmss.olean\", \
+       \"Spec/Schemes/LeanSphincs.olean\", \"Spec/Schemes/LeanDa.olean\", \
+       \"Security/Theorems.olean\", \"Fast/Keccak.olean\", \"Common/Indiff.olean\", \
+       \"LeanVM/Parameters/Field.olean\", \"OptimalOTS/WholeWords.olean\", \
        \"OptimalOTS/OracleAlgorithm.olean\", \"OptimalOTS/Riscv.olean\", \"RiscvZkvm/Rv64.olean\"]; \
 missing = [m for m in req if m not in seen]; \
-assert not missing, f\"missing sentinels: {missing}\"" \
+assert not missing, f\"missing sentinels: {missing}\"; \
+print(f\"Verified {len(seen)} unique .olean modules and {len(req)} sentinels.\")" \
        ' \
     && rm -rf /tmp/ots-formal \
     && chmod -R a+rX /opt/riscv-zkvm /opt/ots-golf /opt/extra-lean
@@ -195,6 +189,7 @@ assert not missing, f\"missing sentinels: {missing}\"" \
 # leanchecker-paranoid, lean4lean and nanoda_bin stay as shipped in 4.36.0.
 COPY --from=checkers --chmod=0755 /out/con-leche /out/con-ron /opt/lean/bin/
 RUN test -x /opt/lean/bin/con-leche && /opt/lean/bin/con-leche --help >/dev/null \
-    && test -x /opt/lean/bin/con-ron && /opt/lean/bin/con-ron --help >/dev/null
+    && test -x /opt/lean/bin/con-ron && /opt/lean/bin/con-ron --help >/dev/null \
+    && git config --system --add safe.directory '*'
 WORKDIR /opt/full-lean
 USER 65534:65534

@@ -1,4 +1,4 @@
-# Dedicated Wave 2 verified-ethereum verifier image (Lean 4.36.0 + leanVM@1dc254984ed1
+# Dedicated Wave 2 verified-ethereum verifier image (Lean 4.36.0 + leanVM@ce9d18fe2679
 # Spec + Security + Bridge + Proofs/{fast,common,elf} + Kraken@6930e39c + Mathlib
 # + VCVio + QuantumFoundations + PolyFun + CompPoly + 6 independent kernels).
 # Trusted dependency installation only. Contributor code is never present here.
@@ -33,9 +33,9 @@ RUN mkdir -p /src/con-ron && cd /src/con-ron && git init \
     && install -D -m 0755 target/release/con-ron /out/con-ron
 RUN mkdir -p /src/leanvm && cd /src/leanvm && git init \
     && git remote add origin https://github.com/leanEthereum/leanVM.git \
-    && git fetch --depth=1 origin 1dc254984ed1ec6e8256bced8fe210871df777e2 \
+    && git fetch --depth=1 origin ce9d18fe2679781bd3e575182234dc4372b176ea \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = 1dc254984ed1ec6e8256bced8fe210871df777e2 \
+    && test "$(git rev-parse HEAD)" = ce9d18fe2679781bd3e575182234dc4372b176ea \
     && test "$(cat formal/Spec/lean-toolchain)" = leanprover/lean4:v4.36.0 \
     && cargo build --locked --release --manifest-path formal/Proofs/lean_vm/scripts/guest-export/Cargo.toml \
     && ./formal/Proofs/lean_vm/scripts/target/release/guest-export formal/Proofs/lean_vm \
@@ -56,13 +56,13 @@ RUN curl --fail --location --retry 3 -o /tmp/lean.tar.zst https://github.com/lea
     && rm /tmp/lean.tar.zst
 ENV PATH="/opt/lean/bin:${PATH}"
 
-# 1. Materialize leanVM@1dc254984ed1ec6e8256bced8fe210871df777e2 at /opt/leanvm,
+# 1. Materialize leanVM@ce9d18fe2679781bd3e575182234dc4372b176ea at /opt/leanvm,
 #    install the generated Spec/Data/*.lean files, and scan all included formal packages.
 RUN mkdir -p /opt/leanvm && cd /opt/leanvm && git init \
     && git remote add origin https://github.com/leanEthereum/leanVM.git \
-    && git fetch --depth=1 origin 1dc254984ed1ec6e8256bced8fe210871df777e2 \
+    && git fetch --depth=1 origin ce9d18fe2679781bd3e575182234dc4372b176ea \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = 1dc254984ed1ec6e8256bced8fe210871df777e2 \
+    && test "$(git rev-parse HEAD)" = ce9d18fe2679781bd3e575182234dc4372b176ea \
     && for sub in Spec Security Bridge Proofs/fast Proofs/common Proofs/elf; do \
          test "$(cat formal/$sub/lean-toolchain)" = leanprover/lean4:v4.36.0; \
        done

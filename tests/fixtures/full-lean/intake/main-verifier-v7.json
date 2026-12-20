@@ -10,7 +10,7 @@
   "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "protocol_commit": "cccccccccccccccccccccccccccccccccccccccc",
-  "policy": "2f178b958b3167a46168a4e5cb8d509aed42d99b72c51b4ec85de0c3185eeb39",
+  "policy": "cd62782bddbbfb2befeed9e083adcd0094a8cc11af184cc92b0a89945b4d8148",
   "toolchain": "lean4:4.36.0",
   "image": "ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   "bundle_hash": "670a969bdb861e541a358680e42c3fe7d2166c7d1f130b19c39e232b1f5c52fb",
@@ -66,7 +66,7 @@
       {
         "prefix": "EthLib",
         "repository": "ethereum/EthLib",
-        "commit": "102cfcdca98a8fd0979a0ca5d354147007f1ec96"
+        "commit": "e01e59681bcd8bafc31f57d379922995829e2a2c"
       },
       {
         "prefix": "VCVio",
@@ -91,7 +91,7 @@
       {
         "prefix": "LeanVM",
         "repository": "leanEthereum/leanVM",
-        "commit": "ae8153db6b1d4e1baa47e4921bbf64352d99e7f0"
+        "commit": "9e2be15fa108cebd2b374f20e7e5955af6cacdbf"
       },
       {
         "prefix": "OptimalOTS",

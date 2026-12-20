@@ -25,20 +25,24 @@ TOOLCHAIN = 'lean4:4.36.0'
 MATHLIB_COMMIT = 'fc4f59e577feb1a4956671bc04ac18aaaf8cd842'
 LEGACY_ETHLIB_COMMIT = '212d502f4cdecf59985e427a7c31e5a623be5416'
 PRIOR_ETHLIB_COMMIT = '7e6e4b9152463e04e21d1597bcfcd17cd3ca823c'
-ETHLIB_COMMIT = '102cfcdca98a8fd0979a0ca5d354147007f1ec96'
+PRIOR_WAVE2_ETHLIB_COMMIT = '102cfcdca98a8fd0979a0ca5d354147007f1ec96'
+ETHLIB_COMMIT = 'e01e59681bcd8bafc31f57d379922995829e2a2c'
 VCVIO_COMMIT = 'de1c84d6a948a3f7f6b379d94dd4358904188b34'
 QUANTUM_FOUNDATIONS_COMMIT = '5ecbeec205ce3e9e4a5b7cb900c181884856ba19'
 POLYFUN_COMMIT = '7f64d8b21a0e52d5f84b1a9477e9e65e44edf429'
 COMPPOLY_COMMIT = 'afb9b1363984a70f10e24bd597f6ff40ebc8afbb'
 PRIOR_LEANVM_COMMIT = 'b813e6792f81be77b6b6bef8baae539a0426fe48'
-LEANVM_COMMIT = 'ae8153db6b1d4e1baa47e4921bbf64352d99e7f0'
-LEAN_SPHINCS_COMMIT = 'e03316dff00781c6e11a9ddaba15d3f6b63a87d5'
+PRIOR_WAVE2_LEANVM_COMMIT = 'ae8153db6b1d4e1baa47e4921bbf64352d99e7f0'
+LEANVM_COMMIT = '9e2be15fa108cebd2b374f20e7e5955af6cacdbf'
+PRIOR_WAVE2_LEAN_SPHINCS_COMMIT = 'e03316dff00781c6e11a9ddaba15d3f6b63a87d5'
+LEAN_SPHINCS_COMMIT = '27c690a43fef4df2077002ab50bbbd0fd5c79f49'
 OPTIMAL_OTS_COMMIT = '8b140a99afa5b3e0bc785ab202c7b0a9c1f7fe7c'
 RISCV_ZKVM_COMMIT = 'b878729f3e58629819283635240d021b5f6c21ac'
-# Policy v7 pins ethereum/EthLib@pq (102cfcdc), leanEthereum/leanVM@ae8153db
-# (sharing identical mathlib/VCVio/PolyFun/CompPoly pins), ethereum/lean-sphincs@e03316df,
+# Policy v7 pins ethereum/EthLib@pq (e01e5968), leanEthereum/leanVM@9e2be15f
+# (sharing identical mathlib/VCVio/PolyFun/CompPoly pins), ethereum/lean-sphincs@27c690a4,
 # leanEthereum/ots.golf-dev@8b140a99, and Verified-zkEVM/riscv-zkvm@b878729f, while keeping
-# PRIOR_V7_LIBRARIES (EthLib@7e6e4b91 + leanVM@b813e679) and LEGACY_V7_LIBRARIES (EthLib@212d502f)
+# PRIOR_WAVE2_V7_LIBRARIES (EthLib@102cfcdc + leanVM@ae8153db),
+# PRIOR_V7_LIBRARIES (EthLib@7e6e4b91 + leanVM@b813e679), and LEGACY_V7_LIBRARIES (EthLib@212d502f)
 # valid for already-deployed ledgers.
 LEGACY_V7_LIBRARIES = [
     {'prefix': 'EthLib', 'repository': 'ethereum/EthLib', 'commit': LEGACY_ETHLIB_COMMIT},
@@ -53,6 +57,16 @@ PRIOR_V7_LIBRARIES = [
     {'prefix': 'PolyFun', 'repository': 'Verified-zkEVM/PolyFun', 'commit': POLYFUN_COMMIT},
     {'prefix': 'CompPoly', 'repository': 'Verified-zkEVM/CompPoly', 'commit': COMPPOLY_COMMIT},
     {'prefix': 'LeanVM', 'repository': 'leanEthereum/leanVM', 'commit': PRIOR_LEANVM_COMMIT},
+    {'prefix': 'OptimalOTS', 'repository': 'leanEthereum/ots.golf-dev', 'commit': OPTIMAL_OTS_COMMIT},
+    {'prefix': 'RiscvZkvm', 'repository': 'Verified-zkEVM/riscv-zkvm', 'commit': RISCV_ZKVM_COMMIT},
+]
+PRIOR_WAVE2_V7_LIBRARIES = [
+    {'prefix': 'EthLib', 'repository': 'ethereum/EthLib', 'commit': PRIOR_WAVE2_ETHLIB_COMMIT},
+    {'prefix': 'VCVio', 'repository': 'Verified-zkEVM/VCVio', 'commit': VCVIO_COMMIT},
+    {'prefix': 'QuantumFoundations', 'repository': 'lean-crypto-foundations/QuantumFoundations', 'commit': QUANTUM_FOUNDATIONS_COMMIT},
+    {'prefix': 'PolyFun', 'repository': 'Verified-zkEVM/PolyFun', 'commit': POLYFUN_COMMIT},
+    {'prefix': 'CompPoly', 'repository': 'Verified-zkEVM/CompPoly', 'commit': COMPPOLY_COMMIT},
+    {'prefix': 'LeanVM', 'repository': 'leanEthereum/leanVM', 'commit': PRIOR_WAVE2_LEANVM_COMMIT},
     {'prefix': 'OptimalOTS', 'repository': 'leanEthereum/ots.golf-dev', 'commit': OPTIMAL_OTS_COMMIT},
     {'prefix': 'RiscvZkvm', 'repository': 'Verified-zkEVM/riscv-zkvm', 'commit': RISCV_ZKVM_COMMIT},
 ]
@@ -91,11 +105,22 @@ PRIOR_V7_EXTRA_REPO_PINS = (
     ('/opt/ots-golf', OPTIMAL_OTS_COMMIT),
     ('/opt/riscv-zkvm', RISCV_ZKVM_COMMIT),
 )
-# Complete Git package closure of EthLib@pq (102cfcdc) + shared leanVM packages.
+PRIOR_WAVE2_V7_MANIFEST_PINS = LEGACY_V7_MANIFEST_PINS + (
+    ('CompPoly', COMPPOLY_COMMIT),
+    ('statement', PRIOR_WAVE2_LEANVM_COMMIT),
+    ('lean-xmss-security', PRIOR_WAVE2_LEANVM_COMMIT),
+    ('leansphincs', PRIOR_WAVE2_LEAN_SPHINCS_COMMIT),
+)
+PRIOR_WAVE2_V7_EXTRA_REPO_PINS = (
+    ('/opt/leanvm', PRIOR_WAVE2_LEANVM_COMMIT),
+    ('/opt/ots-golf', OPTIMAL_OTS_COMMIT),
+    ('/opt/riscv-zkvm', RISCV_ZKVM_COMMIT),
+)
+# Complete Git package closure of EthLib@pq (e01e5968) + shared leanVM packages.
 V7_MANIFEST_PINS = LEGACY_V7_MANIFEST_PINS + (
     ('CompPoly', COMPPOLY_COMMIT),
-    ('statement', LEANVM_COMMIT),
-    ('lean-xmss-security', LEANVM_COMMIT),
+    ('spec', LEANVM_COMMIT),
+    ('common', LEANVM_COMMIT),
     ('leansphincs', LEAN_SPHINCS_COMMIT),
 )
 V7_EXTRA_REPO_PINS = (
@@ -122,10 +147,21 @@ PQ_THEORY_V7_MANIFEST_PINS = (
     ('PolyFun', PQ_THEORY_POLYFUN_COMMIT),
     ('CompPoly', PQ_THEORY_COMPPOLY_COMMIT),
 )
-# Dedicated verified-ethereum Wave 2 baseline: leanVM@1dc254984ed1 (Spec + Security + Bridge
+# Dedicated verified-ethereum Wave 2 baseline: leanVM@ce9d18fe2679 (Spec + Security + Bridge
 # + Proofs/{fast,common,elf} + Kraken@6930e39c + Mathlib/VCVio/QuantumFoundations/PolyFun/CompPoly).
-VERIFIED_ETHEREUM_LEANVM_COMMIT = '1dc254984ed1ec6e8256bced8fe210871df777e2'
+PRIOR_VERIFIED_ETHEREUM_LEANVM_COMMIT = '1dc254984ed1ec6e8256bced8fe210871df777e2'
+VERIFIED_ETHEREUM_LEANVM_COMMIT = 'ce9d18fe2679781bd3e575182234dc4372b176ea'
 VERIFIED_ETHEREUM_KRAKEN_COMMIT = '6930e39c710ac5e5307612e985f97520858023ab'
+PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES = [
+    {'prefix': 'Spec', 'repository': 'leanEthereum/leanVM', 'commit': PRIOR_VERIFIED_ETHEREUM_LEANVM_COMMIT},
+    {'prefix': 'Security', 'repository': 'leanEthereum/leanVM', 'commit': PRIOR_VERIFIED_ETHEREUM_LEANVM_COMMIT},
+    {'prefix': 'Bridge', 'repository': 'leanEthereum/leanVM', 'commit': PRIOR_VERIFIED_ETHEREUM_LEANVM_COMMIT},
+    {'prefix': 'Kraken', 'repository': 'kevaundray/kraken', 'commit': VERIFIED_ETHEREUM_KRAKEN_COMMIT},
+    {'prefix': 'VCVio', 'repository': 'Verified-zkEVM/VCVio', 'commit': VCVIO_COMMIT},
+    {'prefix': 'QuantumFoundations', 'repository': 'lean-crypto-foundations/QuantumFoundations', 'commit': QUANTUM_FOUNDATIONS_COMMIT},
+    {'prefix': 'PolyFun', 'repository': 'Verified-zkEVM/PolyFun', 'commit': POLYFUN_COMMIT},
+    {'prefix': 'CompPoly', 'repository': 'Verified-zkEVM/CompPoly', 'commit': COMPPOLY_COMMIT},
+]
 VERIFIED_ETHEREUM_V7_LIBRARIES = [
     {'prefix': 'Spec', 'repository': 'leanEthereum/leanVM', 'commit': VERIFIED_ETHEREUM_LEANVM_COMMIT},
     {'prefix': 'Security', 'repository': 'leanEthereum/leanVM', 'commit': VERIFIED_ETHEREUM_LEANVM_COMMIT},
@@ -142,6 +178,10 @@ VERIFIED_ETHEREUM_V7_MANIFEST_PINS = (
     ('QuantumFoundations', QUANTUM_FOUNDATIONS_COMMIT),
     ('PolyFun', POLYFUN_COMMIT),
     ('CompPoly', COMPPOLY_COMMIT),
+)
+PRIOR_VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS = (
+    ('/opt/leanvm', PRIOR_VERIFIED_ETHEREUM_LEANVM_COMMIT),
+    ('/opt/leanvm/formal/Bridge/.lake/packages/Kraken', VERIFIED_ETHEREUM_KRAKEN_COMMIT),
 )
 VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS = (
     ('/opt/leanvm', VERIFIED_ETHEREUM_LEANVM_COMMIT),

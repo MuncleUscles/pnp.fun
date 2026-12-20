@@ -19,7 +19,7 @@ import {serialize,deserialize} from 'node:v8';
 import {privateKeyToAccount} from 'viem/accounts';
 import {abi} from 'genlayer-js';
 import {canonical,digest,message} from '../src/security.mjs';
-import {FULL_LEAN,PRIOR_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,V7_LIBRARIES} from '../src/full-lean.mjs';
+import {FULL_LEAN,PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,V7_LIBRARIES} from '../src/full-lean.mjs';
 import {sha256,openNativeConfiguration} from '../src/open-research.mjs';
 import {readOpenClaimComment} from '../github/open-select.mjs';
 import {drainClaimExecutor,drainOpenClaimPipeline} from '../github/open-batch-drain.mjs';
@@ -39,14 +39,14 @@ const attestationDomain='Open Mathematics open research attestation v5\n';
 const formalBundle=()=>({version:1,definitions:[],statement:'∀ n : Nat, n = n',proof:'by\n  intro n\n  rfl',dependencies:[]});
 
 // The signed claim and verifier attestation of a formal fixture (as in open-worker.test.mjs).
-async function fixture(large,signedPolicy,{v7=false,v7Image}={}){
+async function fixture(large,signedPolicy,{v7=false,v7Image,v7Libraries}={}){
  const policy={version:5,problem:'p-vs-np',repository:'Owner/problem',branch:'research',
   objective:'Explore useful work on either side of the P versus NP research problem.',
   toolchain:'lean4:4.19.0',allowed_axioms:['propext','Quot.sound'],admission:'open',
   notes:'Research notes are reviewed arguments and have no kernel proof status.'};
  if(large||v7)Object.assign(policy,{version:v7?7:6,toolchain:FULL_LEAN.toolchain,allowed_axioms:FULL_LEAN.axioms,
   mathlib:{repository:'leanprover-community/mathlib4',commit:FULL_LEAN.mathlibCommit},checker:FULL_LEAN.checker,
-  ...(v7?{libraries:PRIOR_V7_LIBRARIES}:{})});
+  ...(v7?{libraries:v7Libraries??PRIOR_V7_LIBRARIES}:{})});
  const policyHash=signedPolicy??digest(json(policy));
  const deployment={protocolVersion:5,problem:policy.problem,repository:policy.repository,branch:policy.branch,chainId:61999,
   contract:address('9'),origin:'https://example.test',verifier:verifier.address,executor:address('2'),
@@ -92,7 +92,7 @@ async function fixture(large,signedPolicy,{v7=false,v7Image}={}){
    ...(v7?{image:v7Image??'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ba418ed153df7860f7e42dd2d1bac0f94513c6b27a8518174c01b3e24521de2b',
     export_closure_hash:hash('e'),dependency_statement_hashes:{},dependency_export_closure_hashes:{}}:{}),
    full_kernel:{version:1,lean_commit:FULL_LEAN.leanCommit,mathlib_commit:FULL_LEAN.mathlibCommit,export_hash:hash('a'),
-    baseline_hash:hash('b'),...(v7?{libraries:PRIOR_V7_LIBRARIES}:{}),checker_set:['leanchecker','leanchecker-paranoid','lean4lean','nanoda','con-leche','con-ron']}});
+    baseline_hash:hash('b'),...(v7?{libraries:v7Libraries??PRIOR_V7_LIBRARIES}:{}),checker_set:['leanchecker','leanchecker-paranoid','lean4lean','nanoda','con-leche','con-ron']}});
  }
  const evidence={...result,chainId:61999,contract:claim.contract,branch:claim.branch,worker_commit:protocol_commit,
   wallet:claim.wallet,pr:PR,claim_digest:digest(claim),github_author_id:AUTHOR,comment_id:COMMENT,comment_created_at:CREATED,
@@ -116,8 +116,8 @@ const REJECTION='statement already reserved or credited';
 
 // A ResearchV6 world: a claim whose saved report already holds the verifier attestation and
 // its evidence bytes, and no `register` stage, so the pass goes straight to registration.
-async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image}={}){
- const f=await fixture(large,signedPolicy,{v7,v7Image}),{problem:base,claim,candidate,attestation}=f;
+async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Libraries}={}){
+ const f=await fixture(large,signedPolicy,{v7,v7Image,v7Libraries}),{problem:base,claim,candidate,attestation}=f;
  // The worker checks that it runs from the track's pinned commit of the contract source.
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'open-accepted-')),root=path.join(temp,'protocol');
  fs.mkdirSync(path.join(root,'contracts'),{recursive:true});
@@ -440,13 +440,15 @@ test('a failed registration never resumes on the strength of a historical proof'
 });
 
 const wave2Rotations=[
- ['92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675','45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795',PQ_THEORY_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-pq-theory-v7@sha256:f6831fe20870b17f374e9cab73a66cb295d28f0c515f34cb009074186186530c'],
- ['70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90','760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7',VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:8a3ef58bbdd89eb43b1ec551c8828f8d1d3a709bc376877ee95ecc275a1b7b0c'],
- ['dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04','ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ad058a60f04bc578a3703cd623e110478786d696c7fe480a7fca23871ae12b52'],
+ ['92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675','45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795',PQ_THEORY_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-pq-theory-v7@sha256:f6831fe20870b17f374e9cab73a66cb295d28f0c515f34cb009074186186530c',undefined,undefined],
+ ['70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90','760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7',PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:8a3ef58bbdd89eb43b1ec551c8828f8d1d3a709bc376877ee95ecc275a1b7b0c',undefined,undefined],
+ ['dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04','ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',PRIOR_WAVE2_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ad058a60f04bc578a3703cd623e110478786d696c7fe480a7fca23871ae12b52',undefined,undefined],
+ ['760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7','89c69349ce0e182352280be2e298f3e9c35563835f022cdeaf85953652556055',VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:b90564f6f144ea282641a22c3e87ef5206e45ed7a2959016b659a413b6430f58',PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:8a3ef58bbdd89eb43b1ec551c8828f8d1d3a709bc376877ee95ecc275a1b7b0c'],
+ ['ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea','6504cc88f7cc8deded79537d689cf04199d62fd8b2262e92f6ae7ae0ff33160c',V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:25ea569acb06a5aa50d75a95fd838f7f98125c736376414c64d0ecba7d9be406',PRIOR_WAVE2_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ad058a60f04bc578a3703cd623e110478786d696c7fe480a7fca23871ae12b52'],
 ];
 
-for(const [before,after,libraries,image] of wave2Rotations)test('resume registered v7 proof after Wave 2 rotation '+after.slice(0,8),async t=>{
- const {w}=await acceptedPass(t,{signedPolicy:before,v7:true});
+for(const [before,after,libraries,image,beforeLibraries,beforeImage] of wave2Rotations)test('resume registered v7 proof after Wave 2 rotation '+after.slice(0,8),async t=>{
+ const {w}=await acceptedPass(t,{signedPolicy:before,v7:true,v7Libraries:beforeLibraries,v7Image:beforeImage});
  w.script('register',['FINALIZED'],{now:true});
  w.script('adjudicate',['FINALIZED'],{now:true});
  w.problem.deployment.priorPolicyHashes=[before];
