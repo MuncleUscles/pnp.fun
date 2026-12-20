@@ -2157,6 +2157,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6816",
       "changed": "https://github.com/ethereum/EthLib/commit/91199f423de1e2ebb9704e51bc6d4ee575b17f89",
       "short": "Characterized getHead and Beacon API answers when justified checkpoint state is missing in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4098,
+      "by": "psyq5933072",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6836",
+      "changed": "https://github.com/ethereum/EthLib/commit/6141e9c4613a204922480471d17275cce059eda6",
+      "short": "Characterized Engine API isVersionedMethod acceptance exactly in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4065,
+      "by": "tood12",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6837",
+      "changed": "https://github.com/ethereum/EthLib/commit/a38dea1d09491844386049ad1f9520bee1158b0b",
+      "short": "Characterized PeerDAS partial column blobIndices membership, ordering, and range bounds in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4041,
+      "by": "zuotu295",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6838",
+      "changed": "https://github.com/ethereum/EthLib/commit/7f55ca5dc094a0d171fbbadc62ecfc72f70a9028",
+      "short": "Proved replaying a full-exit withdrawal request is an exact no-op from Electra onward in EthLib."
     }
   ],
   "watching": [
