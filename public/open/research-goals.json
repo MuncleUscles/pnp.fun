@@ -2181,6 +2181,22 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6838",
       "changed": "https://github.com/ethereum/EthLib/commit/7f55ca5dc094a0d171fbbadc62ecfc72f70a9028",
       "short": "Proved replaying a full-exit withdrawal request is an exact no-op from Electra onward in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4097,
+      "by": "gqzy999",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6842",
+      "changed": "https://github.com/ethereum/EthLib/commit/b1a13606da52d86fa17f29024d8654479f79768b",
+      "short": "Characterized Snap.readPath on compact trie paths in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4124,
+      "by": "zhaoyuhan303",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6844",
+      "changed": "https://github.com/ethereum/EthLib/commit/dc379787051f6662540a6db1699e95ad6d35952b",
+      "short": "Proved uniqueness of the terminal proof-of-work block in EthLib Engine TransitionConfiguration."
     }
   ],
   "watching": [
