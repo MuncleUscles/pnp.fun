@@ -2197,6 +2197,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6844",
       "changed": "https://github.com/ethereum/EthLib/commit/dc379787051f6662540a6db1699e95ad6d35952b",
       "short": "Proved uniqueness of the terminal proof-of-work block in EthLib Engine TransitionConfiguration."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4147,
+      "by": "lten033700473",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6849",
+      "changed": "https://github.com/ethereum/EthLib/commit/740e85a56b745c707f7389454d0be47e72d60c87",
+      "short": "Characterized light client store initialization success and failure conditions in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4130,
+      "by": "huangyi2584",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6850",
+      "changed": "https://github.com/ethereum/EthLib/commit/c6d46ec4355eaac935dbb632e850bed07478d292",
+      "short": "Characterized when a devp2p p2p message is rejected as too large in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4155,
+      "by": "ospwebiaxnd",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6851",
+      "changed": "https://github.com/ethereum/EthLib/commit/c79afeccce87d19896a10f6169ede107e24782a8",
+      "short": "Characterized closedStream refusal in EthLib mplex session step."
     }
   ],
   "watching": [
