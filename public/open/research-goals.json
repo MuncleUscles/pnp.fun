@@ -2253,6 +2253,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6875",
       "changed": "https://github.com/ethereum/EthLib/commit/a3a9dbd89db9cb42c7d533b557ba376a13cb7dbf",
       "short": "Characterized X25519 coordinate canonicality and scalar clamping image in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4063,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6892",
+      "changed": "https://github.com/ethereum/EthLib/commit/ab22f9bc9abd33c62d2796c95930cda52c5c0764",
+      "short": "Proved filter commutation and exact ranks for stable mergeSort and relay sortBy in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4123,
+      "by": "airdropt66-hash",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6893",
+      "changed": "https://github.com/ethereum/EthLib/commit/106cd59e27b5681bc633d4d4b42705f3f66d0d6a",
+      "short": "Bounded each queued Electra partial withdrawal by the validator's pending balance in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4115,
+      "by": "pyggie",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6894",
+      "changed": "https://github.com/ethereum/EthLib/commit/ef7cc89480a7b5729dbee7ea06fd48633e9b4924",
+      "short": "Proved reachable fork-choice stores walk back from every known block to the anchor in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4076,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6895",
+      "changed": "https://github.com/ethereum/EthLib/commit/6ea4ae3efc36d85ac5aed99c2187c9553e7a7e56",
+      "short": "Derived closed-form delivered messages, cache updates, IWANT replies, and answer counts for gossipsub RPCs in EthLib."
     }
   ],
   "watching": [
