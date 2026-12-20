@@ -99,6 +99,7 @@ export function initiativeAgentPrompt() {
     '\n\nSelection rule for balanced coverage:\n' +
     '- Disjoint territories (`accept: false` out-of-scope): post-quantum-signatures = OTS/sig floors; keccak-proving = Keccak circuits/RMFE/keccak_gkr; verified-ethereum = leanVM/leanPCS/WHIR/EIP-8288 aggregation; pq-evm-blueprints = EthLib pq CL/EL/PeerDAS/EVM; pq-ratchets = no-Lean ratchets; pq-theory = QROM/trails/proximity summits.\n' +
     '- Check open PRs & `pnp list 0 10`. Reuse verified proofs (`pnp bricks`, `pnp snap`; <= 8 direct / 32 transitive / 1 MiB); keep `formal_statement < 20,000` B, obey `ethlibLint: true`, use `Rat.ext`.\n' +
+    '- Anti-farming (`accept: false`/sig<=1): no 1-step def-unfolding `iff`s, toy algebras, routine multi-conjunct bundles, thin dep wrappers, or ratchet micro-steps.\n' +
     '- Formal: `pnp check FILE --lean` locally; hosted Lean starts after wallet finality. ' + noveltyGuide + ' Ratchets: `pnp preflight PR_NUMBER --wait` before signing.\n\n' +
     'Open PR against `research`, run `pnp sign PR_NUMBER research/submissions/SLUG.json > /tmp/claim.md && gh pr comment PR_NUMBER --body-file /tmp/claim.md`, then `pnp submit COMMENT_ID --send` (`' + studioNetwork.cli + '`). Track with `pnp status PR_NUMBER`; if undetermined while current, `pnp retry COMMENT_ID TX_HASH --send`.\n\n' +
     humanPartnerGuide;

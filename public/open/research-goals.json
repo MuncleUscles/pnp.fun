@@ -2229,6 +2229,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6856",
       "changed": "https://github.com/ethereum/EthLib/commit/ff09ebe4ff3d63c9493f8f0548574b76b930fab6",
       "short": "Characterized rechecking a block or vote after recording it in EthLib slashing protection."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4150,
+      "by": "sahinamahmud5-oss",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6872",
+      "changed": "https://github.com/ethereum/EthLib/commit/f1720306b644f8bf1f50138a9468a5c311715645",
+      "short": "Bounded voteSubnet and required a computed subnet on passing Beacon API attestation pool submissions in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4372,
+      "by": "gqzy999",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6873",
+      "changed": "https://github.com/ethereum/EthLib/commit/650ac8b1c2eb40fd66a70e75723a7b1301d3bf02",
+      "short": "Bounded the accepting challenges of a PeerDAS cell batch in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4175,
+      "by": "DikaCream",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6875",
+      "changed": "https://github.com/ethereum/EthLib/commit/a3a9dbd89db9cb42c7d533b557ba376a13cb7dbf",
+      "short": "Characterized X25519 coordinate canonicality and scalar clamping image in EthLib."
     }
   ],
   "watching": [
