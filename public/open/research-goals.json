@@ -2309,6 +2309,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6899",
       "changed": "https://github.com/ethereum/EthLib/commit/e4ad5c71561524338a73f8d899f6024e0d2909a5",
       "short": "Characterized offset-table rebasing, body concatenation, and overflow bounds when joining variable-size SSZ encodings in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4192,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6901",
+      "changed": "https://github.com/ethereum/EthLib/commit/f2491a5f6f35d5327c88e1f2a86e71980dadc1c9",
+      "short": "Proved per-period light-client update winner merging across concatenated batches with first-batch tie-breaking in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4193,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6902",
+      "changed": "https://github.com/ethereum/EthLib/commit/9f7bc71abc0b98befb3b4936a17244960cf077c9",
+      "short": "Characterized Yamux outgoing plain Data frame segmentation, send-window accounting, and failing-frame errors in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4191,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6903",
+      "changed": "https://github.com/ethereum/EthLib/commit/4c45f7b4080ddfc4af9b0a00c8295877e96f9a18",
+      "short": "Proved eth_getLogs agreement across chain views sharing a canonical prefix or identical block-hash lookups in EthLib."
     }
   ],
   "watching": [
