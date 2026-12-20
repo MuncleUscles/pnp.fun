@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {abi} from 'genlayer-js';
 import {privateKeyToAccount} from 'viem/accounts';
 import {selectRelatedContributions as workerSelect} from '../github/open-worker.mjs';
-import {CREDITED_INDEX_SCAN_LIMIT,creditedIndexIds,loadCreditedRecords,findCreditedNote,relatedRecordFromNative,selectRelatedContributions,noteAccountLimitMessage,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
+import {CREDITED_INDEX_SCAN_LIMIT,contentTokens,creditedIndexIds,extractFormalTargets,loadCreditedRecords,findCreditedNote,relatedRecordFromNative,selectRelatedContributions,noteAccountLimitMessage,NOTE_LIMIT_WARNING} from '../src/note-cap.mjs';
 import {assertPreflightNoteAllowance,formatPreflightComment} from '../github/open-preflight.mjs';
-import {createOpenOperatorClients,formatOpenTrackingComment,prepareOpenPriorContext} from '../github/open-worker.mjs';
+import {createOpenOperatorClients,formatOpenTrackingComment,openIndexEntry,prepareOpenPriorContext} from '../github/open-worker.mjs';
 import {prepareWalletSubmission} from '../public/open/wallet-submission.mjs';
 import tracks from '../public/open/wallet-tracks.json' with {type:'json'};
 import {canonical,message,digest} from '../src/security.mjs';
@@ -313,4 +313,70 @@ test('six concurrent prior-record reads share two slots and the anonymous Studio
  assert.deepEqual(starts,[0,3000,6000,9000,12000,15000]);
  for(const gate of requests)gate.resolve();
  assert.deepEqual(await result,[]);
+});
+
+test('contentTokens extracts camelCase and dot-split identifier stems and catches prose-evading formal_statement duplicates',async()=>{
+ const toks=contentTokens('EthLib.Networking.Discv5.acceptHandshake');
+ for(const expected of ['ethlib','networking','discv5','accepthandshake','accept','handshake']){
+  assert.ok(toks.has(expected),`expected token ${expected} in ${[...toks]}`);
+ }
+ // Prose-evading duplicate: zero prose overlap between title/claim, only formal_statement shares EthLib.Networking.Discv5.acceptHandshake.
+ const entries=[{...deployment,id:id(1),status:'credited',evidenceKind:'formal',title:'Totally unrelated old title',targets:'EthLib.Networking.Discv5.acceptHandshake'}];
+ const native=async(_,[key])=>({
+  status:'credited',
+  evidence:{id:key,github_author_id:55,evidence_kind:'formal'},
+  prior_card:{id:key,claim:'Alpha beta gamma',formal_statement:'theorem : (app EthLib.Networking.Discv5.acceptHandshake #0)'},
+ });
+ const related=await prepareOpenPriorContext({
+  attestation:{evidence:{evidence_kind:'formal',formal_statement:'theorem : (app EthLib.Networking.Discv5.acceptHandshake #1)',
+   submission:{title:'Completely different prose',claim:'Delta epsilon zeta',research_direction:'Theta'}}},
+  candidate:{id:'current-id'},authorId:99,deployment,entries,native,
+ });
+ assert.deepEqual(related,[id(1)]);
+});
+
+test('openIndexEntry persists bounded targets and prepareOpenPriorContext retrieves historical credited entries beyond the newest 50',async()=>{
+ const longStmt='theorem : '+Array.from({length:20},(_,i)=>`EthLib.Consensus.Module${i}.validateRule${i}`).join(' ');
+ const targets=extractFormalTargets(longStmt);
+ assert.ok(targets.length>0&&targets.length<=240);
+ assert.ok(targets.includes('EthLib.Consensus.Module0.validateRule0'));
+
+ const idxEntry=openIndexEntry({
+  report:{status:'credited',updatedAt:'2026-12-20T00:00:00Z',transactions:{},
+   attestation:{evidence:{evidence_kind:'formal',verification:'verified',
+    formal_statement:'theorem : (app EthLib.Networking.Discv5.acceptHandshake #0)',
+    submission:{title:'Handshake check'}}}},
+  problem:{deployment,policy:{version:7}},
+  claim:{pr:10,head:'a'.repeat(40),wallet:'0x'+'1'.repeat(40),policy:'p',protocol_commit:'c'},
+  id:'pr-10',commentId:1,
+ });
+ assert.equal(idxEntry.targets,'EthLib.Networking.Discv5.acceptHandshake');
+
+ // 80 credited entries (newest-first): entries 1..55 are unrelated; entry 65 (beyond newest 50)
+ // matches via targets, and entry 75 (beyond newest 50) matches via same githubAuthorId.
+ const entries=Array.from({length:80},(_,i)=>{
+  const n=i+1;
+  if(n===65)return {...deployment,id:id(n),status:'credited',evidenceKind:'formal',githubAuthorId:200,title:'Old protocol property',targets:'EthLib.Networking.Discv5.acceptHandshake'};
+  if(n===75)return {...deployment,id:id(n),status:'credited',evidenceKind:'formal',githubAuthorId:777,title:'Earlier author work',targets:'EthLib.Other.helperFn'};
+  return {...deployment,id:id(n),status:'credited',evidenceKind:'formal',githubAuthorId:300+n,title:`Unrelated item ${n}`,targets:`EthLib.Misc.fn${n}`};
+ });
+ const readIds=[];
+ const native=async(_,[key])=>{
+  readIds.push(key);
+  if(key===id(65))return {status:'credited',evidence:{id:key,github_author_id:200,evidence_kind:'formal'},
+   prior_card:{id:key,claim:'Old claim',formal_statement:'theorem : (app EthLib.Networking.Discv5.acceptHandshake #0)'}};
+  if(key===id(75))return {status:'credited',evidence:{id:key,github_author_id:777,evidence_kind:'formal'},
+   prior_card:{id:key,claim:'Earlier author claim',formal_statement:'theorem : (app EthLib.Other.helperFn #0)'}};
+  return {status:'credited',evidence:{id:key,github_author_id:999,evidence_kind:'formal'},prior_card:{id:key,claim:'Other',formal_statement:'True'}};
+ };
+ const related=await prepareOpenPriorContext({
+  attestation:{evidence:{evidence_kind:'formal',formal_statement:'theorem : (app EthLib.Networking.Discv5.acceptHandshake #1)',
+   submission:{title:'Fresh prose without overlap',claim:'No shared words here',research_direction:'Networking'}}},
+  candidate:{id:'current-id'},authorId:777,deployment,entries,native,
+ });
+ // Skipped the newest 45 on-chain entries; read at most 24 pre-ranked historical candidates with exact matches first.
+ assert.ok(readIds.length<=24);
+ assert.ok(!readIds.some(r=>entries.slice(0,45).some(e=>e.id===r)));
+ assert.deepEqual(readIds.slice(0,2),[id(75),id(65)]);
+ assert.deepEqual(related,[id(75),id(65)]);
 });

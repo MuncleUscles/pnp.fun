@@ -10,6 +10,8 @@ import re
 import time
 
 MAX_UPSTREAM_SOURCE_CHARS = 3500
+INITIAL_SNIPPET_CAP = 900
+MIN_SNIPPET_ALLOC = 200
 DEFAULT_MAX_LINES_PER_SYMBOL = 35
 DEFAULT_TIMEOUT_SECONDS = 5.0
 
@@ -262,7 +264,71 @@ def _matches_qualified(full_name, short_name, path_parts, qualified_targets):
     return False
 
 
-def _extract_from_file(rel_path, file_path, is_imported, qualified_targets, bare_targets, max_lines):
+def _unwrap_sexpr_forall_body(text):
+    """Unwrap nested `(forall <binder> <type> <body>)` s-expressions to return the innermost body."""
+    s = text.strip()
+    for _ in range(64):
+        if not s.startswith('(forall '):
+            break
+        # Find the 3 arguments after `(forall `: binder, type, body.
+        n = len(s)
+        i = len('(forall ')
+        args = []
+        while i < n and len(args) < 3:
+            while i < n and s[i].isspace():
+                i += 1
+            if i >= n or s[i] == ')':
+                break
+            start = i
+            if s[i] == '(':
+                depth = 0
+                while i < n:
+                    if s[i] == '(':
+                        depth += 1
+                    elif s[i] == ')':
+                        depth -= 1
+                        if depth == 0:
+                            i += 1
+                            break
+                    i += 1
+            else:
+                while i < n and not s[i].isspace() and s[i] not in '()':
+                    i += 1
+            args.append(s[start:i])
+        if len(args) == 3:
+            s = args[2].strip()
+        else:
+            break
+    return s
+
+
+def _conclusion_slice(formal_statement):
+    """Return the conclusion tail of formal_statement (after rightmost →/-> or final :, unwrapping forall)."""
+    if not isinstance(formal_statement, str) or not formal_statement.strip():
+        return ''
+    tail = formal_statement
+    arrow_uni = tail.rfind('→')
+    arrow_ascii = tail.rfind('->')
+    if arrow_uni != -1 or arrow_ascii != -1:
+        if arrow_uni > arrow_ascii:
+            return tail[arrow_uni + 1:]
+        return tail[arrow_ascii + 2:]
+    colon = tail.rfind(':')
+    if colon != -1:
+        tail = tail[colon + 1:]
+    return _unwrap_sexpr_forall_body(tail)
+
+
+def _extract_from_file(
+    rel_path,
+    file_path,
+    is_imported,
+    qualified_targets,
+    bare_targets,
+    max_lines,
+    conclusion_qualified=frozenset(),
+    conclusion_bare=frozenset(),
+):
     try:
         raw = file_path.read_text(encoding='utf-8', errors='replace')
     except OSError:
@@ -304,23 +370,96 @@ def _extract_from_file(rel_path, file_path, is_imported, qualified_targets, bare
         if not matched:
             continue
 
+        in_conclusion = _matches_qualified(full_name, short_name, path_parts, conclusion_qualified)
+        if not in_conclusion and is_imported and short_name in conclusion_bare:
+            in_conclusion = True
+
         start_idx = _scan_up_for_comments(lines, idx)
         end_idx = _scan_down_for_body(lines, start_idx, idx, decl_indent, max_lines)
-        spans.append((start_idx, end_idx))
+        spans.append((start_idx, end_idx, in_conclusion))
 
     if not spans:
         return []
 
     # Deduplicate / merge overlapping spans deterministically.
-    spans.sort()
+    spans.sort(key=lambda item: (item[0], item[1]))
     merged = []
-    for s, e in spans:
+    for s, e, in_c in spans:
         if merged and s <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+            merged[-1] = (merged[-1][0], max(merged[-1][1], e), merged[-1][2] or in_c)
         else:
-            merged.append((s, e))
+            merged.append((s, e, in_c))
 
-    return [(rel_path, s + 1, e, '\n'.join(lines[s:e])) for s, e in merged]
+    return [(rel_path, s + 1, e, '\n'.join(lines[s:e]), in_c) for s, e, in_c in merged]
+
+
+def _render_fair_chunks(chunks, max_chars):
+    """Allocate max_chars fairly across prioritized chunks so early decoys cannot starve later targets."""
+    if not chunks:
+        return ''
+    total_raw = sum(len(c) for c in chunks) + 2 * (len(chunks) - 1)
+    if total_raw <= max_chars:
+        return '\n\n'.join(chunks)
+
+    trunc_suffix = '\n-- …[truncated]'
+    # Pass 1: fair initial cap per snippet (<= INITIAL_SNIPPET_CAP, scaled down if several
+    # snippets compete so alphabetical decoys cannot starve the real target).
+    fair_slots = min(len(chunks), 10)
+    fair_cap = max(300, min(INITIAL_SNIPPET_CAP, (max_chars - 2 * max(0, fair_slots - 1)) // max(1, fair_slots)))
+
+    selected = []
+    allocs = []
+    used = 0
+    for chunk in chunks:
+        sep = 2 if selected else 0
+        remaining = max_chars - used - sep
+        if remaining < MIN_SNIPPET_ALLOC:
+            break
+        want = min(len(chunk), fair_cap)
+        give = min(want, remaining)
+        if give < len(chunk) and give < MIN_SNIPPET_ALLOC:
+            break
+        selected.append(chunk)
+        allocs.append(give)
+        used += sep + give
+
+    if not selected:
+        return ''
+
+    # Pass 2: expand truncated snippets fairly with any leftover budget up to max_chars.
+    remaining = max_chars - used
+    while remaining > 0:
+        expandable = [i for i, chunk in enumerate(selected) if allocs[i] < len(chunk)]
+        if not expandable:
+            break
+        share = max(1, remaining // len(expandable))
+        grew = False
+        for i in expandable:
+            if remaining <= 0:
+                break
+            need = len(selected[i]) - allocs[i]
+            add = min(need, share, remaining)
+            if add > 0:
+                allocs[i] += add
+                remaining -= add
+                grew = True
+        if not grew:
+            break
+
+    parts = []
+    for chunk, cap in zip(selected, allocs):
+        if cap >= len(chunk):
+            parts.append(chunk)
+        else:
+            keep = cap - len(trunc_suffix)
+            if keep < 40:
+                continue
+            prefix = chunk[:keep]
+            if '\n' in prefix:
+                prefix = prefix.rsplit('\n', 1)[0]
+            if prefix.strip():
+                parts.append(prefix + trunc_suffix)
+    return '\n\n'.join(parts)
 
 
 def extract_pinned_upstream_source(
@@ -336,6 +475,9 @@ def extract_pinned_upstream_source(
 ):
     """Extract bounded upstream Lean definitions + docstrings referenced by formal_statement.
 
+    Prioritizes symbols appearing in the conclusion of formal_statement (after the rightmost
+    `→`/`->` or final `:`, unwrapping nested `forall` binders) and allocates budget fairly
+    across matched snippets so alphabetical decoy imports cannot starve the real target.
     Pure Python, deterministic, read-only, and strictly non-fatal: returns None when nothing
     matches or on any unexpected layout/IO error.
     """
@@ -344,6 +486,7 @@ def extract_pinned_upstream_source(
         qualified_targets, bare_targets = extract_target_constants(formal_statement)
         if not qualified_targets and not bare_targets:
             return None
+        conclusion_qualified, conclusion_bare = extract_target_constants(_conclusion_slice(formal_statement))
         roots = tuple(search_roots) if search_roots is not None else DEFAULT_UPSTREAM_ROOTS
         candidates = _discover_candidate_files(roots, imports, qualified_targets, deadline)
         if not candidates:
@@ -357,34 +500,24 @@ def extract_pinned_upstream_source(
                 _extract_from_file(
                     rel_path, file_path, is_imported,
                     qualified_targets, bare_targets, max_lines_per_symbol,
+                    conclusion_qualified=conclusion_qualified,
+                    conclusion_bare=conclusion_bare,
                 )
             )
         if not snippets:
             return None
 
-        snippets.sort(key=lambda item: (item[0], item[1]))
-        parts = []
-        total = 0
-        trunc_suffix = '\n-- …[truncated]'
-        for rel_path, start_line, end_line, body in snippets:
-            if SECRET_TOKEN_RE.search(body) or SECRET_TOKEN_RE.search(rel_path):
-                continue
-            chunk = f'-- {rel_path}:{start_line}-{end_line}\n{body}'
-            sep = '\n\n' if parts else ''
-            if total + len(sep) + len(chunk) <= max_chars:
-                parts.append(sep + chunk)
-                total += len(sep) + len(chunk)
-            else:
-                remaining = max_chars - total - len(sep) - len(trunc_suffix)
-                if remaining >= 200:
-                    prefix = chunk[:remaining]
-                    if '\n' in prefix:
-                        prefix = prefix.rsplit('\n', 1)[0]
-                    if prefix.strip():
-                        parts.append(sep + prefix + trunc_suffix)
-                break
+        filtered = [
+            item for item in snippets
+            if not (SECRET_TOKEN_RE.search(item[3]) or SECRET_TOKEN_RE.search(item[0]))
+        ]
+        if not filtered:
+            return None
 
-        result = ''.join(parts).strip()
+        # Prioritize conclusion symbols first; tie-break deterministically by (rel_path, start_line).
+        filtered.sort(key=lambda item: (0 if item[4] else 1, item[0], item[1]))
+        chunks = [f'-- {rel_path}:{start_line}-{end_line}\n{body}' for rel_path, start_line, end_line, body, _ in filtered]
+        result = _render_fair_chunks(chunks, max_chars).strip()
         if not result or len(result) > max_chars:
             return None
         return result

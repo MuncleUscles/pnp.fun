@@ -44,7 +44,11 @@
     "requireExecutableRevmBytecodeForGasLadders": true,
     "maxEvmRuntimeBytes": 24576,
     "requireKernelCheckedDependencyProofUse": true,
-    "publicChallengeWindowSeconds": 300
+    "publicChallengeWindowSeconds": 300,
+    "rejectDefinitionUnfoldingIffAndErrorVariantFarming": true,
+    "rejectSyntheticToyAlgebraGadgetLaundering": true,
+    "rejectMultiConjunctRoutineBundlingAndTacticTrivialInflation": true,
+    "rejectCrossAccountThinWrapperSplittingAndRatchetMicroSlicing": true
   },
   "ratchets": {
     "status": "live",

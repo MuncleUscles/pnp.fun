@@ -136,6 +136,77 @@ class UpstreamSourceExtractionTests(unittest.TestCase):
             self.assertLessEqual(len(snippet), MAX_UPSTREAM_SOURCE_CHARS)
             self.assertGreater(len(snippet), 2000)
 
+    def test_alphabetical_decoy_imports_cannot_starve_conclusion_target(self):
+        with tempfile.TemporaryDirectory(prefix='pnp-upstream-decoy-') as tmp:
+            root = Path(tmp)
+            base_dir = root / 'EthLib' / 'Base'
+            net_dir = root / 'EthLib' / 'Networking'
+            base_dir.mkdir(parents=True)
+            net_dir.mkdir(parents=True)
+
+            # Create 4 huge alphabetically earlier decoy files (each ~1,600 chars)
+            for letter in ('A', 'B', 'C', 'D'):
+                lines = [f'namespace EthLib.Base.{letter}\n', f'/-- Huge decoy {letter}. -/\n', f'def decoy{letter} (x : Nat) : Nat :=\n']
+                for j in range(25):
+                    lines.append(f'  let v{j} := x + {j} -- ' + ('d' * 45) + '\n')
+                lines.append('  v24\nend EthLib.Base.' + letter + '\n')
+                (base_dir / f'{letter}.lean').write_text(''.join(lines), encoding='utf-8')
+
+            # Real target is alphabetically last: EthLib/Networking/ZTarget.lean
+            (net_dir / 'ZTarget.lean').write_text(
+                'namespace EthLib.Networking.ZTarget\n'
+                '/-- Real target handshake validator. -/\n'
+                'def acceptHandshake (nonce : Nat) : Bool :=\n'
+                '  nonce != 0\n'
+                'end EthLib.Networking.ZTarget\n',
+                encoding='utf-8',
+            )
+
+            imports = [
+                'EthLib.Base.A', 'EthLib.Base.B', 'EthLib.Base.C', 'EthLib.Base.D',
+                'EthLib.Networking.ZTarget',
+            ]
+
+            # Case 1: Decoys in hypotheses/binders, target in conclusion (after →)
+            stmt_arrow = (
+                'theorem t (a : EthLib.Base.A.decoyA x) : '
+                'EthLib.Base.B.decoyB x = 0 → EthLib.Base.C.decoyC x = 0 → '
+                'EthLib.Base.D.decoyD x = 0 → EthLib.Networking.ZTarget.acceptHandshake x = true'
+            )
+            snippet1 = extract_pinned_upstream_source(stmt_arrow, imports=imports, search_roots=[root])
+            self.assertIsNotNone(snippet1)
+            self.assertLessEqual(len(snippet1), MAX_UPSTREAM_SOURCE_CHARS)
+            self.assertIn('def acceptHandshake', snippet1)
+            self.assertIn('Real target handshake validator.', snippet1)
+            # Conclusion target must appear BEFORE alphabetical decoy A.
+            self.assertLess(snippet1.index('ZTarget.lean:'), snippet1.index('Base/A.lean:'))
+
+            # Case 2: Nested s-expr forall decoys, target in innermost conclusion body
+            stmt_sexpr = (
+                'theorem : (forall _ (app EthLib.Base.A.decoyA #0) '
+                '(forall _ (app EthLib.Base.B.decoyB #1) '
+                '(forall _ (app EthLib.Base.C.decoyC #2) '
+                '(forall _ (app EthLib.Base.D.decoyD #3) '
+                '(app EthLib.Networking.ZTarget.acceptHandshake #0)))))'
+            )
+            snippet2 = extract_pinned_upstream_source(stmt_sexpr, imports=imports, search_roots=[root])
+            self.assertIsNotNone(snippet2)
+            self.assertIn('def acceptHandshake', snippet2)
+            self.assertLess(snippet2.index('ZTarget.lean:'), snippet2.index('Base/A.lean:'))
+
+            # Case 3: Even if ALL 4 huge decoys are stuffed inside the conclusion itself,
+            # fair per-snippet allocation prevents A..D from starving ZTarget!
+            stmt_same_tier = (
+                'theorem : (app EthLib.Base.A.decoyA #0) (app EthLib.Base.B.decoyB #0) '
+                '(app EthLib.Base.C.decoyC #0) (app EthLib.Base.D.decoyD #0) '
+                '(app EthLib.Networking.ZTarget.acceptHandshake #0)'
+            )
+            snippet3 = extract_pinned_upstream_source(stmt_same_tier, imports=imports, search_roots=[root])
+            self.assertIsNotNone(snippet3)
+            self.assertLessEqual(len(snippet3), MAX_UPSTREAM_SOURCE_CHARS)
+            self.assertIn('def acceptHandshake', snippet3)
+            self.assertIn('Real target handshake validator.', snippet3)
+
     def test_graceful_none_fallback(self):
         # Empty / Mathlib-only statement returns None.
         self.assertIsNone(extract_pinned_upstream_source('theorem : (app Eq Nat.zero Nat.zero)', None, None))
@@ -159,9 +230,13 @@ class UpstreamSourceExtractionTests(unittest.TestCase):
         source = contract_path.read_text(encoding='utf-8')
         # Valid Python syntax.
         ast.parse(source, filename=str(contract_path))
-        # Jury rule references verifier_pinned_upstream_source and docstring/TCB cross-checking.
+        # Jury rule references verifier_pinned_upstream_source, docstring/TCB cross-checking, and anti-farming rules.
         self.assertIn('verifier_pinned_upstream_source', source)
         self.assertIn('TCB.md/LIMITATIONS.md', source)
+        self.assertIn('Anti-farming rules:', source)
+        self.assertIn('f_eq_error_<variant>_iff', source)
+        self.assertIn('intake_automation', source)
+        self.assertIn('min_step_delta', source)
 
 
 if __name__ == '__main__':

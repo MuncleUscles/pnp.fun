@@ -32,7 +32,7 @@ import {clientFor,read,readAccepted,clean,sleep,retryStudioRead,studioTransactio
 import {studioReadInterval,withStudioBatchPacing} from './batch-studio-client.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {requiresSubmittedClaim} from '../src/hosted-lean.mjs';
-import {assertNoteAllowance,creditedIndexIds,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
+import {assertNoteAllowance,creditedIndexIds,extractFormalTargets,loadCreditedRecords,selectRelatedContributions} from '../src/note-cap.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
 import {fetchVerifiedPreverifyArtifact,isolatedProofRejection,preverifyBeforeStart,WAIT_FOR_PREVERIFY} from './preverify-cache.mjs';
 import {nativeRatchetConfig} from './open-verify.mjs';
@@ -84,13 +84,16 @@ export function createOpenPriorCache(deployment){
 export async function prepareOpenPriorContext({attestation,candidate,authorId,deployment,entries,native,skipError=()=>false,priorCache}){
  const evidenceKind=attestation?.evidence?.evidence_kind;
  const relatedCache=evidenceKind==='formal'||evidenceKind==='ratchet'?priorCache?.(deployment):undefined;
- const records=await loadCreditedRecords({ids:creditedIndexIds(entries,{inScope:openTrackScope(deployment),evidenceKind}),
+ const s=attestation?.evidence?.submission||{};
+ const dependencies=(Array.isArray(s.dependencies)?s.dependencies:[]).map(dep=>dep?.id).filter(id=>typeof id==='string');
+ const title=s.title||'',claim=s.claim||'',researchDirection=s.research_direction||'';
+ const formalStatement=typeof attestation?.evidence?.formal_statement==='string'?attestation.evidence.formal_statement:'';
+ const records=await loadCreditedRecords({ids:creditedIndexIds(entries,{inScope:openTrackScope(deployment),evidenceKind,
+  currentId:candidate.id,dependencies,authorId,title,claim,researchDirection,formalStatement}),
   readRecord:id=>native('get',[id]),skipError,relatedCache});
  assertNoteAllowance({evidenceKind,authorId,records});
- const s=attestation?.evidence?.submission||{};
  return selectRelatedContributions({currentId:candidate.id,authorId,records,
-  dependencies:(Array.isArray(s.dependencies)?s.dependencies:[]).map(dep=>dep?.id).filter(id=>typeof id==='string'),
-  title:s.title||'',claim:s.claim||'',researchDirection:s.research_direction||''});
+  dependencies,title,claim,researchDirection,formalStatement});
 }
 
 function cachedRelatedContributions(cached){
@@ -139,20 +142,7 @@ export function formatIntakeAutomation(intake){
  return `${parts.fallen}/${parts.total} closed${detail}`.slice(0,160);
 }
 
-export async function openEvidenceJSON({attestation,problem,candidate,authorId,cached,relatedContributions=[]}){
- const {claim,id,commentId,createdAt}=candidate;
- const {evidence:e,submission:s}=await verifyOpenAttestation(attestation,{problem,claim,authorId,commentId,createdAt});
- const intakeAutomation=e.evidence_kind==='formal'&&(cached===undefined||cachedHasField(cached,'intake_automation'))
-  ?formatIntakeAutomation(e.intake):null;
- const upstreamSource=e.evidence_kind==='formal'&&typeof e.upstream_source==='string'&&e.upstream_source.trim()&&
-  (cached===undefined||cachedHasField(cached,'verifier_pinned_upstream_source'))
-  ?e.upstream_source.trim():null;
- const baseContextObj={
-  title:s.title,novelty:s.novelty,prior_art:s.prior_art,dependencies:s.dependencies,
-  attribution:s.attribution.contributions,limitations:s.limitations,
-  scope_note:'Contribution scope and novelty are separate merit questions. A GitHub author may control multiple agent wallets.',
-  ...(intakeAutomation?{intake_automation:intakeAutomation}:{}),
- };
+function buildLegacyContext(baseContextObj,upstreamSource){
  let context=JSON.stringify(baseContextObj);
  if(upstreamSource){
   const withFull=JSON.stringify({...baseContextObj,verifier_pinned_upstream_source:upstreamSource});
@@ -172,6 +162,101 @@ export async function openEvidenceJSON({attestation,problem,candidate,authorId,c
     }
     if(best)context=JSON.stringify({...baseContextObj,verifier_pinned_upstream_source:best});
    }
+  }
+ }
+ return context;
+}
+
+function trimStringFieldToFit(obj,key,limit=12000){
+ if(JSON.stringify(obj).length<=limit)return;
+ const val=obj[key];
+ if(typeof val!=='string'||!val.length)return;
+ const suffix='…[trimmed]';
+ let lo=0,hi=val.length,best=null;
+ while(lo<=hi){
+  const mid=(lo+hi)>>1;
+  const cand=mid===0?'':val.slice(0,mid)+suffix;
+  if(JSON.stringify({...obj,[key]:cand}).length<=limit){
+   best=cand;lo=mid+1;
+  }else hi=mid-1;
+ }
+ obj[key]=best!==null?best:'';
+}
+
+function trimPriorArtToFit(obj,limit=12000){
+ if(JSON.stringify(obj).length<=limit||!Array.isArray(obj.prior_art))return;
+ const pa=obj.prior_art.map(item=>item&&typeof item==='object'?{...item}:item);
+ while(pa.length>0&&JSON.stringify({...obj,prior_art:pa}).length>limit){
+  const last=pa[pa.length-1];
+  if(last&&typeof last==='object'&&typeof last.relationship==='string'&&last.relationship.length>80){
+   const rel=last.relationship,suffix='…[trimmed]';
+   let lo=40,hi=rel.length,best=null;
+   while(lo<=hi){
+    const mid=(lo+hi)>>1;
+    last.relationship=rel.slice(0,mid)+suffix;
+    if(JSON.stringify({...obj,prior_art:pa}).length<=limit){best=last.relationship;lo=mid+1;}
+    else hi=mid-1;
+   }
+   if(best!==null){last.relationship=best;break;}
+  }
+  pa.pop();
+ }
+ obj.prior_art=pa;
+}
+
+function buildContextWithReservedUpstream(baseContextObj,upstreamSource){
+ if(!upstreamSource)return JSON.stringify(baseContextObj);
+ const ctx={...baseContextObj,verifier_pinned_upstream_source:upstreamSource};
+ let serialized=JSON.stringify(ctx);
+ if(serialized.length<=12000)return serialized;
+ // Reserve verifier_pinned_upstream_source + intake_automation first by
+ // deterministically trimming contributor prose fields so padding can never
+ // evict or starve trusted upstream definitions.
+ trimStringFieldToFit(ctx,'limitations',12000);
+ trimPriorArtToFit(ctx,12000);
+ trimStringFieldToFit(ctx,'novelty',12000);
+ trimStringFieldToFit(ctx,'attribution',12000);
+ serialized=JSON.stringify(ctx);
+ if(serialized.length<=12000)return serialized;
+ // Last resort if non-prose metadata + upstreamSource still exceed 12000.
+ const suffix='\n…[trimmed]';
+ let lo=1,hi=upstreamSource.length,best='';
+ while(lo<=hi){
+  const mid=(lo+hi)>>1;
+  const cand=upstreamSource.slice(0,mid)+suffix;
+  if(JSON.stringify({...ctx,verifier_pinned_upstream_source:cand}).length<=12000){
+   best=cand;lo=mid+1;
+  }else hi=mid-1;
+ }
+ if(best)return JSON.stringify({...ctx,verifier_pinned_upstream_source:best});
+ return JSON.stringify(baseContextObj);
+}
+
+function cachedContextString(cached){
+ try{const ctx=JSON.parse(cached)?.context;return typeof ctx==='string'?ctx:null;}
+ catch{return null;}
+}
+
+export async function openEvidenceJSON({attestation,problem,candidate,authorId,cached,relatedContributions=[]}){
+ const {claim,id,commentId,createdAt}=candidate;
+ const {evidence:e,submission:s}=await verifyOpenAttestation(attestation,{problem,claim,authorId,commentId,createdAt});
+ const intakeAutomation=e.evidence_kind==='formal'&&(cached===undefined||cachedHasField(cached,'intake_automation'))
+  ?formatIntakeAutomation(e.intake):null;
+ const upstreamSource=e.evidence_kind==='formal'&&typeof e.upstream_source==='string'&&e.upstream_source.trim()&&
+  (cached===undefined||cachedHasField(cached,'verifier_pinned_upstream_source'))
+  ?e.upstream_source.trim():null;
+ const baseContextObj={
+  title:s.title,novelty:s.novelty,prior_art:s.prior_art,dependencies:s.dependencies,
+  attribution:s.attribution.contributions,limitations:s.limitations,
+  scope_note:'Contribution scope and novelty are separate merit questions. A GitHub author may control multiple agent wallets.',
+  ...(intakeAutomation?{intake_automation:intakeAutomation}:{}),
+ };
+ let context=buildContextWithReservedUpstream(baseContextObj,upstreamSource);
+ if(cached!==undefined&&upstreamSource){
+  const savedCtx=cachedContextString(cached);
+  if(savedCtx!==null&&savedCtx!==context){
+   const legacyCtx=buildLegacyContext(baseContextObj,upstreamSource);
+   if(savedCtx===legacyCtx)context=legacyCtx;
   }
  }
  if(context.length>12000)throw Error('Research context exceeds the contract limit');
@@ -1263,11 +1348,14 @@ export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`re
  const prCreatedAt=typeof report?.prCreatedAt==='string'&&report.prCreatedAt
   ?report.prCreatedAt
   :(typeof previous?.prCreatedAt==='string'&&previous.prCreatedAt?previous.prCreatedAt:undefined);
+ const targets=extractFormalTargets(report.attestation?.evidence?.formal_statement)
+  ||(typeof previous?.targets==='string'&&previous.targets?previous.targets.slice(0,240):undefined);
  return {
   id,contract:d.contract,chainId:d.chainId,repository:d.repository,
   pr:claim.pr,head:claim.head,wallet:claim.wallet,policy:claim.policy,protocolCommit:claim.protocol_commit,
   evidenceKind:report.attestation?.evidence?.evidence_kind,verification:report.attestation?.evidence?.verification,
   title:report.attestation?.evidence?.submission?.title||`Submission PR #${claim.pr}`,
+  ...(targets?{targets}:{}),
   status:report.status,reason:report.registrationRejection?.reason,points:report.record?.credited_points||'0',
   ...((report.walletTotalPoints??report.points)!==undefined?{walletTotalPoints:report.walletTotalPoints??report.points}:{}),
   awardBudget:report.record?.award_budget,initialPaid:report.record?.initial_paid,
