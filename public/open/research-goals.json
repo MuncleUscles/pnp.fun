@@ -2221,6 +2221,14 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6851",
       "changed": "https://github.com/ethereum/EthLib/commit/c79afeccce87d19896a10f6169ede107e24782a8",
       "short": "Characterized closedStream refusal in EthLib mplex session step."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4162,
+      "by": "tanyinan66",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6856",
+      "changed": "https://github.com/ethereum/EthLib/commit/ff09ebe4ff3d63c9493f8f0548574b76b930fab6",
+      "short": "Characterized rechecking a block or vote after recording it in EthLib slashing protection."
     }
   ],
   "watching": [
