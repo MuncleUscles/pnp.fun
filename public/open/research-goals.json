@@ -2357,6 +2357,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6908",
       "changed": "https://github.com/ethereum/EthLib/commit/82603814d94355e03bf0483cdf8cf7c25bc6de69",
       "short": "Proved validator execution withdrawal addresses never change across chain steps, reject later BLS changes, and receive expected validator withdrawals in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3992,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6909",
+      "changed": "https://github.com/ethereum/EthLib/commit/3d9d84b0d5693beba4ad8eaa6b2ebedc57385f9c",
+      "short": "Proved EIP-3076 slashing protection imports converge to the same compact record regardless of order and duplicates in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4001,
+      "by": "Renktkt",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6910",
+      "changed": "https://github.com/ethereum/EthLib/commit/165b895c4e62150aec02bab1c332202828874846",
+      "short": "Proved the mainnet Electra weak subjectivity period is at least 3532 epochs from 2^23 ether of total active balance in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4080,
+      "by": "pyggie",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6911",
+      "changed": "https://github.com/ethereum/EthLib/commit/4343a130ef704fb37416e63562b8ee9217a6f070",
+      "short": "Proved Beacon API state-root queries and light-client bootstraps remain sound under fork-choice runs with invalid payload removals in EthLib."
     }
   ],
   "watching": [
