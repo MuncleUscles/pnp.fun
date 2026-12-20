@@ -2285,6 +2285,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6895",
       "changed": "https://github.com/ethereum/EthLib/commit/6ea4ae3efc36d85ac5aed99c2187c9553e7a7e56",
       "short": "Derived closed-form delivered messages, cache updates, IWANT replies, and answer counts for gossipsub RPCs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4447,
+      "by": "gqzy999",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6896",
+      "changed": "https://github.com/ethereum/EthLib/commit/27b9325f6c66774cf09a81e0b0621c2b8090c8e5",
+      "short": "Extended Phase 0-Deneb weak subjectivity churn and accountable safety bounds to small balances under slow churn in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4188,
+      "by": "hzhgermlksu",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6897",
+      "changed": "https://github.com/ethereum/EthLib/commit/b194898cc74cf0525b3e89624b8f54aeb2be68f1",
+      "short": "Characterized block parameter round-trips and the 64-hex-digit hash-aliasing range [2^252, 2^256) in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4189,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6899",
+      "changed": "https://github.com/ethereum/EthLib/commit/e4ad5c71561524338a73f8d899f6024e0d2909a5",
+      "short": "Characterized offset-table rebasing, body concatenation, and overflow bounds when joining variable-size SSZ encodings in EthLib."
     }
   ],
   "watching": [
