@@ -17,7 +17,7 @@ import {EvidenceChangedElsewhere,gitBlobSha,readEvidenceFile,serializeEvidenceFi
 import {StudioAuthority,StudioAuthorityV6,verifyFinalizedOutcome} from '../src/studio.mjs';
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
-import {PRIOR_V7_LIBRARIES} from '../src/full-lean.mjs';
+import {PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES} from '../src/full-lean.mjs';
 import {verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {legacyRegistrationFence,REGISTRATION_WAIT_MS,exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,openClaimStillMergeable,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
@@ -108,12 +108,16 @@ function cachedRelatedContributions(cached){
 //   image may settle.
 // Retained policy history alone does not establish equivalent proof rules.
 const PRE_WAVE2_V7_IMAGE='ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ba418ed153df7860f7e42dd2d1bac0f94513c6b27a8518174c01b3e24521de2b';
+const WAVE2_FULL_LEAN_V7_IMAGE='ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ad058a60f04bc578a3703cd623e110478786d696c7fe480a7fca23871ae12b52';
+const WAVE2_VERIFIED_ETHEREUM_V7_IMAGE='ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:8a3ef58bbdd89eb43b1ec551c8828f8d1d3a709bc376877ee95ecc275a1b7b0c';
 const reviewedHistoricalPredecessor=new Map([
  ['70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90',{policyHash:'4c12f3a1927907dc5b7c2f3e2a118f92573a3ccdfa3b9efb8fea01a349547e50'}],
  ['dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04',{policyHash:'77580ddfcdad10983a0187bbc05913dd7728cb05bf148fc46fa6c280e8c1b08b'}],
  ['45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795',{policyHash:'92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
  ['760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7',{policyHash:'70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
  ['ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',{policyHash:'dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
+ ['89c69349ce0e182352280be2e298f3e9c35563835f022cdeaf85953652556055',{policyHash:'760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7',libraries:PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,image:WAVE2_VERIFIED_ETHEREUM_V7_IMAGE}],
+ ['6504cc88f7cc8deded79537d689cf04199d62fd8b2262e92f6ae7ae0ff33160c',{policyHash:'ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',libraries:PRIOR_WAVE2_V7_LIBRARIES,image:WAVE2_FULL_LEAN_V7_IMAGE}],
 ]);
 
 function cachedHasField(cached,field){

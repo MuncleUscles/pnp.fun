@@ -1335,7 +1335,7 @@
         },
         {
           "id": "IV-D",
-          "title": "leanVM@1dc25498 (160-bit + One-Prover) Repo-Wide Bug-Hunting, formal/LIMITATIONS.md Closures & EIP-8288 Aggregation Conformance (leanEthereum/leanVM)",
+          "title": "leanVM@ce9d18fe (160-bit + One-Prover) Repo-Wide Bug-Hunting, formal/LIMITATIONS.md Closures & EIP-8288 Aggregation Conformance (leanEthereum/leanVM)",
           "shortTitle": "leanVM bug-hunting and LIMITATIONS.md closures",
           "shortLine": "#1: sweep leanVM#1013/#1185/#1194/#1203/#1187 across crates/ vs. Spec/ and Dec 14–17 overhaul. #2: close LIMITATIONS.md and EIP-8288 via verified-ethereum.",
           "targets": [

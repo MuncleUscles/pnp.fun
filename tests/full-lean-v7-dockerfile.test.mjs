@@ -38,15 +38,15 @@ test('con-leche, con-ron, and leanVM Statement data are built from verified upst
   }
   assert.ok(checkers.includes('lake build con-leche'));
   assert.ok(checkers.includes('cargo build --locked --release -p con-ron --bin con-ron'));
-  assert.ok(checkers.includes('cargo build --locked --release --manifest-path formal/lean_vm/scripts/guest-export/Cargo.toml'));
-  assert.ok(checkers.includes('python3 -I formal/tools/escape-scan.py formal/Statement'));
+  assert.ok(checkers.includes('cargo build --locked --release --manifest-path formal/Proofs/lean_vm/scripts/guest-export/Cargo.toml'));
+  assert.ok(checkers.includes('python3 -I formal/tools/escape-scan.py formal/Spec'));
   assert.ok(!checkers.includes('formal/fast_fields'));
 });
 
 test('runtime stage copies only pure Statement .lean data and the two kernels and carries no Rust toolchain', () => {
   const copies = runtime.match(/^COPY .*$/gm);
   assert.deepEqual(copies, [
-    'COPY --from=checkers --chmod=0644 /out/statement-data/ /opt/leanvm/formal/Statement/Data/',
+    'COPY --from=checkers --chmod=0644 /out/spec-data/ /opt/leanvm/formal/Spec/Data/',
     'COPY --from=checkers --chmod=0755 /out/con-leche /out/con-ron /opt/lean/bin/',
   ]);
   assert.doesNotMatch(runtime, /rustc|cargo|rust-lang|gcc/);
@@ -81,7 +81,7 @@ test('runtime stage builds EthLib@pq, leanVM, CompPoly, OptimalOTS, and RiscvZkv
     assert.ok(targets.includes(target), target);
 
   for (const module of [
-    'Execution/Proofs/Evm/Call/Parent',
+    'Execution/Proofs/Evm/Call/MessageCall',
     'Execution/Proofs/FrameTransactions',
     'Execution/Proofs/Evm/Instructions/SetSelfDelegate',
     'Consensus/Proofs/Transition/UpgradePq',

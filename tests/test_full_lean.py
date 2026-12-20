@@ -18,8 +18,8 @@ from full_lean.bundle import (
     parse_bundle, load_closure, assemble, theorem, ALLOWED_AXIOMS, MATHLIB_COMMIT, PRIOR_ETHLIB_COMMIT, LEGACY_ETHLIB_COMMIT,
     ARKLIB_COMMIT, PQ_THEORY_VCVIO_COMMIT, PQ_THEORY_VCVIO_PR1547_COMMIT,
     VERIFIED_ETHEREUM_LEANVM_COMMIT,
-    V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES, PQ_THEORY_V7_LIBRARIES,
-    VERIFIED_ETHEREUM_V7_LIBRARIES,
+    V7_LIBRARIES, PRIOR_WAVE2_V7_LIBRARIES, PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES, PQ_THEORY_V7_LIBRARIES,
+    VERIFIED_ETHEREUM_V7_LIBRARIES, PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,
     V7_MANIFEST_PINS, PRIOR_V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS, PQ_THEORY_V7_MANIFEST_PINS,
     VERIFIED_ETHEREUM_V7_MANIFEST_PINS, VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS,
     V7_EXTRA_REPO_PINS, PRIOR_V7_EXTRA_REPO_PINS,
@@ -964,10 +964,12 @@ class FullLeanDataTests(unittest.TestCase):
             # and pq-theory Wave 2 (ArkLib@08dd9464aa25 + VCVio@27feb655+#1547@60ceac56) v7 policies
             # remain valid while tampered commits still fail closed.
             for expected_libs, fname in (
+                (PRIOR_WAVE2_V7_LIBRARIES, 'prior-wave2-v7-policy.json'),
                 (PRIOR_V7_LIBRARIES, 'prior-v7-policy.json'),
                 (LEGACY_V7_LIBRARIES, 'legacy-v7-policy.json'),
                 (PQ_THEORY_V7_LIBRARIES, 'pq-theory-v7-policy.json'),
                 (VERIFIED_ETHEREUM_V7_LIBRARIES, 'verified-ethereum-v7-policy.json'),
+                (PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES, 'prior-verified-ethereum-v7-policy.json'),
             ):
                 alt_policy = copy.deepcopy(policy)
                 alt_policy['libraries'] = copy.deepcopy(expected_libs)

@@ -5,15 +5,15 @@
 export const ETHLIB_PQ_UPSTREAM = Object.freeze({
  repository:'ethereum/EthLib',
  branch:'pq',
- commit:'102cfcdca98a8fd0979a0ca5d354147007f1ec96',
- pin:'EthLib@102cfcdca98a8fd0979a0ca5d354147007f1ec96',
+ commit:'e01e59681bcd8bafc31f57d379922995829e2a2c',
+ pin:'EthLib@e01e59681bcd8bafc31f57d379922995829e2a2c',
 });
 
-// Packages resolved directly in ethereum/EthLib@102cfcdca98a8fd0979a0ca5d354147007f1ec96 lake-manifest.json.
+// Packages resolved directly in ethereum/EthLib@e01e59681bcd8bafc31f57d379922995829e2a2c lake-manifest.json.
 export const ETHLIB_PQ_NATIVE_PREFIXES = Object.freeze([
  'EthLib.','Mathlib.','VCVio.','QuantumFoundations.','PolyFun.',
- 'CompPoly.','FastFields.','Statement.','Common.','LeanXmss.',
- 'XmssSecurity.','Sphincs.','FORS.',
+ 'CompPoly.','FastFields.','Statement.','Spec.','Security.','Fast.',
+ 'Common.','LeanXmss.','XmssSecurity.','Sphincs.','FORS.',
 ]);
 
 const IDENT_CONT = /[\p{L}\p{N}_'!?]/u;
