@@ -3,7 +3,7 @@
 # Layered on the audited `rattle-json-ratchet-v1` base image, adding:
 #   - Full pre-bootstrapped Rattle + AnTT + `x86-model` SDK (`rattle-sdk-v1`, SHA-256 pinned)
 #   - Native Bazel 9.3.1 + Rust 1.94.0 (`x86_64-unknown-linux-musl`) + vendored offline Cargo crates
-#   - Frozen `/trusted/verified-wasm` Day-0 baseline (`c73597390bddb60dbc162fb722e4e5fe31d3fae3`)
+#   - Frozen `/trusted/verified-wasm` Day-0 baseline (`e0bbf2b61da309578d8ea5d538f0d5e0da8591ae`)
 #   - Pre-warmed Bazel (`repo-cache` + `disk-cache`) and Cargo (`verified-wasm-diff-oracle`,
 #     `ratchet_runner`, `wasmtime`, `wasmi`, `wasm-smith`) archives for fast `--network=none` runs
 #   - `/trusted/ratchet/` checker entrypoints
@@ -21,6 +21,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8 \
     RATTLE_HOME=/opt/rattle/rattle \
     VERIFIED_WASM_TRUSTED_ROOT=/trusted/verified-wasm \
+    VERIFIED_WASM_CUMULATIVE_RATCHET=1 \
     RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     CARGO_NET_OFFLINE=true \
@@ -78,13 +79,13 @@ RUN cp -a /opt/rattle/bin /tmp/rattle-orig-bin \
     && test -d /opt/rattle/x86-model \
     && chmod -R u+w,go-w,a+rX /opt/rattle
 
-# 4. Clone frozen Day-0 VerifiedWasm baseline (`c73597390bddb60dbc162fb722e4e5fe31d3fae3`)
+# 4. Clone frozen Day-0 VerifiedWasm baseline (`e0bbf2b61da309578d8ea5d538f0d5e0da8591ae`)
 #    and overlay SHA-256-pinned pre-warmed offline Cargo vendor/target + Bazel repo/disk caches
 #    (`rattle-sdk-v1`, built inside this exact base image at deterministic `/work/run/ws`)
 RUN mkdir -p /trusted /opt/verified-wasm-cache /work \
     && git clone https://github.com/MuncleUscles/verified-wasm.git /trusted/verified-wasm \
-    && git -C /trusted/verified-wasm checkout --detach c73597390bddb60dbc162fb722e4e5fe31d3fae3 \
-    && test "$(git -C /trusted/verified-wasm rev-parse HEAD)" = "c73597390bddb60dbc162fb722e4e5fe31d3fae3" \
+    && git -C /trusted/verified-wasm checkout --detach e0bbf2b61da309578d8ea5d538f0d5e0da8591ae \
+    && test "$(git -C /trusted/verified-wasm rev-parse HEAD)" = "e0bbf2b61da309578d8ea5d538f0d5e0da8591ae" \
     && rm -rf /trusted/verified-wasm/.git \
     && ln -sfn /opt/rattle/rattle /trusted/verified-wasm/.rattle-sdk \
     && curl -fsSL --retry 3 \
