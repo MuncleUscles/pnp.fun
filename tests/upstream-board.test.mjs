@@ -47,6 +47,6 @@ test('on published data every result changed upstream has an author, and the fir
   assert.equal(board.results, results.length);
   assert.equal(board.credited, results.length);
   assert.ok(board.rows.length >= 61);
-  assert.deepEqual(board.rows[0], {rank:1, github:'using-system', results:15});
+  assert.deepEqual(board.rows[0], {rank:1, github:'PowerVANO', results:16});
   assert.ok(leadingPlaces(board).length >= 5);
 });

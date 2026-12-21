@@ -2477,6 +2477,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6965",
       "changed": "https://github.com/ethereum/EthLib/commit/b921e919b33dac295c6f1f01ea5acec089dd48cd",
       "short": "Proved fuel bounds, prefix monotonicity, and fuel stability of Engine payload-tree chain walks and lookups in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4375,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6970",
+      "changed": "https://github.com/ethereum/EthLib/commit/cf045c59585dd0857491406061d9cf202f52c03e",
+      "short": "Proved two-sided Yamux flow-control acceptance, exact in-flight window accounting, and order-independent drain mirroring in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4397,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6971",
+      "changed": "https://github.com/ethereum/EthLib/commit/67b2524c7eb18ad14c817a19c27a7b38d3c46d1b",
+      "short": "Proved order-independent alignment of optimistic sync and fork-choice stores along runs of invalid payloads in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4395,
+      "by": "pspc74328527",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6972",
+      "changed": "https://github.com/ethereum/EthLib/commit/2eb0eb2194a9595232f499d167bbe0cc8598150c",
+      "short": "Proved that slasher stored min-max surround spans depend only on the set of recorded votes regardless of arrival order or duplicates in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4407,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6973",
+      "changed": "https://github.com/ethereum/EthLib/commit/02c464bb8ed1429fd261b2a1a022e98eb700751c",
+      "short": "Proved exact RANDAO mix fold and seed computation along multi-slot consensus runs across all forks in EthLib."
     }
   ],
   "watching": [
