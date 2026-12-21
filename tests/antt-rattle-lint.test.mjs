@@ -4,9 +4,11 @@ import {
   assertAnttFalseStaticCompliance,
   assertRattleJsonDomStaticCompliance,
   assertRattleJsonStaticCompliance,
+  assertVerifiedWasmStaticCompliance,
   lintAnttFalseArtifact,
   lintRattleJsonArtifact,
   lintRattleJsonDomArtifact,
+  lintVerifiedWasmArtifact,
 } from '../src/antt-rattle-lint.mjs';
 import {ratchetSummary, validateRatchetArtifact, validateRatchetConfig, validateRatchetSummary} from '../src/ratchet.mjs';
 
@@ -285,6 +287,181 @@ boom = candidate_term
       `Expected ${expectedRule}, got ${JSON.stringify(violations)}`,
     );
     assert.throws(() => assertAnttFalseStaticCompliance({...validCtf, source: badSource}), err => err.code === 'INTAKE_STATIC');
+  }
+});
+
+test('verified-wasm-v1 accepts clean 3-layer lifecycle artifacts and blocks TCB overwrites, FFI, #[unconfined], axioms, and workload answers in <5ms', async () => {
+  const bricksCfg = validateRatchetConfig({
+    id: 'verified-wasm-bricks-180',
+    metric: 'proved_sockets',
+    direction: 'maximize',
+    baseline_value: 4,
+    min_step_delta: 1,
+    hard_bound: 180,
+    checker: 'verified-wasm-v1',
+    reference_hash: 'c46f40c59d9cf5aa6b39c077c1e49808393babb1f363a8137ec741bab587ef66',
+  });
+  const speedCfg = validateRatchetConfig({
+    id: 'wasm-core20-x86-64-universal-9w-v2',
+    metric: 'cg_universal_score',
+    direction: 'minimize',
+    baseline_value: 34514,
+    min_step_delta: 250,
+    hard_bound: 0,
+    checker: 'verified-wasm-v1',
+    reference_hash: 'a5f770385452be656d982bbcca3e32c69bde22d5effe730119300860ad7bd818',
+  });
+  const defCfg = validateRatchetConfig({
+    id: 'verified-wasm-def-extensions',
+    metric: 'verified_def_sockets',
+    direction: 'maximize',
+    baseline_value: 0,
+    min_step_delta: 1,
+    hard_bound: 128,
+    checker: 'verified-wasm-v1',
+    reference_hash: 'ae6fcf729b0d47461881c233d1dfc6d0f3f395e9d46d2bfc6b5d8edd3312eef8',
+  });
+  const lemmaCfg = validateRatchetConfig({
+    id: 'verified-wasm-lemmas',
+    metric: 'verified_shared_lemmas',
+    direction: 'maximize',
+    baseline_value: 4,
+    min_step_delta: 1,
+    hard_bound: 256,
+    checker: 'verified-wasm-v1',
+    reference_hash: '56386572c08e0d7723854115081fee1d118863cfb995bd41726f23dcf16dcd1f',
+  });
+
+  const validImpl = {
+    format: 'verified-wasm-v1',
+    target: 'verified-wasm-bricks-180',
+    mode: 'impl',
+    target_brick: 's2-i32-add-sub-mul',
+    files: {
+      'bricks/manifest.json': '{"summary":{"total_bricks":180,"proved_day0_bricks":4},"bricks":[]}\n',
+      'crates/verified_wasm_core/src/alu_i32.rt': '#![total]\npub fn eval_i32_add(a: u32, b: u32) -> u32 { a.wrapping_add(b) }\n',
+      'crates/verified_wasm_core/proofs/AluI32.antt': 'from RattleGenerated.Prelude use ThisTarget\nmod Proofs ⦃this_target : ThisTarget⦄ where\n',
+    },
+  };
+  const implShape = validateRatchetArtifact(validImpl, bricksCfg);
+  assert.equal(implShape.target, 'verified-wasm-bricks-180');
+  assert.equal(implShape.rt_files, 1);
+  assert.equal(implShape.antt_files, 1);
+
+  const implBytes = Buffer.from(JSON.stringify(validImpl), 'utf8');
+  const summaryText = ratchetSummary({
+    result: {
+      ratchet: {
+        id: bricksCfg.id,
+        checker: bricksCfg.checker,
+        metric: bricksCfg.metric,
+        metric_value: 5,
+        reference_hash: bricksCfg.reference_hash,
+      },
+      bytecode_sha256: 'f'.repeat(64),
+      report: {proved_day0: 4, newly_proved_swarm: 1, dissolved_bricks: ['s2-i32-add-sub-mul']},
+      tools: {bazel: '9.3.1', rust_toolchain: '1.94.0'},
+    },
+    config: bricksCfg,
+    artifactBytes: implBytes,
+    artifactPath: 'research/artifacts/s2-i32-add-sub-mul.json',
+  });
+  const parsedSummary = JSON.parse(summaryText);
+  assert.equal(parsedSummary.checker, 'verified-wasm-v1');
+  assert.equal(parsedSummary.metric_value, 5);
+  assert.ok(parsedSummary.source_excerpt.includes('crates/verified_wasm_core/src/alu_i32.rt'));
+  assert.ok(!parsedSummary.source_excerpt.includes('bricks/manifest.json'));
+  validateRatchetSummary(summaryText, {
+    ratchet: {
+      id: bricksCfg.id,
+      checker: bricksCfg.checker,
+      metric: bricksCfg.metric,
+      metric_value: 5,
+      reference_hash: bricksCfg.reference_hash,
+    },
+    artifact_hash: parsedSummary.artifact_sha256,
+    artifact_path: 'research/artifacts/s2-i32-add-sub-mul.json',
+    formal_statement: parsedSummary.statement,
+    bundle_hash: parsedSummary.bundle_hash || (
+      await import('node:crypto')
+    ).createHash('sha256').update(Buffer.from(summaryText)).digest('hex'),
+  });
+
+  // Valid def, refutation, lemma, and speed-optimise shapes
+  assert.equal(
+    validateRatchetArtifact({
+      format: 'verified-wasm-v1',
+      target: 'verified-wasm-def-extensions',
+      mode: 'def',
+      files: {
+        'proposals/s2-ext-tail-call/def.json': '{"brick_id":"s2-ext-tail-call","w3c_proposal":"tail-call"}\n',
+        'proposals/s2-ext-tail-call/Contract.antt': 'from VerifiedWasmSpec use WasmModule\nabbrev pub TailCallOk : Type 0 = WasmModule\n',
+        'proposals/s2-ext-tail-call/probe.wast': '(module (func (export "f") (result i32) (i32.const 7)))\n(assert_return (invoke "f") (i32.const 7))\n',
+      },
+    }, defCfg).mode,
+    'def',
+  );
+  assert.equal(
+    validateRatchetArtifact({
+      format: 'verified-wasm-v1',
+      target: 'verified-wasm-bricks-180',
+      mode: 'refutation',
+      files: {
+        'refutations/s2-sign-ext-ops/refutation.json': '{"brick_id":"s2-sign-ext-ops"}\n',
+        'refutations/s2-sign-ext-ops/Witness.antt': 'from VerifiedWasmSockets use FrozenSocketRefutation\n',
+      },
+    }, bricksCfg).mode,
+    'refutation',
+  );
+  assert.equal(
+    validateRatchetArtifact({
+      format: 'verified-wasm-v1',
+      target: 'verified-wasm-lemmas',
+      mode: 'lemma',
+      files: {
+        'lemmas/manifest.json': '{"modules":[]}\n',
+        'lemmas/src/Lib.antt': 'mod Lib where\n',
+        'lemmas/src/BitRotate.antt': 'mod BitRotate where\n',
+      },
+    }, lemmaCfg).mode,
+    'lemma',
+  );
+  assert.equal(
+    validateRatchetArtifact({
+      format: 'verified-wasm-v1',
+      target: 'wasm-core20-x86-64-universal-9w-v2',
+      mode: 'optimise',
+      files: {
+        'crates/verified_wasm_core/src/jit.rt': '#![total]\npub fn jit_step(x: u32) -> u32 { x }\n',
+      },
+    }, speedCfg).mode,
+    'optimise',
+  );
+
+  // Adversarial rejections (<5ms)
+  const attacks = [
+    ['locked-tcb-file', {...validImpl, files: {...validImpl.files, 'spec/src/Syntax.antt': 'mod Syntax where\n'}}],
+    ['locked-tcb-file', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_ffi/wx_runner.c': 'int x;\n'}}],
+    ['locked-tcb-file', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/specs/Contracts.antt': 'mod C where\n'}}],
+    ['locked-tcb-file', {...validImpl, files: {...validImpl.files, 'lemmas/src/SfiBounds.antt': 'mod S where\n'}}],
+    ['disallowed-path', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/BUILD.bazel': '# tamper\n'}}],
+    ['forbidden-attribute', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/src/alu_i32.rt': '#[unconfined]\npub fn f() {}\n'}}],
+    ['no-extern-ffi', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/src/alu_i32.rt': 'extern "C" { fn cheat(); }\n'}}],
+    ['forbidden-asm', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/src/alu_i32.rt': 'pub fn f() { asm!("nop"); }\n'}}],
+    ['forbidden-hw-timing', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/src/alu_i32.rt': 'pub fn f() -> u64 { _rdtsc() }\n'}}],
+    ['corpus-hardcoding', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/src/alu_i32.rt': 'pub fn f() -> u32 { 0x11e6_0398 }\n'}}],
+    ['corpus-hardcoding', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/src/alu_i32.rt': 'pub fn f() -> &str { "blake2s_rot_spill" }\n'}}],
+    ['antt-axiom-or-sorry', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/proofs/AluI32.antt': 'axiom magic : 1 ≡ 2\n'}}],
+    ['tcb-shadow', {...validImpl, files: {...validImpl.files, 'crates/verified_wasm_core/proofs/AluI32.antt': 'mod VerifiedWasmSpec where\n'}}],
+    ['mode', {...validImpl, mode: 'def'}],
+  ];
+  for (const [expectedRule, bad] of attacks) {
+    const {violations} = lintVerifiedWasmArtifact(bad);
+    assert.ok(
+      violations.some(v => v.rule === expectedRule),
+      `Expected ${expectedRule} on verified-wasm-v1, got: ${JSON.stringify(violations)}`,
+    );
+    assert.throws(() => assertVerifiedWasmStaticCompliance(bad), err => err.code === 'INTAKE_STATIC');
   }
 });
 

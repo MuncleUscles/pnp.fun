@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from ratchet import antt_false, rattle_json, rattle_json_dom
+from ratchet import antt_false, rattle_json, rattle_json_dom, verified_wasm
 from ratchet.common import RatchetError
 import scripts.verify_ratchet as verify_ratchet
 
@@ -162,6 +162,73 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
         mut_dom = rattle_json_dom.encode_canonical_dom_tape(mut)
         self.assertIsNotNone(mut_dom)
         self.assertEqual(len(mut_dom['dom_sha256']), 64)
+
+    def test_verified_wasm_configs_docker_isolation_and_static_tcb_locks(self):
+        expected_targets = {
+            'verified-wasm-bricks-180': ('proved_sockets', 'maximize', 4, 1, 180),
+            'verified-wasm-def-extensions': ('verified_def_sockets', 'maximize', 0, 1, 128),
+            'verified-wasm-lemmas': ('verified_shared_lemmas', 'maximize', 4, 1, 256),
+            'wasm-core20-x86-64-universal-9w-v2': ('cg_universal_score', 'minimize', 34514, 250, 0),
+            'verified-wasm-stage1-validator-x86': ('cg_decode_validate_cycles', 'minimize', 3473, 35, 0),
+            'verified-wasm-stage3-core-jit-x86': ('cg_seed_core_4w_cycles', 'minimize', 27972, 250, 0),
+        }
+        seen_hashes = set()
+        for tid, (metric, direction, base_val, step, bound) in expected_targets.items():
+            cfg = verified_wasm.ratchet_config(tid)
+            self.assertEqual(cfg['id'], tid)
+            self.assertEqual(cfg['checker'], 'verified-wasm-v1')
+            self.assertEqual(cfg['metric'], metric)
+            self.assertEqual(cfg['direction'], direction)
+            self.assertEqual(cfg['baseline_value'], base_val)
+            self.assertEqual(cfg['min_step_delta'], step)
+            self.assertEqual(cfg['hard_bound'], bound)
+            self.assertEqual(len(cfg['reference_hash']), 64)
+            seen_hashes.add(cfg['reference_hash'])
+        self.assertEqual(len(seen_hashes), 6)
+
+        vw_cmd = verify_ratchet.docker_command(
+            Path('/tmp/in'),
+            'sha256:' + 'a' * 64,
+            'c_vw',
+            checker='verified-wasm-v1',
+            work_dir=Path('/tmp/vw_work'),
+        )
+        self.assertIn('--network=none', vw_cmd)
+        self.assertIn('--read-only', vw_cmd)
+        self.assertIn('--cap-drop=ALL', vw_cmd)
+        self.assertIn('--memory=14g', vw_cmd)
+        self.assertIn('--pids-limit=1024', vw_cmd)
+        self.assertIn('--env=VERIFIED_WASM_WORK_ROOT=/work', vw_cmd)
+        self.assertIn('/tmp/vw_work:/work:rw', vw_cmd)
+
+        good_impl = {
+            'format': 'verified-wasm-v1',
+            'target': 'verified-wasm-bricks-180',
+            'mode': 'impl',
+            'target_brick': 's2-i32-add-sub-mul',
+            'files': {
+                'bricks/manifest.json': '{"summary":{"total_bricks":180,"proved_day0_bricks":4},"bricks":[]}\n',
+                'crates/verified_wasm_core/src/alu_i32.rt': '#![total]\npub fn add32(a: u32, b: u32) -> u32 { a.wrapping_add(b) }\n',
+                'crates/verified_wasm_core/proofs/AluI32.antt': 'from RattleGenerated.Prelude use ThisTarget\nmod Proofs ⦃t : ThisTarget⦄ where\n',
+            },
+        }
+        stats = verified_wasm.static_check_artifact(good_impl)
+        self.assertEqual(stats['rt_files'], 1)
+        self.assertEqual(stats['antt_files'], 1)
+
+        for bad in [
+            {**good_impl, 'files': {**good_impl['files'], 'spec/src/Syntax.antt': 'mod Syntax where\n'}},
+            {**good_impl, 'files': {**good_impl['files'], 'verifier/verify_submission.py': '# tamper\n'}},
+            {**good_impl, 'files': {**good_impl['files'], 'crates/verified_wasm_ffi/wx_runner.c': 'int x;\n'}},
+            {**good_impl, 'files': {**good_impl['files'], 'crates/verified_wasm_core/specs/Contracts.antt': 'mod C where\n'}},
+            {**good_impl, 'files': {**good_impl['files'], 'crates/verified_wasm_core/src/alu_i32.rt': '#[unconfined]\npub fn f() {}\n'}},
+            {**good_impl, 'files': {**good_impl['files'], 'crates/verified_wasm_core/src/alu_i32.rt': 'extern "C" { fn f(); }\n'}},
+            {**good_impl, 'files': {**good_impl['files'], 'crates/verified_wasm_core/src/alu_i32.rt': 'pub fn f() -> u32 { 0x11e6_0398 }\n'}},
+            {**good_impl, 'files': {**good_impl['files'], 'crates/verified_wasm_core/proofs/AluI32.antt': 'axiom bad : 1 ≡ 2\n'}},
+            {**good_impl, 'mode': 'def'},
+        ]:
+            with self.assertRaises(RatchetError):
+                verified_wasm.static_check_artifact(bad)
 
 
 if __name__ == '__main__':

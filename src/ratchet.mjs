@@ -1,7 +1,7 @@
 // Quantitative ratchets (Policy v8 / ResearchV6). Mirrors the contract's ratchet
 // config and frontier rules exactly; the contract remains the authority.
 import {createHash} from 'node:crypto';
-import {assertAnttFalseStaticCompliance,assertRattleJsonDomStaticCompliance,assertRattleJsonStaticCompliance} from './antt-rattle-lint.mjs';
+import {assertAnttFalseStaticCompliance,assertRattleJsonDomStaticCompliance,assertRattleJsonStaticCompliance,assertVerifiedWasmStaticCompliance} from './antt-rattle-lint.mjs';
 
 const need=(ok,msg)=>{if(!ok)throw Error('Ratchet: '+msg);};
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
@@ -11,7 +11,7 @@ const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 export const RATCHET_LIMIT=32;
 export const METRIC_BOUND=2n**62n;
 export const RATTLE_JSON_CHECKERS=Object.freeze(['rattle-json-v1','rattle-json-dom-v1']);
-export const RATCHET_CHECKERS=Object.freeze(['keccak24-circuit-v1','evm-equivalence-v1','evm-staged-keccak-v1','rattle-json-v1','rattle-json-dom-v1','antt-false-v1']);
+export const RATCHET_CHECKERS=Object.freeze(['keccak24-circuit-v1','evm-equivalence-v1','evm-staged-keccak-v1','rattle-json-v1','rattle-json-dom-v1','verified-wasm-v1','antt-false-v1']);
 export const POLICY_V8_CHECKERS=Object.freeze(['serialized-kernels-v1','equivalence-ratchet-v1','hybrid-lean-and-ratchet-v1']);
 export const RATCHET_RESEARCH_KINDS=Object.freeze(['algorithm','construction','infrastructure']);
 export const RATCHET_CONFIG_FIELDS=Object.freeze(['id','metric','direction','baseline_value','min_step_delta','hard_bound','checker','reference_hash']);
@@ -198,6 +198,12 @@ export function validateRatchetArtifact(artifact,config){
   const stats=assertAnttFalseStaticCompliance(artifact);
   return {target:artifact.target,...stats};
  }
+ if(config.checker==='verified-wasm-v1'){
+  need(exact(artifact,['format','target','mode','files',...(Object.hasOwn(artifact,'target_brick')?['target_brick']:[])]),'verified-wasm-v1 artifact fields are exactly format, target, mode, files and optional target_brick');
+  need(artifact.target===config.id,`artifact target must equal the ratchet id ${config.id} (got ${JSON.stringify(artifact.target)})`);
+  const stats=assertVerifiedWasmStaticCompliance(artifact);
+  return {target:artifact.target,...stats};
+ }
  need(false,'unknown ratchet checker backend '+config.checker);
 }
 
@@ -252,7 +258,7 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
    if(object(artifact.compiler)&&typeof artifact.compiler.language==='string')summary.tools={...summary.tools,compiler:ratchetCompilerTool(artifact.compiler)};
   }
  }
- if(config.checker==='rattle-json-v1'||config.checker==='rattle-json-dom-v1'||config.checker==='antt-false-v1'){
+ if(config.checker==='rattle-json-v1'||config.checker==='rattle-json-dom-v1'||config.checker==='antt-false-v1'||config.checker==='verified-wasm-v1'){
   let artifact;try{artifact=JSON.parse(Buffer.from(artifactBytes).toString('utf8'));}catch{}
   if(object(artifact)){
    if(typeof artifact.target==='string')summary.target=artifact.target;
@@ -268,6 +274,17 @@ export function ratchetSummary({result,config,artifactBytes,artifactPath}){
      }
     }
     summary.source_excerpt=combined.slice(0,12000);
+   }else if(object(artifact.files)){
+    let combined='';
+    for(const [k,v] of Object.entries(artifact.files).sort(([a],[b])=>a<b?-1:a>b?1:0)){
+     if(typeof v==='string'&&!k.endsWith('bricks/manifest.json')){
+      combined+=(combined?'\n\n':'')+`/* === ${k} === */\n`+v;
+     }
+    }
+    if(combined){
+     summary.source_sha256=sha256(Buffer.from(combined));
+     summary.source_excerpt=combined.slice(0,12000);
+    }
    }
   }
  }

@@ -30,7 +30,7 @@ const TEMPLATE_PLACEHOLDER_RE = /\bREPLACE\s*:/;
 // Intentionally excludes `«»` (prevents `«Prim».«Axiom»` / `«Empty»` escaped-name bypasses)
 // and Cyrillic/Greek lookalike homoglyphs (`result` with Cyrillic `е`, etc.).
 const ALLOWED_ANTT_NON_ASCII = new Set([
-  ...'ℕℤℚℝ⊤⊥¬×→↔↦≡≢≤≥⊎∷∙∀∃λΠΣ𝓁ℓ𝕀𝔽⊔∥Υ⦃⦄◌αβγδϵεζηθικμνξπρστυφχψωΔΓΘΛΞΠΣΦΨΩ₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹′″∘⊕⊗⊖⊘⊙∧∨⊂⊃⊆⊇∈∉∅∞≈∼≃≅⊢⊨⟨⟩⟦⟧⌊⌋⌈⌉←↑↓⇒⇔',
+  ...'ℕℤℚℝ𝔹⊤⊥¬×→←↔↦≡≢≤≥≠⊎∪∩∷∙∀∃λΠΣ𝓁ℓ𝕀𝔽⊔∥Υ⦃⦄◌αβγδϵεζηθικμνξπρστυφχψωΔΓΘΛΞΠΣΦΨΩ₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹ᵇ′″∘⊕⊗⊖⊘⊙∧∨⊂⊃⊆⊇∈∉∅∞≈∼≃≅⊢⊨⟨⟩⟦⟧⌜⌝⌞⌟⌊⌋⌈⌉↑↓⇒⇐⇔§—–·',
 ]);
 
 function blankSpan(slice) {
@@ -622,6 +622,285 @@ export function assertAnttFalseStaticCompliance(artifact) {
   const {violations, stats} = lintAnttFalseArtifact(artifact);
   if (violations.length > 0) {
     const err = new Error(formatViolations('antt-false-v1', violations));
+    err.code = 'INTAKE_STATIC';
+    throw err;
+  }
+  return stats;
+}
+
+export const VERIFIED_WASM_MAX_FILES = 96;
+export const VERIFIED_WASM_MAX_SINGLE_FILE_BYTES = 1536 * 1024;
+export const VERIFIED_WASM_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+
+export const VERIFIED_WASM_TARGETS = Object.freeze({
+  'verified-wasm-bricks-180': ['impl', 'refutation'],
+  'verified-wasm-def-extensions': ['def'],
+  'verified-wasm-lemmas': ['lemma'],
+  'wasm-core20-x86-64-universal-9w-v2': ['optimise', 'impl'],
+  'verified-wasm-stage1-validator-x86': ['optimise', 'impl'],
+  'verified-wasm-stage3-core-jit-x86': ['optimise', 'impl'],
+});
+
+const VWASM_LOCKED_TCB_PREFIXES = [
+  'spec/',
+  'bricks/sockets/',
+  'verifier/',
+  'verified-wasm/',
+  'crates/verified_wasm_ffi/',
+  'crates/verified_wasm_verdict/',
+  'contracts/',
+  'include/',
+  'scripts/',
+  'corpus/',
+  'skills/',
+  'site/',
+  'assets/',
+  'docs/',
+  'benchmarks/',
+  '.open-math/',
+  '.github/',
+  'ctf/',
+];
+
+const VWASM_LOCKED_ANTT_FILES = new Set([
+  'crates/verified_wasm_core/specs/Contracts.antt',
+  'jit_proofs/src/X86EncoderProofs.antt',
+  'jit_proofs/src/LoweringProofs.antt',
+  'lemmas/src/SfiBounds.antt',
+  'lemmas/src/X86Frame.antt',
+  'lemmas/src/Leb128Bits.antt',
+  'lemmas/src/FuelMonotone.antt',
+]);
+
+const VWASM_ALLOWED_PATHS = [
+  /^bricks\/manifest\.json$/,
+  /^lemmas\/manifest\.json$/,
+  /^lemmas\/src\/[A-Za-z][A-Za-z0-9_]{0,63}\.antt$/,
+  /^jit_proofs\/src\/[A-Za-z][A-Za-z0-9_]{0,63}\.antt$/,
+  /^crates\/verified_wasm_core\/src\/[a-z][a-z0-9_]{0,63}\.rt$/,
+  /^crates\/verified_wasm_core\/specs\/[A-Za-z][A-Za-z0-9_]{0,63}\.antt$/,
+  /^crates\/verified_wasm_core\/proofs\/[A-Za-z][A-Za-z0-9_]{0,63}(?:\/[A-Za-z][A-Za-z0-9_]{0,63})?\.antt$/,
+  /^proposals\/s[1-4]-ext-[a-z0-9][a-z0-9-]{1,55}\/(?:def\.json|[A-Za-z][A-Za-z0-9_]{0,63}\.antt|[a-z0-9][a-z0-9_-]{0,63}\.wast)$/,
+  /^refutations\/[a-z0-9][a-z0-9-]{1,63}\/(?:refutation\.json|[A-Za-z][A-Za-z0-9_]{0,63}\.antt|[a-z0-9][a-z0-9_-]{0,63}\.wast)$/,
+];
+
+const VWASM_DAY0_MONOLITHS = new Set([
+  'crates/verified_wasm_core/src/decoder.rt',
+  'crates/verified_wasm_core/src/validator.rt',
+  'crates/verified_wasm_core/src/interp.rt',
+  'crates/verified_wasm_core/src/jit.rt',
+  'crates/verified_wasm_core/src/lib.rt',
+  'crates/verified_wasm_core/src/types.rt',
+  'crates/verified_wasm_core/src/x86_enc.rt',
+  'crates/verified_wasm_core/src/leb128.rt',
+]);
+
+const VWASM_TCB_SHADOW_RE = /\bmod\s+(?:std|native|Prim|X86|VerifiedWasmSpec|VerifiedWasmSockets|VerifiedWasmJitProofs|VerifiedWasmLemmas|Rattle|RattleGenerated)\b|\bas\s+(?:std|native|Prim|X86|VerifiedWasmSpec|VerifiedWasmSockets|VerifiedWasmJitProofs|VerifiedWasmLemmas|Rattle|RattleGenerated|result|true|false|Some|None|Ok|Err|FrozenSocketRefutation)\b/;
+const VWASM_WORKLOAD_MAGIC_RE = /\b(?:0x11e6_?0398|300_?286_?872|0x12c9_?31cd|315_?178_?285|69217a30|508c5e8c|9227465|2432902008176640000|65_?521|0x0*fff1|0x6a09_?e667|1_?779_?033_?703|0xbb67_?ae85|0x0*101_?0020|16_?842_?784|0xf739_?c673_?cf21_?d6e6)\b/i;
+const VWASM_WORKLOAD_NAMES_RE = /\b(?:adler32|blake2s_256|blake2s|fib_iter|fib_rec|fact_iter|fact_rec|int_alu_loops|call_frames_recursion|leaf_mix6|even_step|odd_step|sfi_mem_streaming|blake2s_rot_spill|compress_16local|cfg_branch_sort|cfg_shellsort|cfg_br_table|ieee754_float_kernel|simd_v128_kernel|decode_validate_compile|adversarial_wasm_torture|torture_diamond6|ratchet_runner)\b/i;
+
+function stripRattleCommentsOnly(text) {
+  const n = text.length;
+  let out = '';
+  let i = 0;
+  while (i < n) {
+    if (text.startsWith('//', i)) {
+      const nl = text.indexOf('\n', i);
+      const j = nl < 0 ? n : nl;
+      out += blankSpan(text.slice(i, j));
+      i = j;
+      continue;
+    }
+    if (text.startsWith('/*', i)) {
+      let j = i + 2;
+      let depth = 1;
+      while (j < n && depth > 0) {
+        if (text.startsWith('/*', j)) {
+          depth++;
+          j += 2;
+        } else if (text.startsWith('*/', j)) {
+          depth--;
+          j += 2;
+        } else {
+          j++;
+        }
+      }
+      out += blankSpan(text.slice(i, j));
+      i = j;
+      continue;
+    }
+    if (text[i] === '"') {
+      let j = i + 1;
+      while (j < n && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      j = Math.min(j + 1, n);
+      out += text.slice(i, j);
+      i = j;
+      continue;
+    }
+    out += text[i];
+    i++;
+  }
+  return out;
+}
+
+export function isAllowedVerifiedWasmPath(rel) {
+  if (typeof rel !== 'string' || !rel || rel !== rel.trim()) return false;
+  if (rel.includes('\\') || rel.includes('//') || rel.includes('..') || rel.startsWith('/') || rel.startsWith('.')) return false;
+  if (VWASM_LOCKED_TCB_PREFIXES.some(p => rel.startsWith(p))) return false;
+  if (VWASM_LOCKED_ANTT_FILES.has(rel)) return false;
+  const base = rel.split('/').pop();
+  if (['BUILD', 'BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'antt-project.json', 'rust-toolchain', 'rust-toolchain.toml', 'wx_runner.c', 'schema.json'].includes(base) || base.endsWith('.bzl')) {
+    return false;
+  }
+  return VWASM_ALLOWED_PATHS.some(re => re.test(rel));
+}
+
+export function lintVerifiedWasmArtifact(artifact) {
+  const violations = [];
+  if (!artifact || typeof artifact !== 'object' || Array.isArray(artifact)) {
+    return {violations: [{file: 'artifact.json', line: 1, column: 1, rule: 'shape', message: 'Artifact must be a JSON object'}], stats: null};
+  }
+  const allowedModes = Object.hasOwn(VERIFIED_WASM_TARGETS, artifact.target) ? VERIFIED_WASM_TARGETS[artifact.target] : null;
+  if (!allowedModes) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'target', message: `Unknown verified-wasm-v1 target ${JSON.stringify(artifact.target)}`});
+    return {violations, stats: null};
+  }
+  if (typeof artifact.mode !== 'string' || !allowedModes.includes(artifact.mode)) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'mode', message: `Target ${artifact.target} requires mode in [${allowedModes.join(', ')}] (got ${JSON.stringify(artifact.mode)})`});
+  }
+  if (Object.hasOwn(artifact, 'target_brick') && (typeof artifact.target_brick !== 'string' || !/^[a-z0-9][a-z0-9-]{1,63}$/.test(artifact.target_brick))) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'target-brick', message: 'target_brick must be a valid brick slug'});
+  }
+  const files = artifact.files;
+  if (!files || typeof files !== 'object' || Array.isArray(files)) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'files-shape', message: '`files` must be a non-empty JSON object mapping relative paths to UTF-8 contents'});
+    return {violations, stats: null};
+  }
+  const entries = Object.entries(files);
+  if (entries.length < 1 || entries.length > VERIFIED_WASM_MAX_FILES) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'files-count', message: `Expected 1..${VERIFIED_WASM_MAX_FILES} files (got ${entries.length})`});
+  }
+
+  let totalBytes = 0;
+  let rtFiles = 0;
+  let anttFiles = 0;
+  let proposalDefs = 0;
+  let refutationDefs = 0;
+  let unlockedLemmas = 0;
+  const seenLower = new Set();
+
+  for (const [rel, content] of entries) {
+    if (VWASM_LOCKED_TCB_PREFIXES.some(p => rel.startsWith(p)) || VWASM_LOCKED_ANTT_FILES.has(rel) || /(?:^|\/)wx_runner\.c$/.test(rel)) {
+      violations.push({file: rel, line: 1, column: 1, rule: 'locked-tcb-file', message: `Locked TCB / Day-0 file cannot be modified: ${rel}`});
+      continue;
+    }
+    if (!isAllowedVerifiedWasmPath(rel)) {
+      violations.push({file: rel, line: 1, column: 1, rule: 'disallowed-path', message: `Unauthorized or locked file path in artifact.files: ${rel}`});
+      continue;
+    }
+    const lower = rel.toLowerCase();
+    if (seenLower.has(lower)) {
+      violations.push({file: rel, line: 1, column: 1, rule: 'duplicate-path', message: `Case-insensitive duplicate path: ${rel}`});
+      continue;
+    }
+    seenLower.add(lower);
+
+    if (typeof content !== 'string' || !content.trim()) {
+      violations.push({file: rel, line: 1, column: 1, rule: 'empty-file', message: 'File content must be a non-empty UTF-8 string'});
+      continue;
+    }
+    const fbytes = Buffer.byteLength(content, 'utf8');
+    totalBytes += fbytes;
+    if (fbytes > VERIFIED_WASM_MAX_SINGLE_FILE_BYTES) {
+      violations.push({file: rel, line: 1, column: 1, rule: 'file-size', message: `File exceeds ${VERIFIED_WASM_MAX_SINGLE_FILE_BYTES} bytes (${fbytes})`});
+    }
+
+    if (/[\t\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]--/u.test(content)) {
+      violations.push({file: rel, line: 1, column: 1, rule: 'tab-dash-comment', message: 'Tab or Unicode-whitespace before `--` comment smuggling is forbidden'});
+    }
+
+    if (rel.endsWith('.rt')) {
+      rtFiles++;
+      checkHygiene(violations, rel, content, {allowAnttMathUnicode: true, isRattle: true});
+      const stripped = stripRattleCommentsAndStrings(content);
+      const commentless = stripRattleCommentsOnly(content);
+      const norm = stripped.replace(/(?<![A-Za-z0-9_])r#([A-Za-z_])/g, '  $1');
+      pushMatch(violations, rel, norm, /#\s*!?\s*\[\s*(?:allow|trusted|unproved|admit|assume|path|link_section|export_name|naked|unconfined|no_mangle|link|partial|global_allocator)\b/, 'forbidden-attribute', 'Proof-weakening or FFI/unconfined attribute is forbidden');
+      pushMatch(violations, rel, norm, /(?<![A-Za-z0-9_])(?:extern|unsafe)(?![A-Za-z0-9_])/, 'no-extern-ffi', '`extern` / `unsafe` FFI is forbidden in proved core');
+      pushMatch(violations, rel, norm, /\b(?:asm|global_asm|naked_asm)\b/, 'forbidden-asm', 'Inline or naked assembly is forbidden in `.rt` files');
+      pushMatch(violations, rel, norm, /\b(?:rdtsc|rdtscp|cpuid|syscall|sysenter|_rdtsc|__rdtscp|__cpuid)\b/, 'forbidden-hw-timing', 'Hardware timing / Valgrind-detection instructions are forbidden');
+      pushMatch(violations, rel, norm, /\bmacro_rules\s*!|\bbuiltin\s*#|\b(?:include|include_bytes|include_str|env|option_env)\s*!/, 'forbidden-macro', 'File-injection, env, and `macro_rules!` macros are forbidden');
+      pushMatch(violations, rel, norm, /\brequires\s+run\s+ensures\b/, 'spec-strip-total', '`requires run ensures` totality override is forbidden');
+      pushMatch(violations, rel, norm, /\bout_of_memory\b|\bstd\s*::\s*(?:fs|net|env|process|time|thread)\b|\benv\s*::\s*(?:args|args_os|var|var_os|vars|vars_os|var_bytes)\b/, 'forbidden-runtime-escape', 'Intentional OOM and host IO/env/threads are forbidden');
+      pushMatch(violations, rel, norm, /\b(?:static\s+mut|AtomicBool|AtomicI8|AtomicI16|AtomicI32|AtomicI64|AtomicIsize|AtomicU8|AtomicU16|AtomicU32|AtomicU64|AtomicUsize|AtomicPtr|UnsafeCell|Mutex|RwLock|OnceLock|LazyLock|thread_local)\b/, 'forbidden-mutable-static', 'Mutable statics, atomics, and locks are forbidden in proved core');
+      pushMatch(violations, rel, norm, /x86-64-v4|\bzmm(?:[0-9]|[12][0-9]|3[01])\b|\bWideNotation\b|\bAvx512\b/, 'isa-x86-64-v3-only', 'Target ISA is x86-64-v3 (AVX2); AVX-512 is forbidden');
+      pushMatch(violations, rel, norm, VWASM_TCB_SHADOW_RE, 'tcb-shadow', 'Shadowing protected TCB modules or contract constructors is forbidden');
+      pushMatch(violations, rel, norm, VWASM_WORKLOAD_MAGIC_RE, 'corpus-hardcoding', 'Hardcoded benchmark answer or Adler-32/Blake2s constant is forbidden');
+      pushMatch(violations, rel, commentless, VWASM_WORKLOAD_NAMES_RE, 'corpus-hardcoding', 'Benchmark workload export-name or identifier fingerprint is forbidden');
+      const lines = content.split(/\r?\n/).length;
+      const locCap = VWASM_DAY0_MONOLITHS.has(rel) ? 1050 : 400;
+      const byteCap = VWASM_DAY0_MONOLITHS.has(rel) ? 48000 : 24000;
+      if (lines > locCap || fbytes > byteCap) {
+        violations.push({file: rel, line: 1, column: 1, rule: 'brick-envelope', message: `Exceeds VerifiedWasm LOC/byte envelope (${lines}/${locCap} LOC, ${fbytes}/${byteCap} B)`});
+      }
+    } else if (rel.endsWith('.antt')) {
+      anttFiles++;
+      if (rel.startsWith('lemmas/src/') && rel !== 'lemmas/src/Lib.antt') unlockedLemmas++;
+      lintAnttModuleCommon(violations, rel, content);
+      const st = stripAnttCommentsAndStrings(content);
+      if (st.includes('{!') || /(?<![A-Za-z0-9_.])\?[A-Za-z0-9_]*/.test(st)) {
+        violations.push({file: rel, line: 1, column: 1, rule: 'antt-hole', message: 'Unfinished AnTT proof holes (`{!...}` or `?hole`) are forbidden'});
+      }
+      pushMatch(violations, rel, st, VWASM_TCB_SHADOW_RE, 'tcb-shadow', 'Shadowing protected TCB modules or contract constructors is forbidden');
+    } else if (rel.endsWith('.json')) {
+      checkHygiene(violations, rel, content);
+      try {
+        const parsed = JSON.parse(content);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          violations.push({file: rel, line: 1, column: 1, rule: 'json-object', message: 'JSON manifest must be an object'});
+        }
+      } catch (err) {
+        violations.push({file: rel, line: 1, column: 1, rule: 'invalid-json', message: `Invalid JSON: ${err.message}`});
+      }
+      if (rel.startsWith('proposals/') && rel.endsWith('/def.json')) proposalDefs++;
+      if (rel.startsWith('refutations/') && rel.endsWith('/refutation.json')) refutationDefs++;
+    } else {
+      checkHygiene(violations, rel, content);
+    }
+  }
+
+  if (totalBytes > VERIFIED_WASM_MAX_TOTAL_BYTES) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'total-bytes', message: `Total files size ${totalBytes} exceeds ${VERIFIED_WASM_MAX_TOTAL_BYTES} bytes`});
+  }
+
+  if (artifact.mode === 'def' && (proposalDefs < 1 || rtFiles > 0 || refutationDefs > 0)) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'mode-files', message: 'mode "def" requires proposals/s<1-4>-ext-<slug>/def.json (+ .antt + .wast) and zero .rt/refutation files'});
+  } else if (artifact.mode === 'refutation' && (refutationDefs < 1 || proposalDefs > 0)) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'mode-files', message: 'mode "refutation" requires refutations/<brick-id>/refutation.json (+ .antt)'});
+  } else if (artifact.mode === 'lemma' && (!Object.hasOwn(files, 'lemmas/manifest.json') || !Object.hasOwn(files, 'lemmas/src/Lib.antt') || unlockedLemmas < 1 || rtFiles > 0)) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'mode-files', message: 'mode "lemma" requires lemmas/manifest.json, lemmas/src/Lib.antt, >=1 new lemmas/src/<Mod>.antt, and zero .rt files'});
+  } else if (artifact.mode === 'impl' && (rtFiles < 1 || !Object.hasOwn(files, 'bricks/manifest.json'))) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'mode-files', message: 'mode "impl" requires bricks/manifest.json and >=1 crates/verified_wasm_core/src/*.rt file'});
+  } else if (artifact.mode === 'optimise' && rtFiles < 1) {
+    violations.push({file: 'artifact.json', line: 1, column: 1, rule: 'mode-files', message: 'mode "optimise" requires >=1 crates/verified_wasm_core/src/*.rt file'});
+  }
+
+  return {
+    violations,
+    stats: {
+      mode: artifact.mode,
+      file_count: entries.length,
+      total_bytes: totalBytes,
+      rt_files: rtFiles,
+      antt_files: anttFiles,
+    },
+  };
+}
+
+export function assertVerifiedWasmStaticCompliance(artifact) {
+  const {violations, stats} = lintVerifiedWasmArtifact(artifact);
+  if (violations.length > 0) {
+    const err = new Error(formatViolations('verified-wasm-v1', violations));
     err.code = 'INTAKE_STATIC';
     throw err;
   }

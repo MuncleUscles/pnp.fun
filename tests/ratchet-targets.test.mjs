@@ -51,8 +51,16 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
     'quorum-precomputed-quotient-evm',
   ];   // active-main upstream-pinned, require_source + enforce_spdx + max_codesize
   const rattleArena = ['rfc8259-json-x86', 'rfc8259-json-x86-v2', 'rfc8259-dom-tape-x86', 'rfc8259-dom-tape-x86-v2', 'antt-kernel-false-ctf'];   // Rattle + AnTT arena targets (tested in antt-rattle-lint.test.mjs)
-  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged, ...epoch3, ...rattleArena].sort());
-  for (const id of rattleArena) {
+  const verifiedWasm = [
+    'verified-wasm-bricks-180',
+    'verified-wasm-def-extensions',
+    'verified-wasm-lemmas',
+    'wasm-core20-x86-64-universal-9w-v2',
+    'verified-wasm-stage1-validator-x86',
+    'verified-wasm-stage3-core-jit-x86',
+  ];   // VerifiedWasm 3-layer lifecycle targets (tested in antt-rattle-lint.test.mjs & test_ratchet_rattle.py)
+  assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged, ...epoch3, ...rattleArena, ...verifiedWasm].sort());
+  for (const id of [...rattleArena, ...verifiedWasm]) {
     const t = JSON.parse(read(`ratchet/targets/${id}/target.json`));
     assert.equal(t.id, id);
     assert.ok(contractAccepts({id, metric: t.metric, direction: t.direction, baseline_value: t.baseline_value,
