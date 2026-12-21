@@ -3,7 +3,7 @@
 # Layered on the audited `rattle-json-ratchet-v1` base image, adding:
 #   - Full pre-bootstrapped Rattle + AnTT + `x86-model` SDK (`rattle-sdk-v1`, SHA-256 pinned)
 #   - Native Bazel 9.3.1 + Rust 1.94.0 (`x86_64-unknown-linux-musl`) + vendored offline Cargo crates
-#   - Frozen `/trusted/verified-wasm` Day-0 baseline (`e0bbf2b61da309578d8ea5d538f0d5e0da8591ae`)
+#   - Frozen `/trusted/verified-wasm` Day-0 baseline (`42111b4ea78e39dc211fad6eb60c9cf99d3b9307`)
 #   - Pre-warmed Bazel (`repo-cache` + `disk-cache`) and Cargo (`verified-wasm-diff-oracle`,
 #     `ratchet_runner`, `wasmtime`, `wasmi`, `wasm-smith`) archives for fast `--network=none` runs
 #   - `/trusted/ratchet/` checker entrypoints
@@ -79,13 +79,13 @@ RUN cp -a /opt/rattle/bin /tmp/rattle-orig-bin \
     && test -d /opt/rattle/x86-model \
     && chmod -R u+w,go-w,a+rX /opt/rattle
 
-# 4. Clone frozen Day-0 VerifiedWasm baseline (`e0bbf2b61da309578d8ea5d538f0d5e0da8591ae`)
+# 4. Clone frozen Day-0 VerifiedWasm baseline (`42111b4ea78e39dc211fad6eb60c9cf99d3b9307`)
 #    and overlay SHA-256-pinned pre-warmed offline Cargo vendor/target + Bazel repo/disk caches
 #    (`rattle-sdk-v1`, built inside this exact base image at deterministic `/work/run/ws`)
 RUN mkdir -p /trusted /opt/verified-wasm-cache /work \
     && git clone https://github.com/MuncleUscles/verified-wasm.git /trusted/verified-wasm \
-    && git -C /trusted/verified-wasm checkout --detach e0bbf2b61da309578d8ea5d538f0d5e0da8591ae \
-    && test "$(git -C /trusted/verified-wasm rev-parse HEAD)" = "e0bbf2b61da309578d8ea5d538f0d5e0da8591ae" \
+    && git -C /trusted/verified-wasm checkout --detach 42111b4ea78e39dc211fad6eb60c9cf99d3b9307 \
+    && test "$(git -C /trusted/verified-wasm rev-parse HEAD)" = "42111b4ea78e39dc211fad6eb60c9cf99d3b9307" \
     && rm -rf /trusted/verified-wasm/.git \
     && ln -sfn /opt/rattle/rattle /trusted/verified-wasm/.rattle-sdk \
     && curl -fsSL --retry 3 \
