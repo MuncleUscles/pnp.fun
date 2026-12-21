@@ -2397,6 +2397,54 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6928",
       "changed": "https://github.com/ethereum/EthLib/commit/50db3fcde058f1f475f455de582847216dc55856",
       "short": "Proved the EIP-7918 blob reserve condition holds below an explicit excess threshold bounded by update fraction and execution base fee in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4237,
+      "by": "jvkr352341",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6949",
+      "changed": "https://github.com/ethereum/EthLib/commit/77ad240680b5ba4c4a0f25916e5d110a3fecd4b7",
+      "short": "Proved SafeGcd Euclidean and divsteps modular inverses equal Mathlib's ZMod inverse for every nonzero modulus and yield 1 exactly for coprime inputs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3954,
+      "by": "huangyuting88",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6950",
+      "changed": "https://github.com/ethereum/EthLib/commit/c6d4b2cf650fa7fb7ead17937407d94355a546ab",
+      "short": "Proved an observed EIP-8141 frame run does not depend on its gas bound in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3832,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6951",
+      "changed": "https://github.com/ethereum/EthLib/commit/611e8661ed316c0c810f8e65fd4cb8a025ea1771",
+      "short": "Proved replay protection across payload-attestation gossip histories and pool dispatch in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3410,
+      "by": "vanmuse",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6956",
+      "changed": "https://github.com/ethereum/EthLib/commit/1bca33186eccd3d6b1d85eb1eaed67e4400e286d",
+      "short": "Proved MODEXP complexity and gas monotonicity across all forks and strict pre-Berlin complexity growth in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3621,
+      "by": "Valeria758",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6957",
+      "changed": "https://github.com/ethereum/EthLib/commit/f38b76b2fe1ff7aa84ab87cc1f4ea0160428df2a",
+      "short": "Proved QUIC ACK frame and additional-range validity are characterized by a single total-descent bound in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3409,
+      "by": "Rowan1421409",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6959",
+      "changed": "https://github.com/ethereum/EthLib/commit/319d631468b9ed915f17a5143b840ea8787a1ee9",
+      "short": "Proved RLP item-tree encoding size bounds, exact zero-overhead characterization, and totality below 2^64 bytes in EthLib."
     }
   ],
   "watching": [
