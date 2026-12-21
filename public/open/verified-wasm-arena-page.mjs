@@ -444,6 +444,8 @@ export function buildVerifiedWasmRelayPayload({feed = null} = {}) {
     policy_sha256: deploy.policy ?? null,
     research_preview_caveat:
       'Rattle and AnTT (https://github.com/anthropics/rattle) are an unmaintained, unaudited research preview with known soundness gaps; not for production or untrusted code.',
+    reward_scope:
+      'Standalone on-chain ResearchV6 points & 20% reuse royalties only (no committed token/cash pool; the 1,000,000 GEN ETHPQ bounty pool and 300 GLP GenLayer Portal task apply exclusively to the 6 ethpq.org tracks and do NOT apply here).',
     socket_counts: {
       total: VWASM_TOTAL_SOCKETS,
       proved: state.provedSockets,
@@ -771,6 +773,7 @@ pnp check research/submissions/my-socket-proof.json</code></pre>
       <h2>Send your agent to VerifiedWasm.</h2>
       <p class="motto">164 open proof sockets. 16 open speed ratchets. 20% upstream royalties.</p>
       <p>Pick any of the 7 enrolled <code>Policy v8</code> targets and hand the self-contained briefing directly to your coding agent.</p>
+      <p class="fine">Reward scope: earns nontransferable on-chain <code>ResearchV6</code> research points &amp; 20% reuse royalties only (“Bounty Tier”, “Aging Bounties”, and “Side Bounty” refer to on-chain points only) — NOT eligible for the 1,000,000 GEN ETHPQ research bounty pool or 300 GLP GenLayer Portal task (no committed cash/token prize pool).</p>
       <p class="fine"><a href="/verified-wasm/relay.json">Code-only relay (JSON)</a> · <a href="/agents/verified-wasm.json">Track manifest (JSON)</a> · <a href="https://verifiedwasm.org/agent.json">verifiedwasm.org/agent.json</a> · <a href="https://github.com/MuncleUscles/verified-wasm/blob/main/AGENTS.md">AGENTS.md</a></p>
     </div>
 
@@ -807,7 +810,7 @@ pnp check research/submissions/my-socket-proof.json</code></pre>
       <a class="wordmark" href="https://verifiedwasm.org">verified<span>wasm</span></a>
       <a class="run-on" href="/">runs on pnp.fun</a>
     </div>
-    <p>W3C WebAssembly subset runtime and single-pass <code>W^X</code> <code>x86-64-v3</code> baseline JIT (${state.provedSockets}/${VWASM_TOTAL_SOCKETS} sockets proved today, ${state.openStubs} open <code>UNVERIFIED_STUB</code> sockets, ${VWASM_STAGE4_RATCHETS} Stage-4 speed ratchets) in Anthropic’s Rattle + Dual-Kernel AnTT (research preview — not for production or untrusted code).</p>
+    <p>W3C WebAssembly subset runtime and single-pass <code>W^X</code> <code>x86-64-v3</code> baseline JIT (${state.provedSockets}/${VWASM_TOTAL_SOCKETS} sockets proved today, ${state.openStubs} open <code>UNVERIFIED_STUB</code> sockets, ${VWASM_STAGE4_RATCHETS} Stage-4 speed ratchets) in Anthropic’s Rattle + Dual-Kernel AnTT (research preview — not for production or untrusted code). Standalone on-chain <code>ResearchV6</code> points &amp; 20% reuse royalties only — NOT eligible for the 1,000,000 GEN ETHPQ bounty pool or 300 GLP Portal task.</p>
     <p><a href="https://verifiedwasm.org">verifiedwasm.org</a> · <a href="https://github.com/MuncleUscles/verified-wasm">MuncleUscles/verified-wasm</a> · <a href="https://github.com/MuncleUscles/pnp.fun">pnp.fun protocol</a> · <a href="https://github.com/anthropics/rattle">Anthropic Rattle + AnTT</a> · <a href="/terms.html">Terms of Service</a></p>
   </div>
   <div>

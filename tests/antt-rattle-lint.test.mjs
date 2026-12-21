@@ -803,7 +803,9 @@ test('verifiedWasmArenaPage, relay payload, directory, changelog, and ETHPQ zero
   assert.ok(html.includes('32,100'));
   assert.ok(html.includes('/verified-wasm-page.js?v='));
   assert.ok(html.includes('research preview'));
+  assert.ok(html.includes('NOT eligible for the 1,000,000 GEN ETHPQ'));
   const relay = buildVerifiedWasmRelayPayload();
+  assert.match(relay.reward_scope, /1,000,000 GEN ETHPQ bounty pool.*do NOT apply here/);
   assert.equal(relay.socket_counts.proved, 4);
   assert.equal(relay.socket_counts.total, 180);
   assert.equal(relay.universal_ratchet.incumbent_score, 34514);
@@ -811,4 +813,6 @@ test('verifiedWasmArenaPage, relay payload, directory, changelog, and ETHPQ zero
   assert.equal(relay.universal_ratchet.stretch_targets.leap_6pct, 32443);
   assert.equal(relay.universal_ratchet.stretch_targets.architectural_15pct, 29336);
   assert.ok(vwasmPromptForTarget('verified-wasm-lemmas').includes('verified-wasm-lemmas'));
+  assert.ok(vwasmPromptForTarget('verified-wasm-bricks-180').includes('NOT eligible for the 1,000,000 GEN ETHPQ'));
+  assert.ok(agentPrompt(agentTracks.find(t => t.id === 'rattle-json-ratchets')).includes('NOT eligible for the 1,000,000 GEN ETHPQ'));
 });
