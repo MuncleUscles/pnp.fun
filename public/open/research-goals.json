@@ -2381,6 +2381,14 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6911",
       "changed": "https://github.com/ethereum/EthLib/commit/4343a130ef704fb37416e63562b8ee9217a6f070",
       "short": "Proved Beacon API state-root queries and light-client bootstraps remain sound under fork-choice runs with invalid payload removals in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3987,
+      "by": "Lachesis44",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6927",
+      "changed": "https://github.com/ethereum/EthLib/commit/2de0f470cdc75f278d12cf898c5346c888fda8ca",
+      "short": "Proved fork-digest search returns the least matching epoch and characterized when fork digests uniquely identify forks in EthLib."
     }
   ],
   "watching": [
