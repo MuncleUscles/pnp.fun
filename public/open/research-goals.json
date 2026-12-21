@@ -2389,6 +2389,14 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6927",
       "changed": "https://github.com/ethereum/EthLib/commit/2de0f470cdc75f278d12cf898c5346c888fda8ca",
       "short": "Proved fork-digest search returns the least matching epoch and characterized when fork digests uniquely identify forks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3982,
+      "by": "Xanthe58",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6928",
+      "changed": "https://github.com/ethereum/EthLib/commit/50db3fcde058f1f475f455de582847216dc55856",
+      "short": "Proved the EIP-7918 blob reserve condition holds below an explicit excess threshold bounded by update fraction and execution base fee in EthLib."
     }
   ],
   "watching": [
