@@ -623,6 +623,44 @@ def corpus_leansphincs_144bit_wotsc_leaf(target):
     behavior += [v[:643], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
     return valid, behavior
 
+
+def corpus_quorum_precomputed_quotient(target):
+    """glaux-eth/pq-stark-prover QuorumPrecomputed.quotient: 6-step F_p^3 Horner * (zn - 1) over Goldilocks."""
+    sel = bytes.fromhex(target['selector'])
+    b32 = lambda v: int(v).to_bytes(32, 'big')
+    enc = lambda q, zn: sel + b''.join(b32(v) for v in q) + b32(zn)
+    P = 0xffffffff00000001
+    q1 = [
+        0x000000000000000058ef93571ebc9c9f0ee4745dfba3a2821e6a4b954628a4f4,
+        0x0000000000000000febabec46c0722c7d8df4b36f9f96619c0638638f78c455b,
+        0x00000000000000009c55fc82ce87fd4ecebb09f8faf1eb78fc634d194ef330b4,
+        0x000000000000000017334491388edc4d482a61c26a816fac7796c1e274c74d39,
+        0x000000000000000013a0b064066bafde01dc37ab2c3940fe9a444cfdb0fd18cd,
+        0x00000000000000008c1e292f759c7f88a19153e4632a6518c8b2f5b3b85eaace,
+        0x0000000000000000b942a5dc7200f8e4eabe2962552ed0b02aa4e35f394b5a1c,
+    ]
+    zn1 = 0x00000000000000009fe0525d4ce9402d95065d85efff96a0318baecc2533fb85
+    max_limb = 0x0000000000000000ffffffff00000000ffffffff00000000ffffffff00000000
+    valid = [
+        enc(q1, zn1),                    # real committed STARK L1b vector (controller-execute.bin, m = 4)
+        enc([0] * 7, 0),                 # all-zero
+        enc(q1, 1 << 128),               # vanishing identity (zn = 1)
+        enc(q1, 0),                      # zero-point (zn = 0, Q(0) = -q[0] mod P)
+        enc([max_limb] * 7, max_limb),   # max canonical limbs (P - 1)
+    ]
+    v = valid[0]
+    behavior = [
+        enc(q1, P << 128),                                    # zn lane a == P
+        enc(q1, P << 64),                                     # zn lane b == P
+        enc(q1, P),                                           # zn lane c == P
+        enc(q1, zn1 | (1 << 192)),                            # zn nonzero top-64 bits
+        enc([P] + q1[1:], zn1),                               # q[0] lane c == P
+        enc(q1[:6] + [q1[6] | (1 << 192)], zn1),              # q[6] nonzero top-64 bits
+        v[:259], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:],
+    ]
+    return valid, behavior
+
+
 GENERATORS = {
     'ethfalcon-nttfw512-v1': corpus_ethfalcon_nttfw512,
     'ethfalcon-nttinv512-v1': corpus_ethfalcon_nttinv512,
@@ -634,4 +672,5 @@ GENERATORS = {
     'leanpcs-gf128-coset8-v1': corpus_leanpcs_gf128_coset8,
     'leanpcs-privacy-piop-sumcheck-v1': corpus_leanpcs_privacy_piop_sumcheck,
     'leansphincs-144bit-wotsc-leaf-v1': corpus_leansphincs_144bit_wotsc_leaf,
+    'quorum-precomputed-quotient-v1': corpus_quorum_precomputed_quotient,
 }

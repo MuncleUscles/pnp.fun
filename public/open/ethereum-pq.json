@@ -436,6 +436,25 @@
           "enforceSpdx": true
         },
         "summary": "core(uint256[32],uint256[32],uint256[32]) returns (bool): Epoch 3, active-main upstream-pinned (ZKNoxHQ/ETHFALCON@5d60fa17 src/ZKNOX_falcon_core.sol falcon_core). Full n = 512, q = 12,289 fused Falcon core verifier (expand + NTT + vecmul + INTT + centered L2 norm; reverts on ch >= q, returns false on s2/ntth >= q or norm^2 > 34,034,726) enabling cross-stage optimization without intermediate memory round-trips, capped at max_codesize <= 4,045 B with SPDX-License-Identifier: MIT enforced."
+      },
+      {
+        "id": "quorum-precomputed-quotient-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "4,148 gas",
+        "minStep": "40 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "glaux-eth/pq-stark-prover",
+          "commit": "6c03b1df0789f31151723ff8309159eeb2ab0f08",
+          "path": "quorum/contracts/src/generated/QuorumPrecomputed.sol",
+          "function": "QuorumPrecomputed.quotient",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "summary": "quotient(uint256[7],uint256) returns (uint256): Epoch 3, active-main upstream-pinned (glaux-eth/pq-stark-prover@6c03b1df quorum/contracts/src/generated/QuorumPrecomputed.sol:132-154). Goldilocks F_p^3 = F_p[w]/(w^3 - 2) (P = 2^64 - 2^32 + 1) 6-step Horner quotient evaluation Q(zn) = (sum_{i=0..6} q[i] * zn^i) * (zn - 1) over packed 3x64-bit canonical lanes in max_codesize <= 2,048 B with SPDX-License-Identifier: MIT enforced."
       }
     ],
     "tasks": [

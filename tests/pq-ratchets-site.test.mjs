@@ -26,6 +26,7 @@ const epoch3 = [
   'leanpcs-privacy-piop-sumcheck-evm',
   'leansphincs-144bit-wotsc-leaf-evm',
   'ethfalcon-core-evm',
+  'quorum-precomputed-quotient-evm',
 ];
 const retiredRatchets = new Set([...epoch1Retired, ...epoch2]);
 const ids = [...epoch1, ...epoch2, ...staged, ...epoch3];

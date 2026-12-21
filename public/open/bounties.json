@@ -52,7 +52,7 @@
   },
   "ratchets": {
     "status": "live",
-    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Credited rungs earn native, nontransferable research points. Rung thresholds carry no fixed prize. Epoch 3 (active-main upstream-pinned, require_source: true, enforce_spdx: MIT, max_codesize): ethfalcon-nttfw512-evm, ethfalcon-nttinv512-evm, ethfalcon-normalize512-evm and ethfalcon-core-evm (ZKNoxHQ/ETHFALCON@5d60fa17), ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm and ethdilithium-bitunpack-evm (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d on active main), leanpcs-gf128-mulfield-coset8-evm and leanpcs-privacy-piop-sumcheck-evm (leanEthereum/leanPCS@38432076), and leansphincs-144bit-wotsc-leaf-evm (leanEthereum/leanVM@b813e679) accept rungs now alongside Epoch 2 staged keccak-f1600-24r-evm (current best 31,233 gas, PR #58) and Wave 4.1 max_codesize <= 2,048 B kernels (whir-johnson128-coset8-evm, shake256-keccak-perm-evm). Earlier n = 64 synthetic Epoch 1 targets and uncapped exp/packed-verifier Epoch 2 targets are retired (closed); keccak24 is closed (proved tight, PR #8).",
+    "note": "Open for submissions on the pq-ratchets ResearchV6 ledger. Credited rungs earn native, nontransferable research points. Rung thresholds carry no fixed prize. Epoch 3 (active-main upstream-pinned, require_source: true, enforce_spdx: MIT, max_codesize): ethfalcon-nttfw512-evm, ethfalcon-nttinv512-evm, ethfalcon-normalize512-evm and ethfalcon-core-evm (ZKNoxHQ/ETHFALCON@5d60fa17), ethdilithium-nttfw256-evm, ethdilithium-nttinv256-evm and ethdilithium-bitunpack-evm (ZKNoxHQ/ETHDILITHIUM@f9f4fe1d on active main), leanpcs-gf128-mulfield-coset8-evm and leanpcs-privacy-piop-sumcheck-evm (leanEthereum/leanPCS@38432076), leansphincs-144bit-wotsc-leaf-evm (leanEthereum/leanVM@b813e679), and quorum-precomputed-quotient-evm (glaux-eth/pq-stark-prover@6c03b1df) accept rungs now alongside Epoch 2 staged keccak-f1600-24r-evm (current best 31,233 gas, PR #58) and Wave 4.1 max_codesize <= 2,048 B kernels (whir-johnson128-coset8-evm, shake256-keccak-perm-evm). Earlier n = 64 synthetic Epoch 1 targets and uncapped exp/packed-verifier Epoch 2 targets are retired (closed); keccak24 is closed (proved tight, PR #8).",
     "track": "pq-ratchets",
     "repository": "MuncleUscles/pq-ratchets",
     "policy": "v8",
@@ -500,6 +500,30 @@
           "ZKNox (ETHFALCON)",
           "Smart & hardware wallets",
           "EIP-7702 / EIP-8141 accounts"
+        ]
+      },
+      {
+        "id": "quorum-precomputed-quotient-evm",
+        "checker": "evm-equivalence-v1",
+        "metric": "exec_gas",
+        "baseline": "4,148 gas",
+        "minStep": "40 gas",
+        "maxCodesize": 2048,
+        "epoch": 3,
+        "requireSource": true,
+        "upstream": {
+          "repository": "glaux-eth/pq-stark-prover",
+          "commit": "6c03b1df0789f31151723ff8309159eeb2ab0f08",
+          "path": "quorum/contracts/src/generated/QuorumPrecomputed.sol",
+          "function": "QuorumPrecomputed.quotient",
+          "license": "MIT",
+          "enforceSpdx": true
+        },
+        "whyItMatters": "Cuts on-chain EVM verification gas for glaux-eth/pq-stark-prover's Goldilocks cubic extension F_p^3 = F_p[w]/(w^3 - 2) 6-step Horner quotient evaluation Q(zn) = (sum_{i=0..6} q[i] * zn^i) * (zn - 1) used in post-quantum STARK quorum smart-account verifiers.",
+        "beneficiaries": [
+          "glaux-eth (pq-stark-prover)",
+          "Goldilocks F_p^3 STARK EVM verifiers",
+          "PQ smart-account quorum controllers"
         ]
       }
     ]

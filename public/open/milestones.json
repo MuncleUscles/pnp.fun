@@ -334,7 +334,7 @@
     "pq-ratchets": {
       "status": "live",
       "deployed": true,
-      "policy": "8f4edd4e8703549f8a25c23c5c75227e9e5bfccd456765f7288f408e7987a078",
+      "policy": "dddf2fc8f0346e256d79a29c8807afebd81c82259c2753f197d3f5b5517bac49",
       "milestones": []
     },
     "pq-theory": {

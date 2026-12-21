@@ -110,6 +110,10 @@ EPOCH3 = {
         'e7b9f9c3e9f24e05f8f7bd25279690bf5e50b3f8bcb9b7af9e5007a64768bef2',
         75701, 760, 2500, 2048, 24005,
     ),
+    'quorum-precomputed-quotient-evm': (
+        'aed92bcea0ca53ddf3a42ebd9e0620d93ad881058afe23381b316c89c428f2b1',
+        4148, 40, 400, 2048, 4024,
+    ),
 }
 
 
