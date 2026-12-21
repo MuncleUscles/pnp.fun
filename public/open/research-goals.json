@@ -2587,6 +2587,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6984",
       "changed": "https://github.com/ethereum/EthLib/commit/f71961b3f6962f9a2f92d2487615c87ecee80e30",
       "short": "Proved the exact byte size of Snappy copy elements and emitted copy runs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4574,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6989",
+      "changed": "https://github.com/ethereum/EthLib/commit/6cf13b944eb914fc0179b82c3ffa70f2e4cbfa9a",
+      "short": "Dropped the own-votes premise from EthLib's honest vote slashing-freedom theorem using the network model's MaySign provenance."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4571,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6990",
+      "changed": "https://github.com/ethereum/EthLib/commit/61ff586d12ad5d8b9389c78f2257cb2c18f05aed",
+      "short": "Carried assigned lookahead proposers along arbitrary chains so Fulu proposer duty responses fail only with code 400 in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4553,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6991",
+      "changed": "https://github.com/ethereum/EthLib/commit/f36e8860f40bb6ceceaf9aa6f7616bd145ecaf60",
+      "short": "Proved that every node record returned by DNS discovery verifies under its v4 key and sits under the signed records root in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4566,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6992",
+      "changed": "https://github.com/ethereum/EthLib/commit/c93e612eebd2b7e61661124230210e20c96088cd",
+      "short": "Characterized when bytes decode as an ERE dynamic index in EthLib, establishing uniqueness of canonical index encodings."
     }
   ],
   "watching": [
