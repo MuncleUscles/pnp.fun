@@ -94,6 +94,7 @@ function fixture(t,repository='Owner/problem'){
  write(renderer,'public/open/bounties.json','{"schema":"pnp-ecosystem-bounties.v1"}\n');
  write(renderer,'public/open/blueprints/leanpcs-8288-privacy.blueprint.json','{"id":"leanpcs-8288-privacy"}\n');
  write(renderer,'public/open/initiative-page.mjs','/* Standalone page fixture */');
+ write(renderer,'public/open/verified-wasm-page.mjs','/* VerifiedWasm standalone page fixture */');
  write(renderer,'public/open/app.mjs','document.title="Read-only renderer";');
  write(renderer,'scripts/capture-open-ledger.mjs','throw Error("Renderer must not capture a protocol snapshot");');
  const rendererCommit=commit(renderer);
@@ -149,7 +150,7 @@ test('public agent discovery lists separate guides and Studio destinations witho
  await buildOpenSite({directory:f.problem,destination:f.output,protocolCheckout:f.protocol},{rendererRoot:f.renderer});
  const load=name=>JSON.parse(fs.readFileSync(path.join(f.output,name)));
  const index=load('agent.json'), previous=load('agents/p-vs-np.json');
- assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','pq-ratchets','pq-theory','rattle-json-ratchets','verified-ethereum','yang-mills']);
+ assert.deepEqual(index.tracks.map(track=>track.id).sort(),['keccak-proving','p-vs-np','post-quantum-signatures','pq-evm-blueprints','pq-ratchets','pq-theory','rattle-json-ratchets','verified-ethereum','verified-wasm','yang-mills']);
  assert.equal(index.liveContract,undefined);
  const initiativeHtml=fs.readFileSync(path.join(f.output,'ethpq/index.html'),'utf8');
  assert.ok(fs.readFileSync(path.join(f.output,'ethereum-pq/index.html'),'utf8').includes('url=https://ethpq.org/'));
@@ -214,8 +215,11 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.ok(researchHtml.includes('<li id="track-pq-ratchets">')&&!(initiativeHtml+researchHtml).includes('class="track-pending"'));
  assert.equal(index.network.chainId,61999);
  assert.equal(index.network.rpc,'https://studio.genlayer.com/api');
- assert.equal(new Set(index.tracks.map(track=>track.intake)).size,9);
- assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,9);
+ assert.equal(new Set(index.tracks.map(track=>track.intake)).size,10);
+ assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,10);
+ assert.ok(fs.existsSync(path.join(f.output,'verified-wasm/index.html')));
+ assert.ok(fs.existsSync(path.join(f.output,'verified-wasm/relay.json')));
+ assert.ok(fs.existsSync(path.join(f.output,'verified-wasm-page.js')));
  for(const track of index.tracks){
   assert.ok(track.guide.endsWith('/'+track.id+'/blob/main/AGENTS.md'));
   assert.ok(track.instructions.endsWith('/'+track.id+'/main/AGENTS.md'));

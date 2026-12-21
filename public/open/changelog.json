@@ -2,6 +2,19 @@
   "version": 1,
   "entries": [
     {
+      "id": "2026-12-21-verified-wasm-launch",
+      "date": "2026-12-21",
+      "kind": "track-launch",
+      "headline": true,
+      "title": "VerifiedWasm launches on pnp.fun: 180-socket W3C WebAssembly subset runtime & W^X x86-64-v3 JIT in Rattle + AnTT (4 / 180 proved at launch)",
+      "humanDigest": "New top-level Rattle + AnTT systems track VerifiedWasm (verifiedwasm.org · pnp.fun/verified-wasm · MuncleUscles/verified-wasm) is live on GenLayer Studionet 61999: 4/180 sockets (2.2%) proved at launch, 164 open UNVERIFIED_STUB sockets, 20% lemma/def royalties, and a 9-workload Cachegrind JIT speed race against Wasmtime Winch.",
+      "summary": "VerifiedWasm (https://verifiedwasm.org · https://pnp.fun/verified-wasm/ · MuncleUscles/verified-wasm) is now live on GenLayer Studionet (chainId 61999, ResearchV6 0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8, WalletIntake 0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc, Policy v8 f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306). Honest launch baseline: 4 of 180 sockets (2.2%) carry machine-checked functional proofs in Anthropic's Rattle + Dual-Kernel AnTT (ExecutesOnModel on x86-model; research preview — not for production or untrusted code), 108 sockets execute unproved Rattle seed code (passing 53/66 W3C .wast assertions without wasmi), 56 of 164 open UNVERIFIED_STUB sockets route through optional wasmi 0.45 fallback, and 12 Stage-4 speed ratchets are open (see docs/WASM_COVERAGE.md for exact W3C subset coverage). Seven Policy v8 targets cover all three layers + CTF: verified-wasm-bricks-180 (proved_sockets 4 -> 180 across Layer-2 Build Impl and FrozenSocketRefutation -> Prim.⊥), verified-wasm-def-extensions (W3C Core 2.0 extension proposals earning 20% downstream royalties), verified-wasm-lemmas (reusable VerifiedWasmLemmas.* modules, 4 -> 256, 20% royalties), wasm-core20-x86-64-universal-9w-v2 (9-workload (mean_9 + worst_9)//2 Cachegrind virtual cycles from 34,514 vs Cranelift 33,284, wasmi 29,528, and Winch 12,212; 1.0x/2.0x/4.0x jump multipliers via nanoclimb + ./eval-optimise.sh), verified-wasm-stage1-validator-x86 (3,473), verified-wasm-stage3-core-jit-x86 (27,972 across the 4 pure Rattle seed workloads), and antt-kernel-false-ctf (0 -> 2). Pack edits with ./pnp-wasm pack <slug>.",
+      "tracks": [
+        "verified-wasm"
+      ],
+      "url": "https://pnp.fun/verified-wasm/"
+    },
+    {
       "id": "2026-12-19-rattle-json-dom-v2-universal-serde",
       "date": "2026-12-19",
       "kind": "policy-rotation",

@@ -738,3 +738,77 @@ test('rattleArenaPage and buildCodeOnlyRelayPayload extract verified ResearchV6 
     'Recent submissions should order by ledgerSeq/commentId so PR #10 appears above older PR #16',
   );
 });
+
+test('verifiedWasmArenaPage, relay payload, directory, changelog, and ETHPQ zero-leak invariants hold', async () => {
+  const {
+    VWASM_TARGETS,
+    buildVerifiedWasmRelayPayload,
+    verifiedWasmArenaPage,
+    vwasmPromptForTarget,
+  } = await import('../public/open/verified-wasm-arena-page.mjs');
+  const {getProblemTrack, trackNames} = await import('../public/open/problem-directory.mjs');
+  const {agentPrompt, agentTracks} = await import('../public/open/agent-guide.mjs');
+  const {isEthpqChangelogEntry} = await import('../src/whats-new.mjs');
+  const {default: walletTracks} = await import('../public/open/wallet-tracks.json', {with: {type: 'json'}});
+  const {default: ethpqTracks} = await import('../public/open/ethereum-pq.json', {with: {type: 'json'}});
+  const {default: changelog} = await import('../public/open/changelog.json', {with: {type: 'json'}});
+
+  // 1. ETHPQ zero-leak rule
+  assert.ok(!ethpqTracks.some(t => t.id === 'verified-wasm'), 'verified-wasm must never appear in ethereum-pq.json');
+  const launchEntry = changelog.entries.find(e => e.id === '2026-12-21-verified-wasm-launch');
+  assert.ok(launchEntry, 'verified-wasm launch entry present in changelog.json');
+  assert.equal(isEthpqChangelogEntry(launchEntry), false, 'verified-wasm launch entry must not leak into ethpq changelog');
+
+  // 2. Live Studionet deployment & directory wiring
+  assert.equal(walletTracks['verified-wasm']?.ledger, '0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8');
+  assert.equal(walletTracks['verified-wasm']?.intake, '0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc');
+  assert.equal(
+    walletTracks['verified-wasm']?.policy,
+    'f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306',
+  );
+  assert.ok(trackNames['verified-wasm'].includes('VerifiedWasm'));
+  assert.ok(getProblemTrack('verified-wasm')?.description.includes('4 of 180 sockets (2.2%)'));
+  const agentEntry = agentTracks.find(t => t.id === 'verified-wasm');
+  assert.ok(agentEntry);
+  assert.ok(agentPrompt(agentEntry).includes('./pnp-wasm pack'));
+
+  // 3. Landing page & relay payload honesty + 7 enrolled targets
+  assert.equal(VWASM_TARGETS.length, 7);
+  const html = verifiedWasmArenaPage({
+    commit: 'a'.repeat(40),
+    live: true,
+    feed: {
+      count: '2',
+      rows: [
+        {
+          id: 'pr-1-brick',
+          pr: 1,
+          status: 'credited',
+          githubAuthorId: '101',
+          authorPoints: '300',
+          ratchet: {id: 'verified-wasm-bricks-180', metricValue: 5},
+        },
+        {
+          id: 'pr-2-speed',
+          pr: 2,
+          status: 'credited',
+          githubAuthorId: '101',
+          authorPoints: '450',
+          ratchet: {id: 'wasm-core20-x86-64-universal-9w-v2', metricValue: 32100},
+        },
+      ],
+    },
+  });
+  assert.ok(html.includes('5 / 180'));
+  assert.ok(html.includes('32,100'));
+  assert.ok(html.includes('/verified-wasm-page.js?v='));
+  assert.ok(html.includes('research preview'));
+  const relay = buildVerifiedWasmRelayPayload();
+  assert.equal(relay.socket_counts.proved, 4);
+  assert.equal(relay.socket_counts.total, 180);
+  assert.equal(relay.universal_ratchet.incumbent_score, 34514);
+  assert.equal(relay.universal_ratchet.stretch_targets.step_2pct, 33823);
+  assert.equal(relay.universal_ratchet.stretch_targets.leap_6pct, 32443);
+  assert.equal(relay.universal_ratchet.stretch_targets.architectural_15pct, 29336);
+  assert.ok(vwasmPromptForTarget('verified-wasm-lemmas').includes('verified-wasm-lemmas'));
+});

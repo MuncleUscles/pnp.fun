@@ -5,6 +5,7 @@ import {activityMarkup, initiativeTotals} from '../public/open/initiative-activi
 import {progressMarkup} from '../public/open/initiative-progress.mjs';
 import {agentTracks, initiativeAgentPrompt, platformGuide} from '../public/open/agent-guide.mjs';
 import {buildCodeOnlyRelayPayload, buildDomCodeOnlyRelayPayload, buildDomV2CodeOnlyRelayPayload, rattleArenaPage} from '../public/open/rattle-arena-page.mjs';
+import {buildVerifiedWasmRelayPayload, verifiedWasmArenaPage} from '../public/open/verified-wasm-arena-page.mjs';
 import tracks from '../public/open/ethereum-pq.json' with {type:'json'};
 import updates from '../public/open/changelog.json' with {type:'json'};
 import bundledGoals from '../public/open/research-goals.json' with {type:'json'};
@@ -199,7 +200,7 @@ export function initiativeSummaryMetrics({snapshot, modelStats = loadBundledMode
  };
 }
 
-export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons(),resultsMap:liveMap=bundledResultsMap,resultTargets:liveTargets=bundledResultTargets,goals=bundledGoals,rattleFeed=null,profileLabels={}}={}) {
+export function publishInitiativePages(destination,commit,snapshot,live=false,progress,lookup,{origin=root,redirected=moved,bricks=loadBundledBricks(),modelStats=loadBundledModelStats(),commons=loadBundledCommons(),resultsMap:liveMap=bundledResultsMap,resultTargets:liveTargets=bundledResultTargets,goals=bundledGoals,rattleFeed=null,verifiedWasmFeed=null,profileLabels={}}={}) {
  const plainTracks = [
   {
    id:'post-quantum-signatures',
@@ -505,11 +506,17 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const rattleTitle = 'Verified JSON Parser Race & AnTT Soundness Arena (Rattle + AnTT)';
  const rattleDescription = 'Prove an RFC 8259 JSON parser in Anthropic’s Rattle + AnTT down to x86-64 Linux machine code faster than serde_json and simdjson — or break AnTT’s proof kernel. Live chart, technical guide, and GenLayer leaderboard.';
  const rattleHtml = rattleArenaPage({commit, live, feed: rattleFeed, profileLabels, root});
+ const vwasmUrl = root + '/verified-wasm/';
+ const vwasmTitle = 'VerifiedWasm — 180-Socket WebAssembly Runtime & x86-64 JIT Swarm Arena (Rattle + AnTT)';
+ const vwasmDescription = 'Open 180-socket formal verification & compiler optimization track on pnp.fun (verifiedwasm.org): prove a W3C WebAssembly subset runtime & single-pass W^X x86-64-v3 JIT in Anthropic’s Rattle + Dual-Kernel AnTT (4/180 = 2.2% proved at launch, 164 open stubs) and race Wasmtime Winch.';
+ const vwasmHtml = verifiedWasmArenaPage({commit, live, feed: verifiedWasmFeed, profileLabels, root});
  const home = siteLinks(page(ethpq,ethpqTitle,description,bodyFor(ethpqSite),commit,ethpqSite), origin);
  const pages = [['/ethpq/',home],[initiative,redirected ? redirect(ethpq,ethpqTitle,description) : page(root+initiative,title,description,bodyFor(pnpSite),commit)],
    ['/rattle-json/',rattleHtml],
    ['/rattle/',pnpRedirect(rattleUrl,rattleTitle,rattleDescription)],
    ['/rattle-json-ratchets/',pnpRedirect(rattleUrl,rattleTitle,rattleDescription)],
+   ['/verified-wasm/',vwasmHtml],
+   ['/verifiedwasm/',pnpRedirect(vwasmUrl,vwasmTitle,vwasmDescription)],
    ['/changelog/',page(root+'/changelog/',changelogTitle,changelogDescription,logFor('/changelog.json'),commit)],
    ['/ethpq/changelog/',ethpqPage('changelog',changelogTitle,changelogDescription,logFor('../changelog.json',{ethpq:true}),commit,origin)],
    [initiative+'changelog/',redirected ? redirect(ethpq+'changelog/',changelogTitle,changelogDescription) : page(root+initiative+'changelog/',changelogTitle,changelogDescription,logFor('/changelog.json',{ethpq:true}),commit)],
@@ -532,6 +539,8 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  fs.writeFileSync(path.join(destination,'rattle-json/relay-dom.json'),JSON.stringify(domRelayJson,null,2)+'\n');
  const domV2RelayJson = buildDomV2CodeOnlyRelayPayload({feed: rattleFeed});
  fs.writeFileSync(path.join(destination,'rattle-json/relay-dom-v2.json'),JSON.stringify(domV2RelayJson,null,2)+'\n');
+ const vwasmRelayJson = buildVerifiedWasmRelayPayload({feed: verifiedWasmFeed});
+ fs.writeFileSync(path.join(destination,'verified-wasm/relay.json'),JSON.stringify(vwasmRelayJson,null,2)+'\n');
  // Returning agents poll these feeds, so each carries the live tracks and the newest changelog entries.
  const whatsNew = feedWhatsNew(updates);
  if (progress) fs.writeFileSync(path.join(destination,'ethereum-pq/progress.json'),JSON.stringify({...progress,whatsNew})+'\n');

@@ -89,7 +89,7 @@ test('under the ethpq look, in-app links stay in it; only links that name pnp.fu
   const leaving = anchors.filter(({attributes, path}) => !/data-ethpq-href=/.test(attributes) && initiativeRoute(path) === null && stay(path, track) === null);
   assert.ok(leaving.length > 0);
   for (const {attributes, path, before} of leaving)
-    assert.ok(/[/=](p-vs-np|yang-mills|rattle-json-ratchets)\b/.test(path) || /pnp-only|site-pnp/.test(attributes) || /class="pnp-only"[^<]*>$/.test(before), path + ' ' + attributes);
+    assert.ok(/[/=](p-vs-np|yang-mills|rattle-json-ratchets|verified-wasm)\b/.test(path) || /pnp-only|site-pnp/.test(attributes) || /class="pnp-only"[^<]*>$/.test(before), path + ' ' + attributes);
   assert.match(app, /anchor\.classList\.contains\('run-on'\)\)return;/);
   // The track pickers offer only the initiative under the look, the agent picker included.
   assert.match(sourceOf('applySiteTheme'), /for\(const option of \$\('agent-track'\)\.options\)/);

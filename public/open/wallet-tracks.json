@@ -127,5 +127,11 @@
       "8b58ad7d1e01dcf6f3615d917f6ae9c21585d0a8f70db7c419f67882941c10c8",
       "16536c98f988164e4e391f36fa08bbd364a2e76b01155ab9e809b90304b7e29a"
     ]
+  },
+  "verified-wasm": {
+    "ledger": "0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8",
+    "intake": "0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc",
+    "policy": "f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306",
+    "origin": "https://pnp.fun"
   }
 }

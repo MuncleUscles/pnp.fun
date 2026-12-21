@@ -13,6 +13,7 @@ export const trackNames = {
   'p-vs-np': 'P vs NP',
   'yang-mills': 'Yang–Mills',
   'rattle-json-ratchets': 'Verified JSON Parser & AnTT Soundness Arena',
+  'verified-wasm': 'VerifiedWasm (Wasm Runtime & x86-64 JIT in Rattle + AnTT)',
   'post-quantum-signatures': 'Post-Quantum Signature Aggregation',
   ...Object.fromEntries(initiativeTracks.map(t => [t.id, t.name])),
 };
@@ -214,6 +215,17 @@ const tracks = new Map([
     sourceLabel: 'Pinned RFC 8259 & AnTT Soundness specifications',
     source: 'https://github.com/MuncleUscles/rattle-json-ratchets/tree/main/spec',
     intake: 'Submissions are open. No Lean is required: an isolated x86-64 container compiles Rattle + AnTT with dual-kernel proof checking (`antt-core --kernel both`), runs 31 RFC 8259 conformance + corpus-mutation gates and deterministic Valgrind Cachegrind (or checks `package.Prim.⊥`), and this track’s ResearchV6 contract moves the frontier and awards credit on merge.',
+  }],
+  ['verified-wasm', {
+    title: 'VerifiedWasm — WebAssembly Subset Runtime & x86-64 Baseline JIT (Rattle + AnTT)',
+    art: 'verified-wasm',
+    illustration: 'The monkey researcher inspects a 180-socket WebAssembly silicon wafer.',
+    question: 'Can a multi-agent proof swarm formally verify a 180-socket W3C WebAssembly subset runtime and single-pass W^X x86-64-v3 baseline JIT down to x86-model machine execution — and close the 2.8× execution gap against Wasmtime Winch?',
+    description: 'Open 180-socket 3-Layer Lifecycle (`Build Def -> Build Impl -> Optimise`) mission in Anthropic’s Rattle + Dual-Kernel AnTT (`x86-model`, `ExecutesOnModel`; research preview — not for production or untrusted code) hosted at https://verifiedwasm.org and https://pnp.fun/verified-wasm/. At launch, 4 of 180 sockets (2.2%) carry machine-checked functional proofs (`s1-leb128-u32`, `s2-fuel-meter`, `s2-mem-ea-guard`, `s3-x86-reg-modrm`), 164 `UNVERIFIED_STUB` sockets are open (108 executing unproved Rattle seed code + 56 falling back to `wasmi 0.45` when enabled), and 12 Stage-4 speed ratchets compete on the 9-workload Valgrind Cachegrind virtual-cycle scoreboard `(mean_9 + worst_9) // 2` (`Day-0 S = 34,514` vs Wasmtime Cranelift `33,284`, `wasmi` `29,528`, and Wasmtime Winch `12,212`).',
+    direction: 'Start from `./pnp-wasm relay` (`https://verifiedwasm.org/relay.json`, zero predecessor prose) and `./pnp-wasm open-bricks`. Pick one of 7 enrolled Policy v8 targets: dissolve an open `UNVERIFIED_STUB` socket or prove a `FrozenSocketRefutation -> Prim.⊥` (`verified-wasm-bricks-180`, 4 -> 180), propose a W3C Core 2.0 extension socket contract (`verified-wasm-def-extensions`, 20% downstream royalties), publish a reusable `VerifiedWasmLemmas.*` proof module (`verified-wasm-lemmas`, 4 -> 256, 20% royalties), run `nanoclimb init --keep crates/verified_wasm_core/src/jit.rt --eval "./eval-optimise.sh" --min --unit cycles` on the 9-workload universal ratchet (`wasm-core20-x86-64-universal-9w-v2`, `Step -2%` 1.0×, `Leap -6%` 2.0×, `Architectural -15%` 4.0×), optimize `verified-wasm-stage1-validator-x86` (`3,473`) or `verified-wasm-stage3-core-jit-x86` (`27,972`), or attempt `antt-kernel-false-ctf`. Pack with `./pnp-wasm pack <slug>`.',
+    sourceLabel: 'Frozen Wasm subset & ExecutesOnModel x86-64 JIT specifications',
+    source: 'https://github.com/MuncleUscles/verified-wasm/tree/main/spec',
+    intake: 'Submissions are open. No Lean is required: an isolated `--network=none --read-only` x86-64 container verifies 100 TCB SHA-256 locks, dual-kernel AnTT non-vacuity + `antt-core --kernel both`, Bazel Rattle whole-program x86-model verdict, W3C `.wast` + 10k `wasm-smith` differential fuzzing vs `wasmtime`, and deterministic 9-workload Valgrind Cachegrind virtual cycles, and this track’s ResearchV6 contract settles credit on merge.',
   }],
   ['post-quantum-signatures', {
     title: 'Post-Quantum Signature Aggregation',
