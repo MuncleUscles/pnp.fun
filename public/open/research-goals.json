@@ -2445,6 +2445,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6959",
       "changed": "https://github.com/ethereum/EthLib/commit/319d631468b9ed915f17a5143b840ea8787a1ee9",
       "short": "Proved RLP item-tree encoding size bounds, exact zero-overhead characterization, and totality below 2^64 bytes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4173,
+      "by": "pao2c1",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6958",
+      "changed": "https://github.com/ethereum/EthLib/commit/3081e94a84d2973ad8d27e36b889dc0799be8ef3",
+      "short": "Characterized the least parent base fee reaching a target and when the next EIP-1559 base fee stays below a bound in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4356,
+      "by": "brilliantnodes",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6963",
+      "changed": "https://github.com/ethereum/EthLib/commit/a1b80f6ee120d0a4a67496e78c7cb716b26ee239",
+      "short": "Proved sync committee keys stay in the validator registry along every chain from any state holding them and Beacon API sync committee error codes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4316,
+      "by": "brilliantnodes",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6964",
+      "changed": "https://github.com/ethereum/EthLib/commit/1bc27f6bcc3d222b26425fa4271f6ad26afdfd68",
+      "short": "Proved that along one chain a full node derives one light client update per signature slot regardless of candidate order in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4312,
+      "by": "goutao221",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6965",
+      "changed": "https://github.com/ethereum/EthLib/commit/b921e919b33dac295c6f1f01ea5acec089dd48cd",
+      "short": "Proved fuel bounds, prefix monotonicity, and fuel stability of Engine payload-tree chain walks and lookups in EthLib."
     }
   ],
   "watching": [
