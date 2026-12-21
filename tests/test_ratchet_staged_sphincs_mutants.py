@@ -200,7 +200,7 @@ def test_gated_prototype_does_not_enroll_live_target():
     assert 'evm-staged-sphincs-v1' not in checkers
     assert 'evm-staged-sphincs-v1-prototype' not in checkers
     evm_targets = [c for c in checkers_list if c.startswith('evm-')]
-    assert len(evm_targets) == 20  # 20 EVM targets + keccak24/keccak24.json = 21 EVM/circuit targets
+    assert len(evm_targets) == 21  # 21 EVM targets + keccak24/keccak24.json = 22 EVM/circuit targets
 
 
 def test_reference_evm_bytecode_concrete_and_staged_soundness(reference_code, ethlib_vector, anvil):
