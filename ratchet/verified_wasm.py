@@ -499,7 +499,7 @@ def _stage_ephemeral_workspace(trusted_root: Path, rattle_sdk: Path, dst_ws: Pat
                             ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         elif entry.is_file():
             shutil.copy2(entry, out)
-    subprocess.run(['chmod', '-R', 'u+rwX', str(dst_ws)], capture_output=True, check=False)
+    subprocess.run(['chmod', '-R', 'a+rwX', str(dst_ws)], capture_output=True, check=False)
     (dst_ws / '.rattle-sdk').symlink_to(rattle_sdk)
     for rel, content in sorted(overlay_files.items()):
         target_p = (dst_ws / rel).resolve()
@@ -512,7 +512,7 @@ def _stage_ephemeral_workspace(trusted_root: Path, rattle_sdk: Path, dst_ws: Pat
 def _force_writable_and_remove(path: Path):
     if not path.exists():
         return
-    subprocess.run(['chmod', '-R', 'u+rwX', str(path)], capture_output=True, check=False)
+    subprocess.run(['chmod', '-R', 'a+rwX', str(path)], capture_output=True, check=False)
     shutil.rmtree(path, ignore_errors=True)
 
 
@@ -579,6 +579,7 @@ def verify_bytes(raw):
     if not work_parent.is_dir() or not os.access(work_parent, os.W_OK):
         work_parent = Path(tempfile.gettempdir())
 
+    prev_umask = os.umask(0o000) if work_parent == Path('/work') else None
     if work_parent == Path('/work') and not (work_parent / 'run').exists():
         work_dir = work_parent / 'run'
         work_dir.mkdir(parents=True, exist_ok=False)
@@ -935,3 +936,5 @@ def verify_bytes(raw):
         return out
     finally:
         _force_writable_and_remove(work_dir)
+        if prev_umask is not None:
+            os.umask(prev_umask)

@@ -139,8 +139,16 @@ def run_isolated(checker, raw, image):
                 subprocess.run(['docker', 'rm', '--force', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
             except (OSError, subprocess.SubprocessError):
                 pass
-            if work_dir is not None and work_dir.exists():
-                subprocess.run(['chmod', '-R', 'u+rwX', str(work_dir)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+            if work_dir is not None and work_dir.exists() and any(work_dir.iterdir()):
+                try:
+                    subprocess.run(
+                        ['docker', 'run', '--rm', '--pull=never', '--network=none', '--user=65534:65534',
+                         '-v', str(work_dir) + ':/work:rw', '--entrypoint', 'sh', image,
+                         '-c', 'chmod -R a+rwX /work/* 2>/dev/null || true; rm -rf /work/* 2>/dev/null || true'],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    pass
     out = out.strip()
     if not out:
         if status in (137, -signal.SIGKILL):
