@@ -2533,6 +2533,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6976",
       "changed": "https://github.com/ethereum/EthLib/commit/2be1d7dc7032eaf03dfd975301c0d496ea6b8cef",
       "short": "Proved that charged withdrawal indices count up consecutively along consensus runs across forks and bound Gloas expected withdrawals in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4488,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6979",
+      "changed": "https://github.com/ethereum/EthLib/commit/2c4d9928f60aa31a2aff1b2dc7d5fdccd4bb8095",
+      "short": "Proved across all forks that an epoch-ending slot step finalizes the previous epoch only when it was already the current justified checkpoint at the first state of a single-epoch run in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4451,
+      "by": "mieayam9",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6980",
+      "changed": "https://github.com/ethereum/EthLib/commit/cd84d8b9e1201de3f560036e85722e930d48c410",
+      "short": "Proved that the public ere archive export writer matches the internal writer on any decoded file and preserves both the public readout and filename below 2^63 bytes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4362,
+      "by": "ttrr43027-max",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6981",
+      "changed": "https://github.com/ethereum/EthLib/commit/578f5f10bef28d3f36bae89f9569875453b90825",
+      "short": "Proved the exact byte size of uncompressed Snappy framed streams and the framing lower bound for compressing Snappy streams in EthLib."
     }
   ],
   "watching": [
