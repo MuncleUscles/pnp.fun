@@ -499,6 +499,7 @@ def _stage_ephemeral_workspace(trusted_root: Path, rattle_sdk: Path, dst_ws: Pat
                             ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         elif entry.is_file():
             shutil.copy2(entry, out)
+    subprocess.run(['chmod', '-R', 'u+rwX', str(dst_ws)], capture_output=True, check=False)
     (dst_ws / '.rattle-sdk').symlink_to(rattle_sdk)
     for rel, content in sorted(overlay_files.items()):
         target_p = (dst_ws / rel).resolve()

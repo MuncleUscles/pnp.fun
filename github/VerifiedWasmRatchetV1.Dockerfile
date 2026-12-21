@@ -132,7 +132,7 @@ RUN mkdir -p /work/run/ws /work/run/repo-cache /work/run/disk-cache /work/run/ca
     && rm -rf /work/run /root/.cache /tmp/* \
     && mkdir -p /work \
     && chmod 0777 /work \
-    && chmod -R a-w,a+rX /trusted/verified-wasm /opt/verified-wasm-cache /opt/verified-wasm-harness
+    && chmod -R u+rwX,go-w,a+rX /trusted/verified-wasm /opt/verified-wasm-cache /opt/verified-wasm-harness
 
 # 6. Bake `/trusted/ratchet/` entrypoints (also overridable via read-only bind mount by `verify_ratchet.py`)
 COPY ratchet/ /trusted/ratchet/
