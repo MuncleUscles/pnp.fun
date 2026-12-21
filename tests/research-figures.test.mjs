@@ -242,7 +242,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.match(upstream, new RegExp(`<p class="upstream-people">${expectedChanged} results from ${board.rows.length} contributors\\. <a href="[^"]*#/leaderboard\\?track=ethereum-pq">Upstream leaderboard</a></p>`));
   assert.deepEqual([board.version, board.results, board.credited, board.register], [1, expectedChanged, expectedChanged, 'https://ethpq.org/research/#upstream']);
   assert.ok(board.rows.length >= 61);
-  assert.deepEqual(board.rows[0], {rank:1, github:'PowerVANO', results:19});
+  assert.deepEqual(board.rows[0], {rank:1, github:'PowerVANO', results:20});
   assert.match(board.asOf, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(upstreamRows[expectedChanged - 1].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[expectedChanged - 1].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[expectedChanged - 1]));
   // One upstream pull request that took two results lists both, each with its own track pull request.
