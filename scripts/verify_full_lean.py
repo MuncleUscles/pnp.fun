@@ -66,6 +66,8 @@ MILESTONE_SLUG = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 DIGEST_RE = re.compile(r'[a-f0-9]{64}')
 MILESTONE_LIMIT = 64
 MILESTONE_KEYS = {'id', 'title', 'statement_hash', 'bonus_points', 'reserve_bps'}
+MILESTONE_OPTIONAL_KEYS = {'retired', 'prior_art'}
+EXTERNAL_RESULT_KEY = re.compile(r'external-[a-f0-9]{32}')
 
 
 def validate_policy_milestones(milestones):
@@ -74,16 +76,31 @@ def validate_policy_milestones(milestones):
     seen_ids = set()
     seen_hashes = set()
     for item in milestones:
-        require(isinstance(item, dict) and set(item) == MILESTONE_KEYS,
+        require(isinstance(item, dict) and MILESTONE_KEYS <= set(item) <= (MILESTONE_KEYS | MILESTONE_OPTIONAL_KEYS),
                 'Exact v7 policy milestone fields required')
         require(isinstance(item['id'], str) and MILESTONE_SLUG.fullmatch(item['id'])
                 and item['id'] not in seen_ids, 'Unique v7 milestone slug required')
         seen_ids.add(item['id'])
         require(isinstance(item['title'], str) and len(item['title'].strip()) >= 8
                 and len(item['title']) <= 200, 'Bounded v7 milestone title required')
-        require(isinstance(item['statement_hash'], str) and DIGEST_RE.fullmatch(item['statement_hash'])
-                and item['statement_hash'] not in seen_hashes, 'Unique v7 milestone statement_hash required')
-        seen_hashes.add(item['statement_hash'])
+        is_retired = 'retired' in item
+        if is_retired:
+            retired = item['retired']
+            require(isinstance(retired, dict) and set(retired) == {'reason'}
+                    and isinstance(retired['reason'], str) and 20 <= len(retired['reason']) <= 2000,
+                    'Milestone retired marker must be {reason} with 20..2000 chars')
+        if 'prior_art' in item:
+            prior_art = item['prior_art']
+            require(isinstance(prior_art, dict) and set(prior_art) == {'external_result', 'holdback_bps'}
+                    and isinstance(prior_art['external_result'], str)
+                    and EXTERNAL_RESULT_KEY.fullmatch(prior_art['external_result'])
+                    and type(prior_art['holdback_bps']) is int and 0 <= prior_art['holdback_bps'] <= 9000,
+                    'Milestone prior_art must be {external_result, holdback_bps}')
+        require(isinstance(item['statement_hash'], str) and DIGEST_RE.fullmatch(item['statement_hash']),
+                'Milestone statement_hash sha256 digest required')
+        if not is_retired:
+            require(item['statement_hash'] not in seen_hashes, 'Unique v7 milestone statement_hash required')
+            seen_hashes.add(item['statement_hash'])
         require(type(item['bonus_points']) is int and 100 <= item['bonus_points'] <= 10000,
                 'Milestone bonus_points must be 100..10000')
         require(type(item['reserve_bps']) is int and 0 <= item['reserve_bps'] <= 8000,
