@@ -79,60 +79,39 @@ RUN cp -a /opt/rattle/bin /tmp/rattle-orig-bin \
     && chmod -R u+w,go-w,a+rX /opt/rattle
 
 # 4. Clone frozen Day-0 VerifiedWasm baseline (`c73597390bddb60dbc162fb722e4e5fe31d3fae3`)
-#    and vendor locked Cargo crates (`wasmtime`, `wasmi`, `wasm-smith`, `wat`, `serde`) offline
-RUN mkdir -p /trusted \
+#    and overlay SHA-256-pinned pre-warmed offline Cargo vendor/target + Bazel repo/disk caches
+#    (`rattle-sdk-v1`, built inside this exact base image at deterministic `/work/run/ws`)
+RUN mkdir -p /trusted /opt/verified-wasm-cache /work \
     && git clone https://github.com/MuncleUscles/verified-wasm.git /trusted/verified-wasm \
     && git -C /trusted/verified-wasm checkout --detach c73597390bddb60dbc162fb722e4e5fe31d3fae3 \
     && test "$(git -C /trusted/verified-wasm rev-parse HEAD)" = "c73597390bddb60dbc162fb722e4e5fe31d3fae3" \
     && rm -rf /trusted/verified-wasm/.git \
     && ln -sfn /opt/rattle/rattle /trusted/verified-wasm/.rattle-sdk \
-    && mkdir -p /opt/cargo-vendor /usr/local/cargo \
-    && CARGO_NET_OFFLINE=false cargo vendor --locked --manifest-path /trusted/verified-wasm/Cargo.toml /opt/cargo-vendor > /usr/local/cargo/config.toml \
-    && rm -rf /usr/local/cargo/registry /usr/local/cargo/git \
-    && chmod -R a+rX /opt/cargo-vendor /usr/local/cargo
-
-# 5. Pre-warm Bazel (`repo-cache` + `disk-cache`) and Cargo (`verified-wasm-diff-oracle`,
-#    `ratchet_runner`, `verified-wasm` conformance test harness) at deterministic `/work/run/ws`
-RUN mkdir -p /work/run/ws /work/run/repo-cache /work/run/disk-cache /work/run/cargo-target \
-      /opt/verified-wasm-cache /opt/verified-wasm-harness/target/release \
-    && cp -a /trusted/verified-wasm/. /work/run/ws/ \
-    && ln -sfn /opt/rattle/rattle /work/run/ws/.rattle-sdk \
-    && ( \
-         cd /work/run/ws \
-         && python3 scripts/run_nonvacuity_checks.py -j 4 \
-         && bazel \
-              --output_user_root=/work/run/bazel-user \
-              --output_base=/work/run/bazel-base \
-              --host_jvm_args=-Xmx2560m \
-              build \
-              --remote_download_outputs=all \
-              --define=checked=off \
-              --jobs=4 \
-              --local_resources=memory=HOST_RAM*.65 \
-              --repository_cache=/work/run/repo-cache \
-              --disk_cache=/work/run/disk-cache \
-              //bricks/sockets \
-              //crates/verified_wasm_core \
-              //crates/verified_wasm_verdict \
-              //crates/verified_wasm_ffi:libverified_wasm.so \
-         && bazel \
-              --output_user_root=/work/run/bazel-user \
-              --output_base=/work/run/bazel-base \
-              shutdown \
-         && CARGO_TARGET_DIR=/work/run/cargo-target cargo build --release --locked -p verified-wasm-diff-oracle --bin verified-wasm-diff-oracle \
-         && CARGO_TARGET_DIR=/work/run/cargo-target cargo build --release --locked -p verified-wasm --bin ratchet_runner \
-         && CARGO_TARGET_DIR=/work/run/cargo-target cargo test --release --locked -p verified-wasm --no-run \
-       ) \
-    && install -m 0755 /work/run/cargo-target/release/verified-wasm-diff-oracle /opt/verified-wasm-harness/target/release/verified-wasm-diff-oracle \
-    && install -m 0755 /work/run/cargo-target/release/ratchet_runner /opt/verified-wasm-harness/target/release/ratchet_runner \
-    && rm -rf /work/run/cargo-target/release/incremental \
-    && tar -C /work/run -cf - repo-cache disk-cache | zstd -3 -T0 -q -o /opt/verified-wasm-cache/bazel-caches.tar.zst \
-    && tar -C /work/run/cargo-target -cf - . | zstd -3 -T0 -q -o /opt/verified-wasm-harness/cargo-target.tar.zst \
-    && chmod -R u+rwX /work/run \
-    && rm -rf /work/run /root/.cache /tmp/* \
-    && mkdir -p /work \
+    && curl -fsSL --retry 3 \
+         https://github.com/MuncleUscles/verified-wasm/releases/download/rattle-sdk-v1/verified-wasm-cargo-harness-linux-x86_64.tar.zst \
+         -o /tmp/verified-wasm-cargo-harness.tar.zst \
+    && echo "5e8a1908354f482539d17dd0a8492378ca920c00d34810628ba63fa958e0db6a  /tmp/verified-wasm-cargo-harness.tar.zst" | sha256sum --check --strict \
+    && tar --zstd -xf /tmp/verified-wasm-cargo-harness.tar.zst -C / \
+    && rm -f /tmp/verified-wasm-cargo-harness.tar.zst \
+    && curl -fsSL --retry 3 \
+         https://github.com/MuncleUscles/verified-wasm/releases/download/rattle-sdk-v1/verified-wasm-bazel-cache-linux-x86_64.tar.zst.part-aa \
+         -o /tmp/bazel-cache.part-aa \
+    && echo "ad1f80b28fb407df38089da522983c70c2a3404b809ab1d7bab69da63c1d0f31  /tmp/bazel-cache.part-aa" | sha256sum --check --strict \
+    && curl -fsSL --retry 3 \
+         https://github.com/MuncleUscles/verified-wasm/releases/download/rattle-sdk-v1/verified-wasm-bazel-cache-linux-x86_64.tar.zst.part-ab \
+         -o /tmp/bazel-cache.part-ab \
+    && echo "337efb257294a2ef262a2f0dfdf18f404c7b34cfda4ea3d4a1e8651354ecf1b8  /tmp/bazel-cache.part-ab" | sha256sum --check --strict \
+    && cat /tmp/bazel-cache.part-aa /tmp/bazel-cache.part-ab > /opt/verified-wasm-cache/bazel-caches.tar.zst \
+    && rm -f /tmp/bazel-cache.part-aa /tmp/bazel-cache.part-ab \
+    && echo "6ed9fe05dc2935758659084f52c10697d0e74599d38c7fa041a4832b1ab557b8  /opt/verified-wasm-cache/bazel-caches.tar.zst" | sha256sum --check --strict \
+    && test -f /usr/local/cargo/config.toml \
+    && test -d /opt/cargo-vendor \
+    && test -f /opt/verified-wasm-harness/cargo-target.tar.zst \
+    && test -x /opt/verified-wasm-harness/target/release/verified-wasm-diff-oracle \
+    && test -x /opt/verified-wasm-harness/target/release/ratchet_runner \
+    && rm -rf /usr/local/cargo/registry /usr/local/cargo/git /root/.cache /tmp/* \
     && chmod 0777 /work \
-    && chmod -R u+rwX,go-w,a+rX /trusted/verified-wasm /opt/verified-wasm-cache /opt/verified-wasm-harness
+    && chmod -R u+rwX,go-w,a+rX /trusted/verified-wasm /opt/cargo-vendor /usr/local/cargo /opt/verified-wasm-cache /opt/verified-wasm-harness
 
 # 6. Bake `/trusted/ratchet/` entrypoints (also overridable via read-only bind mount by `verify_ratchet.py`)
 COPY ratchet/ /trusted/ratchet/

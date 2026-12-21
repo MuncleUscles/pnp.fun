@@ -51,7 +51,7 @@ jobs:
           LOCAL_ID="$(docker image inspect "${IMAGE_REPO}:${SHA_TAG}" --format '{{.Id}}')"
           echo "Testing isolated image ${LOCAL_ID}..."
           SMOKE_DIR="$(mktemp -d)"
-          trap 'rm -rf "$SMOKE_DIR"' EXIT
+          trap 'sudo rm -rf "$SMOKE_DIR" || rm -rf "$SMOKE_DIR"' EXIT
 
           # 1. Verify antt-false-v1 cleanly runs (score 0 on clean non-exploit) inside the unified image
           python3 - "$SMOKE_DIR" <<'PY'
@@ -104,6 +104,7 @@ jobs:
               },
           }
           Path('/out/lemma_artifact.json').write_text(json.dumps(art) + '\n', encoding='utf-8')
+          Path('/out/lemma_artifact.json').chmod(0o666)
           PY
           test -s "$SMOKE_DIR/lemma_artifact.json"
 
@@ -128,10 +129,11 @@ jobs:
             --tmpfs=/tmp:rw,exec,nosuid,nodev,mode=1777,size=1536m \
             -v "$WORK_SMOKE:/work:rw" \
             "${LOCAL_ID}" bash -euo pipefail -c '
+              umask 0000
               mkdir -p /work/run/ws /work/run/home
               tar --zstd -xf /opt/verified-wasm-cache/bazel-caches.tar.zst -C /work/run
               cp -a /trusted/verified-wasm/. /work/run/ws/
-              chmod -R u+rwX /work/run/ws
+              chmod -R a+rwX /work/run
               ln -sfn /opt/rattle/rattle /work/run/ws/.rattle-sdk
               cd /work/run/ws
               HOME=/work/run/home bazel \
@@ -143,9 +145,10 @@ jobs:
                 --disk_cache=/work/run/disk-cache \
                 //bricks/sockets
               HOME=/work/run/home bazel --output_user_root=/work/run/buser --output_base=/work/run/bbase shutdown
-              chmod -R u+rwX /work/run
+              chmod -R a+rwX /work/run || true
+              rm -rf /work/run
             '
-          rm -rf "$WORK_SMOKE"
+          sudo rm -rf "$WORK_SMOKE" || rm -rf "$WORK_SMOKE"
 
       - name: Push VerifiedWasm Ratchet v1 checker image to GHCR
         env:
