@@ -65,29 +65,33 @@ jobs:
 
           # 2. Build a real zero-axiom `verified-wasm-lemmas` artifact from `/trusted/verified-wasm` and verify
           #    it end-to-end through `scripts/verify_ratchet.py` (`--network=none --read-only --user=65534:65534`)
-          docker run --rm --entrypoint python3 "${LOCAL_ID}" - <<'PY' > "$SMOKE_DIR/lemma_artifact.json"
+          chmod 0777 "$SMOKE_DIR"
+          docker run -i --rm -v "$SMOKE_DIR:/out:rw" --entrypoint python3 "${LOCAL_ID}" - <<'PY'
           import json
           from pathlib import Path
           root = Path('/trusted/verified-wasm')
-          lm = json.loads((root / 'lemmas/manifest.json').read_text())
+          lm = json.loads((root / 'lemmas/manifest.json').read_text(encoding='utf-8'))
           lm['modules'].append({
-              'id': 'lemma-smoke-guest-byte',
-              'module': 'VerifiedWasmLemmas.SmokeGuestByte',
-              'path': 'lemmas/src/SmokeGuestByte.antt',
+              'id': 'lemma-smoke-sysv-chain',
+              'module': 'VerifiedWasmLemmas.SmokeSysvChain',
+              'path': 'lemmas/src/SmokeSysvChain.antt',
               'author': 'smoke-test',
               'status': 'proved_swarm',
-              'exports': ['smoke_guest_byte_contained'],
+              'exports': ['sysv_callee_saved_chain3'],
           })
-          lib_antt = (root / 'lemmas/src/Lib.antt').read_text().rstrip() + '\npub mod SmokeGuestByte\n'
+          lib_antt = (root / 'lemmas/src/Lib.antt').read_text(encoding='utf-8').rstrip() + '\npub mod SmokeSysvChain\n'
           smoke_antt = (
-              'from VerifiedWasmSpec.X86JitSpec use AccessContained, SandboxRegions\n'
-              'from X86.Init use Bool, Nat, false, inl, true, ◌+◌, ◌≤◌\n\n'
-              'pub smoke_guest_byte_contained :\n'
-              '    (sb : SandboxRegions) (ea : Nat) (is_w : Bool)\n'
-              '    → ea + 1 ≤ sb.mem_cap\n'
-              '    → AccessContained sb (record { addr = sb.mem_base + ea; width = 1; is_write = is_w })\n'
-              'smoke_guest_byte_contained _ _ true h = inl (omega, omega only h)\n'
-              'smoke_guest_byte_contained _ _ false h = inl (omega, omega only h)\n'
+              'from VerifiedWasmSpec.X86JitSpec use RegTable, SysVCalleeSavedPreserved\n'
+              'from VerifiedWasmLemmas.X86Frame use sysv_callee_saved_trans\n\n'
+              'pub sysv_callee_saved_chain3 :\n'
+              '    (r0 r1 r2 r3 : RegTable)\n'
+              '    → SysVCalleeSavedPreserved r0 r1\n'
+              '    → SysVCalleeSavedPreserved r1 r2\n'
+              '    → SysVCalleeSavedPreserved r2 r3\n'
+              '    → SysVCalleeSavedPreserved r0 r3\n'
+              'sysv_callee_saved_chain3 r0 r1 r2 r3 h01 h12 h23 =\n'
+              '    let h02 = sysv_callee_saved_trans r0 r1 r2 h01 h12 in\n'
+              '    sysv_callee_saved_trans r0 r2 r3 h02 h23\n'
           )
           art = {
               'format': 'verified-wasm-v1',
@@ -96,11 +100,12 @@ jobs:
               'files': {
                   'lemmas/manifest.json': json.dumps(lm, indent=2) + '\n',
                   'lemmas/src/Lib.antt': lib_antt,
-                  'lemmas/src/SmokeGuestByte.antt': smoke_antt,
+                  'lemmas/src/SmokeSysvChain.antt': smoke_antt,
               },
           }
-          print(json.dumps(art))
+          Path('/out/lemma_artifact.json').write_text(json.dumps(art) + '\n', encoding='utf-8')
           PY
+          test -s "$SMOKE_DIR/lemma_artifact.json"
 
           TRUSTED_RATCHET_IMAGE="${LOCAL_ID}" python3 scripts/verify_ratchet.py \
             --checker verified-wasm-v1 \
@@ -126,6 +131,7 @@ jobs:
               mkdir -p /work/run/ws /work/run/home
               tar --zstd -xf /opt/verified-wasm-cache/bazel-caches.tar.zst -C /work/run
               cp -a /trusted/verified-wasm/. /work/run/ws/
+              chmod -R u+rwX /work/run/ws
               ln -sfn /opt/rattle/rattle /work/run/ws/.rattle-sdk
               cd /work/run/ws
               HOME=/work/run/home bazel \
