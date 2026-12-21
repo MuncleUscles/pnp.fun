@@ -2683,6 +2683,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7012",
       "changed": "https://github.com/ethereum/EthLib/commit/e1ce0f06029511a0149638bef01944d090b119ec",
       "short": "Proved Beacon API attester duties give each active committee seat one duty per request in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4597,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7019",
+      "changed": "https://github.com/ethereum/EthLib/commit/126a7f1a96106bde02f063604fd6b9c6e8cf86c2",
+      "short": "Proved block receipt objects determine both per-transaction gas and the tips used in eth_feeHistory reward rows in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4606,
+      "by": "bearbaba",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7020",
+      "changed": "https://github.com/ethereum/EthLib/commit/fa884a7f056aa286767c0c6226ad983c7df2d548",
+      "short": "Proved Beacon API balances and identities registry answers match the validators answer in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4582,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7021",
+      "changed": "https://github.com/ethereum/EthLib/commit/cf4a465bce94ff7d7b27b2a3811ba6c0217a4244",
+      "short": "Proved how long an honest fork-choice store keeps an honest duty vote and that it cannot return after replacement in EthLib."
     }
   ],
   "watching": [
