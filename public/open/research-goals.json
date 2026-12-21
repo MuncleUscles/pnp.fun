@@ -2509,6 +2509,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6973",
       "changed": "https://github.com/ethereum/EthLib/commit/02c464bb8ed1429fd261b2a1a022e98eb700751c",
       "short": "Proved exact RANDAO mix fold and seed computation along multi-slot consensus runs across all forks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4448,
+      "by": "mieayam9",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6974",
+      "changed": "https://github.com/ethereum/EthLib/commit/5797da45246ab41f98f5be17cb6311ca095fa64d",
+      "short": "Proved that the EIP-3155 trace export summary matches the transaction run export's post-state root, gas used, pass flag, and fork name in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4404,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6975",
+      "changed": "https://github.com/ethereum/EthLib/commit/28564696d9b00abd1033f5b9e5bf6992edd3a8ed",
+      "short": "Proved that historical roots and summaries are append-only along consensus runs across forks and grow by one entry per completed span in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4401,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6976",
+      "changed": "https://github.com/ethereum/EthLib/commit/2be1d7dc7032eaf03dfd975301c0d496ea6b8cef",
+      "short": "Proved that charged withdrawal indices count up consecutively along consensus runs across forks and bound Gloas expected withdrawals in EthLib."
     }
   ],
   "watching": [
