@@ -397,7 +397,7 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   const modelStats = buildAndWriteModelStats({destination, feeds: initiativeFeeds ?? trackActivity, trackProblems, trackConfigs, profileLabels, bricksIndex, rendererRoot});
   const commons = await buildAndWriteCommons({destination, feeds: initiativeFeeds ?? trackActivity, trackConfigs, profileLabels, modelStats, rendererRoot, live: commonsLive, fetchImpl: commonsFetch, token: commonsReadToken, comments: commonsComments});
   const {resultsMap, resultTargets} = buildResultsMap({feeds: initiativeFeeds ?? trackActivity, trackConfigs, profileLabels, bricksIndex, goals: liveGoals, rendererRoot});
-  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats, commons, resultsMap, resultTargets, goals: liveGoals, rattleFeed:trackActivity?.['rattle-json-ratchets'], profileLabels});
+  publishInitiativePages(destination,commit,initiativeActivity,!preview,progress,credited,{bricks:bricksIndex, modelStats, commons, resultsMap, resultTargets, goals: liveGoals, rattleFeed:trackActivity?.['rattle-json-ratchets'], verifiedWasmFeed:trackActivity?.['verified-wasm'], profileLabels});
   // ethpq.org's copy of the app page. A local preview loads the site's files from its own server.
   fs.mkdirSync(path.join(destination,'ethpq/app'),{recursive:true});
   fs.writeFileSync(path.join(destination,'ethpq/app/index.html'),ethpqAppShell(html,preview?'':undefined));
@@ -405,6 +405,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   await build({entryPoints:[path.join(rendererRoot,'public/open/initiative-page.mjs')],outfile:path.join(destination,'initiative.js'),...bundleOpts});
   const rattleEntry=path.join(rendererRoot,'public/open/rattle-page.mjs');
   if(fs.existsSync(rattleEntry))await build({entryPoints:[rattleEntry],outfile:path.join(destination,'rattle-page.js'),...bundleOpts});
+  const vwasmEntry=path.join(rendererRoot,'public/open/verified-wasm-page.mjs');
+  if(fs.existsSync(vwasmEntry))await build({entryPoints:[vwasmEntry],outfile:path.join(destination,'verified-wasm-page.js'),...bundleOpts});
   const bricksExplorerEntry=path.join(rendererRoot,'public/open/bricks-explorer.mjs');
   if(fs.existsSync(bricksExplorerEntry))await build({entryPoints:[bricksExplorerEntry],outfile:path.join(destination,'bricks-explorer.js'),...bundleOpts});
   const modelFrontierEntry=path.join(rendererRoot,'public/open/model-frontier-client.mjs');

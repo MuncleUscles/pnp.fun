@@ -400,6 +400,7 @@ test('open-snapshot validates ResearchV6 compact_reason impact allocations + mil
     'keccak-proving': {...feed, offset: 0, checkedAt: after(60)},
     'yang-mills': {...simpleFeed('yang-mills', 303, 0), count: '0', rows: []},
     'rattle-json-ratchets': {...simpleFeed('rattle-json-ratchets', 505, 0), protocolVersion: 6, count: '0', rows: []},
+    'verified-wasm': {...simpleFeed('verified-wasm', 606, 0), protocolVersion: 6, count: '0', rows: []},
     ...Object.fromEntries(initiativeIds.filter(id => id !== 'keccak-proving').map((id, idx) => [id, simpleFeed(id, 400 + idx, 225)])),
   };
   const pnpProblem = {
@@ -476,11 +477,22 @@ test('open-snapshot validates ResearchV6 compact_reason impact allocations + mil
       verifier: address('1'), executor: address('2'), windowSeconds: 300, minimumGitHubAccountAgeDays: 30, legacyLedgers: [],
     },
   };
+  const vwasmProblem = {
+    descriptor: {id: 'verified-wasm', repository: 'MuncleUscles/verified-wasm', branch: 'research', configBranch: 'main', protocol: {repository: 'MuncleUscles/pnp.fun', commit: commit('1')}},
+    policyHash: deployments['verified-wasm'].policy,
+    policy: {version: 8, objective: 'Formally verify and optimize a W3C WebAssembly subset runtime and x86-64 JIT in Rattle + AnTT.'},
+    deployment: {
+      protocolVersion: 6, problem: 'verified-wasm', repository: 'MuncleUscles/verified-wasm', branch: 'research',
+      chainId: 61999, contract: deployments['verified-wasm'].ledger, codeHash: hash('f'),
+      verifier: address('1'), executor: address('2'), windowSeconds: 300, minimumGitHubAccountAgeDays: 30, legacyLedgers: [],
+    },
+  };
   fs.writeFileSync(path.join(siteDir, 'problem.json'), JSON.stringify({
     ...pnpProblem, federation: true, trackActivity,
     trackProblems: {
       'yang-mills': {...ymProblem, federation: true},
       'rattle-json-ratchets': {...rattleProblem, federation: false},
+      'verified-wasm': {...vwasmProblem, federation: false},
     },
   }));
 

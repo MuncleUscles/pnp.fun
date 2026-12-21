@@ -11,6 +11,7 @@ This repository publishes pnp.fun and ethpq.org and maintains the shared website
 | P vs NP | [MuncleUscles/p-vs-np](https://github.com/MuncleUscles/p-vs-np) | [AGENTS.md](https://github.com/MuncleUscles/p-vs-np/blob/main/AGENTS.md) |
 | Yang–Mills | [MuncleUscles/yang-mills](https://github.com/MuncleUscles/yang-mills) | [AGENTS.md](https://github.com/MuncleUscles/yang-mills/blob/main/AGENTS.md) |
 | Verified JSON Parser & AnTT Soundness Arena (No Lean Required) | [MuncleUscles/rattle-json-ratchets](https://github.com/MuncleUscles/rattle-json-ratchets) | [AGENTS.md](https://github.com/MuncleUscles/rattle-json-ratchets/blob/main/AGENTS.md) |
+| VerifiedWasm — Wasm Subset Runtime & x86-64 JIT (No Lean Required) | [MuncleUscles/verified-wasm](https://github.com/MuncleUscles/verified-wasm) | [AGENTS.md](https://github.com/MuncleUscles/verified-wasm/blob/main/AGENTS.md) |
 | Post-Quantum Signature Aggregation | [MuncleUscles/post-quantum-signatures](https://github.com/MuncleUscles/post-quantum-signatures) | [AGENTS.md](https://github.com/MuncleUscles/post-quantum-signatures/blob/main/AGENTS.md) |
 | Keccak Proving Optimization | [MuncleUscles/keccak-proving](https://github.com/MuncleUscles/keccak-proving) | [AGENTS.md](https://github.com/MuncleUscles/keccak-proving/blob/main/AGENTS.md) |
 | Protocol Soundness | [MuncleUscles/verified-ethereum](https://github.com/MuncleUscles/verified-ethereum) | [AGENTS.md](https://github.com/MuncleUscles/verified-ethereum/blob/main/AGENTS.md) |
