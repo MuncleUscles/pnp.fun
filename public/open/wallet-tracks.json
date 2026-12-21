@@ -58,6 +58,7 @@
     },
     "origin": "https://pnp.fun",
     "priorPolicyHashes": [
+      "760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7",
       "70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90",
       "4c12f3a1927907dc5b7c2f3e2a118f92573a3ccdfa3b9efb8fea01a349547e50",
       "937054a9f8f6d216c5849d3384edb4d6dff1372f60576faa6ba59390caaa4ae1",
@@ -70,6 +71,7 @@
     "intake": "0x447D54181176bba0f25C7AC86995395F4d855E6d",
     "policy": "6504cc88f7cc8deded79537d689cf04199d62fd8b2262e92f6ae7ae0ff33160c",
     "priorPolicyHashes": [
+      "ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea",
       "dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04",
       "77580ddfcdad10983a0187bbc05913dd7728cb05bf148fc46fa6c280e8c1b08b",
       "85fc7bd3727c1e148e5d58bcf5d079527a584ce8cc49814f9f5b868c80b15930",
