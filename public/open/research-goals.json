@@ -2563,6 +2563,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6981",
       "changed": "https://github.com/ethereum/EthLib/commit/578f5f10bef28d3f36bae89f9569875453b90825",
       "short": "Proved the exact byte size of uncompressed Snappy framed streams and the framing lower bound for compressing Snappy streams in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4530,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6982",
+      "changed": "https://github.com/ethereum/EthLib/commit/cf9ae6354c0768a6be4d0597e8b25a1fdde649d4",
+      "short": "Proved that any two states along a consensus run reading a block root at the same slot read the same root, simplifying builder withhold root assumptions in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4516,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6983",
+      "changed": "https://github.com/ethereum/EthLib/commit/16ac0f02cafc7d5f40460a1eaaa2a4d2e43641b0",
+      "short": "Proved that reachable fork-choice stores preserve one balance per validator from their anchor state so imported block rewards fail only by overflow in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4508,
+      "by": "chongqianli7",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6984",
+      "changed": "https://github.com/ethereum/EthLib/commit/f71961b3f6962f9a2f92d2487615c87ecee80e30",
+      "short": "Proved the exact byte size of Snappy copy elements and emitted copy runs in EthLib."
     }
   ],
   "watching": [
