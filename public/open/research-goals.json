@@ -760,7 +760,7 @@
       "id": "pq-ratchets",
       "name": "Post-Quantum EVM & Circuit Ratchets (No Lean Required)",
       "readme": "https://github.com/MuncleUscles/pq-ratchets#readme",
-      "openDirections": 13,
+      "openDirections": 14,
       "goals": [
         {
           "id": "ethfalcon-ntt64-norm-evm",
@@ -888,6 +888,12 @@
           "tier": "Frontier",
           "state": "open",
           "plain": "Epoch 3 (active-main ZKNoxHQ/ETHFALCON@5d60fa17 falcon_core, require_source, enforce_spdx: MIT, max_codesize <= 4,045 B): fused n = 512, q = 12,289 Falcon core verifier (expand + NTT + vecmul + INTT + norm) below the 1,305,990-gas upstream worst case in steps of at least 13,000 gas."
+        },
+        {
+          "id": "quorum-precomputed-quotient-evm",
+          "tier": "Frontier",
+          "state": "open",
+          "plain": "Epoch 3 (active-main glaux-eth/pq-stark-prover@6c03b1df QuorumPrecomputed.quotient, require_source, enforce_spdx: MIT, max_codesize <= 2,048 B): Goldilocks F_p^3 6-step Horner quotient evaluation Q(zn) = (sum_{i=0..6} q[i] * zn^i) * (zn - 1) below the 4,148-gas upstream worst case in steps of at least 40 gas."
         }
       ]
     },

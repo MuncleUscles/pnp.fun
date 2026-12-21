@@ -48,6 +48,7 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
     'ethdilithium-nttfw256-evm', 'ethdilithium-nttinv256-evm', 'ethdilithium-bitunpack-evm',
     'leanpcs-gf128-mulfield-coset8-evm',
     'leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm',
+    'quorum-precomputed-quotient-evm',
   ];   // active-main upstream-pinned, require_source + enforce_spdx + max_codesize
   const rattleArena = ['rfc8259-json-x86', 'rfc8259-json-x86-v2', 'rfc8259-dom-tape-x86', 'rfc8259-dom-tape-x86-v2', 'antt-kernel-false-ctf'];   // Rattle + AnTT arena targets (tested in antt-rattle-lint.test.mjs)
   assert.deepEqual(fs.readdirSync(targets).filter(name => fs.existsSync(path.join(targets, name, 'target.json'))).sort(), [...launch, ...wave41, ...epoch2, ...staged, ...epoch3, ...rattleArena].sort());
@@ -62,6 +63,7 @@ test('enrolled EVM launch targets pin their reference bytecode, fit the contract
     'ZKNoxHQ/ETHDILITHIUM': 'f9f4fe1d84e68304b425e054c273c276fe44ba11',
     'leanEthereum/leanPCS': '38432076ad4b8154f427f4e0eb851e8f799d8dc3',
     'leanEthereum/leanVM': 'b813e6792f81be77b6b6bef8baae539a0426fe48',
+    'glaux-eth/pq-stark-prover': '6c03b1df0789f31151723ff8309159eeb2ab0f08',
   };
   for (const id of epoch3) {
     const folder = path.join(targets, id), target = JSON.parse(read(`ratchet/targets/${id}/target.json`));

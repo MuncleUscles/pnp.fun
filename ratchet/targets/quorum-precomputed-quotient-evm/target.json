@@ -1,0 +1,34 @@
+{
+  "id": "quorum-precomputed-quotient-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "quotient(uint256[7],uint256)",
+  "selector": "a8a42b73",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "8d30a0cf12f1ec1fdf291ed313aecea42442ffea5b49b2e73f94be59db538e9e",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "quorum-precomputed-quotient-v1",
+    "valid": 5,
+    "behavior": 12
+  },
+  "baseline_value": 4148,
+  "min_step_delta": 40,
+  "hard_bound": 400,
+  "max_codesize": 2048,
+  "require_source": true,
+  "upstream": {
+    "repository": "glaux-eth/pq-stark-prover",
+    "commit": "6c03b1df0789f31151723ff8309159eeb2ab0f08",
+    "path": "quorum/contracts/src/generated/QuorumPrecomputed.sol",
+    "function": "QuorumPrecomputed.quotient",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3, upstream-pinned: glaux-eth/pq-stark-prover (quorum/contracts/src/generated/QuorumPrecomputed.sol:132-154) Goldilocks cubic extension F_p^3 = F_p[w]/(w^3 - 2) (P = 2^64 - 2^32 + 1) 6-step Horner quotient polynomial evaluation Q(zn) = (sum_{i=0..6} q[i] * zn^i) * (zn - 1). Each uint256 packs three canonical 64-bit lanes (a << 128) | (b << 64) | c with a, b, c < P and top 64 bits zero; any non-canonical lane or nonzero top 64 bits reverts. Capped at max_codesize 2,048 bytes with SPDX-License-Identifier: MIT enforced."
+}

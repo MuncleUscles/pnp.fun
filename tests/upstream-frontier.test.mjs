@@ -10,8 +10,9 @@ const targets = bounties.ratchets.targets;
 
 test('the upstream frontier has one row for each target pinned upstream, with its best record and where to read it', () => {
   const rows = frontierRows(targets, history, ratchetNames);
-  const pinned = targets.filter(target => target.upstream?.repository && target.metric === 'exec_gas');
-  assert.equal(rows.length, pinned.length);
+  const pinnedWithRecords = targets.filter(target => target.upstream?.repository && target.metric === 'exec_gas'
+    && history.records.some(record => record.target === target.id));
+  assert.equal(rows.length, pinnedWithRecords.length);
   assert.equal(rows.length, 14);
   // Largest cut first, and every row a real cut: the best record is the lowest merged value under the reference.
   assert.ok(rows.every((row, index) => row.best < row.reference && (!index || rows[index - 1].reference / rows[index - 1].best >= row.reference / row.best)));

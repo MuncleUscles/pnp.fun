@@ -323,6 +323,7 @@ export const ratchetNames = {
   'leanpcs-privacy-piop-sumcheck-evm':'leanPCS privacy PIOP sumcheck verifier',
   'leansphincs-144bit-wotsc-leaf-evm':'leanSPHINCS WOTS+C leaf (144-bit)',
   'ethfalcon-core-evm':'ZKNox ETHFALCON fused core (n = 512)',
+  'quorum-precomputed-quotient-evm':'QuorumPrecomputed Goldilocks F_p^3 quotient',
 };
 const ratchetUnits = {exec_gas:'gas', and_gates:'AND gates'};
 // A count as the ledger gives it (number, bigint or digits) or as the site prints it ("365,268 gas").
