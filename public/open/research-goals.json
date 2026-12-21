@@ -2651,6 +2651,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7002",
       "changed": "https://github.com/ethereum/EthLib/commit/59de1af8f62d03d94a2b1f5aea389de4f7dfdc9d",
       "short": "Proved whole-list RLP decoding agrees exactly with decoding its raw listEncodings child slices in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4594,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7009",
+      "changed": "https://github.com/ethereum/EthLib/commit/3c47f110b330d052707cc09e9cece6bc1a725ed5",
+      "short": "Proved gossipsub duplicate suppression holds across interleaved RPCs, joins, leaves, publishes, disconnects, and heartbeats in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4598,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7010",
+      "changed": "https://github.com/ethereum/EthLib/commit/4fcbabb37fdce19597322c1c933738d4dfeb8097",
+      "short": "Proved framed Snappy reading processes valid chunks up to the first that completes the requested bytes, or all chunks when below need, in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4595,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7011",
+      "changed": "https://github.com/ethereum/EthLib/commit/adf48f8b1d71809a2a47f5258c7ae609184b434e",
+      "short": "Proved ReqResp block-range pagination preserves slot coverage and the fork-capped prefix in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4596,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7012",
+      "changed": "https://github.com/ethereum/EthLib/commit/e1ce0f06029511a0149638bef01944d090b119ec",
+      "short": "Proved Beacon API attester duties give each active committee seat one duty per request in EthLib."
     }
   ],
   "watching": [
