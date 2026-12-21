@@ -340,7 +340,7 @@
     "pq-theory": {
       "status": "live",
       "deployed": true,
-      "policy": "45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795",
+      "policy": "35337bf53ade61ccc7e6b1667cd6d2b66e974588c2bbdf0c4485955477daecad",
       "milestones": [
         {
           "id": "a1-qrom-collision-bound-capped",
@@ -368,7 +368,9 @@
           "title": "T1: QROM shared-oracle Merkle multi-extractability (SharedMerkle.shared_isMultiExtractableWith)",
           "statement_hash": "e97f91f726bf2a05151a0cad57da35b01b86a82f373ce4b4b7e6a4db319fa2c6",
           "bonus_points": 3500,
-          "reserve_bps": 4000
+          "reserve_bps": 4000,
+          "retired": true,
+          "retired_reason": "Refuted by counterexample in pq-theory#2155 (unrestricted ivExtract can inspect arbitrary database entries); superseded by qrom-shared-merkle-multi-extractable-localized."
         },
         {
           "id": "qrom-duplex-state-restoration",
@@ -424,6 +426,13 @@
           "title": "T5: LXYYZ26 univariate multiplicity curve MCA bound (ReedSolomon.Multiplicity.um_curve_mcaError_le)",
           "statement_hash": "9264c33b307bbf3e20430824860f63c8c97ecf3f8bb5dde9fd6d5fe38ce3ada2",
           "bonus_points": 2800,
+          "reserve_bps": 4000
+        },
+        {
+          "id": "qrom-shared-merkle-multi-extractable-localized",
+          "title": "T1: QROM shared-oracle Merkle multi-extractability with root-local IV decoder (SharedMerkle.shared_isMultiExtractableWith_localized)",
+          "statement_hash": "de7bed6d0a6efa6f7b66717753d1156c8a8a427c5d252af1acafbb6108d65d09",
+          "bonus_points": 3500,
           "reserve_bps": 4000
         }
       ]

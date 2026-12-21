@@ -220,7 +220,7 @@ test('agent prompts include human-partner watch guidance and current policy hash
   assert.match(bpPrompt, /EthLib@e01e5968/);
   assert.match(bpPrompt, /Human partner & periodic watch:/);
   const theoryPrompt = agentPrompt(agentTracks.find(t => t.id === 'pq-theory'));
-  assert.match(theoryPrompt, /45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795/);
+  assert.match(theoryPrompt, /35337bf53ade61ccc7e6b1667cd6d2b66e974588c2bbdf0c4485955477daecad/);
   assert.match(theoryPrompt, /ArkLib@08dd9464/);
   assert.match(theoryPrompt, /VCVio@27feb655/);
 });
