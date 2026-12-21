@@ -2619,6 +2619,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/6992",
       "changed": "https://github.com/ethereum/EthLib/commit/c93e612eebd2b7e61661124230210e20c96088cd",
       "short": "Characterized when bytes decode as an ERE dynamic index in EthLib, establishing uniqueness of canonical index encodings."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4570,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/6999",
+      "changed": "https://github.com/ethereum/EthLib/commit/5bfbca151b2d5ca0c3357564ce7e8d876a6f6899",
+      "short": "Proved slot-order monotonicity and antisymmetry of chain steps in EthLib, ruling out mutual reachability between distinct chain states."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4608,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7000",
+      "changed": "https://github.com/ethereum/EthLib/commit/06235a0324ab33b8d353d10a10051d4403970cf0",
+      "short": "Proved the voting-source epoch bound of honest fork-choice votes in EthLib, discharging the headSource premise outside the anchor case."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4607,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7001",
+      "changed": "https://github.com/ethereum/EthLib/commit/7be412a0d872fa7e81cf59e9f33f3613fd181196",
+      "short": "Proved pre-Altair attestation rewards fit in signed 64-bit integers on states reached from genesis in EthLib, ruling out rewardOutOfRange."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4593,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7002",
+      "changed": "https://github.com/ethereum/EthLib/commit/59de1af8f62d03d94a2b1f5aea389de4f7dfdc9d",
+      "short": "Proved whole-list RLP decoding agrees exactly with decoding its raw listEncodings child slices in EthLib."
     }
   ],
   "watching": [
