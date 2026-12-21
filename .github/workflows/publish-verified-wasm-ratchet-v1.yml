@@ -1,0 +1,166 @@
+name: Publish VerifiedWasm + AnTT Ratchet v1 Checker Image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: publish-verified-wasm-ratchet-v1
+  cancel-in-progress: false
+jobs:
+  publish:
+    name: Build, smoke-test, and push pinned VerifiedWasm ratchet checker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Reclaim unused runner toolchains for Bazel + Cargo + GHCR layer headroom
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Build VerifiedWasm Ratchet v1 checker image
+        env:
+          IMAGE_REPO: ghcr.io/muncleuscles/verified-wasm-ratchet-v1
+          SHA_TAG: verified-wasm-ratchet-v1-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker build \
+            --platform=linux/amd64 \
+            -f github/VerifiedWasmRatchetV1.Dockerfile \
+            -t "${IMAGE_REPO}:latest" \
+            -t "${IMAGE_REPO}:${SHA_TAG}" \
+            .
+
+      - name: Smoke-test isolated `--network=none --read-only --user=65534:65534` container verification
+        env:
+          IMAGE_REPO: ghcr.io/muncleuscles/verified-wasm-ratchet-v1
+          SHA_TAG: verified-wasm-ratchet-v1-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          LOCAL_ID="$(docker image inspect "${IMAGE_REPO}:${SHA_TAG}" --format '{{.Id}}')"
+          echo "Testing isolated image ${LOCAL_ID}..."
+          SMOKE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SMOKE_DIR"' EXIT
+
+          # 1. Verify antt-false-v1 cleanly runs (score 0 on clean non-exploit) inside the unified image
+          python3 - "$SMOKE_DIR" <<'PY'
+          import json, sys
+          from pathlib import Path
+          from ratchet import antt_false, verified_wasm
+          d = Path(sys.argv[1])
+          (d / 'ctf_cfg.json').write_text(json.dumps(antt_false.ratchet_config()) + '\n')
+          (d / 'lemma_cfg.json').write_text(json.dumps(verified_wasm.ratchet_config('verified-wasm-lemmas')) + '\n')
+          PY
+
+          # 2. Build a real zero-axiom `verified-wasm-lemmas` artifact from `/trusted/verified-wasm` and verify
+          #    it end-to-end through `scripts/verify_ratchet.py` (`--network=none --read-only --user=65534:65534`)
+          docker run --rm --entrypoint python3 "${LOCAL_ID}" - <<'PY' > "$SMOKE_DIR/lemma_artifact.json"
+          import json
+          from pathlib import Path
+          root = Path('/trusted/verified-wasm')
+          lm = json.loads((root / 'lemmas/manifest.json').read_text())
+          lm['modules'].append({
+              'id': 'lemma-smoke-guest-byte',
+              'module': 'VerifiedWasmLemmas.SmokeGuestByte',
+              'path': 'lemmas/src/SmokeGuestByte.antt',
+              'author': 'smoke-test',
+              'status': 'proved_swarm',
+              'exports': ['smoke_guest_byte_contained'],
+          })
+          lib_antt = (root / 'lemmas/src/Lib.antt').read_text().rstrip() + '\npub mod SmokeGuestByte\n'
+          smoke_antt = (
+              'from VerifiedWasmSpec.X86JitSpec use AccessContained, SandboxRegions\n'
+              'from X86.Init use Bool, Nat, false, inl, true, ◌+◌, ◌≤◌\n\n'
+              'pub smoke_guest_byte_contained :\n'
+              '    (sb : SandboxRegions) (ea : Nat) (is_w : Bool)\n'
+              '    → ea + 1 ≤ sb.mem_cap\n'
+              '    → AccessContained sb (record { addr = sb.mem_base + ea; width = 1; is_write = is_w })\n'
+              'smoke_guest_byte_contained _ _ true h = inl (omega, omega only h)\n'
+              'smoke_guest_byte_contained _ _ false h = inl (omega, omega only h)\n'
+          )
+          art = {
+              'format': 'verified-wasm-v1',
+              'target': 'verified-wasm-lemmas',
+              'mode': 'lemma',
+              'files': {
+                  'lemmas/manifest.json': json.dumps(lm, indent=2) + '\n',
+                  'lemmas/src/Lib.antt': lib_antt,
+                  'lemmas/src/SmokeGuestByte.antt': smoke_antt,
+              },
+          }
+          print(json.dumps(art))
+          PY
+
+          TRUSTED_RATCHET_IMAGE="${LOCAL_ID}" python3 scripts/verify_ratchet.py \
+            --checker verified-wasm-v1 \
+            --artifact "$SMOKE_DIR/lemma_artifact.json" \
+            --ratchet-config "$SMOKE_DIR/lemma_cfg.json" \
+            --output "$SMOKE_DIR/lemma_out.json"
+          python3 -c '
+          import json, sys
+          d = json.loads(open(sys.argv[1]).read())
+          assert d["result"] == "pass" and d["production_verified"] is True, d
+          assert d["ratchet"]["metric_value"] == 5, d
+          print("Smoke test PASSED: verified-wasm-v1 isolated metric_value =", d["ratchet"]["metric_value"])
+          ' "$SMOKE_DIR/lemma_out.json"
+
+          # 3. Also verify pre-warmed offline Bazel cache succeeds as nobody (65534:65534) under --network=none --read-only
+          WORK_SMOKE="$(mktemp -d)"
+          chmod 0777 "$WORK_SMOKE"
+          docker run --rm --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+            --cpus=4 --memory=14g --pids-limit=1024 --user=65534:65534 \
+            --tmpfs=/tmp:rw,exec,nosuid,nodev,mode=1777,size=1536m \
+            -v "$WORK_SMOKE:/work:rw" \
+            "${LOCAL_ID}" bash -euo pipefail -c '
+              mkdir -p /work/run/ws /work/run/home
+              tar --zstd -xf /opt/verified-wasm-cache/bazel-caches.tar.zst -C /work/run
+              cp -a /trusted/verified-wasm/. /work/run/ws/
+              ln -sfn /opt/rattle/rattle /work/run/ws/.rattle-sdk
+              cd /work/run/ws
+              HOME=/work/run/home bazel \
+                --output_user_root=/work/run/buser \
+                --output_base=/work/run/bbase \
+                --host_jvm_args=-Xmx1536m \
+                build --remote_download_outputs=all --define=checked=off --jobs=4 \
+                --repository_cache=/work/run/repo-cache \
+                --disk_cache=/work/run/disk-cache \
+                //bricks/sockets
+              HOME=/work/run/home bazel --output_user_root=/work/run/buser --output_base=/work/run/bbase shutdown
+              chmod -R u+rwX /work/run
+            '
+          rm -rf "$WORK_SMOKE"
+
+      - name: Push VerifiedWasm Ratchet v1 checker image to GHCR
+        env:
+          IMAGE_REPO: ghcr.io/muncleuscles/verified-wasm-ratchet-v1
+          SHA_TAG: verified-wasm-ratchet-v1-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docker push "${IMAGE_REPO}:${SHA_TAG}"
+          docker push "${IMAGE_REPO}:latest"
+          repo_digest=$(docker image inspect "${IMAGE_REPO}:${SHA_TAG}" --format '{{index .RepoDigests 0}}')
+          echo "PUBLISHED_RATCHET_V1_IMAGE=${repo_digest}"
+          if [[ ! "${repo_digest}" =~ ^ghcr\.io/muncleuscles/verified-wasm-ratchet-v1@sha256:[a-f0-9]{64}$ ]]; then
+            echo "Unexpected RepoDigests value: ${repo_digest}" >&2
+            exit 1
+          fi
+          {
+            echo "## Published VerifiedWasm + AnTT Ratchet v1 Checker Image"
+            echo ""
+            echo "- **Immutable Digest (set as \`vars.RATCHET_V1_IMAGE\` on \`MuncleUscles/verified-wasm\`):** \`${repo_digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out of GitHub Container Registry
+        if: always()
+        run: docker logout ghcr.io

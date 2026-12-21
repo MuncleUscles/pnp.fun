@@ -1,0 +1,15 @@
+{
+  "id": "verified-wasm-bricks-180",
+  "checker": "verified-wasm-v1",
+  "metric": "proved_sockets",
+  "direction": "maximize",
+  "baseline_value": 4,
+  "min_step_delta": 1,
+  "hard_bound": 180,
+  "require_source": true,
+  "upstream": {
+    "repository": "MuncleUscles/verified-wasm",
+    "commit": "5e41f2ca633e1cd47ef5873ec335115f3b4d2ca8",
+    "license": "Apache-2.0"
+  }
+}

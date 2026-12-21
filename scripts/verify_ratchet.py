@@ -30,7 +30,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT))
 from ratchet.common import RatchetError, strict_json  # noqa: E402
 
-CHECKERS = ('keccak24-circuit-v1', 'evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'rattle-json-dom-v1', 'antt-false-v1')
+CHECKERS = ('keccak24-circuit-v1', 'evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'rattle-json-dom-v1', 'verified-wasm-v1', 'antt-false-v1')
 IMAGE = re.compile(r'(?:[A-Za-z0-9][A-Za-z0-9./:_-]*@)?sha256:[a-f0-9]{64}')
 SLUG = re.compile(r'[a-z][a-z0-9_-]{0,63}')
 METRIC = re.compile(r'[a-z][a-z0-9_.-]{0,63}')
@@ -59,20 +59,27 @@ def ratchet_config(path):
     return cfg
 
 
-def docker_command(directory, image, name, checker=None):
+def docker_command(directory, image, name, checker=None, work_dir=None):
     require(isinstance(image, str) and IMAGE.fullmatch(image) is not None, 'Pinned TRUSTED_RATCHET_IMAGE ([name@]sha256:...) required')
-    is_rattle = checker in ('rattle-json-v1', 'rattle-json-dom-v1', 'antt-false-v1')
+    is_vwasm = checker == 'verified-wasm-v1'
+    is_rattle = is_vwasm or checker in ('rattle-json-v1', 'rattle-json-dom-v1', 'antt-false-v1')
     cpus = '--cpus=4' if is_rattle else '--cpus=2'
-    nofile = '--ulimit=nofile=4096:4096' if is_rattle else '--ulimit=nofile=1024:1024'
-    fsize = '--ulimit=fsize=268435456:268435456' if is_rattle else '--ulimit=fsize=67108864:67108864'
-    tmp_size = '1536m' if is_rattle else '256m'
-    extra_tmpfs = ['--tmpfs=/run/rattle-bin:rw,exec,nosuid,nodev,mode=1777,size=64m'] if checker in ('rattle-json-v1', 'rattle-json-dom-v1') else []
+    mem = '14g' if is_vwasm else '12g'
+    pids = '--pids-limit=1024' if is_vwasm else '--pids-limit=128'
+    nofile = '--ulimit=nofile=8192:8192' if is_vwasm else ('--ulimit=nofile=4096:4096' if is_rattle else '--ulimit=nofile=1024:1024')
+    fsize = '--ulimit=fsize=1073741824:1073741824' if is_vwasm else ('--ulimit=fsize=268435456:268435456' if is_rattle else '--ulimit=fsize=67108864:67108864')
+    tmp_opts = 'rw,exec,nosuid,nodev,mode=1777,size=1536m' if is_vwasm else f'rw,noexec,nosuid,size={"1536m" if is_rattle else "256m"}'
+    extra_mounts = []
+    if checker in ('rattle-json-v1', 'rattle-json-dom-v1'):
+        extra_mounts.append('--tmpfs=/run/rattle-bin:rw,exec,nosuid,nodev,mode=1777,size=64m')
+    if is_vwasm and work_dir is not None:
+        extra_mounts.extend(['--env=VERIFIED_WASM_WORK_ROOT=/work', '-v', str(work_dir) + ':/work:rw'])
     return ['docker', 'run', '--rm', '--pull=never', '--platform=linux/amd64', '--name', name,
             '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
-            cpus, '--memory=12g', '--memory-swap=12g', '--pids-limit=128',
+            cpus, f'--memory={mem}', f'--memory-swap={mem}', pids,
             nofile, fsize, '--user=65534:65534',
             '--env=HOME=/tmp', '--env=PYTHONDONTWRITEBYTECODE=1', '--env=PYTHONHASHSEED=0',
-            f'--tmpfs=/tmp:rw,noexec,nosuid,size={tmp_size}', *extra_tmpfs,
+            f'--tmpfs=/tmp:{tmp_opts}', *extra_mounts,
             '-v', str(directory) + ':/input:ro', '-v', str(ROOT / 'ratchet') + ':/trusted/ratchet:ro',
             image]
 
@@ -112,14 +119,19 @@ def process(command, deadline):
 
 def run_isolated(checker, raw, image):
     deadline = time.monotonic() + TOTAL_TIMEOUT
-    with tempfile.TemporaryDirectory(prefix='open-ratchet-') as temp:
+    with tempfile.TemporaryDirectory(prefix='open-ratchet-') as temp, \
+            tempfile.TemporaryDirectory(prefix='open-ratchet-work-') as work_temp:
         directory = Path(temp)
         directory.chmod(0o755)
+        work_dir = None
+        if checker == 'verified-wasm-v1':
+            work_dir = Path(work_temp)
+            work_dir.chmod(0o777)
         artifact = directory / 'artifact.json'
         artifact.write_bytes(raw)
         artifact.chmod(0o444)
         name = 'open-ratchet-' + os.urandom(8).hex()
-        command = docker_command(directory, image, name, checker=checker) + ['python3', '-I', '-B', '/trusted/ratchet/run.py', checker, '/input/artifact.json']
+        command = docker_command(directory, image, name, checker=checker, work_dir=work_dir) + ['python3', '-I', '-B', '/trusted/ratchet/run.py', checker, '/input/artifact.json']
         try:
             status, out, err = process(command, deadline)
         finally:
@@ -127,6 +139,8 @@ def run_isolated(checker, raw, image):
                 subprocess.run(['docker', 'rm', '--force', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
             except (OSError, subprocess.SubprocessError):
                 pass
+            if work_dir is not None and work_dir.exists():
+                subprocess.run(['chmod', '-R', 'u+rwX', str(work_dir)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
     out = out.strip()
     if not out:
         if status in (137, -signal.SIGKILL):
@@ -164,7 +178,7 @@ def verify(args):
     require(result['checker'] == args.checker and result['metric'] == cfg['metric'], 'Checker or metric differs from the contract pin')
     require(result['reference_hash'] == cfg['reference_hash'], 'Reference hash differs from the contract pin')
     require(type(result['metric_value']) is int, 'Integer metric required')
-    if args.checker in ('evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'rattle-json-dom-v1', 'antt-false-v1'):
+    if args.checker in ('evm-equivalence-v1', 'evm-staged-keccak-v1', 'rattle-json-v1', 'rattle-json-dom-v1', 'verified-wasm-v1', 'antt-false-v1'):
         require(result.get('target') == cfg['id'], 'Target differs from the ratchet id')
     ratchet = {'id': cfg['id'], 'checker': args.checker, 'metric': cfg['metric'],
                'metric_value': result['metric_value'], 'reference_hash': result['reference_hash']}
