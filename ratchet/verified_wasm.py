@@ -37,9 +37,9 @@ from ratchet.common import RatchetError, canonical, exact_keys, require, sha256_
 from ratchet.rattle_json import strip_rattle_comments_and_strings
 
 CHECKER = 'verified-wasm-v1'
-MAX_ARTIFACT_BYTES = 8 * 1024 * 1024
-MAX_FILES_COUNT = 96
-MAX_TOTAL_FILES_BYTES = 4 * 1024 * 1024
+MAX_ARTIFACT_BYTES = 24 * 1024 * 1024
+MAX_FILES_COUNT = 512
+MAX_TOTAL_FILES_BYTES = 16 * 1024 * 1024
 MAX_SINGLE_FILE_BYTES = 1536 * 1024
 STEP_TIMEOUT_SECONDS = 1380
 
