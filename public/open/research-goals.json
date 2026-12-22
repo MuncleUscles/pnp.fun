@@ -3043,6 +3043,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7115",
       "changed": "https://github.com/ethereum/EthLib/commit/9e8054ab7b7183ad20d3c8abd20b8b3b69d67f4b",
       "short": "Lifted on-chain aggregate gossip-to-block theorems to the PQ fork in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3481,
+      "by": "pyggie",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7119",
+      "changed": "https://github.com/ethereum/EthLib/commit/6da4d2c6a08ac9bb6dfe310ab2f999e0fea2db79",
+      "short": "Proved PTC and aggregation committee window members are active across the PQ fork in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 2847,
+      "by": "pyggie",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7120",
+      "changed": "https://github.com/ethereum/EthLib/commit/56a1611362b76c39d69684398bebf5ed0052146c",
+      "short": "Proved builder withdrawal payments match distinct accepted bids through the PQ fork in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3499,
+      "by": "DaveDave-infosec",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7121",
+      "changed": "https://github.com/ethereum/EthLib/commit/46ec8e3db89251a14f485714939cbedf28338f0d",
+      "short": "Verified the EIP-7997 deterministic CREATE2 factory runtime bytecode across forks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 669,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7122",
+      "changed": "https://github.com/ethereum/EthLib/commit/e9e30715c828cf8e31e47f8833be779473d40456",
+      "short": "Proved gasLimitToward reaches any target gas limit in the minimum number of valid steps in EthLib."
     }
   ],
   "watching": [
