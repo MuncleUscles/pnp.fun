@@ -2803,6 +2803,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7049",
       "changed": "https://github.com/ethereum/EthLib/commit/ecb87831b8ac5afbb00ae3fb0a2c52040e016044",
       "short": "Proved EIP-8483 post-quantum validator registration system calls return their queued requests and decode to the matching SSZ request list in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4689,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7053",
+      "changed": "https://github.com/ethereum/EthLib/commit/7bd0050a677b30131385bcc4c9d0e2d9d23dc588",
+      "short": "Proved tracing a transaction by hash agrees with its entry in the block trace for both the opcode logger and the call tracer in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4668,
+      "by": "maho0638",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7054",
+      "changed": "https://github.com/ethereum/EthLib/commit/f9ee39e55be636676315de8b8c84df2b7333e6fa",
+      "short": "Proved an mplex session run ends as if one opener's streams ran first and characterized exact success and stream-table recombination in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4669,
+      "by": "jvkr352341",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7055",
+      "changed": "https://github.com/ethereum/EthLib/commit/bae64b5aa343b2f36872719394215857efbf7de3",
+      "short": "Characterized exact lawfulness conditions for Option and Except Python value codecs and derived their LawfulPy instances in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4378,
+      "by": "zhaoyun114",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7056",
+      "changed": "https://github.com/ethereum/EthLib/commit/02e461ac5963892e78a1211a52db67d0e892f780",
+      "short": "Characterized the ordering of the fee-history fork and proved it lags the submission fork exactly when a later fork activates one second after the block in EthLib."
     }
   ],
   "watching": [
