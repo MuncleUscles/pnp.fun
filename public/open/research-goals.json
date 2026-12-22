@@ -3011,6 +3011,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7103",
       "changed": "https://github.com/ethereum/EthLib/commit/5890df2376bf585014b688ba1c01f7d8147d7742",
       "short": "Proved a full discv5 challenge store evicts the strictly earliest stored challenge on a fresh key in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4176,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7111",
+      "changed": "https://github.com/ethereum/EthLib/commit/0667fc1e66977569f3f11e43bb75568852a0553e",
+      "short": "Lifted honest PTC seat and signed handler theorems to the PQ fork in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4179,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7113",
+      "changed": "https://github.com/ethereum/EthLib/commit/f55ac8f0190d77835e3e12fe1b0ec7415eb64d9f",
+      "short": "Generalized committee size and chain-step count bounds to cover the PQ fork in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4135,
+      "by": "lijiayu4445",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7114",
+      "changed": "https://github.com/ethereum/EthLib/commit/054b0b95930698050493b0d044381e37ee0b9f3e",
+      "short": "Characterized the run start and oldest kept slot stop of PQ getLatestBlockSlot in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4220,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7115",
+      "changed": "https://github.com/ethereum/EthLib/commit/9e8054ab7b7183ad20d3c8abd20b8b3b69d67f4b",
+      "short": "Lifted on-chain aggregate gossip-to-block theorems to the PQ fork in EthLib."
     }
   ],
   "watching": [
