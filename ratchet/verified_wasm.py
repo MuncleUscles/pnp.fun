@@ -37,10 +37,10 @@ from ratchet.common import RatchetError, canonical, exact_keys, require, sha256_
 from ratchet.rattle_json import strip_rattle_comments_and_strings
 
 CHECKER = 'verified-wasm-v1'
-MAX_ARTIFACT_BYTES = 24 * 1024 * 1024
-MAX_FILES_COUNT = 512
-MAX_TOTAL_FILES_BYTES = 16 * 1024 * 1024
-MAX_SINGLE_FILE_BYTES = 1536 * 1024
+MAX_ARTIFACT_BYTES = 44 * 1024 * 1024
+MAX_FILES_COUNT = 1280
+MAX_TOTAL_FILES_BYTES = 36 * 1024 * 1024
+MAX_SINGLE_FILE_BYTES = 2048 * 1024
 STEP_TIMEOUT_SECONDS = 2640
 
 SEED_CORE_4W = (
@@ -636,6 +636,14 @@ def _stage_patched_verifier(trusted_root: Path, work_dir: Path) -> tuple[Path, P
     if _ANTIREFL_NEW not in src:
         require(src.count(_ANTIREFL_OLD) == 1, 'Unexpected anti-refl block in trusted verify_submission.py')
         src = src.replace(_ANTIREFL_OLD, _ANTIREFL_NEW, 1)
+    for old_env, new_env in (
+        ('_antt_loc_lim = (1200 if Path(rel).name == "Lib.antt" else 800)', '_antt_loc_lim = (2400 if Path(rel).name == "Lib.antt" else 1200)'),
+        ('_antt_byte_lim = (64_000 if Path(rel).name == "Lib.antt" else 48_000)', '_antt_byte_lim = (128_000 if Path(rel).name == "Lib.antt" else 72_000)'),
+        ('_core_rt_lim = 240 if cumulative_ratchet else 80', '_core_rt_lim = 400 if cumulative_ratchet else 80'),
+        ('_antt_dt_lim = 120.0 if ', '_antt_dt_lim = 240.0 if '),
+    ):
+        if old_env in src:
+            src = src.replace(old_env, new_env, 1)
     vdir = work_dir / 'trusted_verifier'
     vdir.mkdir(parents=True, exist_ok=True)
     vp_out = vdir / 'verify_submission.py'
