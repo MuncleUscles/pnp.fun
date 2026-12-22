@@ -61,6 +61,7 @@ jobs:
           d = Path(sys.argv[1])
           (d / 'ctf_cfg.json').write_text(json.dumps(antt_false.ratchet_config()) + '\n')
           (d / 'lemma_cfg.json').write_text(json.dumps(verified_wasm.ratchet_config('verified-wasm-lemmas')) + '\n')
+          (d / 'def_cfg.json').write_text(json.dumps(verified_wasm.ratchet_config('verified-wasm-def-extensions')) + '\n')
           PY
 
           # 2. Build a real zero-axiom `verified-wasm-lemmas` artifact from `/trusted/verified-wasm` and verify
@@ -121,6 +122,85 @@ jobs:
           print("Smoke test PASSED: verified-wasm-v1 isolated metric_value =", d["ratchet"]["metric_value"])
           ' "$SMOKE_DIR/lemma_out.json"
 
+          # 2b. Verify Layer-1 Build Def (`verified-wasm-def-extensions`) finds `/opt/verified-wasm/lib/libverified_wasm.so`
+          python3 - "$SMOKE_DIR/def_artifact.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          def_json = {
+              "brick_id": "s2-ext-tail-call-smoke",
+              "w3c_proposal": "tail-call",
+              "stage": 2,
+              "category": "tail-call",
+              "title": "Smoke test direct and indirect tail-call dispatch signature check",
+              "author": "smoke-test",
+              "base_points": 450,
+              "bounty_tier": "structural_brick",
+              "socket_record": "Stage2TailCallSmokeExtSocket",
+              "rattle_signature": "pub fn check_tail_call_smoke(callee: &WasmFuncType, caller_results: &[ValType], operands: &StackState) -> bool",
+              "requires": "Callee signature is resolved.",
+              "ensures": "Returns true iff operand stack supplies callee params and callee results match caller results.",
+              "stub_fallback": {
+                  "kind": "UNVERIFIED_STUB",
+                  "trap_or_err": "TrapCode::UnverifiedStubSocket",
+                  "w3c_spec_section": "W3C Tail Call Proposal §4.4.8",
+              },
+              "contract_antt_path": "proposals/s2-ext-tail-call-smoke/TailCallSmoke.antt",
+              "wast_oracle_path": "proposals/s2-ext-tail-call-smoke/tail_call_smoke.wast",
+          }
+          antt_src = (
+              "from X86.Init use Bool, List, [], false, none, refl, some, ◌≡◌\n"
+              "from VerifiedWasmSpec.Syntax use FuncType, ValType\n"
+              "from VerifiedWasmSpec.Validation use StackState, empty_stack, finish_frame, push_list, step_sig\n\n"
+              "pub record Stage2TailCallSmokeExtSocket : Type 0 where\n"
+              "  pub dispatch : FuncType → List ValType → StackState → Bool\n"
+              "  pub exact_dispatch : (ft : FuncType) → (results : List ValType) → (st : StackState) →\n"
+              "    dispatch ft results st ≡\n"
+              "      (elim (step_sig ft.params [] st) [\n"
+              "        | none ↦ false\n"
+              "        | some _ ↦ finish_frame results (push_list ft.results empty_stack)\n"
+              "      ])\n\n"
+              "pub socket_witness : Stage2TailCallSmokeExtSocket\n"
+              "socket_witness = record {\n"
+              "  dispatch = λ ft results st. elim (step_sig ft.params [] st) [\n"
+              "    | none ↦ false\n"
+              "    | some _ ↦ finish_frame results (push_list ft.results empty_stack)\n"
+              "  ];\n"
+              "  exact_dispatch = λ ft results st. refl\n"
+              "}\n"
+          )
+          wast_src = (
+              '(module\n'
+              '  (func $f (export "fact") (param i32 i32) (result i32)\n'
+              '    (if (result i32) (i32.eqz (local.get 0))\n'
+              '      (then (local.get 1))\n'
+              '      (else (return_call $f (i32.sub (local.get 0) (i32.const 1)) (i32.mul (local.get 1) (local.get 0)))))))\n'
+              '(assert_return (invoke "fact" (i32.const 5) (i32.const 1)) (i32.const 120))\n'
+          )
+          art = {
+              "format": "verified-wasm-v1",
+              "target": "verified-wasm-def-extensions",
+              "mode": "def",
+              "files": {
+                  "proposals/s2-ext-tail-call-smoke/def.json": json.dumps(def_json, indent=2) + "\n",
+                  "proposals/s2-ext-tail-call-smoke/TailCallSmoke.antt": antt_src,
+                  "proposals/s2-ext-tail-call-smoke/tail_call_smoke.wast": wast_src,
+              },
+          }
+          Path(sys.argv[1]).write_text(json.dumps(art) + "\n", encoding="utf-8")
+          PY
+          TRUSTED_RATCHET_IMAGE="${LOCAL_ID}" python3 scripts/verify_ratchet.py \
+            --checker verified-wasm-v1 \
+            --artifact "$SMOKE_DIR/def_artifact.json" \
+            --ratchet-config "$SMOKE_DIR/def_cfg.json" \
+            --output "$SMOKE_DIR/def_out.json"
+          python3 -c '
+          import json, sys
+          d = json.loads(open(sys.argv[1]).read())
+          assert d["result"] == "pass" and d["production_verified"] is True, d
+          assert d["ratchet"]["metric_value"] == 1, d
+          print("Smoke test PASSED: verified-wasm-def-extensions metric_value =", d["ratchet"]["metric_value"])
+          ' "$SMOKE_DIR/def_out.json"
+
           # 3. Also verify pre-warmed offline Bazel cache succeeds as nobody (65534:65534) under --network=none --read-only
           WORK_SMOKE="$(mktemp -d)"
           chmod 0777 "$WORK_SMOKE"
@@ -156,8 +236,16 @@ jobs:
           SHA_TAG: verified-wasm-ratchet-v1-${{ github.sha }}
         run: |
           set -euo pipefail
-          docker push "${IMAGE_REPO}:${SHA_TAG}"
-          docker push "${IMAGE_REPO}:latest"
+          for attempt in 1 2 3; do
+            if docker push "${IMAGE_REPO}:${SHA_TAG}" && docker push "${IMAGE_REPO}:latest"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Transient GHCR push failure (attempt ${attempt}), retrying in 6s..."
+            sleep 6
+          done
           repo_digest=$(docker image inspect "${IMAGE_REPO}:${SHA_TAG}" --format '{{index .RepoDigests 0}}')
           echo "PUBLISHED_RATCHET_V1_IMAGE=${repo_digest}"
           if [[ ! "${repo_digest}" =~ ^ghcr\.io/muncleuscles/verified-wasm-ratchet-v1@sha256:[a-f0-9]{64}$ ]]; then

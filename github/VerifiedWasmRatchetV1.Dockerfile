@@ -114,6 +114,28 @@ RUN mkdir -p /trusted /opt/verified-wasm-cache /work \
     && chmod 0777 /work \
     && chmod -R u+rwX,go-w,a+rX /trusted/verified-wasm /opt/cargo-vendor /usr/local/cargo /opt/verified-wasm-cache /opt/verified-wasm-harness
 
+# 5. Pre-stage frozen Day-0 `/opt/verified-wasm/lib/libverified_wasm.so` fallback for `--mode def`
+#    (`.wast`-only Layer-1 Build Def proposal checks, which do not compile `.rt` sources; `--mode impl`
+#    and `--mode optimise` explicitly set `VERIFIED_WASM_LIB_PATH=<ws>/lib/libverified_wasm.so` first).
+RUN mkdir -p /work/run/ws /work/run/home /opt/verified-wasm/lib \
+    && tar --zstd -xf /opt/verified-wasm-cache/bazel-caches.tar.zst -C /work/run \
+    && cp -a /trusted/verified-wasm/. /work/run/ws/ \
+    && ln -sfn /opt/rattle/rattle /work/run/ws/.rattle-sdk \
+    && (cd /work/run/ws \
+        && HOME=/work/run/home bazel \
+             --output_user_root=/work/run/buser \
+             --output_base=/work/run/bbase \
+             --host_jvm_args=-Xmx1536m \
+             build --remote_download_outputs=all --define=checked=off --jobs=4 \
+             --repository_cache=/work/run/repo-cache \
+             --disk_cache=/work/run/disk-cache \
+             //crates/verified_wasm_ffi:libverified_wasm.so \
+        && install -m 0755 bazel-bin/crates/verified_wasm_ffi/libverified_wasm.so /opt/verified-wasm/lib/libverified_wasm.so \
+        && HOME=/work/run/home bazel --output_user_root=/work/run/buser --output_base=/work/run/bbase shutdown) \
+    && rm -rf /work/run /root/.cache /tmp/* \
+    && test -s /opt/verified-wasm/lib/libverified_wasm.so \
+    && chmod -R u+rwX,go-w,a+rX /opt/verified-wasm
+
 # 6. Bake `/trusted/ratchet/` entrypoints (also overridable via read-only bind mount by `verify_ratchet.py`)
 COPY ratchet/ /trusted/ratchet/
 RUN chmod -R a-w,a+rX /trusted/ratchet
