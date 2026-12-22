@@ -2835,6 +2835,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7056",
       "changed": "https://github.com/ethereum/EthLib/commit/02e461ac5963892e78a1211a52db67d0e892f780",
       "short": "Characterized the ordering of the fee-history fork and proved it lags the submission fork exactly when a later fork activates one second after the block in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4728,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7067",
+      "changed": "https://github.com/ethereum/EthLib/commit/746303059336165986a8dbc622437bb0e0a9dc5c",
+      "short": "Proved a served Engine API payload can be resubmitted and accepted after any sequence of intervening calls on reachable nodes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4725,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7068",
+      "changed": "https://github.com/ethereum/EthLib/commit/ead1a94c77526c8e0310c3c1de10502c8b442dba",
+      "short": "Proved execution-layer EIP-6110 deposit requests emitted by a run decode on the consensus side into matching deposit requests in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4444,
+      "by": "mieayam9",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7069",
+      "changed": "https://github.com/ethereum/EthLib/commit/02b40e485e82050007eb79ca0965153c7e7a48f7",
+      "short": "Proved the exact SSZ serialized byte size of Gloas execution payloads in EthLib."
     }
   ],
   "watching": [
