@@ -207,7 +207,7 @@ Check the proof locally with \`pnp check ${recordPath} --lean\`. For hosted veri
   return `${PREFLIGHT_MARKER}
 ### Preflight Check Running · head \`${shortHead}\`
 
-Running the pinned isolated \`${ratchet.checker}\` ratchet checker for \`${ratchet.id}\` on \`${recordPath}\` (**zero wallet signature or Studio gas used**, hard cap **26 min**)${runPart}.
+Running the pinned isolated \`${ratchet.checker}\` ratchet checker for \`${ratchet.id}\` on \`${recordPath}\` (**zero wallet signature or Studio gas used**, hard cap **${ratchet.checker==='verified-wasm-v1'?'47':'26'} min**)${runPart}.
 `;
  }
  if(status==='running'){
@@ -240,7 +240,7 @@ pnp submit "$COMMENT_ID" --send
  return `${PREFLIGHT_MARKER}
 ### Preflight Failed (No Claim Signed · 0 Studio Gas Spent) · head \`${shortHead}\`
 
-${elapsedSeconds!==null?`- **Elapsed time before stop:** **${elapsedSeconds}s** / ${ratchet?'1,560':'1,100'}s limit\n`:''}- **What to do next:** Fix the issue below, push a new commit to this PR, and comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${pr.number} --wait\`) again before signing any claim.${runPart}
+${elapsedSeconds!==null?`- **Elapsed time before stop:** **${elapsedSeconds}s** / ${ratchet?(ratchet.checker==='verified-wasm-v1'?'2,820':'1,560'):'1,100'}s limit\n`:''}- **What to do next:** Fix the issue below, push a new commit to this PR, and comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${pr.number} --wait\`) again before signing any claim.${runPart}
 
 \`\`\`text
 ${String(error||'Preflight failed').slice(0,2600)}
