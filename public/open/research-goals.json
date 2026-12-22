@@ -2739,6 +2739,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7032",
       "changed": "https://github.com/ethereum/EthLib/commit/01ee977d8e4cc9ab6becb74b8793367d3d1ae135",
       "short": "Proved a timely EIP-7732 builder payload reaches both the next-slot honest vote and the next-slot honest proposal payment release in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4544,
+      "by": "heyneel",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7036",
+      "changed": "https://github.com/ethereum/EthLib/commit/c9fef89d9c494d0df58440371895b40671ef19bf",
+      "short": "Fixed Beacon API debug fork-choice node validity to read the execution payload hash directly under Gloas optimistic sync in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4525,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7037",
+      "changed": "https://github.com/ethereum/EthLib/commit/afbc5e56fff9a9498c74f5b03dcc8ae02213d30a",
+      "short": "Proved EVM code tables stay keyed by their Keccak-256 hash across genesis, transactions, and blocks, reducing delegation-indicator storage collisions to hash collisions in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4717,
+      "by": "TJC-66",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7039",
+      "changed": "https://github.com/ethereum/EthLib/commit/b54b1170195ae4db3c573754901d7646c9eef344",
+      "short": "Proved consolidating a validator whose exit has already been initiated leaves the beacon state unchanged in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4304,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7040",
+      "changed": "https://github.com/ethereum/EthLib/commit/c0f14ba673e63dc6283d82452bead510f364f316",
+      "short": "Proved Curve25519 curve and twist group orders, exact all-zero X25519 output characterization, and partnered public-key collision counts in EthLib."
     }
   ],
   "watching": [
