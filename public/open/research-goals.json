@@ -2707,6 +2707,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7021",
       "changed": "https://github.com/ethereum/EthLib/commit/cf4a465bce94ff7d7b27b2a3811ba6c0217a4244",
       "short": "Proved how long an honest fork-choice store keeps an honest duty vote and that it cannot return after replacement in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4531,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7022",
+      "changed": "https://github.com/ethereum/EthLib/commit/d41a35bf18e029f27d12ed387a01fa003ca6f743",
+      "short": "Proved Keymanager voluntary exits keep verifying along pre-PQ beacon runs and never sign from PQ onward in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4527,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7029",
+      "changed": "https://github.com/ethereum/EthLib/commit/e7fe663273ccb217a37f45f26e2ca635989ca9f6",
+      "short": "Proved two forked beacon runs order their recorded roots, separate fresh tips and finalized checkpoints past the split, and place jointly weighed checkpoints before the fork slot in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4523,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7031",
+      "changed": "https://github.com/ethereum/EthLib/commit/2a51aec0e2a1f644bbc784d5f779add03c3e92ab",
+      "short": "Proved the EIP-7928 block access list names exactly the accounts accessed during block execution in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4503,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7032",
+      "changed": "https://github.com/ethereum/EthLib/commit/01ee977d8e4cc9ab6becb74b8793367d3d1ae135",
+      "short": "Proved a timely EIP-7732 builder payload reaches both the next-slot honest vote and the next-slot honest proposal payment release in EthLib."
     }
   ],
   "watching": [
