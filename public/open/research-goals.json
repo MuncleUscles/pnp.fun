@@ -2979,6 +2979,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7095",
       "changed": "https://github.com/ethereum/EthLib/commit/92d9256b7e005f1cac91b96f2b1fe3fe13b2e05f",
       "short": "Proved from Cancun through EIP-8141 that an account no block lets sign or approve payment keeps its ether and pool entry in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4904,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7100",
+      "changed": "https://github.com/ethereum/EthLib/commit/811f72115e7a5128c0770fabbe8f37076631f5b8",
+      "short": "Proved from Electra that a run's departure budget supplies the epoch-boundary signer bound in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4903,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7101",
+      "changed": "https://github.com/ethereum/EthLib/commit/5a1f227594cb7f817c6756307eca818f712e66f9",
+      "short": "Proved filled eth_simulateV1 calls replay as a run of the block body with cumulative gas growth in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4823,
+      "by": "lijiayu4445",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7102",
+      "changed": "https://github.com/ethereum/EthLib/commit/25efbe5f4c24680fd395d7252f87625c3069fcf1",
+      "short": "Proved a deposit-contract leaf push rewrites one branch entry at the lowest set bit and deposit roots read only set-bit entries in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4790,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7103",
+      "changed": "https://github.com/ethereum/EthLib/commit/5890df2376bf585014b688ba1c01f7d8147d7742",
+      "short": "Proved a full discv5 challenge store evicts the strictly earliest stored challenge on a fresh key in EthLib."
     }
   ],
   "watching": [
