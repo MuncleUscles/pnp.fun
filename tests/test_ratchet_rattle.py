@@ -230,6 +230,30 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
             with self.assertRaises(RatchetError):
                 verified_wasm.static_check_artifact(bad)
 
+    def test_verified_wasm_stage_patched_verifier_bounds_antirefl_cache_disk(self):
+        import hashlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            trusted = root / 'trusted'
+            (trusted / 'verifier').mkdir(parents=True)
+            fake_vp = '# header\n' + verified_wasm._ANTIREFL_OLD + '\n# footer\n'
+            (trusted / 'verifier/verify_submission.py').write_text(fake_vp, encoding='utf-8')
+            (trusted / 'verifier/locks.json').write_text(
+                json.dumps({'locked_sha256': {'verifier/verify_submission.py': '0' * 64}}) + '\n',
+                encoding='utf-8',
+            )
+            vp_out, lp_out = verified_wasm._stage_patched_verifier(trusted, root / 'work')
+            patched_src = vp_out.read_text(encoding='utf-8')
+            self.assertIn('stopped before the end', patched_src)
+            self.assertIn('shutil.rmtree(batch_cache, ignore_errors=True)', patched_src)
+            self.assertIn('shutil.rmtree(pr_cache, ignore_errors=True)', patched_src)
+            locks_out = json.loads(lp_out.read_text(encoding='utf-8'))
+            self.assertEqual(
+                locks_out['locked_sha256']['verifier/verify_submission.py'],
+                hashlib.sha256(vp_out.read_bytes()).hexdigest(),
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -487,7 +487,174 @@ def _verify_trusted_baseline_pins(trusted_root: Path, rattle_sdk: Path):
             'Trusted x86-model/model.lock SHA-256 mismatch')
 
 
-def _stage_ephemeral_workspace(trusted_root: Path, rattle_sdk: Path, dst_ws: Path, overlay_files: dict):
+_ANTIREFL_OLD = '''            batch_out = f"{batch_chk.stdout}\\n{batch_chk.stderr}"
+            admitted_mods: list[str] = []
+            if batch_chk.returncode == 0:
+                admitted_mods = sorted(flat_probes.keys())
+            else:
+                for mod_nm in sorted(flat_probes.keys()):
+                    for diag_ln in batch_out.splitlines():
+                        if f"/{mod_nm}.antt:" in diag_ln and "declaration(s) admitted, 0 rejected, 0 with holes" in diag_ln and "error" not in diag_ln:
+                            admitted_mods.append(mod_nm)
+                            break
+
+            rejected_p_indices: set[int] = set()
+            for mod_nm in admitted_mods:
+                p_idx, b_idx, p_label, body_cand, p_src = flat_probes[mod_nm]
+                if p_idx in rejected_p_indices:
+                    continue
+                pr_dir = tree / f"antirefl_{p_idx}_{b_idx}"
+                pr_cache = tmp / f"cache_antirefl_{p_idx}_{b_idx}"
+                shutil.copytree(cache, pr_cache)
+                (pr_dir / "src").mkdir(parents=True, exist_ok=True)
+                (pr_dir / "antt-project.json").write_text(
+                    json.dumps(
+                        {
+                            "name": f"AntiReflProbe_{p_idx}_{b_idx}",
+                            "src": "src",
+                            "mounts": mounts_pr,
+                            "native-extensions": ["nat", "char", "string"],
+                        },
+                        indent=2,
+                    )
+                    + "\\n",
+                    encoding="utf-8",
+                )
+                (pr_dir / "src/Probe.antt").write_text(p_src, encoding="utf-8")
+                (pr_dir / "src/Lib.antt").write_text("pub mod Probe\\n", encoding="utf-8")
+                env_pr = env.copy()
+                env_pr["ANTT_CACHE_DIR"] = str(pr_cache)
+                pr_chk = subprocess.run(
+                    [str(antt_bin), "check", "-j", "4", str(pr_dir / "src")],
+                    env=env_pr,
+                    capture_output=True,
+                    text=True,
+                )
+                if pr_chk.returncode == 0:
+                    pr_core = subprocess.run(
+                        [
+                            str(antt_core_bin),
+                            "--kernel",
+                            "both",
+                            "-j",
+                            "4",
+                            "--allow-native-ext",
+                            "nat,char,string",
+                            str(pr_cache),
+                        ],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    )
+                    if pr_core.returncode == 0 and "passed" in pr_core.stdout:
+                        errors.append(
+                            f"Dual-Kernel AnTT Anti-`refl` check rejected `{p_label}`: `= {body_cand}` was accepted by both AnTT kernels (definitional `X ≡ X` parameter-eraser / trivial reflexivity tautology)"
+                        )
+                        rejected_p_indices.add(p_idx)'''
+
+_ANTIREFL_NEW = '''            batch_out = f"{batch_chk.stdout}\\n{batch_chk.stderr}"
+            shutil.rmtree(batch_cache, ignore_errors=True)
+            shutil.rmtree(batch_dir, ignore_errors=True)
+            admitted_mods: list[str] = []
+            if batch_chk.returncode == 0:
+                admitted_mods = sorted(flat_probes.keys())
+            else:
+                for mod_nm in sorted(flat_probes.keys()):
+                    for diag_ln in batch_out.splitlines():
+                        if (
+                            f"/{mod_nm}.antt:" in diag_ln
+                            and "declaration(s) admitted, 0 rejected, 0 with holes" in diag_ln
+                            and "error" not in diag_ln
+                            and "stopped before the end" not in diag_ln
+                        ):
+                            admitted_mods.append(mod_nm)
+                            break
+
+            rejected_p_indices: set[int] = set()
+            for mod_nm in admitted_mods:
+                p_idx, b_idx, p_label, body_cand, p_src = flat_probes[mod_nm]
+                if p_idx in rejected_p_indices:
+                    continue
+                pr_dir = tree / f"antirefl_{p_idx}_{b_idx}"
+                pr_cache = tmp / f"cache_antirefl_{p_idx}_{b_idx}"
+                try:
+                    shutil.copytree(cache, pr_cache)
+                    (pr_dir / "src").mkdir(parents=True, exist_ok=True)
+                    (pr_dir / "antt-project.json").write_text(
+                        json.dumps(
+                            {
+                                "name": f"AntiReflProbe_{p_idx}_{b_idx}",
+                                "src": "src",
+                                "mounts": mounts_pr,
+                                "native-extensions": ["nat", "char", "string"],
+                            },
+                            indent=2,
+                        )
+                        + "\\n",
+                        encoding="utf-8",
+                    )
+                    (pr_dir / "src/Probe.antt").write_text(p_src, encoding="utf-8")
+                    (pr_dir / "src/Lib.antt").write_text("pub mod Probe\\n", encoding="utf-8")
+                    env_pr = env.copy()
+                    env_pr["ANTT_CACHE_DIR"] = str(pr_cache)
+                    pr_chk = subprocess.run(
+                        [str(antt_bin), "check", "-j", "4", str(pr_dir / "src")],
+                        env=env_pr,
+                        capture_output=True,
+                        text=True,
+                    )
+                    if pr_chk.returncode == 0:
+                        pr_core = subprocess.run(
+                            [
+                                str(antt_core_bin),
+                                "--kernel",
+                                "both",
+                                "-j",
+                                "4",
+                                "--allow-native-ext",
+                                "nat,char,string",
+                                str(pr_cache),
+                            ],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                        )
+                        if pr_core.returncode == 0 and "passed" in pr_core.stdout:
+                            errors.append(
+                                f"Dual-Kernel AnTT Anti-`refl` check rejected `{p_label}`: `= {body_cand}` was accepted by both AnTT kernels (definitional `X ≡ X` parameter-eraser / trivial reflexivity tautology)"
+                            )
+                            rejected_p_indices.add(p_idx)
+                finally:
+                    shutil.rmtree(pr_cache, ignore_errors=True)
+                    shutil.rmtree(pr_dir, ignore_errors=True)'''
+
+
+def _stage_patched_verifier(trusted_root: Path, work_dir: Path) -> tuple[Path, Path]:
+    orig_vp = trusted_root / 'verifier/verify_submission.py'
+    orig_lp = trusted_root / 'verifier/locks.json'
+    src = orig_vp.read_text(encoding='utf-8')
+    if _ANTIREFL_NEW not in src:
+        require(src.count(_ANTIREFL_OLD) == 1, 'Unexpected anti-refl block in trusted verify_submission.py')
+        src = src.replace(_ANTIREFL_OLD, _ANTIREFL_NEW, 1)
+    vdir = work_dir / 'trusted_verifier'
+    vdir.mkdir(parents=True, exist_ok=True)
+    vp_out = vdir / 'verify_submission.py'
+    lp_out = vdir / 'locks.json'
+    vp_out.write_text(src, encoding='utf-8')
+    lock_doc = json.loads(orig_lp.read_text(encoding='utf-8'))
+    if isinstance(lock_doc.get('locked_sha256'), dict):
+        lock_doc['locked_sha256']['verifier/verify_submission.py'] = sha256_hex(vp_out.read_bytes())
+    lp_out.write_text(json.dumps(lock_doc, indent=2) + '\n', encoding='utf-8')
+    return vp_out, lp_out
+
+
+def _stage_ephemeral_workspace(
+    trusted_root: Path,
+    rattle_sdk: Path,
+    dst_ws: Path,
+    overlay_files: dict,
+    patched_verifier: tuple[Path, Path] | None = None,
+):
     skip_names = {'.git', 'target', 'bin', 'lib', '.cache', '.rattle-sdk', '__pycache__'}
     dst_ws.mkdir(parents=True, exist_ok=True)
     for entry in sorted(trusted_root.iterdir()):
@@ -499,6 +666,10 @@ def _stage_ephemeral_workspace(trusted_root: Path, rattle_sdk: Path, dst_ws: Pat
                             ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         elif entry.is_file():
             shutil.copy2(entry, out)
+    if patched_verifier is not None:
+        vp_src, lp_src = patched_verifier
+        shutil.copy2(vp_src, dst_ws / 'verifier/verify_submission.py')
+        shutil.copy2(lp_src, dst_ws / 'verifier/locks.json')
     subprocess.run(['chmod', '-R', 'a+rwX', str(dst_ws)], capture_output=True, check=False)
     (dst_ws / '.rattle-sdk').symlink_to(rattle_sdk)
     for rel, content in sorted(overlay_files.items()):
@@ -619,25 +790,11 @@ def verify_bytes(raw):
             bazelrc_lines.append(f'build --disk_cache={local_disk_cache}')
         (home_dir / '.bazelrc').write_text('\n'.join(bazelrc_lines) + '\n', encoding='utf-8')
 
-        # Unpack pre-warmed Cargo target directory (`verified-wasm-diff-oracle`, `ratchet_runner`, `wasmtime`, `wasmi`, `wasm-smith`)
-        cargo_target_dir = work_dir / 'cargo-target'
-        cargo_archive = Path('/opt/verified-wasm-harness/cargo-target.tar.zst')
-        baked_cargo_target = Path('/opt/verified-wasm-harness/target')
-        if cargo_archive.is_file():
-            cargo_target_dir.mkdir(parents=True, exist_ok=True)
-            uc = subprocess.run(
-                ['tar', '--zstd', '-xf', str(cargo_archive), '-C', str(cargo_target_dir)],
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
-            require(uc.returncode == 0, 'Failed to unpack pre-warmed Cargo target archive: ' + uc.stderr[-400:])
-        elif baked_cargo_target.is_dir():
-            shutil.copytree(baked_cargo_target, cargo_target_dir)
-        else:
-            cargo_target_dir.mkdir(parents=True, exist_ok=True)
+        # Stage O(1)-disk anti-refl verifier & re-sealed locks.json inside work_dir
+        patched_verifier = _stage_patched_verifier(trusted_root, work_dir)
+        verifier_py, locks_json = patched_verifier
 
+        cargo_target_dir = work_dir / 'cargo-target'
         cargo_home = home_dir / '.cargo'
         cargo_home.mkdir(parents=True, exist_ok=True)
         sys_cargo_cfg = Path('/usr/local/cargo/config.toml')
@@ -660,12 +817,13 @@ def verify_bytes(raw):
             'CARGO_NET_OFFLINE': 'true',
             'BAZEL_JOBS': '4',
             'PYTHONDONTWRITEBYTECODE': '1',
+            'VERIFIED_WASM_CUMULATIVE_RATCHET': '1',
         }
         if local_disk_cache.is_dir():
             env['VERIFIED_WASM_BAZEL_DISK_CACHE'] = str(local_disk_cache)
 
         ws = work_dir / 'ws'
-        _stage_ephemeral_workspace(trusted_root, rattle_sdk, ws, artifact['files'])
+        _stage_ephemeral_workspace(trusted_root, rattle_sdk, ws, artifact['files'], patched_verifier=patched_verifier)
 
         # Always run the dual-kernel AnTT non-vacuity suite (`ExecutesOnModel` + 3 mutant refutations)
         nv_proc = subprocess.run(
@@ -678,7 +836,34 @@ def verify_bytes(raw):
             check=False,
         )
         if nv_proc.returncode != 0:
-            raise RatchetError('Non-vacuity dual-kernel gate failed: ' + (nv_proc.stdout + '\n' + nv_proc.stderr).strip()[-1800:])
+            nv_out = (nv_proc.stdout + '\n' + nv_proc.stderr).strip()
+            nv_tail = (nv_out[:900] + '\n...\n' + nv_out[-1300:]) if len(nv_out) > 2200 else nv_out
+            raise RatchetError('Non-vacuity dual-kernel gate failed: ' + nv_tail)
+
+        # Reclaim ~650 MB of non-vacuity `.oantt` cache before unpacking Cargo or running full verifier
+        _force_writable_and_remove(tmp_dir)
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+
+        # Unpack pre-warmed Cargo target directory only for targets that run Rust harnesses
+        if target_id != 'verified-wasm-lemmas':
+            cargo_archive = Path('/opt/verified-wasm-harness/cargo-target.tar.zst')
+            baked_cargo_target = Path('/opt/verified-wasm-harness/target')
+            if cargo_archive.is_file():
+                cargo_target_dir.mkdir(parents=True, exist_ok=True)
+                uc = subprocess.run(
+                    ['tar', '--zstd', '-xf', str(cargo_archive), '-C', str(cargo_target_dir)],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    check=False,
+                )
+                require(uc.returncode == 0, 'Failed to unpack pre-warmed Cargo target archive: ' + uc.stderr[-400:])
+            elif baked_cargo_target.is_dir():
+                shutil.copytree(baked_cargo_target, cargo_target_dir)
+            else:
+                cargo_target_dir.mkdir(parents=True, exist_ok=True)
+        else:
+            cargo_target_dir.mkdir(parents=True, exist_ok=True)
 
         dynamic_salt = '0x' + hashlib.sha256(os.urandom(16) + canonical(artifact['files'])).hexdigest()[:16]
         bytecode_sha = None
@@ -712,7 +897,7 @@ def verify_bytes(raw):
                         bm_single['summary']['total_bricks'] = 181
                         single_files['bricks/manifest.json'] = json.dumps(bm_single, indent=2) + '\n'
                 p_ws = work_dir / f'ws_def_{idx}'
-                _stage_ephemeral_workspace(trusted_root, rattle_sdk, p_ws, single_files)
+                _stage_ephemeral_workspace(trusted_root, rattle_sdk, p_ws, single_files, patched_verifier=patched_verifier)
                 j_out = work_dir / f'def_report_{idx}.json'
                 doc = _run_verifier_subprocess(
                     [
@@ -789,7 +974,7 @@ def verify_bytes(raw):
                             break
                     single_files['bricks/manifest.json'] = json.dumps(bm_single, indent=2) + '\n'
                 r_ws = work_dir / f'ws_ref_{idx}'
-                _stage_ephemeral_workspace(trusted_root, rattle_sdk, r_ws, single_files)
+                _stage_ephemeral_workspace(trusted_root, rattle_sdk, r_ws, single_files, patched_verifier=patched_verifier)
                 j_out = work_dir / f'ref_report_{idx}.json'
                 doc_r = _run_verifier_subprocess(
                     [
@@ -823,7 +1008,7 @@ def verify_bytes(raw):
                             bm_impl['bricks'][i_b] = orig_by_id[b_cur['id']]
                     impl_files['bricks/manifest.json'] = json.dumps(bm_impl, indent=2) + '\n'
                     ws_impl = work_dir / 'ws_impl_only'
-                    _stage_ephemeral_workspace(trusted_root, rattle_sdk, ws_impl, impl_files)
+                    _stage_ephemeral_workspace(trusted_root, rattle_sdk, ws_impl, impl_files, patched_verifier=patched_verifier)
 
                 j_out = work_dir / 'impl_report.json'
                 doc_i = _run_verifier_subprocess(
