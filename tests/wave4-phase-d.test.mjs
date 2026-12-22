@@ -206,6 +206,7 @@ test('ratchet preflight fails closed: insufficient step, changed prepared bytes,
  {const {plan}=await ratchetPlan(t);
   await assert.rejects(verifyRatchetPreflight({github:preflightGitHub(),plan,run:()=>{throw Error('Isolated ratchet verifier rejected: miter sat');}}),/miter sat/);}
  await assert.rejects(ratchetPlan(t,{live:{...KECCAK,min_step_delta:1}}),/differs from the reviewed policy/);
+ await assert.rejects(ratchetPlan(t,{best:KECCAK.hard_bound}),/is complete \(live best .* has reached hard_bound/);
 });
 
 test('runIsolatedRatchet requires a pinned image and validates the checker output against the exact bytes',()=>{

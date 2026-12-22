@@ -623,6 +623,7 @@ async function main(){
  let result;
  if(kind==='ratchet'){
   const {config,best}=await nativeRatchetConfig({problem,submission,readNative:(method,args)=>read(client,d.contract,method,args)});
+  ensure(ratchetBeats(config,config.hard_bound,best),`Ratchet target ${config.id} is complete (live best ${best} has reached hard_bound ${config.hard_bound} with min_step_delta ${config.min_step_delta})`);
   validateRatchetArtifact(JSON.parse(artifactText),config);
   result=runRatchet({problem,claim,artifactBytes,submission,config});
   ensure(ratchetBeats(config,result.ratchet.metric_value,best),`Ratchet ${config.metric} ${result.ratchet.metric_value} does not beat the live best ${best} by ${config.min_step_delta}`);
