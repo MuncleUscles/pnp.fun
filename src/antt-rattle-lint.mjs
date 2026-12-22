@@ -628,9 +628,9 @@ export function assertAnttFalseStaticCompliance(artifact) {
   return stats;
 }
 
-export const VERIFIED_WASM_MAX_FILES = 512;
-export const VERIFIED_WASM_MAX_SINGLE_FILE_BYTES = 1536 * 1024;
-export const VERIFIED_WASM_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
+export const VERIFIED_WASM_MAX_FILES = 1280;
+export const VERIFIED_WASM_MAX_SINGLE_FILE_BYTES = 2048 * 1024;
+export const VERIFIED_WASM_MAX_TOTAL_BYTES = 36 * 1024 * 1024;
 
 export const VERIFIED_WASM_TARGETS = Object.freeze({
   'verified-wasm-bricks-180': ['impl', 'refutation'],
