@@ -2915,6 +2915,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7082",
       "changed": "https://github.com/ethereum/EthLib/commit/1f08cb217ad7ba56624baffa4f8f9ecbdf923825",
       "short": "Proved stateRoots and blockRoots buffer accounting across every beacon-chain run in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4858,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7086",
+      "changed": "https://github.com/ethereum/EthLib/commit/aeda819b35798f7e2dfa15899cddc533c3edc87f",
+      "short": "Proved the EIP-4788 beacon roots contract preserves its timestamp and root ring buffers across every reachable chain state in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4841,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7087",
+      "changed": "https://github.com/ethereum/EthLib/commit/76df59bbda634e0a5d33c508e0b4647d23f4a48e",
+      "short": "Proved the fixed-committee withheld-block payment bound showing a withheld block's payment misses the quorum in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4838,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7088",
+      "changed": "https://github.com/ethereum/EthLib/commit/b8302680671addbfb0ead4fdb855962677fc710f",
+      "short": "Proved EIP-8037 state gas meter monotonicity showing runs with less state gas end beside a richer halt in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4846,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7089",
+      "changed": "https://github.com/ethereum/EthLib/commit/1ff6115a35a5b86a743b4a2f2a5a0cbcfaa90f4a",
+      "short": "Proved the RFC 9380 BLS12-381 G1 11-isogeny is a group homomorphism with an explicit dual and exact rational kernel in EthLib."
     }
   ],
   "watching": [
