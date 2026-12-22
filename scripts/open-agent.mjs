@@ -686,7 +686,7 @@ export function localRatchetCheck({policy,submission,artifactBytes,verifierRoot,
   const file=path.join(temp,'candidate.json'),cfg=path.join(temp,'ratchet-config.json');
   fs.writeFileSync(file,artifactBytes,{mode:0o600,flag:'wx'});fs.writeFileSync(cfg,JSON.stringify(config),{mode:0o600,flag:'wx'});
   const run=spawn(tools.python,['-B',path.join(verifierRoot,'scripts/verify_ratchet.py'),'--checker',config.checker,'--artifact',file,'--ratchet-config',cfg,'--local-dev'],
-   {cwd:verifierRoot,encoding:'utf8',timeout:1560000,maxBuffer:512*1024,env:{PATH:process.env.PATH,...(process.env.RATCHET_ANVIL?{RATCHET_ANVIL:process.env.RATCHET_ANVIL}:{}),...(process.env.RATCHET_SOLC?{RATCHET_SOLC:process.env.RATCHET_SOLC}:{}),...(process.env.RATCHET_BIN?{RATCHET_BIN:process.env.RATCHET_BIN}:{}),...(process.env.RATCHET_ANTT?{RATCHET_ANTT:process.env.RATCHET_ANTT}:{}),...(process.env.RATCHET_ANTT_CORE?{RATCHET_ANTT_CORE:process.env.RATCHET_ANTT_CORE}:{}),...(process.env.RATCHET_PREBUILT?{RATCHET_PREBUILT:process.env.RATCHET_PREBUILT}:{})}});
+   {cwd:verifierRoot,encoding:'utf8',timeout:config.checker==='verified-wasm-v1'?2820000:1560000,maxBuffer:512*1024,env:{PATH:process.env.PATH,...(process.env.RATCHET_ANVIL?{RATCHET_ANVIL:process.env.RATCHET_ANVIL}:{}),...(process.env.RATCHET_SOLC?{RATCHET_SOLC:process.env.RATCHET_SOLC}:{}),...(process.env.RATCHET_BIN?{RATCHET_BIN:process.env.RATCHET_BIN}:{}),...(process.env.RATCHET_ANTT?{RATCHET_ANTT:process.env.RATCHET_ANTT}:{}),...(process.env.RATCHET_ANTT_CORE?{RATCHET_ANTT_CORE:process.env.RATCHET_ANTT_CORE}:{}),...(process.env.RATCHET_PREBUILT?{RATCHET_PREBUILT:process.env.RATCHET_PREBUILT}:{})}});
   let result;try{result=JSON.parse(run.stdout);}catch{}
   if(run.error||run.status!==0||result?.result!=='pass')throw Error('Local ratchet checker rejected the artifact: '+String(result?.error??run.error?.message??run.stderr??'no output').slice(0,2400));
   if(result.production_verified!==false||result.mode!=='local-dev'||result.ratchet?.id!==config.id||result.ratchet.reference_hash!==config.reference_hash||!Number.isSafeInteger(result.ratchet.metric_value))throw Error('Local checker mode/result mismatch; no verification claim accepted');
@@ -1245,8 +1245,9 @@ export async function run(argv=process.argv.slice(2)){
     out({pr:number,head:pr.head.sha,commentId:comment?.id??null,commentUrl:comment?.html_url??`https://github.com/${d.repository}/pull/${number}`,actions:actionsUrl,status:'preflight-requested',next:`${description} No wallet signature or Studio gas was used for this request on PR #${number}. Re-run with --wait or watch PR #${number} for the open-mathematics/preflight check and result comment (~2-5m).`});
     return;
    }
-   // Policy v8 ratchet checks may run up to 26 minutes inside the 35-minute preflight job.
-   const deadline=Date.now()+(problem.policy?.version===8?34:22)*60*1000;
+   // Policy v8 ratchet checks run up to 26 minutes (47 minutes for cumulative verified-wasm-v1).
+   const waitMinutes=d.problem==='verified-wasm'?52:(problem.policy?.version===8?34:22);
+   const deadline=Date.now()+waitMinutes*60*1000;
    while(Date.now()<deadline){
     await new Promise(resolve=>setTimeout(resolve,10000));
     const runs=await withGitHubRetry(()=>gh.checks(pr.head.sha,'open-mathematics/preflight'));

@@ -537,8 +537,9 @@ export function runIsolatedRatchet({artifactBytes,config,spawn=spawnSync,env=pro
   const artifact=path.join(dir,'artifact.json'),cfg=path.join(dir,'ratchet.json');
   fs.writeFileSync(artifact,artifactBytes,{mode:0o600});
   fs.writeFileSync(cfg,JSON.stringify(config),{mode:0o600});
+  const timeout=config.checker==='verified-wasm-v1'?2820000:1560000;
   const run=spawn('python3',['scripts/verify_ratchet.py','--checker',config.checker,'--artifact',artifact,'--ratchet-config',cfg],
-   {cwd:PROTOCOL_ROOT,encoding:'utf8',timeout:1560000,maxBuffer:MAX_RATCHET_OUTPUT,env:{PATH:env.PATH,TRUSTED_RATCHET_IMAGE:image}});
+   {cwd:PROTOCOL_ROOT,encoding:'utf8',timeout,maxBuffer:MAX_RATCHET_OUTPUT,env:{PATH:env.PATH,TRUSTED_RATCHET_IMAGE:image}});
   if(run.status!==0)throw Error('Isolated ratchet verifier rejected: '+ratchetVerifierFailure(run));
   let verifierResult;try{verifierResult=JSON.parse(run.stdout);}catch{throw Error('Isolated ratchet verifier produced no JSON result');}
   validateRatchetResult(verifierResult,{config,artifactBytes,image});

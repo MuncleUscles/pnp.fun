@@ -39,6 +39,7 @@ MAX_ARTIFACT = 48 * 1024 * 1024
 MAX_STDOUT = 256 * 1024
 MAX_STDERR = 32768
 TOTAL_TIMEOUT = 1500
+VWASM_TOTAL_TIMEOUT = 2760
 RESULT_KEYS = {'result', 'checker', 'metric', 'metric_value', 'reference_hash', 'report', 'tools'}
 OPTIONAL_KEYS = {'boundaries', 'baseline_value', 'target', 'bytecode_sha256'}
 
@@ -118,7 +119,7 @@ def process(command, deadline):
 
 
 def run_isolated(checker, raw, image):
-    deadline = time.monotonic() + TOTAL_TIMEOUT
+    deadline = time.monotonic() + (VWASM_TOTAL_TIMEOUT if checker == 'verified-wasm-v1' else TOTAL_TIMEOUT)
     with tempfile.TemporaryDirectory(prefix='open-ratchet-') as temp, \
             tempfile.TemporaryDirectory(prefix='open-ratchet-work-') as work_temp:
         directory = Path(temp)

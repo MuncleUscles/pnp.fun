@@ -41,7 +41,7 @@ MAX_ARTIFACT_BYTES = 24 * 1024 * 1024
 MAX_FILES_COUNT = 512
 MAX_TOTAL_FILES_BYTES = 16 * 1024 * 1024
 MAX_SINGLE_FILE_BYTES = 1536 * 1024
-STEP_TIMEOUT_SECONDS = 1380
+STEP_TIMEOUT_SECONDS = 2640
 
 SEED_CORE_4W = (
     'int_alu_loops',
@@ -674,7 +674,7 @@ def verify_bytes(raw):
             env=env,
             capture_output=True,
             text=True,
-            timeout=300,
+            timeout=600,
             check=False,
         )
         if nv_proc.returncode != 0:
