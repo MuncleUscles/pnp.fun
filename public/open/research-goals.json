@@ -2771,6 +2771,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7040",
       "changed": "https://github.com/ethereum/EthLib/commit/c0f14ba673e63dc6283d82452bead510f364f316",
       "short": "Proved Curve25519 curve and twist group orders, exact all-zero X25519 output characterization, and paired public-key collision counts in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4665,
+      "by": "Mandros7",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7046",
+      "changed": "https://github.com/ethereum/EthLib/commit/e1b5fe93032c5aaf1f0b5fb456605b32a95ec830",
+      "short": "Proved Beacon API ideal attestation rewards compute whenever the Altair-onward rewards step does under the rewards-step bounds in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4659,
+      "by": "jvkr352341",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7047",
+      "changed": "https://github.com/ethereum/EthLib/commit/befdbb68e4d19651795abf26844c97bf68c80b64",
+      "short": "Proved a BaseX alphabet is lawful exactly when both encode/decode round trips hold in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4458,
+      "by": "DikaCream",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7048",
+      "changed": "https://github.com/ethereum/EthLib/commit/7ed57c35282162c77c825a13a4012deb5a55ba11",
+      "short": "Proved the Noise handshake payload decoder skips a leading well-formed protobuf record of an unknown field in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4464,
+      "by": "pyggie",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7049",
+      "changed": "https://github.com/ethereum/EthLib/commit/ecb87831b8ac5afbb00ae3fb0a2c52040e016044",
+      "short": "Proved EIP-8483 post-quantum validator registration system calls return their queued requests and decode to the matching SSZ request list in EthLib."
     }
   ],
   "watching": [
