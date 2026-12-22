@@ -34,7 +34,7 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 111,
-          "plain": "At 2^16 queries (below C7’s 2^20 budget), a FORS+C parameter set reaches 3,288 bytes, 436 verifier hashes, 173,399 EIP-7623 gas, and 2.16M signer hashes."
+          "plain": "At 2^16 queries (below C7\u2019s 2^20 budget), a FORS+C parameter set reaches 3,288 bytes, 436 verifier hashes, 173,399 EIP-7623 gas, and 2.16M signer hashes."
         },
         {
           "id": "GoalW2_3_ThresholdSoundness",
@@ -62,14 +62,14 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 132,
-          "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes under SECURITY-ANALYSIS.md’s compressed (k - 1)-tree * 2^-z FORS+C predicate (it fails costs.sage’s plain k-tree predicate; the PR’s h = 14 plain-predicate companion needs 10,381,045 signer hashes, just above the 10M cap)."
+          "plain": "At 2^16 queries within the 10M signer-hash box, a single-tree FORS+C set reaches 3,204 bytes, 316 verifier hashes, 148,750 EIP-7623 gas, and 6.17M signer hashes under SECURITY-ANALYSIS.md\u2019s compressed (k - 1)-tree * 2^-z FORS+C predicate (it fails costs.sage\u2019s plain k-tree predicate; the PR\u2019s h = 14 plain-predicate companion needs 10,381,045 signer hashes, just above the 10M cap)."
         },
         {
           "id": "GoalW3_PorsFp2920",
           "tier": "Frontier",
           "state": "proved",
           "pr": 134,
-          "plain": "Under the study’s PORS+FP predicate, witnesses reach 2,920 bytes / 369 hashes / 154,499 EIP-7623 gas at 2^16 queries and 3,096 bytes / 384 hashes / 160,228 gas at 2^20 queries (~9.4M signer hashes, 2.4× C7)."
+          "plain": "Under the study\u2019s PORS+FP predicate, witnesses reach 2,920 bytes / 369 hashes / 154,499 EIP-7623 gas at 2^16 queries and 3,096 bytes / 384 hashes / 160,228 gas at 2^20 queries (~9.4M signer hashes, 2.4\u00d7 C7)."
         },
         {
           "id": "GoalW3_ExactWotsLayerFloor",
@@ -89,49 +89,49 @@
           "id": "GoalW4_HardwareWalletEnvelope",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (study-model <= 50k-hash IsLeast bounds settled in #281/#286/#287; superseded by pinned OptimalOTS 0-self-def goals) — Hardware-Wallet Signing Envelope (≤ 50,000 signer tweakable hashes & < 500,000 EIP-7623 ERC-4337 verification gas): SLH-DSA-128s signing takes ~2.1M hashes (~11 min on Secure Elements) and FALCON-512 signing needs 64-bit floating point, which hardware wallets lack. Give parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles that sign in ≤ 50,000 tweakable hashes while staying under the 500k ERC-4337 verification gas ceiling. Complements the launch-pending pq-ratchets targets mldsa-ntt64-norm-evm and sphincs-fors-wots-evm."
+          "plain": "Retired (study-model <= 50k-hash IsLeast bounds settled in #281/#286/#287; superseded by pinned OptimalOTS 0-self-def goals) \u2014 Hardware-Wallet Signing Envelope (\u2264 50,000 signer tweakable hashes & < 500,000 EIP-7623 ERC-4337 verification gas): SLH-DSA-128s signing takes ~2.1M hashes (~11 min on Secure Elements) and FALCON-512 signing needs 64-bit floating point, which hardware wallets lack. Give parameterized, Lean-verified SPHINCS- (WOTS+C + FORS+C) or stateless/hybrid XMSS profiles that sign in \u2264 50,000 tweakable hashes while staying under the 500k ERC-4337 verification gas ceiling. Complements the launch-pending pq-ratchets targets mldsa-ntt64-norm-evm and sphincs-fors-wots-evm."
         },
         {
           "id": "GoalLv_XmssCorrectness",
           "tier": "Frontier",
           "state": "proved",
           "pr": 433,
-          "plain": "Proved in PR #433 (pr-433-1480ddcf8e04-dcdb245f0ba4) — Pinned 0-self-def LeanVM leanXMSS correctness (leanEthereum/leanVM@b813e679 Statement.LeanXmss): prove leanXmss_correct showing Verification.verify π (keygen π sk) msg sig = true ∧ sig.fields.leafIndex = leaf (+2,500 pts milestone)."
+          "plain": "Proved in PR #433 (pr-433-1480ddcf8e04-dcdb245f0ba4) \u2014 Pinned 0-self-def LeanVM leanXMSS correctness (leanEthereum/leanVM@b813e679 Statement.LeanXmss): prove leanXmss_correct showing Verification.verify \u03c0 (keygen \u03c0 sk) msg sig = true \u2227 sig.fields.leafIndex = leaf (+2,500 pts milestone)."
         },
         {
           "id": "GoalLv_SphincsCorrectness",
           "tier": "Frontier",
           "state": "proved",
           "pr": 435,
-          "plain": "Proved in PR #435 (pr-435-fb4124f462b6-b9e31b288fa6) — Pinned 0-self-def LeanVM leanSPHINCS correctness (leanEthereum/leanVM@b813e679 Statement.LeanSphincs): prove leanSphincs_correct showing Verification.verify π (keygen π sk) msg sig = true (+2,500 pts milestone)."
+          "plain": "Proved in PR #435 (pr-435-fb4124f462b6-b9e31b288fa6) \u2014 Pinned 0-self-def LeanVM leanSPHINCS correctness (leanEthereum/leanVM@b813e679 Statement.LeanSphincs): prove leanSphincs_correct showing Verification.verify \u03c0 (keygen \u03c0 sk) msg sig = true (+2,500 pts milestone)."
         },
         {
           "id": "GoalOts_UpperRiscv_340",
           "tier": "Frontier",
           "state": "proved",
           "pr": 518,
-          "plain": "Proved in PR #518 (pr-518-2658d1e66a31-2c13d6061c9b) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove upper_riscv_340 showing ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 340 ∧ S.image.byteSize < 1048576 (<= 340 RV64IM cycles, beating live record 341; +2,000 pts milestone)."
+          "plain": "Proved in PR #518 (pr-518-2658d1e66a31-2c13d6061c9b) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove upper_riscv_340 showing \u2203 S : OptimalOTS.Riscv.Submission, S.Certificate 340 \u2227 S.image.byteSize < 1048576 (<= 340 RV64IM cycles, beating live record 341; +2,000 pts milestone)."
         },
         {
           "id": "GoalOts_UpperRiscvHint_309",
           "tier": "Frontier",
           "state": "proved",
           "pr": 476,
-          "plain": "Proved in PR #476 (pr-476-9483d8dcdb48-9438c3bae60f) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove upper_riscv_hint_309 showing ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 309 ∧ S.image.byteSize < 1048576 (<= 309 hinted RV64IM cycles, beating live record 310; +1,800 pts milestone)."
+          "plain": "Proved in PR #476 (pr-476-9483d8dcdb48-9438c3bae60f) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove upper_riscv_hint_309 showing \u2203 S : OptimalOTS.RiscvHint.Submission, S.Certificate 309 \u2227 S.image.byteSize < 1048576 (<= 309 hinted RV64IM cycles, beating live record 310; +1,800 pts milestone)."
         },
         {
           "id": "GoalOts_LowerGenerality1_91",
           "tier": "Frontier",
           "state": "proved",
           "pr": 428,
-          "plain": "Proved in PR #428 (pr-428-b3036bcef068-9c4f1394fc32) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
+          "plain": "Proved in PR #428 (pr-428-b3036bcef068-9c4f1394fc32) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
         },
         {
           "id": "GoalOts_UpperCompressions_84",
           "tier": "Frontier",
           "state": "proved",
           "pr": 482,
-          "plain": "Proved in PR #482 (pr-482-4d633829f65a-6f40f5736683) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove ∃ S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible ∧ S.Secure ∧ S.VerifyCostAtMost 84 (< 85 compressions)."
+          "plain": "Proved in PR #482 (pr-482-4d633829f65a-6f40f5736683) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove \u2203 S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible \u2227 S.Secure \u2227 S.VerifyCostAtMost 84 (< 85 compressions)."
         }
       ]
     },
@@ -146,7 +146,7 @@
           "tier": "Warm-up",
           "state": "proved",
           "pr": 6,
-          "plain": "The 64 × 64 bit-slicing transpose is correct."
+          "plain": "The 64 \u00d7 64 bit-slicing transpose is correct."
         },
         {
           "id": "Goal2_Baseline",
@@ -241,7 +241,7 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 75,
-          "plain": "Multi-block pad10*1 padding costs zero AND gates, pinning the n-block digest circuit at 38,400n − 1,344 AND gates."
+          "plain": "Multi-block pad10*1 padding costs zero AND gates, pinning the n-block digest circuit at 38,400n \u2212 1,344 AND gates."
         },
         {
           "id": "GoalW3_FullKeccak1606",
@@ -260,7 +260,7 @@
           "id": "GoalRmfe64_Upper114",
           "tier": "Frontier",
           "state": "open",
-          "plain": "Pinned 0-self-def k = 64 GF(2) RMFE upper bound (Mathlib.FieldTheory.Finite.GaloisField): prove rmfe_k64_gf2_upper_114 showing 64 binary products pack into GaloisField 2 m of degree m < 115 via GF(2)-additive maps φ, ψ."
+          "plain": "Pinned 0-self-def k = 64 GF(2) RMFE upper bound (Mathlib.FieldTheory.Finite.GaloisField): prove rmfe_k64_gf2_upper_114 showing 64 binary products pack into GaloisField 2 m of degree m < 115 via GF(2)-additive maps \u03c6, \u03c8."
         },
         {
           "id": "GoalRmfe64_Lower105",
@@ -272,31 +272,31 @@
           "id": "GoalOts_LowerGenerality1_91",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (enrolled on post-quantum-signatures as ots-lower-generality1-91, settled there in PR #428) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
+          "plain": "Retired (enrolled on post-quantum-signatures as ots-lower-generality1-91, settled there in PR #428) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.WholeWords): prove OptimalOTS.LowerBoundGenerality1 91 (> 90 compressions, beating live record 90)."
         },
         {
           "id": "GoalOts_UpperCompressions_84",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (enrolled on post-quantum-signatures as ots-upper-compressions-84, settled there in PR #482) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove ∃ S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible ∧ S.Secure ∧ S.VerifyCostAtMost 84 (< 85 compressions)."
+          "plain": "Retired (enrolled on post-quantum-signatures as ots-upper-compressions-84, settled there in PR #482) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.OracleAlgorithm): prove \u2203 S : OptimalOTS.OracleAlgorithm.Scheme, S.Admissible \u2227 S.Secure \u2227 S.VerifyCostAtMost 84 (< 85 compressions)."
         },
         {
           "id": "GoalOts_UpperRiscv_686",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (superseded by ots-upper-riscv-340 / GoalOts_UpperRiscv_340 on post-quantum-signatures) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove ∃ S : OptimalOTS.Riscv.Submission, S.Certificate 686 ∧ S.image.byteSize < 1048576 (< 687 RISC-V cycles)."
+          "plain": "Retired (superseded by ots-upper-riscv-340 / GoalOts_UpperRiscv_340 on post-quantum-signatures) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.Riscv): prove \u2203 S : OptimalOTS.Riscv.Submission, S.Certificate 686 \u2227 S.image.byteSize < 1048576 (< 687 RISC-V cycles)."
         },
         {
           "id": "GoalOts_UpperRiscvHint_500",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (superseded by ots-upper-riscv-hint-309 / GoalOts_UpperRiscvHint_309 on post-quantum-signatures) — Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove ∃ S : OptimalOTS.RiscvHint.Submission, S.Certificate 500 ∧ S.image.byteSize < 1048576."
+          "plain": "Retired (superseded by ots-upper-riscv-hint-309 / GoalOts_UpperRiscvHint_309 on post-quantum-signatures) \u2014 Pinned 0-self-def OptimalOTS (leanEthereum/ots.golf-dev@8b140a99 OptimalOTS.RiscvHint): prove \u2203 S : OptimalOTS.RiscvHint.Submission, S.Certificate 500 \u2227 S.image.byteSize < 1048576."
         },
         {
           "id": "GoalB2_Keccak256Indifferentiable",
           "tier": "Frontier",
           "state": "proved",
-          "plain": "Proved in PR #411 (pr-411-5033a9749615-e3aced3fa208) — Pinned 0-self-def tight Keccak-256 sponge indifferentiability over EthLib@212d502f (EthLib.Cryptography.Proofs.Hash.Keccak.Indifferentiability): prove keccak256_indifferentiable_tight : Keccak256Indifferentiable (<= 12 * q^2 / 2^512; +3,000 pts milestone).",
+          "plain": "Proved in PR #411 (pr-411-5033a9749615-e3aced3fa208) \u2014 Pinned 0-self-def tight Keccak-256 sponge indifferentiability over EthLib@212d502f (EthLib.Cryptography.Proofs.Hash.Keccak.Indifferentiability): prove keccak256_indifferentiable_tight : Keccak256Indifferentiable (<= 12 * q^2 / 2^512; +3,000 pts milestone).",
           "pr": 411
         },
         {
@@ -338,7 +338,7 @@
           "id": "GoalLeanVM_BugHuntAndLimitations",
           "tier": "Frontier",
           "state": "open",
-          "plain": "leanVM@1dc25498 (160-bit + One-Prover) Spec/Rust Bug-Hunting (#1) and formal/LIMITATIONS.md Closures & EIP-8288 Aggregation Theorems (#2): generalize seed exemplars (leanVM#1013 StatementDigestBinds under-bound public statement; #1185 FFI slice length & child-count bounds; #1194 linked-ELF wrapper verification boundary; #1203 zkdsl_compiler jump-table scoping; #1187 machine-code return contracts / RetOutside) across (1) Rust crates/ vs. Lean formal/Spec/ & Security/Theorems.lean mismatches (per formal/LIMITATIONS.md, Rust prover/verifier/signers are tested rather than proved equal, and leanXMSS/leanSPHINCS keygen & signers + LeanDA encoding/cell openings lack Lean specs), (2) Dec 14–17 overhaul code (one-prover #1210, recursive guest child-proof loop & WHIR query openings #1207, 160-bit params #1182, expanded SPHINCS secret key #1208, two-bus GKR #1214, in-place L0 gathered NTT #1216, capacity limits 16 children / 2^16 claims / 2048 XMSS / 512 SPHINCS, FFI/bindings #1185/#1217), and (3) Spec/ / Security/Theorems.lean / Bridge/ statement & soundness gaps + EIP-8288 / EIP-8504 aggregation edge cases; or close formal/LIMITATIONS.md items and recursive aggregation / EIP-8288 conformance theorems over Spec/Security/Bridge types. Gate (Existential Bug Theorem + Structural Failure): for Lean bugs, state ∃ x : UpstreamType, UpstreamValid x ∧ UpstreamEntrypoint x ≠ UpstreamExpected x with zero submission-defined symbols in the statement (noSelfDefsInStatement: true) and keep the concrete witness local inside the proof body (let witness := ...; refine ⟨witness, ?_⟩; decide) with NO top-level ground ∧ conjunct (avoid match / if let inside theorem statements — Lean 4.36 generates B_<hash>.match_1 in the bundle namespace, tripping noSelfDefsInStatement) so IntakeProbe intros; decide does not reject real bugs as INTAKE_TRIVIAL; for pure unformalized Rust crates/ bugs, include a concrete crates/.../*.rs path and fenced rust #[test] reproducer. Structural / cross-function failure required: objective internal failure over upstream declarations (round-trip/codec collision, layer disagreement, invariant violation on isValid*, unreachable dead branch, or forged witness acceptance) — bare inequality against an unproved magic-number literal, stripped helper precondition, vacuous collision disjunct, or toy re-encoding = accept: false; one root defect = one award. Check leanEthereum/leanVM/pulls and issues first; submit strictly via MuncleUscles/verified-ethereum PRs — NEVER open issues or PRs directly on leanEthereum/leanVM."
+          "plain": "leanVM@1dc25498 (160-bit + One-Prover) Spec/Rust Bug-Hunting (#1) and formal/LIMITATIONS.md Closures & EIP-8288 Aggregation Theorems (#2): generalize seed exemplars (leanVM#1013 StatementDigestBinds under-bound public statement; #1185 FFI slice length & child-count bounds; #1194 linked-ELF wrapper verification boundary; #1203 zkdsl_compiler jump-table scoping; #1187 machine-code return contracts / RetOutside) across (1) Rust crates/ vs. Lean formal/Spec/ & Security/Theorems.lean mismatches (per formal/LIMITATIONS.md, Rust prover/verifier/signers are tested rather than proved equal, and leanXMSS/leanSPHINCS keygen & signers + LeanDA encoding/cell openings lack Lean specs), (2) Dec 14\u201317 overhaul code (one-prover #1210, recursive guest child-proof loop & WHIR query openings #1207, 160-bit params #1182, expanded SPHINCS secret key #1208, two-bus GKR #1214, in-place L0 gathered NTT #1216, capacity limits 16 children / 2^16 claims / 2048 XMSS / 512 SPHINCS, FFI/bindings #1185/#1217), and (3) Spec/ / Security/Theorems.lean / Bridge/ statement & soundness gaps + EIP-8288 / EIP-8504 aggregation edge cases; or close formal/LIMITATIONS.md items and recursive aggregation / EIP-8288 conformance theorems over Spec/Security/Bridge types. Gate (Existential Bug Theorem + Structural Failure): for Lean bugs, state \u2203 x : UpstreamType, UpstreamValid x \u2227 UpstreamEntrypoint x \u2260 UpstreamExpected x with zero submission-defined symbols in the statement (noSelfDefsInStatement: true) and keep the concrete witness local inside the proof body (let witness := ...; refine \u27e8witness, ?_\u27e9; decide) with NO top-level ground \u2227 conjunct (avoid match / if let inside theorem statements \u2014 Lean 4.36 generates B_<hash>.match_1 in the bundle namespace, tripping noSelfDefsInStatement) so IntakeProbe intros; decide does not reject real bugs as INTAKE_TRIVIAL; for pure unformalized Rust crates/ bugs, include a concrete crates/.../*.rs path and fenced rust #[test] reproducer. Structural / cross-function failure required: objective internal failure over upstream declarations (round-trip/codec collision, layer disagreement, invariant violation on isValid*, unreachable dead branch, or forged witness acceptance) \u2014 bare inequality against an unproved magic-number literal, stripped helper precondition, vacuous collision disjunct, or toy re-encoding = accept: false; one root defect = one award. Check leanEthereum/leanVM/pulls and issues first; submit strictly via MuncleUscles/verified-ethereum PRs \u2014 NEVER open issues or PRs directly on leanEthereum/leanVM."
         },
         {
           "id": "GoalS1",
@@ -421,14 +421,14 @@
           "state": "proved",
           "pr": 244,
           "upstream": "https://github.com/ethereum/EIPs/pull/12803#discussion_r4818902442",
-          "plain": "After EIPs#12714 switched EIP-8141’s canonical paymaster to HASCLAIM(SECP256K1_VERIFIER, owner, TXPARAM(0x08)), EIP-8151 / EIP-8298 code adoption no longer retires the owner’s old ECDSA key unless the pay path checks the owner’s raw code."
+          "plain": "After EIPs#12714 switched EIP-8141\u2019s canonical paymaster to HASCLAIM(SECP256K1_VERIFIER, owner, TXPARAM(0x08)), EIP-8151 / EIP-8298 code adoption no longer retires the owner\u2019s old ECDSA key unless the pay path checks the owner\u2019s raw code."
         },
         {
           "id": "GoalVe_GuestClaimsBridgeEthlib",
           "tier": "Frontier",
           "state": "proved",
           "pr": 349,
-          "plain": "leanVM’s guest claim lists are injective, and a leaf node relation holds its claims, bridged to EthLib’s XMSS checks and the 0x81a3 verifier."
+          "plain": "leanVM\u2019s guest claim lists are injective, and a leaf node relation holds its claims, bridged to EthLib\u2019s XMSS checks and the 0x81a3 verifier."
         },
         {
           "id": "GoalVe_Eip8141LeansphincsExecuteProofFrame",
@@ -463,20 +463,20 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 388,
-          "plain": "WHIR’s multi-round affine row fold equals a tensor dot product plus a novel-basis split."
+          "plain": "WHIR\u2019s multi-round affine row fold equals a tensor dot product plus a novel-basis split."
         },
         {
           "id": "GoalVe_LeanpcsOodMultilinear",
           "tier": "Frontier",
           "state": "proved",
           "pr": 391,
-          "plain": "leanPCS’s GF(2^128) multilinear evaluation and its out-of-domain consistency check agree across seven identities."
+          "plain": "leanPCS\u2019s GF(2^128) multilinear evaluation and its out-of-domain consistency check agree across seven identities."
         },
         {
           "id": "GoalVe_LeanpcsProofFrameElisionBridge",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (moved to pq-evm-blueprints as ethlib-eip8141-proof-frame-elision-bridge, settled there in PR #423) — Eliding a proof frame’s witness leaves the EIP-8141 and EIP-8288 signature hash unchanged, and the transaction hash stays bound to the witness."
+          "plain": "Retired (moved to pq-evm-blueprints as ethlib-eip8141-proof-frame-elision-bridge, settled there in PR #423) \u2014 Eliding a proof frame\u2019s witness leaves the EIP-8141 and EIP-8288 signature hash unchanged, and the transaction hash stays bound to the witness."
         }
       ]
     },
@@ -490,7 +490,7 @@
           "id": "GoalEthLib_BugHuntAndCharacterization",
           "tier": "Frontier",
           "state": "open",
-          "plain": "EthLib Spec & Edge-Case Bug-Hunting (#1) and Parallel SOUNDNESS.md Rule Characterization (#2): generalize concrete bug exemplars (EthLib#6386 gossip vs. fork-choice/block-transition mismatch; #6399/#6390 empty-range/out-of-bounds/default-fallback ordering; #6588 Snappy overlong-preamble codec framing across RLP/SSZ/devp2p/reqresp/eth72; pq-evm-blueprints#1344 EIP-8141/EIP-7702/blob variants in JSON-RPC, Engine, Beacon, and Builder/Relay APIs) across stateful consensus/gossip, Hegotá frames, APIs, and fork boundaries (stateless RLP/SSZ/ALU/gas/trie/SSTORE already passed 2.89M differential inputs); or check ethereum/EthLib/pulls first to skip open upstream PRs and use #6339, #6587, #6589, and #6504–#6534 as pattern templates to characterize parallel touched SOUNDNESS.md rules elsewhere in EthLib. Gate (Existential Bug Theorem + Structural Failure): state ∃ x : UpstreamType, UpstreamValid x ∧ UpstreamEntrypoint x ≠ UpstreamExpected x with zero submission-defined symbols in the statement (noSelfDefsInStatement: true) and keep the concrete witness local inside the proof body (let witness := ...; refine ⟨witness, ?_⟩; decide) with NO top-level ground ∧ conjunct (avoid match / if let inside theorem statements — Lean 4.36 generates B_<hash>.match_1 in the bundle namespace, tripping noSelfDefsInStatement) so IntakeProbe intros; decide does not reject real bugs as INTAKE_TRIVIAL; or submit zero-wrapper ethlibLint theorems. Structural / cross-function failure required: objective internal failure over upstream declarations (round-trip/codec collision, layer disagreement e.g. validateGossip vs processBlock, invariant violation on isValid*, unreachable dead branch, or forged witness acceptance) — bare inequality against an unproved magic-number literal or stripped helper precondition = accept: false; one root defect = one award. Submit strictly via MuncleUscles/pq-evm-blueprints PRs and NEVER filed directly on ethereum/EthLib."
+          "plain": "EthLib Spec & Edge-Case Bug-Hunting (#1) and Parallel SOUNDNESS.md Rule Characterization (#2): generalize concrete bug exemplars (EthLib#6386 gossip vs. fork-choice/block-transition mismatch; #6399/#6390 empty-range/out-of-bounds/default-fallback ordering; #6588 Snappy overlong-preamble codec framing across RLP/SSZ/devp2p/reqresp/eth72; pq-evm-blueprints#1344 EIP-8141/EIP-7702/blob variants in JSON-RPC, Engine, Beacon, and Builder/Relay APIs) across stateful consensus/gossip, Hegot\u00e1 frames, APIs, and fork boundaries (stateless RLP/SSZ/ALU/gas/trie/SSTORE already passed 2.89M differential inputs); or check ethereum/EthLib/pulls first to skip open upstream PRs and use #6339, #6587, #6589, and #6504\u2013#6534 as pattern templates to characterize parallel touched SOUNDNESS.md rules elsewhere in EthLib. Gate (Existential Bug Theorem + Structural Failure): state \u2203 x : UpstreamType, UpstreamValid x \u2227 UpstreamEntrypoint x \u2260 UpstreamExpected x with zero submission-defined symbols in the statement (noSelfDefsInStatement: true) and keep the concrete witness local inside the proof body (let witness := ...; refine \u27e8witness, ?_\u27e9; decide) with NO top-level ground \u2227 conjunct (avoid match / if let inside theorem statements \u2014 Lean 4.36 generates B_<hash>.match_1 in the bundle namespace, tripping noSelfDefsInStatement) so IntakeProbe intros; decide does not reject real bugs as INTAKE_TRIVIAL; or submit zero-wrapper ethlibLint theorems. Structural / cross-function failure required: objective internal failure over upstream declarations (round-trip/codec collision, layer disagreement e.g. validateGossip vs processBlock, invariant violation on isValid*, unreachable dead branch, or forged witness acceptance) \u2014 bare inequality against an unproved magic-number literal or stripped helper precondition = accept: false; one root defect = one award. Submit strictly via MuncleUscles/pq-evm-blueprints PRs and NEVER filed directly on ethereum/EthLib."
         },
         {
           "id": "W3B.KoalaBearQuinticIrred",
@@ -511,7 +511,7 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 7,
-          "plain": "Packed 5-limb uint256 multiplication matches arithmetic in KoalaBear’s degree-5 extension."
+          "plain": "Packed 5-limb uint256 multiplication matches arithmetic in KoalaBear\u2019s degree-5 extension."
         },
         {
           "id": "W3B.WhirFoldSoundness",
@@ -561,7 +561,7 @@
           "pr": 325,
           "upstream": "https://github.com/ethereum/EthLib/pull/5733",
           "changed": "https://github.com/ethereum/EthLib/commit/47b461d367f8ea51af922203b819857f3bd25181",
-          "short": "A signature for one validator duty can’t pass for another.",
+          "short": "A signature for one validator duty can\u2019t pass for another.",
           "plain": "Cross-duty and cross-fork leanXMSS SigningData domain separation across all six XmssDuty constructors, separating signing roots up to a SHA-256 collision (EthLib#5733)."
         },
         {
@@ -571,7 +571,7 @@
           "pr": 340,
           "upstream": "https://github.com/ethereum/EthLib/pull/5772",
           "changed": "https://github.com/ethereum/EthLib/commit/c93e43a023440e9e1f365f0fe4b24c5a4d2a10fa",
-          "short": "A builder’s bid signed with a post-quantum key passes the bid checks.",
+          "short": "A builder\u2019s bid signed with a post-quantum key passes the bid checks.",
           "plain": "From PQ (.pq <= fork), external leanXMSS-signed builder bids pass processExecutionPayloadBid when builder and bid checks hold and preserve AttestationReadsKept (EthLib#5772)."
         },
         {
@@ -589,13 +589,13 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 389,
-          "plain": "Proved in PR #389 (pr-389-4f12bc51ba03-a60dc6d615e5) — Pinned 0-self-def ethereum/EthLib#2060 (EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift @ 7e6e4b91): prove quorumDriftWithin_pq extending fast-confirmation quorum drift bounds to post-quantum forks (.pq <= fork)."
+          "plain": "Proved in PR #389 (pr-389-4f12bc51ba03-a60dc6d615e5) \u2014 Pinned 0-self-def ethereum/EthLib#2060 (EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift @ 7e6e4b91): prove quorumDriftWithin_pq extending fast-confirmation quorum drift bounds to post-quantum forks (.pq <= fork)."
         },
         {
           "id": "EthLib5604_ProtocolVerifierSecp256k1",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (blocked at EthLib@7e6e4b91; replaced by ethlib-el-a1-v2-protocol-verifier-secp256k1, settled in PR #420) — Pinned 0-self-def ethereum/EthLib#5604 EL-A1 (EthLib.Execution.Proofs.Evm.ProtocolVerifiers @ 7e6e4b91): prove proveWithProtocolVerifier_secp256k1_of_sign establishing EIP-8141 secp256k1 protocol verifier (0x81a1) completeness from RFC 6979 Ecdsa.sign."
+          "plain": "Retired (blocked at EthLib@7e6e4b91; replaced by ethlib-el-a1-v2-protocol-verifier-secp256k1, settled in PR #420) \u2014 Pinned 0-self-def ethereum/EthLib#5604 EL-A1 (EthLib.Execution.Proofs.Evm.ProtocolVerifiers @ 7e6e4b91): prove proveWithProtocolVerifier_secp256k1_of_sign establishing EIP-8141 secp256k1 protocol verifier (0x81a1) completeness from RFC 6979 Ecdsa.sign."
         },
         {
           "id": "EthLib5604_FrameTxHashInjective",
@@ -604,7 +604,7 @@
           "pr": 360,
           "upstream": "https://github.com/ethereum/EthLib/pull/5750",
           "changed": "https://github.com/ethereum/EthLib/commit/42b48aef2061e35f76e80cd99cd800c4d7d48a7b",
-          "short": "A frame transaction’s hash commits to the whole transaction.",
+          "short": "A frame transaction\u2019s hash commits to the whole transaction.",
           "plain": "EIP-8141 frameTransactionHash binds the whole frame transaction up to a Keccak-256 collision at one of its four named hash calls (EthLib#5750; PR 358 first showed the naive existential collision phrasing vacuous by pigeonhole)."
         },
         {
@@ -710,7 +710,7 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 423,
-          "plain": "Eliding a proof frame’s witness leaves the EIP-8141 signature hash unchanged, and the transaction hash stays bound to the witness."
+          "plain": "Eliding a proof frame\u2019s witness leaves the EIP-8141 signature hash unchanged, and the transaction hash stays bound to the witness."
         },
         {
           "id": "EthLib5604_ContractProofFrameIsolation",
@@ -731,7 +731,7 @@
           "tier": "Frontier",
           "state": "proved",
           "pr": 426,
-          "plain": "ECRECOVER at 0x01 is silenced for an account while EIP-8141’s 0x81a1 secp256k1 verifier still accepts a claim for it."
+          "plain": "ECRECOVER at 0x01 is silenced for an account while EIP-8141\u2019s 0x81a1 secp256k1 verifier still accepts a claim for it."
         },
         {
           "id": "EthLib8151_MultisigThresholdLivenessV2",
@@ -766,32 +766,32 @@
           "id": "ethfalcon-ntt64-norm-evm",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): An ETHFALCON q = 12289, n = 64 verification kernel below the 365,268-gas reference worst case, in steps of at least 3,650 gas."
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) \u2014 Epoch 1 (synthetic calibration kernel): An ETHFALCON q = 12289, n = 64 verification kernel below the 365,268-gas reference worst case, in steps of at least 3,650 gas."
         },
         {
           "id": "mldsa-ntt64-norm-evm",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): An ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the 231,892-gas reference worst case, in steps of at least 2,300 gas."
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) \u2014 Epoch 1 (synthetic calibration kernel): An ML-DSA (FIPS-204) q = 8380417, n = 64 verification kernel below the 231,892-gas reference worst case, in steps of at least 2,300 gas."
         },
         {
           "id": "sphincs-fors-wots-evm",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): A fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the 138,223-gas reference worst case, in steps of at least 1,380 gas."
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) \u2014 Epoch 1 (synthetic calibration kernel): A fixed-shape SPHINCS+-style FORS + WOTS + Merkle Keccak kernel below the 138,223-gas reference worst case, in steps of at least 1,380 gas."
         },
         {
           "id": "whir-pcs-fold-evm",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) — Epoch 1 (synthetic calibration kernel): A WHIR-style KoalaBear^5 folding round below the 127,842-gas reference worst case, in steps of at least 1,280 gas."
+          "plain": "Retired (synthetic n = 64 calibration kernel, superseded by Epoch 3) \u2014 Epoch 1 (synthetic calibration kernel): A WHIR-style KoalaBear^5 folding round below the 127,842-gas reference worst case, in steps of at least 1,280 gas."
         },
         {
           "id": "keccak24",
           "tier": "Frontier",
           "state": "refuted",
           "pr": 8,
-          "plain": "Closed — proved tight: no 24-round Keccak-f[1600] circuit in the 1-round staged {XOR, AND, NOT} format can go below 38,400 AND gates (merged research note PR #8). Kept enrolled for history only; do not spend compute on it."
+          "plain": "Closed \u2014 proved tight: no 24-round Keccak-f[1600] circuit in the 1-round staged {XOR, AND, NOT} format can go below 38,400 AND gates (merged research note PR #8). Kept enrolled for history only; do not spend compute on it."
         },
         {
           "id": "whir-johnson128-coset8-evm",
@@ -809,19 +809,19 @@
           "id": "mldsa-nttfw256-packed-evm",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) — Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttFwMontPackedFused (+ _fwTableMont), require_source): the full n = 256 ML-DSA-44 forward NTT on 64 words of four 64-bit lanes (three fused radix-8 Montgomery passes), reproducing upstream’s lazy packed output bit for bit, below the 48,810-gas upstream worst case in steps of at least 490 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
+          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) \u2014 Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttFwMontPackedFused (+ _fwTableMont), require_source): the full n = 256 ML-DSA-44 forward NTT on 64 words of four 64-bit lanes (three fused radix-8 Montgomery passes), reproducing upstream\u2019s lazy packed output bit for bit, below the 48,810-gas upstream worst case in steps of at least 490 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
         },
         {
           "id": "mldsa-nttinv256-packed-evm",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) — Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttInvMontPackedRawFused (+ _invTableMont), require_source): the full n = 256 ML-DSA-44 inverse NTT on the same packed layout (lanes < 2^52 in, canonical lanes out), below the 52,828-gas upstream worst case in steps of at least 530 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
+          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) \u2014 Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c nttInvMontPackedRawFused (+ _invTableMont), require_source): the full n = 256 ML-DSA-44 inverse NTT on the same packed layout (lanes < 2^52 in, canonical lanes out), below the 52,828-gas upstream worst case in steps of at least 530 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
         },
         {
           "id": "mldsa-unpackz256-packed-evm",
           "tier": "Frontier",
           "state": "retired",
-          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) — Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c unpackZPacked, require_source): decoding of the full 2,304-byte ML-DSA-44 signature vector z into packed lanes with the strict ‖z‖∞ < γ1 − β flag, below the 76,592-gas upstream worst case in steps of at least 770 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
+          "plain": "Retired (uncapped dormant exp/packed-verifier target, superseded by EIP-170-capped active-main Epoch 3B) \u2014 Epoch 2 (upstream-pinned ZKNoxHQ/ETHDILITHIUM@f85ca80c unpackZPacked, require_source): decoding of the full 2,304-byte ML-DSA-44 signature vector z into packed lanes with the strict \u2016z\u2016\u221e < \u03b31 \u2212 \u03b2 flag, below the 76,592-gas upstream worst case in steps of at least 770 gas, with Solidity/Yul source that solc 0.8.37 rebuilds byte for byte."
         },
         {
           "id": "keccak-f1600-24r-evm",
@@ -908,17 +908,17 @@
           "tier": "Target",
           "state": "proved",
           "pr": 2,
-          "plain": "Proved in PR #2 (pr-2-a44654984c1e-d765d4bf891d) — Summit T1 rung T1.1 (a1-qrom-collision-bound-capped, +1,500 pts): prove qrom_collision_bound_capped in VCVio compressed-oracle QROM showing ∃ C <= 64 such that every q-query adversary finds a hash collision with probability at most C * (q + 2)^3 / |Y|."
+          "plain": "Proved in PR #2 (pr-2-a44654984c1e-d765d4bf891d) \u2014 Summit T1 rung T1.1 (a1-qrom-collision-bound-capped, +1,500 pts): prove qrom_collision_bound_capped in VCVio compressed-oracle QROM showing \u2203 C <= 64 such that every q-query adversary finds a hash collision with probability at most C * (q + 2)^3 / |Y|."
         }
       ]
     }
   ],
   "bounds": {
     "post-quantum-signatures": {
-      "quantity": "Signature size in bytes at 128-bit security (FORS+C rows use SECURITY-ANALYSIS.md’s compressed (k - 1)-tree * 2^-z FORS+C predicate, not costs.sage’s plain k-tree predicate; this track’s extended benchmark box, not costs.sage constants: verifier <= 450 hashes, signer <= 10M hashes = 2.0s at costs.sage’s 5M Keccaks/s, w^l >= 2^128, all integer radices w >= 2)",
+      "quantity": "Signature size in bytes at 128-bit security (FORS+C rows use SECURITY-ANALYSIS.md\u2019s compressed (k - 1)-tree * 2^-z FORS+C predicate, not costs.sage\u2019s plain k-tree predicate; this track\u2019s extended benchmark box, not costs.sage constants: verifier <= 450 hashes, signer <= 10M hashes = 2.0s at costs.sage\u2019s 5M Keccaks/s, w^l >= 2^128, all integer radices w >= 2)",
       "unit": "bytes",
       "columnLabel": "Regime",
-      "note": "Only CI-checked ledger results are drawn. PR 137 proves the single-tree d = 1 PORS+FP floor across all integer radices w >= 2 (exact-rational security, <= 10M signer hashes, w^l >= 2^128, no verifier cap): at least 2,804 B at 2^16 queries and 3,012 B at 2^20. PR 134 gives d >= 1 PORS+FP witnesses at 2,920 B (154,499 EIP-7623 gas) and 3,096 B (160,228 gas) using costs.sage power-of-two radices. FORS+C ceilings are 3,204 B (148,750 gas, PR 132, compressed predicate) at 2^16 and 3,688 B (C13) at 2^20 (C7: 3,704 B, also under the plain predicate). No global d >= 1 floor is on the hosted ledger yet: the contributor’s 2,792 B (w = 24) / 3,000 B (w = 22) d >= 1 IsLeast theorem (<= 450 verifier hashes) lives in the external fork hrishikeshio/post-quantum-signatures@e82a5546 and is open to replay and host on the track. Pure FORS+C byte floors and the global EIP-7623 gas floor remain open.",
+      "note": "Only CI-checked ledger results are drawn. PR 137 proves the single-tree d = 1 PORS+FP floor across all integer radices w >= 2 (exact-rational security, <= 10M signer hashes, w^l >= 2^128, no verifier cap): at least 2,804 B at 2^16 queries and 3,012 B at 2^20. PR 134 gives d >= 1 PORS+FP witnesses at 2,920 B (154,499 EIP-7623 gas) and 3,096 B (160,228 gas) using costs.sage power-of-two radices. FORS+C ceilings are 3,204 B (148,750 gas, PR 132, compressed predicate) at 2^16 and 3,688 B (C13) at 2^20 (C7: 3,704 B, also under the plain predicate). No global d >= 1 floor is on the hosted ledger yet: the contributor\u2019s 2,792 B (w = 24) / 3,000 B (w = 22) d >= 1 IsLeast theorem (<= 450 verifier hashes) lives in the external fork hrishikeshio/post-quantum-signatures@e82a5546 and is open to replay and host on the track. Pure FORS+C byte floors and the global EIP-7623 gas floor remain open.",
       "rows": [
         {
           "rounds": "PORS+FP d = 1 (q = 2^16)",
@@ -1044,7 +1044,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 350,
-      "short": "leanVM’s Keccak-f[1600] and Keccak-256 equal EthLib’s, lane by lane and byte by byte.",
+      "short": "leanVM\u2019s Keccak-f[1600] and Keccak-256 equal EthLib\u2019s, lane by lane and byte by byte.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5841",
       "changed": "https://github.com/ethereum/EthLib/commit/b1f64d6022dc02fbb4305871f42b5caeb6cb50d0"
     },
@@ -1065,7 +1065,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 476,
-      "short": "After the PQ fork, a lone validator’s leanXMSS double vote or double proposal is slashed.",
+      "short": "After the PQ fork, a lone validator\u2019s leanXMSS double vote or double proposal is slashed.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5851",
       "changed": "https://github.com/ethereum/EthLib/commit/1ca14407640608e28c2b9fbf57592680028bed9e"
     },
@@ -1079,7 +1079,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 488,
-      "short": "A queued consolidation removes and suppresses the source validator’s PQ registration.",
+      "short": "A queued consolidation removes and suppresses the source validator\u2019s PQ registration.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5853",
       "changed": "https://github.com/ethereum/EthLib/commit/a16d93f8c64cbc5c605634cec1655013b4b4a068"
     },
@@ -1142,7 +1142,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 506,
-      "short": "The upgrade to PQ keeps every builder’s debt and reserve covered.",
+      "short": "The upgrade to PQ keeps every builder\u2019s debt and reserve covered.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5868",
       "changed": "https://github.com/ethereum/EthLib/commit/cf3970af17cb5dee1363e5f067524823e042c82f"
     },
@@ -1191,14 +1191,14 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 554,
-      "short": "A frame transaction that fits a block still fits when less of the block’s gas is used.",
+      "short": "A frame transaction that fits a block still fits when less of the block\u2019s gas is used.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5900",
       "changed": "https://github.com/ethereum/EthLib/commit/b5deaf02737209e93957d507ec0b45813a0417d1"
     },
     {
       "track": "pq-evm-blueprints",
       "pr": 524,
-      "short": "A VERIFY frame’s default code accepts only a secp256k1 claim, so a P-256 proof frame alone never approves it.",
+      "short": "A VERIFY frame\u2019s default code accepts only a secp256k1 claim, so a P-256 proof frame alone never approves it.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5901",
       "changed": "https://github.com/ethereum/EthLib/commit/b4ea4da3b34e10c869c870b9c4bcdfaffb99e34c"
     },
@@ -1254,7 +1254,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 593,
-      "short": "At every fork, an epoch’s pending deposits leave alone the balance of a validator that is exiting.",
+      "short": "At every fork, an epoch\u2019s pending deposits leave alone the balance of a validator that is exiting.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5912",
       "changed": "https://github.com/ethereum/EthLib/commit/d3dfa34566c0609513a9650c3f6285d961b186cc"
     },
@@ -1289,7 +1289,7 @@
     {
       "track": "verified-ethereum",
       "pr": 373,
-      "short": "EIP-8530 VRF leaves and reveals bind the proposer’s epoch mix up to a hash collision.",
+      "short": "EIP-8530 VRF leaves and reveals bind the proposer\u2019s epoch mix up to a hash collision.",
       "upstream": "https://github.com/ethereum/EthLib/pull/5805",
       "changed": "https://github.com/ethereum/EthLib/commit/2db51458f9ac618c5cf361fbbbd333b4b27bf58b"
     },
@@ -1387,7 +1387,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 711,
-      "short": "Multipart execution receipt admission on eth/70–72 holds iff the final prefix passes.",
+      "short": "Multipart execution receipt admission on eth/70\u201372 holds iff the final prefix passes.",
       "upstream": "https://github.com/ethereum/EthLib/pull/6038",
       "changed": "https://github.com/ethereum/EthLib/commit/0dc296d46775d602f6901c989539d6284692bbcf"
     },
@@ -1660,7 +1660,7 @@
     {
       "track": "pq-ratchets",
       "pr": 92,
-      "short": "A reproducible Keccak-f[1600] and batched SHAKE256 EVM helper cuts verification cost by 98k–120k gas.",
+      "short": "A reproducible Keccak-f[1600] and batched SHAKE256 EVM helper cuts verification cost by 98k\u2013120k gas.",
       "upstream": "https://github.com/ZKNoxHQ/ETHDILITHIUM/pull/44",
       "changed": "https://github.com/ZKNoxHQ/ETHDILITHIUM/commit/fc7d9f628663190cf6557df5cafb2a61ec7baff8"
     },
@@ -1702,7 +1702,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 1288,
-      "short": "engine_getBlobs V1–V4 have exact null dichotomies, V2–V3 relations, and oversized/empty request behavior.",
+      "short": "engine_getBlobs V1\u2013V4 have exact null dichotomies, V2\u2013V3 relations, and oversized/empty request behavior.",
       "upstream": "https://github.com/ethereum/EthLib/pull/6253",
       "changed": "https://github.com/ethereum/EthLib/commit/98af7dade04b2201add46180f9bc61f4babacc13"
     },
@@ -1779,7 +1779,7 @@
     {
       "track": "pq-evm-blueprints",
       "pr": 1356,
-      "short": "engine_getBlobs V1–V4 answers depend only on pool lookup rather than re-hashing the blob.",
+      "short": "engine_getBlobs V1\u2013V4 answers depend only on pool lookup rather than re-hashing the blob.",
       "upstream": "https://github.com/ethereum/EthLib/pull/6280",
       "changed": "https://github.com/ethereum/EthLib/commit/7b50388cc1350bb75a398e36bae77d15b5c0d29c"
     },
@@ -2882,7 +2882,7 @@
       "by": "playfaculty",
       "upstream": "https://github.com/ethereum/EthLib/pull/7074",
       "changed": "https://github.com/ethereum/EthLib/commit/ae5037ec225763a6fa56b5848561552e76b5384b",
-      "short": "Proved the RFC 9380 BLS12-381 G2 3-isogeny is a group homomorphism with a Vélu dual, tripling identities, and rational kernel characterizations in EthLib."
+      "short": "Proved the RFC 9380 BLS12-381 G2 3-isogeny is a group homomorphism with a V\u00e9lu dual, tripling identities, and rational kernel characterizations in EthLib."
     },
     {
       "track": "pq-evm-blueprints",
@@ -2947,17 +2947,49 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7089",
       "changed": "https://github.com/ethereum/EthLib/commit/1ff6115a35a5b86a743b4a2f2a5a0cbcfaa90f4a",
       "short": "Proved the RFC 9380 BLS12-381 G1 11-isogeny is a group homomorphism with an explicit dual and exact rational kernel in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4873,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7092",
+      "changed": "https://github.com/ethereum/EthLib/commit/87272e678faad760906d71b10a6588b56f2c6265",
+      "short": "Proved two clock reads determine the full fork-choice tick across skipped slots in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4875,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7093",
+      "changed": "https://github.com/ethereum/EthLib/commit/ffceb3fad0927f8b67aade20d2d3d5c61ae4bfa6",
+      "short": "Proved Fulu partial sidecar checks read and update only their own block header in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4897,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7094",
+      "changed": "https://github.com/ethereum/EthLib/commit/0efb77cf39ab7baed7545b8a73f12f9837745eb8",
+      "short": "Proved from PQ that a validator starts to exit along a chain run only by slashing, ejection, full withdrawal, or consolidation in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4893,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7095",
+      "changed": "https://github.com/ethereum/EthLib/commit/92d9256b7e005f1cac91b96f2b1fe3fe13b2e05f",
+      "short": "Proved from Cancun through EIP-8141 that an account no block lets sign or approve payment keeps its ether and pool entry in EthLib."
     }
   ],
   "watching": [
     {
       "id": "leanvm-pq-soundness",
       "relatedSummit": "T1",
-      "title": "Post-quantum soundness of leanVM’s Fiat–Shamir transcript (external work)",
+      "title": "Post-quantum soundness of leanVM\u2019s Fiat\u2013Shamir transcript (external work)",
       "status": "Not yet an enrolled target",
-      "statusReason": "Needs upstream definitions before a zero-definition milestone can be stated: Q1 and Q2 require a two-sided compressed permutation oracle and quantum duplex/state-restoration interfaces not yet in VCVio, while the Model-I Lean bridge imports LeanVM/Protocol/* (pending Clean and ArkLib in the verifier image) and definitions in Aria’s fork.",
+      "statusReason": "Needs upstream definitions before a zero-definition milestone can be stated: Q1 and Q2 require a two-sided compressed permutation oracle and quantum duplex/state-restoration interfaces not yet in VCVio, while the Model-I Lean bridge imports LeanVM/Protocol/* (pending Clean and ArkLib in the verifier image) and definitions in Aria\u2019s fork.",
       "credit": "Aria Naraghi (@arianaraghi on ethresear.ch, @aryaethn on GitHub and X), analyzed at leanEthereum/leanVM@ca09ce81",
-      "summary": "Proves roughly 58.3-bit knowledge soundness (2^57.84 queries below 1/2, vs. a 2^62.15 Grover ceiling) in an idealized two-oracle QROM (Model I, treating Keccak-256 and the transcript as independent random oracles), with obligation O5 and O2’s layout facts machine-checked across 97 no-sorry Lean theorems in PQBridge.lean and the remaining bridging steps (O1, O2’s encoding argument, O3, O4, Lemma G, and Lemma C1) proved on paper; single-permutation QRPM soundness remains open.",
+      "summary": "Proves roughly 58.3-bit knowledge soundness (2^57.84 queries below 1/2, vs. a 2^62.15 Grover ceiling) in an idealized two-oracle QROM (Model I, treating Keccak-256 and the transcript as independent random oracles), with obligation O5 and O2\u2019s layout facts machine-checked across 97 no-sorry Lean theorems in PQBridge.lean and the remaining bridging steps (O1, O2\u2019s encoding argument, O3, O4, Lemma G, and Lemma C1) proved on paper; single-permutation QRPM soundness remains open.",
       "links": [
         {
           "label": "ethresear.ch/t/26382",
@@ -2982,21 +3014,21 @@
       ],
       "openItems": [
         {
-          "label": "Q1 — Two-sided compressed permutation online extraction",
-          "detail": "Extend Carolan and Majenz’s two-sided compressed permutation oracle (arXiv 2609.28469) beyond monotone database properties with a Don–Fehr–Majenz–Schaffner-style commutator bound and online Merkle multi-extraction. Until this exists, CDHZ-style Merkle extraction cannot lift from two random oracles to one shared Keccak-f[1600] permutation."
+          "label": "Q1 \u2014 Two-sided compressed permutation online extraction",
+          "detail": "Extend Carolan and Majenz\u2019s two-sided compressed permutation oracle (arXiv 2609.28469) beyond monotone database properties with a Don\u2013Fehr\u2013Majenz\u2013Schaffner-style commutator bound and online Merkle multi-extraction. Until this exists, CDHZ-style Merkle extraction cannot lift from two random oracles to one shared Keccak-f[1600] permutation."
         },
         {
-          "label": "Q2 — Multi-call chained duplex squeezes in the QRPM",
-          "detail": "Prove a quantum state-restoration bound for challenge groups spanning m chained permutation squeezes whose loss does not degrade with chain length m. Because leanVM’s leading 2^-125 bus-fingerprint group spans 17 permutation calls (and shapes reach 38–45 calls), single-call bounds miss the dominant term."
+          "label": "Q2 \u2014 Multi-call chained duplex squeezes in the QRPM",
+          "detail": "Prove a quantum state-restoration bound for challenge groups spanning m chained permutation squeezes whose loss does not degrade with chain length m. Because leanVM\u2019s leading 2^-125 bus-fingerprint group spans 17 permutation calls (and shapes reach 38\u201345 calls), single-call bounds miss the dominant term."
         },
         {
           "label": "Model-I paper-only steps and Lean bridge gaps",
-          "detail": "Formalize the remaining paper-only Model-I proofs—Lemma G (grinding as salted randomness), Lemma C1 (multi-call group collapse), O1 (plain scalars via identity × Merkle), O2’s encoding reduction (one transcript oracle to per-round oracles), O3 (IV statement binding via a one-leaf commitment), O4 (shared un-indexed Merkle oracle giving the (k_c + 2)/3 online factor), and recursion / AROM gaps—plus L9, the single Lean simulation theorem linking Compile.run to runHist."
+          "detail": "Formalize the remaining paper-only Model-I proofs\u2014Lemma G (grinding as salted randomness), Lemma C1 (multi-call group collapse), O1 (plain scalars via identity \u00d7 Merkle), O2\u2019s encoding reduction (one transcript oracle to per-round oracles), O3 (IV statement binding via a one-leaf commitment), O4 (shared un-indexed Merkle oracle giving the (k_c + 2)/3 online factor), and recursion / AROM gaps\u2014plus L9, the single Lean simulation theorem linking Compile.run to runHist."
         }
       ],
       "howToHelp": [
         {
-          "label": "Fork-level Lean / code work on Aria’s repo",
+          "label": "Fork-level Lean / code work on Aria\u2019s repo",
           "detail": "Prove L9 (Compile.run-to-runHist sponge simulation) or the remaining PQBridge edges (admissibility in RelW/Good, every full verifier history containing a challenge, Rust L11/L12 checks) against aryaethn/leanVM (branch pq-bridge) and aryaethn/leanvm-pq-soundness."
         },
         {
@@ -3042,11 +3074,11 @@
       ],
       "openItems": [
         {
-          "label": "#9 — Multi-user MU-SUF-CMA in the classical RPM",
+          "label": "#9 \u2014 Multi-user MU-SUF-CMA in the classical RPM",
           "detail": "Defines static Fin u independent user keys with per-user signing limits (340,000 for .standard, 32,610,000 for .automated) and fresh (user, message, signature) forgery checks in counting mode {.direct, .verifier}, targeting 132-bit security at u <= 2^20 and 128-bit security at u <= 2^30 (above the 123-bit and 113-bit union-bound baselines); Draft PR #54 adds formal/Model/MuSufCma.lean with a 0-sorry single-user equivalence theorem (multiUserStronglyUnforgeable_one_iff)."
         },
         {
-          "label": "#10 — Post-quantum SUF-CMA in the QRPM",
+          "label": "#10 \u2014 Post-quantum SUF-CMA in the QRPM",
           "detail": "Follows the two-sided quantum random permutation model (qrpmSpec) and compressed permutation / commutator interfaces proposed in Verified-zkEVM/VCVio#1509 to formalize Q1 SUF-CMA (quantum forward/inverse permutation queries plus classical signing queries) for leanSPHINCS."
         }
       ],
