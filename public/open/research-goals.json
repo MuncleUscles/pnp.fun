@@ -2770,7 +2770,7 @@
       "by": "misaka-eth",
       "upstream": "https://github.com/ethereum/EthLib/pull/7040",
       "changed": "https://github.com/ethereum/EthLib/commit/c0f14ba673e63dc6283d82452bead510f364f316",
-      "short": "Proved Curve25519 curve and twist group orders, exact all-zero X25519 output characterization, and partnered public-key collision counts in EthLib."
+      "short": "Proved Curve25519 curve and twist group orders, exact all-zero X25519 output characterization, and paired public-key collision counts in EthLib."
     }
   ],
   "watching": [
