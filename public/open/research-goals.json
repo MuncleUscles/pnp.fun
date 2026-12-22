@@ -2891,6 +2891,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7075",
       "changed": "https://github.com/ethereum/EthLib/commit/9a35377e4ffa33e24b84e7f4d318e2b6116a5505",
       "short": "Proved the network-model honest same-slot vote lemma and lifted the EIP-7732 proposer payment release theorem to the network model in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4769,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7080",
+      "changed": "https://github.com/ethereum/EthLib/commit/207e94e86dd8a19a86b7e01ca5069b6ac9b6d88c",
+      "short": "Tied each EIP-7685 system-call request list entry to the return data of its checked system call in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4780,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7081",
+      "changed": "https://github.com/ethereum/EthLib/commit/e6a587bd7a07e8102623e0807c18c37fd55106c5",
+      "short": "Lifted the EIP-2935 block-hash history ring contract specification to all lawful gas meters in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4816,
+      "by": "cruzlxyz",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7082",
+      "changed": "https://github.com/ethereum/EthLib/commit/1f08cb217ad7ba56624baffa4f8f9ecbdf923825",
+      "short": "Proved stateRoots and blockRoots buffer accounting across every beacon-chain run in EthLib."
     }
   ],
   "watching": [
