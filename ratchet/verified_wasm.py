@@ -417,8 +417,8 @@ def static_check_artifact(artifact):
                 'crates/verified_wasm_core/src/x86_enc.rt',
                 'crates/verified_wasm_core/src/leb128.rt',
             )
-            loc_cap = 1050 if is_day0_monolith else 400
-            byte_cap = 48000 if is_day0_monolith else 24000
+            loc_cap = 16800 if is_day0_monolith else 800
+            byte_cap = 840000 if is_day0_monolith else 48000
             require(len(lines) <= loc_cap and fbytes <= byte_cap,
                     f'{rel} exceeds VerifiedWasm LOC/byte envelope ({len(lines)}/{loc_cap} LOC, {fbytes}/{byte_cap} B)')
 

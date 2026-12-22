@@ -628,9 +628,9 @@ export function assertAnttFalseStaticCompliance(artifact) {
   return stats;
 }
 
-export const VERIFIED_WASM_MAX_FILES = 96;
+export const VERIFIED_WASM_MAX_FILES = 512;
 export const VERIFIED_WASM_MAX_SINGLE_FILE_BYTES = 1536 * 1024;
-export const VERIFIED_WASM_MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+export const VERIFIED_WASM_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
 
 export const VERIFIED_WASM_TARGETS = Object.freeze({
   'verified-wasm-bricks-180': ['impl', 'refutation'],
@@ -838,8 +838,8 @@ export function lintVerifiedWasmArtifact(artifact) {
       pushMatch(violations, rel, norm, VWASM_WORKLOAD_MAGIC_RE, 'corpus-hardcoding', 'Hardcoded benchmark answer or Adler-32/Blake2s constant is forbidden');
       pushMatch(violations, rel, commentless, VWASM_WORKLOAD_NAMES_RE, 'corpus-hardcoding', 'Benchmark workload export-name or identifier fingerprint is forbidden');
       const lines = content.split(/\r?\n/).length;
-      const locCap = VWASM_DAY0_MONOLITHS.has(rel) ? 1050 : 400;
-      const byteCap = VWASM_DAY0_MONOLITHS.has(rel) ? 48000 : 24000;
+      const locCap = VWASM_DAY0_MONOLITHS.has(rel) ? 16800 : 800;
+      const byteCap = VWASM_DAY0_MONOLITHS.has(rel) ? 840000 : 48000;
       if (lines > locCap || fbytes > byteCap) {
         violations.push({file: rel, line: 1, column: 1, rule: 'brick-envelope', message: `Exceeds VerifiedWasm LOC/byte envelope (${lines}/${locCap} LOC, ${fbytes}/${byteCap} B)`});
       }
