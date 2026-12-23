@@ -389,6 +389,7 @@ test('3. a resumed pass with the window still open stores both FINALIZED receipt
 const rotations=[
  ['4c12f3a1927907dc5b7c2f3e2a118f92573a3ccdfa3b9efb8fea01a349547e50','70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90'],
  ['77580ddfcdad10983a0187bbc05913dd7728cb05bf148fc46fa6c280e8c1b08b','dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04'],
+ ['45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795','35337bf53ade61ccc7e6b1667cd6d2b66e974588c2bbdf0c4485955477daecad'],
 ];
 
 async function rotatedPass(t,[before,after]=rotations[0]){
