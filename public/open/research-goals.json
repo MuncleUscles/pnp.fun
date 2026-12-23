@@ -3315,6 +3315,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7183",
       "changed": "https://github.com/ethereum/EthLib/commit/12ca565d25bff0c5d44c3aa982afa8866a4a54ab",
       "short": "Proved PQ upgrade epoch NoExitAtBoundary and signer-bound results on the pq branch in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5112,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7193",
+      "changed": "https://github.com/ethereum/EthLib/commit/ad1e4d4b3afafc5b1d108463ea85eed039c5e001",
+      "short": "Proved NoExitAtBoundary and honest-run signer bounds from Fulu on master in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5082,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7195",
+      "changed": "https://github.com/ethereum/EthLib/commit/e676092e2247540caf047bef072f99ba37ef34f9",
+      "short": "Proved light-client gossip histories reduce to their latest finality and optimistic updates in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5063,
+      "by": "maho0638",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7196",
+      "changed": "https://github.com/ethereum/EthLib/commit/a66523c88e5ab467decfa335b03ce5a362a3bd99",
+      "short": "Characterized Yamux remote SYN bursts on open stream tables in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5046,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7197",
+      "changed": "https://github.com/ethereum/EthLib/commit/5010aacd561ab3ee48b50a9390bdc1559c645ed0",
+      "short": "Proved Keymanager builder-table trace equivalence and empty-config deletion behavior in EthLib."
     }
   ],
   "watching": [
