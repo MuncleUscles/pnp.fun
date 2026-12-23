@@ -127,7 +127,7 @@ test('the Ethereum page goes from why, through what is proved, down to the agent
   assert.ok(top, 'the home page names the leading upstream contributors');
   const leaders = [...top[1].matchAll(/<a class="upstream-by" href="https:\/\/github\.com\/([A-Za-z0-9-]+)">@\1<\/a><b>(\d+)<\/b>/g)].map(m => [m[1], Number(m[2])]);
   assert.ok(leaders.length >= 5 && leaders.length <= 7, `expected 5..7 leading upstream contributors, got ${leaders.length}`);
-  assert.equal(leaders[0][0], 'PowerVANO');
+  assert.equal(leaders[0][0], 'JspIIV');
   assert.ok(leaders[0][1] >= 16);
   for (let i = 1; i < leaders.length; i++) assert.ok(leaders[i - 1][1] >= leaders[i][1] && leaders[i][1] > 0);
   // The second screen keeps its split: the threat on the left, and beside it what happens next, as
@@ -242,7 +242,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.match(upstream, new RegExp(`<p class="upstream-people">${expectedChanged} results from ${board.rows.length} contributors\\. <a href="[^"]*#/leaderboard\\?track=ethereum-pq">Upstream leaderboard</a></p>`));
   assert.deepEqual([board.version, board.results, board.credited, board.register], [1, expectedChanged, expectedChanged, 'https://ethpq.org/research/#upstream']);
   assert.ok(board.rows.length >= 61);
-  assert.deepEqual(board.rows[0], {rank:1, github:'PowerVANO', results:24});
+  assert.deepEqual(board.rows[0], {rank:1, github:'JspIIV', results:24});
   assert.match(board.asOf, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(upstreamRows[expectedChanged - 1].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[expectedChanged - 1].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[expectedChanged - 1]));
   // One upstream pull request that took two results lists both, each with its own track pull request.

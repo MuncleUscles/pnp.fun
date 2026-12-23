@@ -3187,6 +3187,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7155",
       "changed": "https://github.com/ethereum/EthLib/commit/3165ed9030ac2d9126410232b074b387fa75d138",
       "short": "Proved KZG Fiat-Shamir challenge byte encodings are jointly injective on blob-binding keys and well-formed cell batches in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4924,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7157",
+      "changed": "https://github.com/ethereum/EthLib/commit/a60102786c66c0c235841a0295693307ac4ae50b",
+      "short": "Proved PQ shuffle room and committee bounds follow from the PQ key cap in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5007,
+      "by": "Perf89",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7158",
+      "changed": "https://github.com/ethereum/EthLib/commit/50b59a0beffc4da4350b8c309d16884ac6468879",
+      "short": "Proved the pending partial withdrawal queue stays bounded along runs from any bounded start in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5039,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7159",
+      "changed": "https://github.com/ethereum/EthLib/commit/6ff1a6f9d25f49adaffe459412f540c9a2b5b8b3",
+      "short": "Proved backfill batching and range reply reuse across backfill in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5015,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7160",
+      "changed": "https://github.com/ethereum/EthLib/commit/3f288b7a4558e31e3f43b6975ed3e9056303a962",
+      "short": "Proved when successive GossipSub heartbeats stop changing the mesh in EthLib."
     }
   ],
   "watching": [
