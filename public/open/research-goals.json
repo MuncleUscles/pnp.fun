@@ -3251,6 +3251,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7166",
       "changed": "https://github.com/ethereum/EthLib/commit/12d1e31ec8874afb929201b655f0566e93db00be",
       "short": "Proved exiting validators stay slashable until withdrawable across forks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5100,
+      "by": "xueziyao665",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7167",
+      "changed": "https://github.com/ethereum/EthLib/commit/6c580d49f47dd86cb8088fdb3afadd1798909a49",
+      "short": "Proved repeated EIP-7702 authorizations are rejected by the nonce check and are idempotent in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5103,
+      "by": "yjie4735-boop",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7168",
+      "changed": "https://github.com/ethereum/EthLib/commit/d5def29ce40872bd9a975ded0ef3aebc7b109064",
+      "short": "Proved EIP-2537 BLS12-381 MSM gas subadditivity and exact equality cases in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4997,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7169",
+      "changed": "https://github.com/ethereum/EthLib/commit/f48bf7fcc214649aaf6b4c3b49af722aa4476ded",
+      "short": "Proved alt_bn128 sextic twist order, Frobenius law, and fast G2 subgroup checks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5051,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7170",
+      "changed": "https://github.com/ethereum/EthLib/commit/d9cd88100209e6eb4c74462c0659485769da7df8",
+      "short": "Proved Poly1305 field primality, Bernstein Theorem 3.3 forgery bound, and ChaCha20-Poly1305 nonce-reuse recovery in EthLib."
     }
   ],
   "watching": [
