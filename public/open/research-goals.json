@@ -3163,6 +3163,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7145",
       "changed": "https://github.com/ethereum/EthLib/commit/9c0a10897d26e1b365513a5a35e35cf8d8e3dc5e",
       "short": "Proved Beacon API attester duty subscriptions match the gossip attestation subnet and committee-index bound in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4919,
+      "by": "canoalberto",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7152",
+      "changed": "https://github.com/ethereum/EthLib/commit/7c3a637ca5183da299bba406f3b11e025ea08043",
+      "short": "Proved a genesis state valid for launch has at least MIN_GENESIS_ACTIVE_VALIDATOR_COUNT active validators at epoch 0 in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5000,
+      "by": "chongqianli7",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7153",
+      "changed": "https://github.com/ethereum/EthLib/commit/f3ce36fa1fb61a9cc378d1169d6072a284377076",
+      "short": "Proved Beacon API builders status filtering and full-answer index coverage at Gloas in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4967,
+      "by": "brilliantnodes",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7155",
+      "changed": "https://github.com/ethereum/EthLib/commit/3165ed9030ac2d9126410232b074b387fa75d138",
+      "short": "Proved KZG Fiat-Shamir challenge byte encodings are jointly injective on blob-binding keys and well-formed cell batches in EthLib."
     }
   ],
   "watching": [
