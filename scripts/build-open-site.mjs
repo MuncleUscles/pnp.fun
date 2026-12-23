@@ -262,7 +262,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
  snapshotTiming('profiles');
  const resources = Object.entries(trackNames).map(([id,name]) => {
   const links = trackResources(id, id === p.descriptor.id ? p.deployment.contract : undefined);
-  return `<li${initiativeIds.includes(id)?'':' class="pnp-only"'}><a href="#/problems/${id}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
+  const trackHref = id === 'verified-wasm' ? 'https://verifiedwasm.org/' : `#/problems/${id}`;
+  return `<li${initiativeIds.includes(id)?'':' class="pnp-only"'}><a href="${trackHref}">${name}</a><span><a href="${links.contract}" aria-label="${name} contract">Contract</a> · <a href="${links.evidence}" aria-label="${name} public evidence">Evidence</a></span></li>`;
  }).join('\n');
  const goalsPath = path.join(rendererRoot, 'public/open/research-goals.json');
  const liveGoals = fs.existsSync(goalsPath) ? JSON.parse(fs.readFileSync(goalsPath, 'utf8')) : undefined;
