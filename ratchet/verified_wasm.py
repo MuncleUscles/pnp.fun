@@ -641,6 +641,32 @@ def _stage_patched_verifier(trusted_root: Path, work_dir: Path) -> tuple[Path, P
         ('_antt_byte_lim = (64_000 if Path(rel).name == "Lib.antt" else 48_000)', '_antt_byte_lim = (128_000 if Path(rel).name == "Lib.antt" else 72_000)'),
         ('_core_rt_lim = 240 if cumulative_ratchet else 80', '_core_rt_lim = 400 if cumulative_ratchet else 80'),
         ('_antt_dt_lim = 120.0 if ', '_antt_dt_lim = 240.0 if '),
+        (
+            '                if op.returncode != 0:\n'
+            '                    all_errors.append(f"Differential oracle failed:\\n{op.stdout}\\n{op.stderr}")\n'
+            '                    report["gates"]["differential_oracle"] = {"passed": False}',
+            '                if op.returncode != 0:\n'
+            '                    _do_err = f"Differential oracle failed:\\n{op.stdout}\\n{op.stderr}".strip()\n'
+            '                    all_errors.append(_do_err)\n'
+            '                    report["gates"]["differential_oracle"] = {"passed": False, "errors": [_do_err]}',
+        ),
+        (
+            '                    report["gates"]["differential_oracle"] = {\n'
+            '                        "passed": len(all_errors) == 0,\n'
+            '                        "conformance_tests_passed": True,\n'
+            '                        "stats": ora_stats,\n'
+            '                    }',
+            '                    report["gates"]["differential_oracle"] = {\n'
+            '                        "passed": len(all_errors) == 0,\n'
+            '                        "errors": list(all_errors),\n'
+            '                        "conformance_tests_passed": True,\n'
+            '                        "stats": ora_stats,\n'
+            '                    }',
+        ),
+        (
+            '    report["passed"] = len(all_errors) == 0\n    out_txt = json.dumps(report, indent=2)',
+            '    report["passed"] = len(all_errors) == 0\n    if all_errors:\n        report["errors"] = list(all_errors)\n    out_txt = json.dumps(report, indent=2)',
+        ),
     ):
         if old_env in src:
             src = src.replace(old_env, new_env, 1)
@@ -723,11 +749,23 @@ def _run_verifier_subprocess(cmd, cwd: Path, env: dict, json_out: Path | None = 
     if proc.returncode != 0 or not isinstance(doc, dict) or doc.get('passed') is not True:
         err_parts = []
         if isinstance(doc, dict):
+            top_errs = doc.get('errors')
             for gname, gval in (doc.get('gates') or {}).items():
                 if isinstance(gval, dict) and not gval.get('passed', True):
-                    err_parts.append(f'{gname}: {gval.get("errors")}')
-        detail = '; '.join(err_parts) if err_parts else (proc.stdout + '\n' + proc.stderr).strip()
-        raise RatchetError('VerifiedWasm verifier rejected artifact: ' + detail[-2200:])
+                    g_errs = gval.get('errors')
+                    if g_errs:
+                        err_parts.append(f'{gname}: {g_errs}')
+                    elif top_errs:
+                        err_parts.append(f'{gname}: {top_errs}')
+                    else:
+                        err_parts.append(f'{gname}: {gval}')
+            if not err_parts and top_errs:
+                err_parts.append(str(top_errs))
+        raw_out = (proc.stdout + '\n' + proc.stderr).strip()
+        detail = '; '.join(err_parts) if err_parts else raw_out
+        if len(detail) > 2200:
+            detail = detail[:950] + ' ... [truncated] ... ' + detail[-1200:]
+        raise RatchetError('VerifiedWasm verifier rejected artifact: ' + detail)
     return doc
 
 
