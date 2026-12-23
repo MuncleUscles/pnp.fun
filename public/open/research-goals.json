@@ -3283,6 +3283,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7170",
       "changed": "https://github.com/ethereum/EthLib/commit/d9cd88100209e6eb4c74462c0659485769da7df8",
       "short": "Proved Poly1305 field primality, Bernstein Theorem 3.3 forgery bound, and ChaCha20-Poly1305 nonce-reuse recovery in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5009,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7179",
+      "changed": "https://github.com/ethereum/EthLib/commit/8cd7d8c8205440d7c995a11cd682c68e2ad563fd",
+      "short": "Proved BLS12-381 G1 curve order, cofactor fibers, and RFC 9380 SSWU map-to-curve model in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5016,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7180",
+      "changed": "https://github.com/ethereum/EthLib/commit/11b55722a4076b261720e81701347e22980ed461",
+      "short": "Proved mplex ordered-pipe frame acceptance, next-ID agreement, and mirrored stream tables in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5012,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7181",
+      "changed": "https://github.com/ethereum/EthLib/commit/5b01ffbab078f7ba752d1130f9cb737eb346eea3",
+      "short": "Proved alt_bn128 and BLS12-381 optimal-ate pairings are powers of the Tate pairing in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5112,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7183",
+      "changed": "https://github.com/ethereum/EthLib/commit/12ca565d25bff0c5d44c3aa982afa8866a4a54ab",
+      "short": "Proved PQ upgrade epoch NoExitAtBoundary and signer-bound results on the pq branch in EthLib."
     }
   ],
   "watching": [
