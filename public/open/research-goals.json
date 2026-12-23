@@ -3075,6 +3075,22 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7122",
       "changed": "https://github.com/ethereum/EthLib/commit/e9e30715c828cf8e31e47f8833be779473d40456",
       "short": "Proved gasLimitToward reaches any target gas limit in the minimum number of valid steps in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4874,
+      "by": "jinlimen956-lgtm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7125",
+      "changed": "https://github.com/ethereum/EthLib/commit/e898f6d003a6da26fb54a6ce5d55c2bd597efd13",
+      "short": "Characterized ERC-2335 keystore UUID reading and case-insensitive hex lowering in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4638,
+      "by": "Lachesis44",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7126",
+      "changed": "https://github.com/ethereum/EthLib/commit/20ebf0ed9c6205cc9cf4b64ebb7e726c40eaef6a",
+      "short": "Characterized RFC 8259 JSON value-to-document conversion for numbers, arrays, and objects in EthLib."
     }
   ],
   "watching": [
