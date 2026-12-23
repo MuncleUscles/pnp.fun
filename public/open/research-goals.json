@@ -3258,7 +3258,7 @@
       "by": "xueziyao665",
       "upstream": "https://github.com/ethereum/EthLib/pull/7167",
       "changed": "https://github.com/ethereum/EthLib/commit/6c580d49f47dd86cb8088fdb3afadd1798909a49",
-      "short": "Proved repeated EIP-7702 authorizations are refused by the nonce check and are idempotent in EthLib."
+      "short": "Proved repeated EIP-7702 authorizations are rejected by the nonce check and are idempotent in EthLib."
     },
     {
       "track": "pq-evm-blueprints",
