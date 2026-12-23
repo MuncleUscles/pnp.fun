@@ -3091,6 +3091,22 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7126",
       "changed": "https://github.com/ethereum/EthLib/commit/20ebf0ed9c6205cc9cf4b64ebb7e726c40eaef6a",
       "short": "Characterized RFC 8259 JSON value-to-document conversion for numbers, arrays, and objects in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4950,
+      "by": "chongqianli7",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7132",
+      "changed": "https://github.com/ethereum/EthLib/commit/688284e136aa377541ec942e1f5e625092e9789b",
+      "short": "Proved the total and per-validator sync committee rewards from the aggregate bits in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 3921,
+      "by": "brilliantnodes",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7135",
+      "changed": "https://github.com/ethereum/EthLib/commit/ebe6918c4fab1f6cb61575900005f32187326dc3",
+      "short": "Proved leanXMSS keys and VRF roots remain fixed along post-quantum consensus runs in EthLib."
     }
   ],
   "watching": [
