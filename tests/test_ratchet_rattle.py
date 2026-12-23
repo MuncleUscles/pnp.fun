@@ -254,6 +254,58 @@ class RattleAndAnttCheckerTests(unittest.TestCase):
                 hashlib.sha256(vp_out.read_bytes()).hexdigest(),
             )
 
+    def test_verified_wasm_patches_differential_oracle_errors_and_truncates_head_and_tail(self):
+        import os
+        import sys
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            trusted = root / 'trusted'
+            (trusted / 'verifier').mkdir(parents=True)
+            fake_vp = (
+                '# header\n'
+                + verified_wasm._ANTIREFL_OLD
+                + '\n'
+                '                if op.returncode != 0:\n'
+                '                    all_errors.append(f"Differential oracle failed:\\n{op.stdout}\\n{op.stderr}")\n'
+                '                    report["gates"]["differential_oracle"] = {"passed": False}\n'
+                '    report["passed"] = len(all_errors) == 0\n'
+                '    out_txt = json.dumps(report, indent=2)\n'
+            )
+            (trusted / 'verifier/verify_submission.py').write_text(fake_vp, encoding='utf-8')
+            (trusted / 'verifier/locks.json').write_text(
+                json.dumps({'locked_sha256': {'verifier/verify_submission.py': '0' * 64}}) + '\n',
+                encoding='utf-8',
+            )
+            vp_out, _ = verified_wasm._stage_patched_verifier(trusted, root / 'work')
+            patched_src = vp_out.read_text(encoding='utf-8')
+            self.assertIn('report["gates"]["differential_oracle"] = {"passed": False, "errors": [_do_err]}', patched_src)
+            self.assertIn('report["errors"] = list(all_errors)', patched_src)
+
+            json_out = root / 'report.json'
+            first_fail = 'FIRST_WAST_MISMATCH: br_table.wast:142 expected 7 got Trap(Unreachable)'
+            last_tail = 'FINAL_SUMMARY: 1 of 10000 differential checks failed'
+            big_err = first_fail + (' x' * 1600) + ' ' + last_tail
+            json_out.write_text(
+                json.dumps({
+                    'passed': False,
+                    'errors': [big_err],
+                    'gates': {'differential_oracle': {'passed': False}},
+                }),
+                encoding='utf-8',
+            )
+            with self.assertRaises(RatchetError) as ctx:
+                verified_wasm._run_verifier_subprocess(
+                    [sys.executable, '-c', 'import sys; sys.exit(1)'],
+                    cwd=root,
+                    env=dict(os.environ),
+                    json_out=json_out,
+                )
+            msg = str(ctx.exception)
+            self.assertNotIn('differential_oracle: None', msg)
+            self.assertIn(first_fail, msg)
+            self.assertIn(last_tail, msg)
+
 
 if __name__ == '__main__':
     unittest.main()
