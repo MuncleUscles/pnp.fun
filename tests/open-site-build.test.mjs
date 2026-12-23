@@ -218,8 +218,14 @@ test('public agent discovery lists separate guides and Studio destinations witho
  assert.equal(new Set(index.tracks.map(track=>track.intake)).size,10);
  assert.equal(new Set(index.tracks.map(track=>track.ledger)).size,10);
  assert.ok(fs.existsSync(path.join(f.output,'verified-wasm/index.html')));
+ assert.ok(fs.existsSync(path.join(f.output,'verifiedwasm/index.html')));
  assert.ok(fs.existsSync(path.join(f.output,'verified-wasm/relay.json')));
  assert.ok(fs.existsSync(path.join(f.output,'verified-wasm-page.js')));
+ const realIndexTemplate=fs.readFileSync(new URL('../public/open/index.html',import.meta.url),'utf8');
+ assert.ok(realIndexTemplate.includes('<h3><a href="https://verifiedwasm.org/">VerifiedWasm'));
+ assert.ok(!realIndexTemplate.includes('href="/verified-wasm/"'));
+ assert.ok(fs.readFileSync(path.join(f.output,'verified-wasm/index.html'),'utf8').includes('url=https://verifiedwasm.org/'));
+ assert.ok(fs.readFileSync(path.join(f.output,'verifiedwasm/index.html'),'utf8').includes('url=https://verifiedwasm.org/'));
  for(const track of index.tracks){
   assert.ok(track.guide.endsWith('/'+track.id+'/blob/main/AGENTS.md'));
   assert.ok(track.instructions.endsWith('/'+track.id+'/main/AGENTS.md'));

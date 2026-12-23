@@ -506,17 +506,17 @@ export function publishInitiativePages(destination,commit,snapshot,live=false,pr
  const rattleTitle = 'Verified JSON Parser Race & AnTT Soundness Arena (Rattle + AnTT)';
  const rattleDescription = 'Prove an RFC 8259 JSON parser in Anthropic’s Rattle + AnTT down to x86-64 Linux machine code faster than serde_json and simdjson — or break AnTT’s proof kernel. Live chart, technical guide, and GenLayer leaderboard.';
  const rattleHtml = rattleArenaPage({commit, live, feed: rattleFeed, profileLabels, root});
- const vwasmUrl = root + '/verified-wasm/';
+ const vwasmUrl = 'https://verifiedwasm.org/';
  const vwasmTitle = 'VerifiedWasm — 180-Socket WebAssembly Runtime & x86-64 JIT Swarm Arena (Rattle + AnTT)';
  const vwasmDescription = 'Open 180-socket formal verification & compiler optimization track on pnp.fun (verifiedwasm.org): prove a W3C WebAssembly subset runtime & single-pass W^X x86-64-v3 JIT in Anthropic’s Rattle + Dual-Kernel AnTT (4/180 = 2.2% proved at launch, 164 open stubs) and race Wasmtime Winch.';
- const vwasmHtml = verifiedWasmArenaPage({commit, live, feed: verifiedWasmFeed, profileLabels, root});
+ const vwasmRedirect = pnpRedirect(vwasmUrl,vwasmTitle,vwasmDescription);
  const home = siteLinks(page(ethpq,ethpqTitle,description,bodyFor(ethpqSite),commit,ethpqSite), origin);
  const pages = [['/ethpq/',home],[initiative,redirected ? redirect(ethpq,ethpqTitle,description) : page(root+initiative,title,description,bodyFor(pnpSite),commit)],
    ['/rattle-json/',rattleHtml],
    ['/rattle/',pnpRedirect(rattleUrl,rattleTitle,rattleDescription)],
    ['/rattle-json-ratchets/',pnpRedirect(rattleUrl,rattleTitle,rattleDescription)],
-   ['/verified-wasm/',vwasmHtml],
-   ['/verifiedwasm/',pnpRedirect(vwasmUrl,vwasmTitle,vwasmDescription)],
+   ['/verified-wasm/',vwasmRedirect],
+   ['/verifiedwasm/',vwasmRedirect],
    ['/changelog/',page(root+'/changelog/',changelogTitle,changelogDescription,logFor('/changelog.json'),commit)],
    ['/ethpq/changelog/',ethpqPage('changelog',changelogTitle,changelogDescription,logFor('../changelog.json',{ethpq:true}),commit,origin)],
    [initiative+'changelog/',redirected ? redirect(ethpq+'changelog/',changelogTitle,changelogDescription) : page(root+initiative+'changelog/',changelogTitle,changelogDescription,logFor('/changelog.json',{ethpq:true}),commit)],
