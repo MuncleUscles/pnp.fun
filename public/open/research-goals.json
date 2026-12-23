@@ -3219,6 +3219,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7160",
       "changed": "https://github.com/ethereum/EthLib/commit/3f288b7a4558e31e3f43b6975ed3e9056303a962",
       "short": "Proved when successive GossipSub heartbeats stop changing the mesh in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5076,
+      "by": "chenmoyan77",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7163",
+      "changed": "https://github.com/ethereum/EthLib/commit/3ec83b221198de4b1f9ef9874b6af1b700939e8c",
+      "short": "Proved light client header upgrades compose across forks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5069,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7164",
+      "changed": "https://github.com/ethereum/EthLib/commit/9073157e705a12fb53cf4b2213d6b959a1cc42b7",
+      "short": "Proved exact joining and partitioning laws for consensus era files in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 5059,
+      "by": "kimpers",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7165",
+      "changed": "https://github.com/ethereum/EthLib/commit/d69babeca8473ca9a1d2d0237b7e106869ba78d8",
+      "short": "Proved the closed form and two-part split of built PeerDAS column sidecar import in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4962,
+      "by": "TJC-66",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7166",
+      "changed": "https://github.com/ethereum/EthLib/commit/12d1e31ec8874afb929201b655f0566e93db00be",
+      "short": "Proved exiting validators stay slashable until withdrawable across forks in EthLib."
     }
   ],
   "watching": [
