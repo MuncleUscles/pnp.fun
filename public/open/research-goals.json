@@ -3139,6 +3139,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7140",
       "changed": "https://github.com/ethereum/EthLib/commit/7ae291d284c26cda336303182288a414897d9113",
       "short": "Proved Beacon API finality answers keep zero roots for epoch-0 checkpoints on reachable stores in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4911,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7143",
+      "changed": "https://github.com/ethereum/EthLib/commit/f1aa739ac14196244488b544b8b29c9a8083637e",
+      "short": "Proved the first planned call block sets the simulation tracing fork across plans in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4912,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7144",
+      "changed": "https://github.com/ethereum/EthLib/commit/665cb05f93558d7855dcf7371ff7f013bf0747dd",
+      "short": "Proved an explicit genesis context preserves eth_config reports across pruned and full views in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 4910,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7145",
+      "changed": "https://github.com/ethereum/EthLib/commit/9c0a10897d26e1b365513a5a35e35cf8d8e3dc5e",
+      "short": "Proved Beacon API attester duty subscriptions match the gossip attestation subnet and committee-index bound in EthLib."
     }
   ],
   "watching": [
