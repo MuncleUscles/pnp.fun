@@ -103,7 +103,8 @@ function cachedRelatedContributions(cached){
 
 // Reviewed predecessor policies whose already-registered formal proofs may
 // finish settlement after a rotation without weakening verifier soundness:
-// - verified-ethereum#1038 & pq-evm-blueprints#1159: objective-only rotations.
+// - verified-ethereum#1038, pq-evm-blueprints#1159 & pq-theory#2302:
+//   objective/milestone-only rotations (same libraries, image, and kernel rules).
 // - Wave 2 rotations (pq-theory#2133, verified-ethereum#3221, pq-evm-blueprints#3672):
 //   upgraded pinned v7 Lean libraries/images and merit objectives while keeping
 //   the same 6-checker Lean kernel rules; only finalized pre-rotation formal
@@ -116,6 +117,7 @@ const WAVE2_VERIFIED_ETHEREUM_V7_IMAGE='ghcr.io/muncleuscles/open-math-verified-
 const reviewedHistoricalPredecessor=new Map([
  ['70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90',{policyHash:'4c12f3a1927907dc5b7c2f3e2a118f92573a3ccdfa3b9efb8fea01a349547e50'}],
  ['dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04',{policyHash:'77580ddfcdad10983a0187bbc05913dd7728cb05bf148fc46fa6c280e8c1b08b'}],
+ ['35337bf53ade61ccc7e6b1667cd6d2b66e974588c2bbdf0c4485955477daecad',{policyHash:'45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795'}],
  ['45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795',{policyHash:'92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
  ['760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7',{policyHash:'70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
  ['ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',{policyHash:'dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04',libraries:PRIOR_V7_LIBRARIES,image:PRE_WAVE2_V7_IMAGE}],
