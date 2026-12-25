@@ -669,6 +669,13 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
         from .gf2_fold import prove_fold_outputs
     else:
         prove_fold_outputs = None
+    # Bound the number of Falcon attempts. The reference can also return
+    # false early for a malformed public key, without computing a score.
+    if (target_id == 'ethfalcon-core-evm' and not shared.sym_hashes
+            and sum(x.ok for x in ref) <= 2 and sum(x.ok for x in cand) <= 2):
+        from .falcon_score import prove_score_outputs
+    else:
+        prove_score_outputs = None
     for r in ref:
         for c in cand:
             mm = mismatch(r, c)
@@ -691,6 +698,10 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
             conds = list(r.path) + list(c.path)
             if _slices_unsat(conds, [p[-1] for p in (r.path, c.path) if p], bool(axioms)):
                 pairs['bv'] += 1
+                continue
+            if (prove_score_outputs is not None and r.ok and c.ok
+                    and prove_score_outputs(r, c, shared.calldata)):
+                pairs['falcon_score'] = pairs.get('falcon_score', 0) + 1
                 continue
             # 1. cheap bit-vector attempt (most pairs are decided here); wide ADDMOD/MULMOD
             #    arithmetic goes straight to the full decision, which lifts it first
