@@ -3539,6 +3539,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7516",
       "changed": "https://github.com/ethereum/EthLib/commit/431a7f083366b04926d88a3716844179651ea334",
       "short": "Proved EIP-1153 transient storage replay from message call and creation traces in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6395,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7530",
+      "changed": "https://github.com/ethereum/EthLib/commit/469d7be39660c539b90dc732498131434a1cbb40",
+      "short": "Proved cumulative blob fees burned bound excess blob gas across schedule changes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6385,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7531",
+      "changed": "https://github.com/ethereum/EthLib/commit/976579f44b048db018ce81f863f8d0c669702ab2",
+      "short": "Characterized the Gloas light-client header check at pre-Gloas slots as an iff in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6386,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7532",
+      "changed": "https://github.com/ethereum/EthLib/commit/dc4ae254db80fcd2e6c8e11effe7288c82dc46be",
+      "short": "Proved the RPC export view valid under access-list pruning and rawBlock recovery of input RLP in EthLib."
     }
   ],
   "watching": [
