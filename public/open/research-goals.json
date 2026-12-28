@@ -3451,6 +3451,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7494",
       "changed": "https://github.com/ethereum/EthLib/commit/501d4eb89e6644c1c1fa7f1b0fe4e0ceb7c4944e",
       "short": "Proved which execution payload envelopes of a Gloas chain pass the range check in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6350,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7499",
+      "changed": "https://github.com/ethereum/EthLib/commit/7458f28ac7f9bd67c97d8ea52c080465f8ec8ba4",
+      "short": "Proved shorter eth_feeHistory requests drop leading rows while preserving forecasts in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6355,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7500",
+      "changed": "https://github.com/ethereum/EthLib/commit/2835bfdcae6342a31e50efed0c1e853b54dbc066",
+      "short": "Weakened EthLib draw-end balance caps to cover only active draw candidates."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6319,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7502",
+      "changed": "https://github.com/ethereum/EthLib/commit/07e1cf5d59df9b00d168a1e897c527b4f0a65bf2",
+      "short": "Proved eth_simulateV1 replies stay unchanged under explicit empty gap blocks in EthLib."
     }
   ],
   "watching": [
