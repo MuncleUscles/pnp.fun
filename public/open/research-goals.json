@@ -3475,6 +3475,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7502",
       "changed": "https://github.com/ethereum/EthLib/commit/07e1cf5d59df9b00d168a1e897c527b4f0a65bf2",
       "short": "Proved eth_simulateV1 replies stay unchanged under explicit empty gap blocks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6352,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7508",
+      "changed": "https://github.com/ethereum/EthLib/commit/b452fe34be1100eeebb117e8a25588cbb9aee0c0",
+      "short": "Discharged the ommer fork premise for raw block decoding in valid EthLib ChainViews."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6364,
+      "by": "galihprinanto",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7509",
+      "changed": "https://github.com/ethereum/EthLib/commit/94dffb30d48bfef275bef2ce6efa0a73114c557a",
+      "short": "Proved EthLib processSlots keeps beacon committees one epoch further under slot steps alone."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6326,
+      "by": "yjie4735-boop",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7510",
+      "changed": "https://github.com/ethereum/EthLib/commit/32d124923777686bc63bc0ad4487fa213d76789a",
+      "short": "Proved EIP-7928 block access list indices and change counts are bounded by transaction count in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6365,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7511",
+      "changed": "https://github.com/ethereum/EthLib/commit/6acee09db9b273c363290af775c075e6b9799f7c",
+      "short": "Bounded per-peer EthLib gossipsub forwards by received RPC bytes for invariant-preserving router states."
     }
   ],
   "watching": [
