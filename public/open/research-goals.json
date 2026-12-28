@@ -3419,6 +3419,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7487",
       "changed": "https://github.com/ethereum/EthLib/commit/1bdde3ab6c8dc3f2c91442011e7d92f1d85f3f78",
       "short": "Proved the tight 1011-byte topic room bound for a single-message gossipsub RPC in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6196,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7491",
+      "changed": "https://github.com/ethereum/EthLib/commit/c0285f5ac1022503bf183eafa487872476e7f853",
+      "short": "Bounded unsolicited discv5 replies to at most one 63-byte WHOAREYOU packet in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6192,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7492",
+      "changed": "https://github.com/ethereum/EthLib/commit/c869da472f6401f4a92be40699e12b9db4ead11e",
+      "short": "Bounded discv4 replies to unproven addresses to a single Pong packet in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6190,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7493",
+      "changed": "https://github.com/ethereum/EthLib/commit/f4aed6e71ed7d1209cc3c7705881d32f90285021",
+      "short": "Proved rival payload votes cannot stop a boosted Gloas block from holding the head in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6199,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7494",
+      "changed": "https://github.com/ethereum/EthLib/commit/501d4eb89e6644c1c1fa7f1b0fe4e0ceb7c4944e",
+      "short": "Proved which execution payload envelopes of a Gloas chain pass the range check in EthLib."
     }
   ],
   "watching": [
