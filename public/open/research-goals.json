@@ -3507,6 +3507,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7511",
       "changed": "https://github.com/ethereum/EthLib/commit/6acee09db9b273c363290af775c075e6b9799f7c",
       "short": "Bounded per-peer EthLib gossipsub forwards by received RPC bytes for invariant-preserving router states."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6378,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7513",
+      "changed": "https://github.com/ethereum/EthLib/commit/5d1efec12725bc76defda90cc564ccf93be028e8",
+      "short": "Derived HonestCountedStatesUnslashed in EthLib from honest proposals and attestations."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6371,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7514",
+      "changed": "https://github.com/ethereum/EthLib/commit/1a9e7c525d9f6fb957c0b798f39c215fd3e752a3",
+      "short": "Characterized the exact Glamsterdam SSTORE out-of-gas check under the EthLib state gas meter."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6372,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7515",
+      "changed": "https://github.com/ethereum/EthLib/commit/7b11ec7b1adb2f6beb4802e3a214c03e3d205445",
+      "short": "Characterized TargetCountBounds at any head across fork upgrades in EthLib fast confirmation."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6324,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7516",
+      "changed": "https://github.com/ethereum/EthLib/commit/431a7f083366b04926d88a3716844179651ea334",
+      "short": "Proved EIP-1153 transient storage replay from message call and creation traces in EthLib."
     }
   ],
   "watching": [
