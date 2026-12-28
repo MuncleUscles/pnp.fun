@@ -3363,6 +3363,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7203",
       "changed": "https://github.com/ethereum/EthLib/commit/344c2c5a9951e502e9a671cb774980a677f8eb42",
       "short": "Generalized single-validator attester slashing across fork upgrades and multiple epochs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6280,
+      "by": "kxqcoamfb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7480",
+      "changed": "https://github.com/ethereum/EthLib/commit/7f30e61e3b88e15f4d1e684d253f248623f5e434",
+      "short": "Characterized accepted IPv4 dotted-decimal text as canonical address spellings in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6286,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7481",
+      "changed": "https://github.com/ethereum/EthLib/commit/88dff0aca135da8bc555603d3e16f414aa14343d",
+      "short": "Bounded accepted EIP-778 ENR text length at 404 characters with a sharp 300-byte witness in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6376,
+      "by": "tood12",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7482",
+      "changed": "https://github.com/ethereum/EthLib/commit/7d0ee4d9a032b0069de2a03513ec8953c0b31832",
+      "short": "Proved the exact SSZ serialized size and mainnet 21-bid bound of Gloas full data column sidecars in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6217,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7483",
+      "changed": "https://github.com/ethereum/EthLib/commit/803bdb5351ff508b00da33246cd779eb2192e951",
+      "short": "Bounded beacon reorg depth by any shared ancestor block in EthLib."
     }
   ],
   "watching": [
