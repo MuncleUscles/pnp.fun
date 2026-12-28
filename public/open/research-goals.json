@@ -3395,6 +3395,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7483",
       "changed": "https://github.com/ethereum/EthLib/commit/803bdb5351ff508b00da33246cd779eb2192e951",
       "short": "Bounded beacon reorg depth by any shared ancestor block in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6305,
+      "by": "padin09621950-creator",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7485",
+      "changed": "https://github.com/ethereum/EthLib/commit/7541ad1d0f91f82649967ea916e44885ec68b019",
+      "short": "Bounded transaction and receipt gas records below 2^64 at every fork for any parent gas limit in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6220,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7486",
+      "changed": "https://github.com/ethereum/EthLib/commit/696428fe85938ec7a8fad2466a993cefa99e7708",
+      "short": "Proved Beacon API slot lookups return none for every slot skipped between a canonical block and its parent in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6223,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7487",
+      "changed": "https://github.com/ethereum/EthLib/commit/1bdde3ab6c8dc3f2c91442011e7d92f1d85f3f78",
+      "short": "Proved the tight 1011-byte topic room bound for a single-message gossipsub RPC in EthLib."
     }
   ],
   "watching": [
