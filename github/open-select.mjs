@@ -22,6 +22,7 @@ import {loadOpenProblem,policyMilestones,validateOpenClaim,verifyOpenCheckout,wi
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
+const ACTIVE_AUTHOR_SLOT_STATUSES=new Set(['submitted','provisional','challenged','approved','registration-pending']);
 const TERMINAL=new Set(['invalid','expired']);
 const terminalEntry=entry=>TERMINAL.has(entry.status)||(entry.status==='rejected'&&entry.needsResume!==true);
 const PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\n```json\n([\s\S]+)\n```\s*$/;
@@ -1210,7 +1211,20 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
  if(requested)return byCommentId(requested,{explicit:eventName==='workflow_dispatch'});
  // Failed consensus still needs stale-slot cleanup if its original comment
  // disappears. Normal selection remains blocked by the saved failure journal.
- const resumable=entries.filter(e=>(e.needsResume===true||['submitted','provisional','challenged','approved','registration-pending'].includes(e.status))&&!terminalEntry(e)&&positiveId(e.commentId))
+ const activeSlotIdsByAuthor=new Map();
+ for(const e of entries){
+  if(ACTIVE_AUTHOR_SLOT_STATUSES.has(e.status)&&!terminalEntry(e)&&positiveId(e.githubAuthorId)){
+   let set=activeSlotIdsByAuthor.get(e.githubAuthorId);
+   if(!set){set=new Set();activeSlotIdsByAuthor.set(e.githubAuthorId,set);}
+   set.add(e.id);
+  }
+ }
+ const authorHasOtherActiveSlot=(authorId,claimId)=>{
+  if(!positiveId(authorId))return false;
+  const ids=activeSlotIdsByAuthor.get(authorId);
+  return Boolean(ids&&(ids.size>1||(ids.size===1&&!ids.has(claimId))));
+ };
+ const resumable=entries.filter(e=>(e.needsResume===true||['submitted','provisional','challenged','approved','registration-pending'].includes(e.status))&&!terminalEntry(e)&&positiveId(e.commentId)&&!(e.status==='awaiting-author-slot'&&authorHasOtherActiveSlot(e.githubAuthorId,e.id)))
   .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,100);
  async function firstResumable(entries){
   for(const entry of entries){
@@ -1356,6 +1370,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
       log.log(`Intake cap (report only): would hold PR #${item.number} (${parsed.id}, ${evalResult.holdReason||'failure-lockout'}).`);
      }
     }
+    if(authorHasOtherActiveSlot(item.user?.id,parsed.id))continue;
     if(item.mergeable===false){addMutableSkip(comment.id,item,'conflict',priorMutable);break;}
     if(preloadedReport===undefined&&typeof item.head?.sha==='string'&&item.head.sha!==parsed.claim.head){
      preloadedReport=await readReport(parsed.id);
@@ -1464,6 +1479,8 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
     try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{if(stats)stats.invalid++;addPermanentSkip(comment?.id);continue;}
     if(entries.some(e=>e.id===parsed.id&&(terminalEntry(e)||(e.status==='credited'&&e.needsResume!==true)))){if(stats)stats.terminal++;addPermanentSkip(comment.id);continue;}
     if(positiveId(item.user?.id)&&positiveId(comment.user?.id)&&item.user.id!==comment.user.id){addPermanentSkip(comment.id);continue;}
+    if(authorHasOtherActiveSlot(item.user?.id,parsed.id))continue;
+    if(authorHasOtherActiveSlot(item.user?.id,parsed.id))continue;
     if(item.mergeable===false){addMutableSkip(comment.id,item,'conflict',priorMutable);break;}
     let preloadedReport;
     if(typeof item.head?.sha==='string'&&item.head.sha!==parsed.claim.head){

@@ -5,11 +5,11 @@
 export const ETHLIB_PQ_UPSTREAM = Object.freeze({
  repository:'ethereum/EthLib',
  branch:'pq',
- commit:'e01e59681bcd8bafc31f57d379922995829e2a2c',
- pin:'EthLib@e01e59681bcd8bafc31f57d379922995829e2a2c',
+ commit:'ffee2219818fbdc0d74e95989ac0fa97f3c796eb',
+ pin:'EthLib@ffee2219818fbdc0d74e95989ac0fa97f3c796eb',
 });
 
-// Packages resolved directly in ethereum/EthLib@e01e59681bcd8bafc31f57d379922995829e2a2c lake-manifest.json.
+// Packages resolved directly in ethereum/EthLib@ffee2219818fbdc0d74e95989ac0fa97f3c796eb lake-manifest.json.
 export const ETHLIB_PQ_NATIVE_PREFIXES = Object.freeze([
  'EthLib.','Mathlib.','VCVio.','QuantumFoundations.','PolyFun.',
  'CompPoly.','FastFields.','Statement.','Spec.','Security.','Fast.',

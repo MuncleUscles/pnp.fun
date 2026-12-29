@@ -19,7 +19,7 @@ import {serialize,deserialize} from 'node:v8';
 import {privateKeyToAccount} from 'viem/accounts';
 import {abi} from 'genlayer-js';
 import {canonical,digest,message} from '../src/security.mjs';
-import {FULL_LEAN,PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,V7_LIBRARIES} from '../src/full-lean.mjs';
+import {FULL_LEAN,PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_WAVE2_DEC20_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,V7_LIBRARIES} from '../src/full-lean.mjs';
 import {sha256,openNativeConfiguration} from '../src/open-research.mjs';
 import {readOpenClaimComment} from '../github/open-select.mjs';
 import {drainClaimExecutor,drainOpenClaimPipeline} from '../github/open-batch-drain.mjs';
@@ -177,7 +177,7 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
  // Contract state from the transactions Studio has FINALIZED (and, for accepted state, ACCEPTED).
  const record=withAccepted=>{
   const applied=t=>t&&!t.failed&&(t.status==='FINALIZED'?!state.fail[t.method]:withAccepted&&t.status==='ACCEPTED');
-  if(!applied(tx('register')))return null;
+  if(!state.preRegistered&&!applied(tx('register')))return null;
   const e=JSON.parse(evidenceJSON),dg=digest(evidenceJSON);
   const r={evidence:{...Object.fromEntries(V6_HEADER_FIELDS.map(k=>[k,e[k]])),verified_trunk_dependencies:[]},digest:dg,evidence_digest:dg,
    status:'submitted',round:0,verdict:null,deadline:0,adjudication_started_round:0,adjudication_finished_round:-1};
@@ -444,8 +444,8 @@ const wave2Rotations=[
  ['92c7cb7f6d4a11a52128ba14e170d1c0bd4e890fd4cc8c449d64ef56602cf675','45d4a2302eabcd74b2006f870648a4b384f046eacd43843e38ade2c5e69e8795',PQ_THEORY_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-pq-theory-v7@sha256:f6831fe20870b17f374e9cab73a66cb295d28f0c515f34cb009074186186530c',undefined,undefined],
  ['70093dfc64fbd3586dc6f61b60e143eb2f8cde52a6041531ad22af8082c18d90','760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7',PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:8a3ef58bbdd89eb43b1ec551c8828f8d1d3a709bc376877ee95ecc275a1b7b0c',undefined,undefined],
  ['dc6cc95455727b481bfeec9c98fd4eda9dd5b797de2e347e6db824aea6cc6e04','ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',PRIOR_WAVE2_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ad058a60f04bc578a3703cd623e110478786d696c7fe480a7fca23871ae12b52',undefined,undefined],
- ['760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7','89c69349ce0e182352280be2e298f3e9c35563835f022cdeaf85953652556055',VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:b90564f6f144ea282641a22c3e87ef5206e45ed7a2959016b659a413b6430f58',PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:8a3ef58bbdd89eb43b1ec551c8828f8d1d3a709bc376877ee95ecc275a1b7b0c'],
- ['ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea','6504cc88f7cc8deded79537d689cf04199d62fd8b2262e92f6ae7ae0ff33160c',V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:25ea569acb06a5aa50d75a95fd838f7f98125c736376414c64d0ecba7d9be406',PRIOR_WAVE2_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ad058a60f04bc578a3703cd623e110478786d696c7fe480a7fca23871ae12b52'],
+ ['760769f149db5a1595a397dd256ee5618eac861c667f58d0096f9c9695ddb1c7','89c69349ce0e182352280be2e298f3e9c35563835f022cdeaf85953652556055',PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:b90564f6f144ea282641a22c3e87ef5206e45ed7a2959016b659a413b6430f58',PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:8a3ef58bbdd89eb43b1ec551c8828f8d1d3a709bc376877ee95ecc275a1b7b0c'],
+ ['ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea','6504cc88f7cc8deded79537d689cf04199d62fd8b2262e92f6ae7ae0ff33160c',PRIOR_WAVE2_DEC20_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:25ea569acb06a5aa50d75a95fd838f7f98125c736376414c64d0ecba7d9be406',PRIOR_WAVE2_V7_LIBRARIES,'ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:ad058a60f04bc578a3703cd623e110478786d696c7fe480a7fca23871ae12b52'],
 ];
 
 for(const [before,after,libraries,image,beforeLibraries,beforeImage] of wave2Rotations)test('resume registered v7 proof after Wave 2 rotation '+after.slice(0,8),async t=>{
@@ -1582,3 +1582,65 @@ for(const fail of ['broadcast','check','stopped','wrong sender','other rejection
   assert.deepEqual(calls,[COMMENT]);
   assert.deepEqual(w.state.events.filter(e=>e.startsWith('write:')),['write:register']);
  });
+
+for(const dupReason of ['duplicate or invalid contribution id','signed claim already registered'])
+ test(`idempotent register recovery (#516): adopts matching on-chain record on "${dupReason}"`,async t=>{
+  const w=await acceptedWorld();t.after(w.cleanup);
+  w.state.preRegistered=true;
+  w.state.fail.register=true;
+  w.state.alterReceipt=(live,tx)=>{
+   if(tx.method==='register'&&tx.failed){
+    live.consensus_data.leader_receipt=[{mode:'leader',execution_result:'ERROR',result:{status:'rollback',payload:`UserError: ${dupReason}`}}];
+   }
+   return live;
+  };
+  w.script('register',['FINALIZED']);
+  w.script('adjudicate',['FINALIZED']);
+  const first=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+  assert.equal(first.status,'provisional',first.failure);
+  assert.equal(w.saved().transactions.register.adoptedExisting,true);
+  assert.equal(w.saved().transactions.register.failedReceipt,undefined);
+  assert.equal(w.saved().registrationRejection,undefined);
+  assert.deepEqual(w.state.events.filter(e=>e.startsWith('write:')),['write:register','write:adjudicate']);
+ });
+
+test('idempotent register recovery (#516): fails closed when duplicate id has no matching native record',async t=>{
+ const w=await acceptedWorld();t.after(w.cleanup);
+ w.state.preRegistered=false;
+ w.state.fail.register=true;
+ w.state.alterReceipt=(live,tx)=>{
+  if(tx.method==='register'&&tx.failed){
+   live.consensus_data.leader_receipt=[{mode:'leader',execution_result:'ERROR',result:{status:'rollback',payload:'UserError: duplicate or invalid contribution id'}}];
+  }
+  return live;
+ };
+ w.script('register',['FINALIZED']);
+ await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(w.saved().status,'rejected');
+ assert.equal(w.saved().registrationRejection?.reason,'duplicate or invalid contribution id');
+ assert.deepEqual(w.state.events.filter(e=>e.startsWith('write:')),['write:register']);
+});
+
+test('author active-slot deferral (#516): holds claim as awaiting-author-slot instead of burning it on 1-active-slot collision',async t=>{
+ const w=await acceptedWorld();t.after(w.cleanup);
+ w.state.fail.register=true;
+ const slotReason='one active contribution per GitHub account; finish or expire the existing claim';
+ w.state.alterReceipt=(live,tx)=>{
+  if(tx.method==='register'&&tx.failed){
+   live.consensus_data.leader_receipt=[{mode:'leader',execution_result:'ERROR',result:{status:'rollback',payload:`UserError: ${slotReason}`}}];
+  }
+  return live;
+ };
+ w.script('register',['FINALIZED']);
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.status,'awaiting-author-slot');
+ const saved=w.saved();
+ assert.equal(saved.status,'awaiting-author-slot');
+ assert.equal(saved.temporaryFailure,true);
+ assert.equal(saved.completedAt,undefined);
+ assert.equal(saved.registrationRejection,undefined);
+ assert.equal(saved.transactions.register,undefined);
+ assert.equal(saved.awaitingAuthorSlot?.reason,slotReason);
+ assert.equal(w.index().needsResume,true);
+ assert.equal(w.index().githubAuthorId,AUTHOR);
+});
