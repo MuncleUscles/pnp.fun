@@ -1,4 +1,4 @@
-# Dedicated Wave 2 verified-ethereum verifier image (Lean 4.36.0 + leanVM@ce9d18fe2679
+# Dedicated Wave 2 verified-ethereum verifier image (Lean 4.36.0 + leanVM@10faa2fcad8f
 # Spec + Security + Bridge + Proofs/{fast,common,elf} + Kraken@6930e39c + Mathlib
 # + VCVio + QuantumFoundations + PolyFun + CompPoly + 6 independent kernels).
 # Trusted dependency installation only. Contributor code is never present here.
@@ -33,16 +33,19 @@ RUN mkdir -p /src/con-ron && cd /src/con-ron && git init \
     && install -D -m 0755 target/release/con-ron /out/con-ron
 RUN mkdir -p /src/leanvm && cd /src/leanvm && git init \
     && git remote add origin https://github.com/leanEthereum/leanVM.git \
-    && git fetch --depth=1 origin ce9d18fe2679781bd3e575182234dc4372b176ea \
+    && git fetch --depth=1 origin 10faa2fcad8ff4b03b049d722e8d1549497084e7 \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = ce9d18fe2679781bd3e575182234dc4372b176ea \
+    && test "$(git rev-parse HEAD)" = 10faa2fcad8ff4b03b049d722e8d1549497084e7 \
     && test "$(cat formal/Spec/lean-toolchain)" = leanprover/lean4:v4.36.0 \
-    && cargo build --locked --release --manifest-path formal/Proofs/lean_vm/scripts/guest-export/Cargo.toml \
-    && ./formal/Proofs/lean_vm/scripts/target/release/guest-export formal/Proofs/lean_vm \
+    && formal/Proofs/lean_vm/scripts/compile-guest --digest \
+    && git diff --exit-code guest \
+    && cargo build --locked --release --manifest-path formal/Proofs/lean_vm/scripts/guest-export/Cargo.toml --target-dir formal/Proofs/lean_vm/scripts/target-export \
+    && ./formal/Proofs/lean_vm/scripts/target-export/release/guest-export formal/Proofs/lean_vm \
     && python3 -I formal/tools/escape-scan.py formal/Spec \
     && mkdir -p /out/spec-data \
     && install -m 0644 formal/Spec/Data/*.lean /out/spec-data/ \
-    && test -f /out/spec-data/Bytecode00.lean
+    && test -f /out/spec-data/Bytecode00.lean \
+    && rm -rf /root/.cache/mathlib /src/leanvm /src/con-leche /src/con-ron /opt/cargo-home
 RUN /out/con-leche --help >/dev/null && /out/con-ron --help >/dev/null
 
 # Stage 2: runtime verifier image (Lean 4.36.0 + Python 3 + Git only; no native compilers).
@@ -56,13 +59,13 @@ RUN curl --fail --location --retry 3 -o /tmp/lean.tar.zst https://github.com/lea
     && rm /tmp/lean.tar.zst
 ENV PATH="/opt/lean/bin:${PATH}"
 
-# 1. Materialize leanVM@ce9d18fe2679781bd3e575182234dc4372b176ea at /opt/leanvm,
+# 1. Materialize leanVM@10faa2fcad8ff4b03b049d722e8d1549497084e7 at /opt/leanvm,
 #    install the generated Spec/Data/*.lean files, and scan all included formal packages.
 RUN mkdir -p /opt/leanvm && cd /opt/leanvm && git init \
     && git remote add origin https://github.com/leanEthereum/leanVM.git \
-    && git fetch --depth=1 origin ce9d18fe2679781bd3e575182234dc4372b176ea \
+    && git fetch --depth=1 origin 10faa2fcad8ff4b03b049d722e8d1549497084e7 \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = ce9d18fe2679781bd3e575182234dc4372b176ea \
+    && test "$(git rev-parse HEAD)" = 10faa2fcad8ff4b03b049d722e8d1549497084e7 \
     && for sub in Spec Security Bridge Proofs/fast Proofs/common Proofs/elf; do \
          test "$(cat formal/$sub/lean-toolchain)" = leanprover/lean4:v4.36.0; \
        done

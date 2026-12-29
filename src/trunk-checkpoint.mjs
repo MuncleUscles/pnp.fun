@@ -27,7 +27,7 @@ export const POLICY_V8_BASELINE = Object.freeze({
   toolchain: 'lean4:4.36.0',
   leanCommit: '611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9',
   mathlibCommit: 'fc4f59e577feb1a4956671bc04ac18aaaf8cd842',
-  ethlibCommit: 'e01e59681bcd8bafc31f57d379922995829e2a2c',
+  ethlibCommit: 'ffee2219818fbdc0d74e95989ac0fa97f3c796eb',
   maxDirect: 8,
   maxImported: 16,
   maxDepth: 12,

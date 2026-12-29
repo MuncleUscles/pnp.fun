@@ -73,15 +73,15 @@ RUN python3 -I /opt/leanvm/formal/tools/escape-scan.py \
       /opt/leanvm/formal/Security \
       /opt/leanvm/formal/Proofs/fast \
       /opt/leanvm/formal/Proofs/common
-# EthLib@pq (e01e5968) shares the exact same mathlib/VCVio/PolyFun/QuantumFoundations/CompPoly
+# EthLib@pq (ffee2219) shares the exact same mathlib/VCVio/PolyFun/QuantumFoundations/CompPoly
 # revisions as leanVM@9e2be15f. Pre-linking .lake/packages/{spec,common} to /opt/leanvm
 # and symlinking /opt/full-lean/.lake/packages into /opt/leanvm/formal/Proofs/common
 # builds one shared .olean tree with zero duplicated mathlib or dependency objects.
 RUN mkdir -p /opt/full-lean && cd /opt/full-lean && git init \
     && git remote add origin https://github.com/ethereum/EthLib.git \
-    && git fetch --depth=1 origin e01e59681bcd8bafc31f57d379922995829e2a2c \
+    && git fetch --depth=1 origin ffee2219818fbdc0d74e95989ac0fa97f3c796eb \
     && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = e01e59681bcd8bafc31f57d379922995829e2a2c \
+    && test "$(git rev-parse HEAD)" = ffee2219818fbdc0d74e95989ac0fa97f3c796eb \
     && test "$(cat lean-toolchain)" = leanprover/lean4:v4.36.0 \
     && mkdir -p .lake/packages \
     && ln -sfn /opt/leanvm .lake/packages/spec \

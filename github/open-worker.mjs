@@ -125,6 +125,12 @@ const reviewedHistoricalPredecessor=new Map([
  ['6504cc88f7cc8deded79537d689cf04199d62fd8b2262e92f6ae7ae0ff33160c',{policyHash:'ce21d03b3a0834b187ef10d12de70951d59b05217d25208f78b828c0ba7f44ea',libraries:PRIOR_WAVE2_V7_LIBRARIES,image:WAVE2_FULL_LEAN_V7_IMAGE}],
 ]);
 
+const IDEMPOTENT_REGISTER_REASONS=new Set([
+ 'duplicate or invalid contribution id',
+ 'signed claim already registered',
+]);
+const AUTHOR_ACTIVE_SLOT_REASON='one active contribution per GitHub account; finish or expire the existing claim';
+
 function cachedHasField(cached,field){
  try{
   const parsed=JSON.parse(cached);
@@ -1141,6 +1147,10 @@ export function formatOpenTrackingComment({report,problem,candidate,pr,env=proce
   const retryCmd=reviewHash?`\`pnp retry ${commentId} ${reviewHash} --send\``:`\`pnp retry ${commentId} <FAILED_REVIEW_TX_HASH> --send\``;
   whoActsNext=`**Your agent / wallet** — if this PR head and \`${d.branch}\` base are still current, run ${retryCmd} from wallet \`${claim.wallet}\` to request another Studio review round (do **not** edit your original signed comment).`;
   stage1='Passed';stage2='Undetermined (awaiting wallet retry)';stage3='Pending';stage4='Pending';
+ }else if(report.status==='awaiting-author-slot'){
+  headline='**Verification passed; waiting for your active claim slot to clear.** Your GitHub account already has an active contribution on this track (one active slot per account). This claim is **not** rejected and will register automatically once your active claim settles.';
+  whoActsNext=`**Platform worker (automatic)** — keep your original signed claim comment unedited; registration will run automatically once your active claim finishes. To wake recovery after it settles, comment \`Open-Mathematics-Process: ${commentId}\`.`;
+  stage1='Passed';stage2='Waiting for active author slot';stage3='Pending';stage4='Pending';
  }else if(report.temporaryFailure){
   headline='**Temporary network/RPC hiccup.** Progress is journaled and **resumes automatically** on the scheduled recovery worker (~15 min).';
   whoActsNext=`**Platform worker (automatic)** — keep your original signed claim comment unedited. To wake recovery immediately, comment \`Open-Mathematics-Process: ${commentId}\`.`;
@@ -1367,7 +1377,7 @@ export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`re
   ...(report.registrationPendingSince?{registrationPendingSince:report.registrationPendingSince}:{}),
   ...(report.mergeFailedAt&&!report.completedAt&&!report.mergeCommit?{mergeFailedAt:report.mergeFailedAt}:{}),
   ...(creditDueAt!==undefined?{creditDueAt,...(report.transactions.merge.finalityDeferredAt?{creditFinalityDeferred:true}:{})}:{}),
-  ...(cap.enabled&&positiveId(authorId)?{githubAuthorId:authorId}:{}),
+  ...((cap.enabled||report.status==='awaiting-author-slot')&&positiveId(authorId)?{githubAuthorId:authorId}:{}),
   ...(cap.enabled&&prCreatedAt?{prCreatedAt}:{}),
   ...(failureKind?{failureKind}:{}),
   needsResume:!report.completedAt&&!report.blockedConsensus&&!report.operatorStop&&!terminal.has(report.status)&&report.status!=='dependency-audit-pending',
@@ -2029,8 +2039,44 @@ async function main(){
   if(!Object.hasOwn(report.transactions,'register')){
    await bindOpenRegistration({github,report,candidate,problem,expire:expireIfStale,save});
   }
-  if(!historicProof)await tx('register',verifier,'register',[report.evidenceJSON],!walletSubmitted);
-  let record=await recordState();
+  let record;
+  if(!historicProof){
+   try{
+    await tx('register',verifier,'register',[report.evidenceJSON],!walletSubmitted);
+   }catch(error){
+    if(error instanceof FinalizedExecutionError&&error.stage==='register'&&IDEMPOTENT_REGISTER_REASONS.has(error.reason)){
+     let adopted=null;
+     try{adopted=await recordState();}catch{adopted=null;}
+     if(adopted){
+      if(report.transactions.register){
+       delete report.transactions.register.failedReceipt;
+       report.transactions.register.adoptedExisting=true;
+      }
+      delete report.registrationRejection;
+      delete report.error;
+      delete report.temporaryFailure;
+      await save();
+      record=adopted;
+     }else{
+      throw error;
+     }
+    }else if(error instanceof FinalizedExecutionError&&error.stage==='register'&&error.reason===AUTHOR_ACTIVE_SLOT_REASON){
+     if(positiveId(pr?.user?.id)&&!report.githubAuthorId)report.githubAuthorId=pr.user.id;
+     report.awaitingAuthorSlot={hash:error.hash,reason:error.reason,at:new Date().toISOString()};
+     delete report.transactions.register;
+     report.status='awaiting-author-slot';
+     report.temporaryFailure=true;
+     report.error=error.reason;
+     delete report.completedAt;
+     delete report.registrationRejection;
+     await save();
+     return;
+    }else{
+     throw error;
+    }
+   }
+  }
+  if(!record)record=await recordState();
   if(requestedRetry&&(!['submitted','challenged'].includes(record.status)||
    Number(record.adjudication_started_round)!==Number(record.round)||
    Number(record.adjudication_finished_round)===Number(record.round)||
