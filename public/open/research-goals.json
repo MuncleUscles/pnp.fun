@@ -3691,6 +3691,14 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7586",
       "changed": "https://github.com/ethereum/EthLib/commit/fc4c71661fb5e86275c7df0889b911b9debf4157",
       "short": "Characterized when one log filter selects the logs of several in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6282,
+      "by": "gmroni790",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7585",
+      "changed": "https://github.com/ethereum/EthLib/commit/f8e0ae691104647bf974c281490b7e0a1eee1c7c",
+      "short": "Characterized iterated counter and topic decay in EthLib."
     }
   ],
   "watching": [
