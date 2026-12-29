@@ -3787,6 +3787,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7613",
       "changed": "https://github.com/ethereum/EthLib/commit/716b4c82321f74a67e84ee799c73b17428e61005",
       "short": "Proved the block deadline for queued Electra partial withdrawals in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6311,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7616",
+      "changed": "https://github.com/ethereum/EthLib/commit/b8dcdbb2fba8f814e90b98c944b3a5ea47e367b7",
+      "short": "Characterized validator activation timing along Electra runs from genesis in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6284,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7617",
+      "changed": "https://github.com/ethereum/EthLib/commit/a3e39f86ce35e88cc1db0664de17898317b2437a",
+      "short": "Proved the epoch deadline for finalized pending deposits from Fulu in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6521,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7618",
+      "changed": "https://github.com/ethereum/EthLib/commit/afc6b0885cf777d4986f6253b766109c9615edc7",
+      "short": "Bounded previous-slot payload overrides of boosted LMD-GHOST from Gloas through PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6208,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7619",
+      "changed": "https://github.com/ethereum/EthLib/commit/70b217bcbc75224392d84f762bb99247d2deff62",
+      "short": "Derived fast-confirmation stake ceilings from bounded slot histories in EthLib."
     }
   ],
   "watching": [
