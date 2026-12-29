@@ -3819,6 +3819,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7619",
       "changed": "https://github.com/ethereum/EthLib/commit/70b217bcbc75224392d84f762bb99247d2deff62",
       "short": "Derived fast-confirmation stake ceilings from bounded slot histories in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6527,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7621",
+      "changed": "https://github.com/ethereum/EthLib/commit/e11764a926877a40d070b936edc31410c04295cd",
+      "short": "Proved agreement on an EIP-7928 access list suffices to replay transactions of either kind in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6540,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7622",
+      "changed": "https://github.com/ethereum/EthLib/commit/ec6013cbd2731ae76c3d67ebf932cb89c24d795d",
+      "short": "Proved accepted proposer slashings remain portable across beacon nodes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6537,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7623",
+      "changed": "https://github.com/ethereum/EthLib/commit/e8ea41ca99eb7301f10beda7c20165bd1477a8f6",
+      "short": "Proved EIP-7732 proposer boost persists through votes and slashings and characterized the exact stake to restore it in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6531,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7624",
+      "changed": "https://github.com/ethereum/EthLib/commit/81f36e97cb6b9e9ba572847ced0e47deb7b14f3e",
+      "short": "Proved fork-choice head totality after repeated invalid payload removals in EthLib."
     }
   ],
   "watching": [
