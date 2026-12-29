@@ -3627,6 +3627,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7556",
       "changed": "https://github.com/ethereum/EthLib/commit/672ccd9b47cb94a2c61628ba78e82c3ca1040b65",
       "short": "Proved necessary and sufficient pre-PQ consolidation backlog deadline bounds across changing churn rates in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6434,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7565",
+      "changed": "https://github.com/ethereum/EthLib/commit/f52aa8fab9fb9de59e0e44f5ba531547a34450ef",
+      "short": "Proved full parent execution requests and parent bid commitment recover from a child block in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6433,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7566",
+      "changed": "https://github.com/ethereum/EthLib/commit/a228776ab7f8b67a0d94a1d8c1a6423e3a6bfb0a",
+      "short": "Proved mainnet slashing cost bounds from Electra through PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6436,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7567",
+      "changed": "https://github.com/ethereum/EthLib/commit/c65c03561dd73b42e1249de8fd1896730d6e26cc",
+      "short": "Proved net staking issuance bounds over Electra and Fulu runs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6435,
+      "by": "Mojtabaa09",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7568",
+      "changed": "https://github.com/ethereum/EthLib/commit/60956017a455012abd24762ac3ff57338f863a3e",
+      "short": "Generalized block access list account coverage in EthLib to cover EIP-8141 frame transactions."
     }
   ],
   "watching": [
