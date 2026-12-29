@@ -3683,6 +3683,14 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7572",
       "changed": "https://github.com/ethereum/EthLib/commit/726fc267a180154efb21085291fc0c4c01af611a",
       "short": "Proved that final account nonce writes recover the EIP-7702 authorization refund of a failed set-code transaction in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6293,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7586",
+      "changed": "https://github.com/ethereum/EthLib/commit/fc4c71661fb5e86275c7df0889b911b9debf4157",
+      "short": "Characterized when one log filter selects the logs of several in EthLib."
     }
   ],
   "watching": [
