@@ -3563,6 +3563,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7532",
       "changed": "https://github.com/ethereum/EthLib/commit/dc4ae254db80fcd2e6c8e11effe7288c82dc46be",
       "short": "Proved the RPC export view valid under access-list pruning and rawBlock recovery of input RLP in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6407,
+      "by": "nazma87786",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7541",
+      "changed": "https://github.com/ethereum/EthLib/commit/81700b940635dad103cfa3fe312718bac2eacee3",
+      "short": "Proved the parent blob fee forecast bounds the child blob gas price at BPO1 and BPO2 activations in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6404,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7542",
+      "changed": "https://github.com/ethereum/EthLib/commit/2f7c0b945f0a9136a4ec898012514fdcc3486232",
+      "short": "Proved stable EIP-7702 authorization reorderings preserve the first call frame across forks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6375,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7543",
+      "changed": "https://github.com/ethereum/EthLib/commit/d2dd2d628442c20d09cfb5388c1c4095fc23ea04",
+      "short": "Proved timely payload committee votes stay recorded in an up-to-date store from PQ under partial synchrony in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6321,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7544",
+      "changed": "https://github.com/ethereum/EthLib/commit/182fa8cf0a9f89096059d4ad39acdb2ef10596cf",
+      "short": "Proved frame-local receipt relations transport through EIP-8141 settlement and refactored frame gas bounds in EthLib."
     }
   ],
   "watching": [
