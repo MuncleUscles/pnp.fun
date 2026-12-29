@@ -3699,6 +3699,22 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7585",
       "changed": "https://github.com/ethereum/EthLib/commit/f8e0ae691104647bf974c281490b7e0a1eee1c7c",
       "short": "Characterized iterated counter and topic decay in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6356,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7587",
+      "changed": "https://github.com/ethereum/EthLib/commit/b53083e9963a139906009fc2337b730d60a2769a",
+      "short": "Proved on-chain aggregate checks across fork-choice stores started from different anchors in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6476,
+      "by": "luclu",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7590",
+      "changed": "https://github.com/ethereum/EthLib/commit/1201c77104072953e55f8228b99ed26ad779e3d0",
+      "short": "Proved the quiet-run totality hypotheses from Electra and Fulu in EthLib."
     }
   ],
   "watching": [
