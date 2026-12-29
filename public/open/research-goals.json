@@ -3755,6 +3755,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7608",
       "changed": "https://github.com/ethereum/EthLib/commit/80953d72d770c7ba08227292dcf1a3d40f2533a0",
       "short": "Scoped BLS key draws of a run to forks before PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6500,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7609",
+      "changed": "https://github.com/ethereum/EthLib/commit/ffee2219818fbdc0d74e95989ac0fa97f3c796eb",
+      "short": "Bounded the balance loss of an exited validator after its sync committee seats end through PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6495,
+      "by": "padin09621950-creator",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7610",
+      "changed": "https://github.com/ethereum/EthLib/commit/f35e85ef9203c703a0bcfa933ef7b4236bfe220f",
+      "short": "Widened the 64-bit next-base-fee supply bound to 7 * 2^61 for accepted blocks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6512,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7612",
+      "changed": "https://github.com/ethereum/EthLib/commit/a89e3b268c392a2528c6f5fce9a78ae613e2068e",
+      "short": "Proved one light client update per sync committee period suffices to replay signing committees and finality advances in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6514,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7613",
+      "changed": "https://github.com/ethereum/EthLib/commit/716b4c82321f74a67e84ee799c73b17428e61005",
+      "short": "Proved the block deadline for queued Electra partial withdrawals in EthLib."
     }
   ],
   "watching": [
