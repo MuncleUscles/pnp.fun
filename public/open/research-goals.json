@@ -3659,6 +3659,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7568",
       "changed": "https://github.com/ethereum/EthLib/commit/60956017a455012abd24762ac3ff57338f863a3e",
       "short": "Generalized block access list account coverage in EthLib to cover EIP-8141 frame transactions."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6455,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7570",
+      "changed": "https://github.com/ethereum/EthLib/commit/1affb25f05b90ccf52015e29a8bc8bc15680166b",
+      "short": "Proved exit-churn and payer-exit bounds on slashed stake escaping the correlation penalty in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6446,
+      "by": "bifk595732754",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7571",
+      "changed": "https://github.com/ethereum/EthLib/commit/a6f6e9744b73b0b2a63ea40b4a3871ef4484c38a",
+      "short": "Proved multi-block blob excess trajectories, reserve crossing, attraction band, and drain bounds in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6383,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7572",
+      "changed": "https://github.com/ethereum/EthLib/commit/726fc267a180154efb21085291fc0c4c01af611a",
+      "short": "Proved that final account nonce writes recover the EIP-7702 authorization refund of a failed set-code transaction in EthLib."
     }
   ],
   "watching": [
