@@ -3715,6 +3715,46 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7590",
       "changed": "https://github.com/ethereum/EthLib/commit/1201c77104072953e55f8228b99ed26ad779e3d0",
       "short": "Proved the quiet-run totality hypotheses from Electra and Fulu in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6486,
+      "by": "Valentine861",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7601",
+      "changed": "https://github.com/ethereum/EthLib/commit/b53a2aed5d3835468164cdc1b841162b1990c874",
+      "short": "Proved BLOBHASH returns zero exactly past the end of nonzero blob hashes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6479,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7602",
+      "changed": "https://github.com/ethereum/EthLib/commit/4ea1d88d24b8bc9f984831e6f9f3592cf5c48067",
+      "short": "Proved a finite log-filter cover test and shared receipt scan in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6498,
+      "by": "System-Crashed",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7606",
+      "changed": "https://github.com/ethereum/EthLib/commit/5107aa55a0f2ae880c4deec8a13c81a2de97cb45",
+      "short": "Proved reading the new last epoch of the PTC window after the shift in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6509,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7607",
+      "changed": "https://github.com/ethereum/EthLib/commit/aaf808a9ccb340a6f73abac07c59988d60034d0a",
+      "short": "Proved per-key builder deposits and withdrawals accounting across a block in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6492,
+      "by": "luclu",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7608",
+      "changed": "https://github.com/ethereum/EthLib/commit/80953d72d770c7ba08227292dcf1a3d40f2533a0",
+      "short": "Scoped BLS key draws of a run to forks before PQ in EthLib."
     }
   ],
   "watching": [
