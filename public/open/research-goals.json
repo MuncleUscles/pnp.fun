@@ -3595,6 +3595,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7544",
       "changed": "https://github.com/ethereum/EthLib/commit/182fa8cf0a9f89096059d4ad39acdb2ef10596cf",
       "short": "Proved frame-local receipt relations transport through EIP-8141 settlement and refactored frame gas bounds in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6416,
+      "by": "zuotu295",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7553",
+      "changed": "https://github.com/ethereum/EthLib/commit/9005bede51cf8b4a8d923e6d22f1635c8aa5d268",
+      "short": "Proved transaction and receipt trie proofs tie a transaction hash to its index and typed receipt in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6424,
+      "by": "zuotu295",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7554",
+      "changed": "https://github.com/ethereum/EthLib/commit/ebb309d11199d951564aa27e4f89caad1e7ada22",
+      "short": "Proved sync committee duties stay identical across consensus runs and sync-committee period boundaries in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6409,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7555",
+      "changed": "https://github.com/ethereum/EthLib/commit/cddba6105103367ae7cea42b16a0924a0739681e",
+      "short": "Proved exact stake and boost margins when an attester slashing changes the LMD-GHOST head in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6423,
+      "by": "nazma87786",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7556",
+      "changed": "https://github.com/ethereum/EthLib/commit/672ccd9b47cb94a2c61628ba78e82c3ca1040b65",
+      "short": "Proved necessary and sufficient pre-PQ consolidation backlog deadline bounds across changing churn rates in EthLib."
     }
   ],
   "watching": [
