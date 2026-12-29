@@ -2,6 +2,20 @@
   "version": 1,
   "entries": [
     {
+      "id": "2026-12-29-ethlib-ffee2219-leanvm-10faa2fc-repin",
+      "date": "2026-12-29",
+      "kind": "policy-rotation",
+      "headline": true,
+      "title": "ETHPQ repins pq-evm-blueprints to EthLib@ffee2219 and verified-ethereum to leanVM@10faa2fc (7-day grace) + #516 idempotent registration & author-slot guard",
+      "humanDigest": "Both flagship ETHPQ formal tracks have rotated in place on Lean 4.36.0 with a 7-day grace window: pq-evm-blueprints now pins ethereum/EthLib@ffee2219 (policy 88119c10...) and verified-ethereum now pins leanEthereum/leanVM@10faa2fc (policy 6498189a...). The worker also ships the permanent fix for pnp.fun#516: idempotent register recovery on duplicate IDs and awaiting-author-slot deferral instead of burning multi-PR claims.",
+      "summary": "MuncleUscles/pq-evm-blueprints rotated in place on ResearchV6 0xa066dD0c424FEc9dA22B9309dBabd57228d5114c to Policy v7 88119c10eea069632c4023b44e95c4d1c25b319eddd7e84982e197793919d188 (ethereum/EthLib@ffee2219818fbdc0d74e95989ac0fa97f3c796eb, image ghcr.io/muncleuscles/open-math-full-lean-v7@sha256:835c210dbfd17dce8da34f575035e56783558edf84f8a96107e1bdb85c873003) and MuncleUscles/verified-ethereum rotated in place on ResearchV6 0x10092E065eA4cdbc29Be45Fc832E987b12192899 to Policy v7 6498189a04261859ead773b3dfd1996e04f6648007aaf60309ff2b4e8ce6d6cb (leanEthereum/leanVM@10faa2fcad8ff4b03b049d722e8d1549497084e7, image ghcr.io/muncleuscles/open-math-verified-ethereum-v7@sha256:7e0e84995b1626540799bb5a1f498dfbbefc8b043a46d7d84f534a412b5f194e), both with a 7-day grace window and reviewed historical predecessor settlement. Both tracks also roll out pnp.fun#516: idempotent register adoption when a matching native record already exists, and awaiting-author-slot deferral/selection guard so authors with an active in-flight slot never burn queued PRs.",
+      "tracks": [
+        "pq-evm-blueprints",
+        "verified-ethereum"
+      ],
+      "url": "https://ethpq.org/changelog/"
+    },
+    {
       "id": "2026-12-21-verified-wasm-launch",
       "date": "2026-12-21",
       "kind": "track-launch",

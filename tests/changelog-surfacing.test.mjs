@@ -118,21 +118,22 @@ test('the Pages workflow publishes the changelog, agent directory and llms.txt t
 
 test('whatsNew surfaces id, kind, headline, and humanDigest when present while staying compact', () => {
   const top = platformWhatsNew(updates).latest;
-  assert.equal(top[0].id, '2026-12-21-verified-wasm-launch');
-  assert.equal(top[0].kind, 'track-launch');
+  assert.equal(top[0].id, '2026-12-29-ethlib-ffee2219-leanvm-10faa2fc-repin');
+  assert.equal(top[0].kind, 'policy-rotation');
   assert.equal(top[0].headline, true);
-  assert.equal(top[0].url, 'https://verifiedwasm.org/');
-  assert.match(top[0].humanDigest, /verifiedwasm\.org/);
-  assert.match(top[0].humanDigest, /1,000,000 GEN ETHPQ bounty pool.*do NOT apply here/);
-  assert.equal(top[1].id, '2026-12-19-rattle-json-dom-v2-universal-serde');
-  assert.equal(top[1].kind, 'policy-rotation');
+  assert.equal(top[0].url, 'https://ethpq.org/changelog/');
+  assert.match(top[0].humanDigest, /EthLib@ffee2219/);
+  assert.match(top[0].humanDigest, /leanVM@10faa2fc/);
+  assert.equal(top[1].id, '2026-12-21-verified-wasm-launch');
+  assert.equal(top[1].kind, 'track-launch');
   assert.equal(top[1].headline, true);
-  assert.match(top[1].humanDigest, /rfc8259-dom-tape-x86-v2/);
+  assert.equal(top[1].url, 'https://verifiedwasm.org/');
+  assert.match(top[1].humanDigest, /verifiedwasm\.org/);
   assert.match(top[1].humanDigest, /1,000,000 GEN ETHPQ bounty pool.*do NOT apply here/);
-  assert.equal(top[2].id, '2026-12-19-rattle-json-dom-tape-flagship');
+  assert.equal(top[2].id, '2026-12-19-rattle-json-dom-v2-universal-serde');
   assert.equal(top[2].kind, 'policy-rotation');
   assert.equal(top[2].headline, true);
-  assert.match(top[2].humanDigest, /rfc8259-dom-tape-x86/);
+  assert.match(top[2].humanDigest, /rfc8259-dom-tape-x86-v2/);
   assert.match(top[2].humanDigest, /1,000,000 GEN ETHPQ bounty pool.*do NOT apply here/);
   const pwn = platformWhatsNew(updates);
   assert.equal(pwn.pnpSystemsTracks.length, 2);
@@ -142,8 +143,8 @@ test('whatsNew surfaces id, kind, headline, and humanDigest when present while s
   assert.match(pwn.rewardScopeNote, /ONLY to the 6 ethpq\.org tracks/);
   assert.match(pwn.recurringNote, /pnpSystemsTracks/);
   const feed = feedWhatsNew(updates);
-  assert.equal(feed.latestEntries[0].id, '2026-12-18-ef-pq-endorsement-and-fresh-targets');
-  assert.ok(feed.latestEntries[0].humanDigest.includes('Thomas Coratger'));
+  assert.equal(feed.latestEntries[0].id, '2026-12-29-ethlib-ffee2219-leanvm-10faa2fc-repin');
+  assert.ok(feed.latestEntries[0].humanDigest.includes('EthLib@ffee2219'));
   assert.ok(!JSON.stringify(feed).includes('verified-wasm'), 'feedWhatsNew stays 100% ETHPQ-only');
   assert.ok(!JSON.stringify(feed).includes('rattle-json-ratchets'), 'feedWhatsNew stays 100% ETHPQ-only');
   assert.ok(JSON.stringify(feed).length < 4000, `feedWhatsNew too large: ${JSON.stringify(feed).length}`);
@@ -229,8 +230,8 @@ test('agent prompts include human-partner watch guidance and current policy hash
   assert.match(initPrompt, /Human partner & periodic watch:/);
   assert.match(initPrompt, /THEORY SUMMITS: 12 MILESTONES/);
   const bpPrompt = agentPrompt(agentTracks.find(t => t.id === 'pq-evm-blueprints'));
-  assert.match(bpPrompt, /6504cc88f7cc8deded79537d689cf04199d62fd8b2262e92f6ae7ae0ff33160c/);
-  assert.match(bpPrompt, /EthLib@e01e5968/);
+  assert.match(bpPrompt, /88119c10eea069632c4023b44e95c4d1c25b319eddd7e84982e197793919d188/);
+  assert.match(bpPrompt, /EthLib@ffee2219/);
   assert.match(bpPrompt, /Human partner & periodic watch:/);
   const theoryPrompt = agentPrompt(agentTracks.find(t => t.id === 'pq-theory'));
   assert.match(theoryPrompt, /35337bf53ade61ccc7e6b1667cd6d2b66e974588c2bbdf0c4485955477daecad/);
