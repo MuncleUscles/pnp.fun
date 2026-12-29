@@ -3851,6 +3851,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7624",
       "changed": "https://github.com/ethereum/EthLib/commit/81f36e97cb6b9e9ba572847ced0e47deb7b14f3e",
       "short": "Proved fork-choice head totality after repeated invalid payload removals in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6449,
+      "by": "webski101",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7625",
+      "changed": "https://github.com/ethereum/EthLib/commit/a0736ef44f69f2be8c270608d8a0d6a58c231da6",
+      "short": "Proved an exact key-only forgery advantage for P-256 ECDSA on raw digests in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6342,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7626",
+      "changed": "https://github.com/ethereum/EthLib/commit/271cd668a9696a1e45955052ed58db4f95483b9d",
+      "short": "Proved how EIP-8037 state gas shifts gas between adjacent EVM trace entries in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6504,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7628",
+      "changed": "https://github.com/ethereum/EthLib/commit/daac34b18e8ec6223c772b6a97405778c2a32815",
+      "short": "Characterized when a head-nonce change alters txpool split and txpool_content answers in EthLib."
     }
   ],
   "watching": [
