@@ -11,6 +11,7 @@ import {
 } from '../src/open-research.mjs';
 import {studioRead, readDelay, STUDIO_READ_BUSY} from '../github/studio-overload.mjs';
 import {retryBackoffMs} from '../github/runtime.mjs';
+import {collectTrackFeeds} from '../scripts/build-open-site.mjs';
 import {movedProblem, OLD_POLICY_HASH} from './fixtures/open-v6-moved.mjs';
 
 test('requireOpenConfiguration caches validated config/upgrade state only when cacheTtlMs > 0 and never caches failures', async t => {
@@ -105,4 +106,41 @@ test('public/open/app.mjs disables background Studio RPC auto-polling while keep
   assert.match(app, /if\(!currentView\?\.snapshot\)await refresh\(\);/);
   assert.match(app, /\$\('refresh-feed'\)\.addEventListener\('click', refreshFeed\);/);
   assert.match(app, /\$\('refresh'\)\.addEventListener\('click',refresh\);\$\('older'\)\.addEventListener\('click',earlier\);/);
+});
+
+test('collectTrackFeeds bounds concurrency to 2 and retries transient Studio errors with 3000*attempt backoff', async () => {
+  const tracks = Object.fromEntries(['t1', 't2', 't3', 't4', 't5', 't6'].map(id => [id, async () => null]));
+  let active = 0;
+  let peak = 0;
+  const attempts = new Map();
+  const waits = [];
+  const warnings = [];
+
+  const activity = await collectTrackFeeds(tracks, {
+    concurrency: 2,
+    maxAttempts: 3,
+    wait: async ms => { waits.push(ms); },
+    warn: (...args) => { warnings.push(args.join(' ')); },
+    readFeed: async id => {
+      active++;
+      peak = Math.max(peak, active);
+      const n = (attempts.get(id) ?? 0) + 1;
+      attempts.set(id, n);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      if (id === 't2' && n <= 2) throw Error('Studio read temporarily unavailable');
+      if (id === 't4' && n === 1) throw Error('Server busy: all 8 execution slots occupied');
+      if (id === 't5') throw Error('fatal schema mismatch');
+      return {id, rows: [{id: `${id}-1`}]};
+    },
+  });
+
+  assert.equal(peak, 2);
+  assert.deepEqual(Object.keys(activity).sort(), ['t1', 't2', 't3', 't4', 't6']);
+  assert.equal(attempts.get('t2'), 3);
+  assert.equal(attempts.get('t4'), 2);
+  assert.equal(attempts.get('t5'), 1);
+  assert.deepEqual(waits.sort((a, b) => a - b), [3000, 3000, 6000]);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /t5.*fatal schema mismatch/);
 });

@@ -13,7 +13,7 @@ import {validateGitHubAccountsDeployment,collectGitHubAccountsSnapshot,validateG
 import {collectFederationSnapshot,validateFederationDeployment,validateFederationSnapshot} from '../src/federation-snapshot.mjs';
 import {clientFor,read} from '../github/runtime.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
-import {busyRead,readDelay} from '../github/studio-overload.mjs';
+import {busyRead,readDelay,STUDIO_READ_BUSY} from '../github/studio-overload.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs';
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
@@ -58,6 +58,52 @@ function rendererCommit(directory,{preview}){
   if(execFileSync('git',['ls-files','--others','--exclude-standard'],{cwd:directory,encoding:'utf8'}).trim())throw Error('Untracked files in trusted renderer checkout');
  }
  return commit;
+}
+
+// Read track feeds with bounded concurrency so a 9-track refresh never saturates
+// Studio's execution slots, retrying transient overload/busy errors with backoff.
+function isTransientTrackReadError(error){
+ const text=[error?.message,error?.details,error?.cause?.message].filter(Boolean).join(' ');
+ return error?.code===STUDIO_READ_BUSY||[429,502,503,504].includes(error?.status)||
+  /Studio read temporarily unavailable|Server busy|\b(?:429|503)\b/i.test(text);
+}
+
+export async function collectTrackFeeds(trackReads,{
+ readFeed=readTrackFeed,
+ previousRowsFor=()=>[],
+ concurrency=2,
+ maxAttempts=3,
+ wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
+ warn=(...args)=>console.warn(...args),
+}={}){
+ const entries=Object.entries(trackReads);
+ const activity={};
+ let cursor=0;
+ const worker=async()=>{
+  while(cursor<entries.length){
+   const [id,readLedger]=entries[cursor++];
+   const previousRows=previousRowsFor(id);
+   for(let attempt=1;attempt<=maxAttempts;attempt++){
+    try{
+     activity[id]=await readFeed(id,readLedger,{
+      unchangedPage:previousRows,
+      previous:new Map(previousRows.map(row=>[row.id,row])),
+     });
+     break;
+    }catch(error){
+     if(attempt<maxAttempts&&isTransientTrackReadError(error)){
+      await wait(3000*attempt);
+      continue;
+     }
+     warn('Could not publish activity for',id,error.message);
+     break;
+    }
+   }
+  }
+ };
+ const limit=Math.max(1,Math.min(concurrency,entries.length));
+ await Promise.all(Array.from({length:limit},worker));
+ return activity;
 }
 
 // Account creation and point settlement can change native state between the
@@ -221,10 +267,8 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
   } catch { /* A selection this build cannot work out is then left out. */ }
   snapshotTiming('previous-site',{tracks:Object.keys(previousSite?.trackActivity??{}).length});
   const {trackReads,read:primaryRead} = createDashboardReaders({client:clientFor(), contract:p.deployment.contract, trackContracts:otherTrackContracts});
-  await Promise.all(Object.entries(trackReads).map(async ([id, readLedger]) => {
-   const previousRows = publishedFeedRows(previousSite, id);
-   try { trackActivity[id] = await readTrackFeed(id, readLedger, {unchangedPage: previousRows, previous: new Map(previousRows.map(row => [row.id, row]))}); }
-   catch (error) { console.warn('Could not publish activity for', id, error.message); }
+  Object.assign(trackActivity, await collectTrackFeeds(trackReads, {
+   previousRowsFor: id => publishedFeedRows(previousSite, id),
   }));
   snapshotTiming('track-feeds',{tracks:Object.keys(trackActivity).length});
   const primary = JSON.parse(fs.readFileSync(path.join(destination,'ledger-snapshot.json'),'utf8'));
