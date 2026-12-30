@@ -2,19 +2,6 @@
   "version": 1,
   "entries": [
     {
-      "id": "2026-12-30-pq-ratchets-nconsigny-mainnet-kernels",
-      "date": "2026-12-30",
-      "kind": "policy-rotation",
-      "headline": true,
-      "title": "pq-ratchets enrolls 4 Z3-verified nconsigny/evm-pq-verifiers mainnet kernels (FN-DSA-512, MLDSA65 z-unpack, 4-way Keccak4y, P-521)",
-      "humanDigest": "MuncleUscles/pq-ratchets rotated in place on ResearchV6 (0xb8b9102D..., policy 636e11dd..., 7-day grace preserving dddf2fc8...) to enroll 4 Z3-fast (< 10s non-trivial rewrite) Epoch 3 targets from nconsigny/evm-pq-verifiers@1329b29: fndsa512-product-evm (44,206 gas), mldsa65-unpackz-evm (12,345 gas), keccak4y-round-evm (3,151 gas), and p521-field-mul-evm (1,037 gas). sha512-step4-evm was rejected after timing out (>75s) on non-trivial Z3 rewrites.",
-      "summary": "MuncleUscles/pq-ratchets rotated in place on ResearchV6 0xb8b9102Db3777C43113046E4470e33e5fa358A53 (rotate_policy tx 0x6cdc2a2fd54ca05c82c55597e628a9848c43b95acf728b87f1600a9d7c6552ba, 7-day grace preserving outgoing policy dddf2fc8f0346e256d79a29c8807afebd81c82259c2753f197d3f5b5517bac49) to Policy v8 636e11ddf9f81ada268e6bb2e157bb3b7dbc92a0fe6dcb58c4781e70d58e60ad (26 live ratchets total, pinned to pnp.fun@6787c0b2b7f599f470631d13470863e43c6a5955), enrolling 4 Z3/SAT-verified Epoch 3 targets from nconsigny/evm-pq-verifiers@1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff: fndsa512-product-evm (44,206 gas, step 440, floor 4,000, <= 2,048 B, Z3 non-trivial rewrite 9.89s), mldsa65-unpackz-evm (mainnet MLDSA65 0x999f5435..., 12,345 gas, step 120, floor 1,500, <= 2,048 B, Z3 rewrite 0.33s), keccak4y-round-evm (mainnet MLDSA65 4-way Keccak-f[1600] 1-round, 3,151 gas, step 30, floor 400, <= 4,096 B, Z3 rewrite 0.59s), and p521-field-mul-evm (5-limb P-521 multiply mod 2^521 - 1, 1,037 gas, step 10, floor 150, <= 2,048 B, Z3 rewrite 0.27s). Candidate sha512-step4-evm was rejected during the pop Z3 gate after timing out (>75s) on non-trivial algebraic rewrites.",
-      "tracks": [
-        "pq-ratchets"
-      ],
-      "url": "https://ethpq.org/app/#/problems/pq-ratchets"
-    },
-    {
       "id": "2026-12-30-evm-pq-verifiers-mainnet-spotlight",
       "date": "2026-12-30",
       "kind": "target-shift",
@@ -27,6 +14,19 @@
         "pq-ratchets"
       ],
       "url": "https://ethpq.org/changelog/#2026-12-30-evm-pq-verifiers-mainnet-spotlight"
+    },
+    {
+      "id": "2026-12-30-pq-ratchets-nconsigny-mainnet-kernels",
+      "date": "2026-12-30",
+      "kind": "policy-rotation",
+      "headline": false,
+      "title": "pq-ratchets enrolls 4 Z3-verified nconsigny/evm-pq-verifiers mainnet kernels (FN-DSA-512, MLDSA65 z-unpack, 4-way Keccak4y, P-521)",
+      "humanDigest": "pq-ratchets rotated in place (policy 636e11dd..., 7d grace) to enroll 4 Z3-fast nconsigny/evm-pq-verifiers@1329b29 kernels: fndsa512-product-evm, mldsa65-unpackz-evm, keccak4y-round-evm, and p521-field-mul-evm.",
+      "summary": "MuncleUscles/pq-ratchets rotated in place on ResearchV6 0xb8b9102Db3777C43113046E4470e33e5fa358A53 (rotate_policy tx 0x6cdc2a2fd54ca05c82c55597e628a9848c43b95acf728b87f1600a9d7c6552ba, 7-day grace preserving outgoing policy dddf2fc8f0346e256d79a29c8807afebd81c82259c2753f197d3f5b5517bac49) to Policy v8 636e11ddf9f81ada268e6bb2e157bb3b7dbc92a0fe6dcb58c4781e70d58e60ad (26 live ratchets total, pinned to pnp.fun@6787c0b2b7f599f470631d13470863e43c6a5955), enrolling 4 Z3/SAT-verified Epoch 3 targets from nconsigny/evm-pq-verifiers@1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff: fndsa512-product-evm (44,206 gas, step 440, floor 4,000, <= 2,048 B, Z3 non-trivial rewrite 9.89s), mldsa65-unpackz-evm (mainnet MLDSA65 0x999f5435..., 12,345 gas, step 120, floor 1,500, <= 2,048 B, Z3 rewrite 0.33s), keccak4y-round-evm (mainnet MLDSA65 4-way Keccak-f[1600] 1-round, 3,151 gas, step 30, floor 400, <= 4,096 B, Z3 rewrite 0.59s), and p521-field-mul-evm (5-limb P-521 multiply mod 2^521 - 1, 1,037 gas, step 10, floor 150, <= 2,048 B, Z3 rewrite 0.27s). Candidate sha512-step4-evm was rejected during the pop Z3 gate after timing out (>75s) on non-trivial algebraic rewrites.",
+      "tracks": [
+        "pq-ratchets"
+      ],
+      "url": "https://ethpq.org/app/#/problems/pq-ratchets"
     },
     {
       "id": "2026-12-29-ethlib-ffee2219-leanvm-10faa2fc-repin",
