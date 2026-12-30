@@ -4003,6 +4003,46 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7651",
       "changed": "https://github.com/ethereum/EthLib/commit/696524b277389462dce74d51448cb48b8485695a",
       "short": "Proved two beacon nodes with the same dependent root return equal attester duty answers across forks unless hash roots collide in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6553,
+      "by": "Jackten",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7663",
+      "changed": "https://github.com/ethereum/EthLib/commit/567b3ec8900138eea00e8d0daaf5ad13fc87fd79",
+      "short": "Proved a gossip-accepted aggregate selects its beacon-API attester duty across forks unless hash roots collide in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6557,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7664",
+      "changed": "https://github.com/ethereum/EthLib/commit/02b672f29d292f61b948eefde16a7bcb5825683f",
+      "short": "Bounded slashable stake from EIP-7732 builder payment weight gains across honest beacon stores in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6550,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7665",
+      "changed": "https://github.com/ethereum/EthLib/commit/7e9af0d9cb8b135bba3cb3ad0df4777696977c31",
+      "short": "Proved honest proposer attestation steps accept valid votes from another honest node across forks unless hash roots collide in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6551,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7671",
+      "changed": "https://github.com/ethereum/EthLib/commit/405bb440e9e96bf545ee8d5742c210b1376ab039",
+      "short": "Characterized SSZ boolean sequence deserialization for vectors, bounded lists, and progressive lists in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6566,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7674",
+      "changed": "https://github.com/ethereum/EthLib/commit/835fddae348291f071bd23a2d5ab03cfd824bca6",
+      "short": "Predicted the first gas error or settled totals of a mixed transaction batch replayed after a prefix under EIP-7928 and EIP-8037 in EthLib."
     }
   ],
   "watching": [
