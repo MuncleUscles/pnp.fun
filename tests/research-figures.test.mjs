@@ -224,7 +224,8 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   const upstreamRows = upstream.slice(0, upstream.indexOf('<h3')).split('<li>').slice(1);
   assert.equal(upstreamRows.length, expectedChanged);
   assert.ok(upstreamRows[0].startsWith('<span class="upstream-repo">ethereum/EthLib</span><div><p>A signature for one validator duty can’t pass for another.</p><span class="upstream-from"><a class="upstream-by" href="https://github.com/wallechj">@wallechj</a> · <a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/325">pq-evm-blueprints#325</a></span></div><a class="upstream-state" href="https://github.com/ethereum/EthLib/pull/5733">Merged in pull request 5733</a>'));
-  assert.ok(upstreamRows.slice(0, expectedChanged - 1).every(row => (row.includes('ethereum/EthLib') || row.includes('ZKNoxHQ/ETHDILITHIUM')) && row.includes('Merged in pull request ')));
+  assert.ok(upstreamRows.slice(0, expectedChanged - 2).every(row => (row.includes('ethereum/EthLib') || row.includes('ZKNoxHQ/ETHDILITHIUM')) && row.includes('Merged in pull request ')));
+  assert.ok(upstreamRows.some(row => row.includes('nconsigny/evm-pq-verifiers') && row.includes('@evgk') && row.includes('pq-ratchets#943') && row.includes('Changed by its maintainers')));
   // Results merged upstream that settle no named goal are listed with the track pull request they came from.
   assert.ok(upstreamRows.some(row => row.includes('<p>A proof frame whose target is not a verifier fails the transaction.</p><span class="upstream-from"><a class="upstream-by" href="https://github.com/acastellana">@acastellana</a> · <a href="https://github.com/MuncleUscles/pq-evm-blueprints/pull/415">pq-evm-blueprints#415</a></span>') && row.includes('Merged in pull request 5817')));
   // Every row credits the GitHub account that wrote the result, ahead of its track pull request.
@@ -244,7 +245,8 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.ok(board.rows.length >= 61);
   assert.deepEqual(board.rows[0], {rank:1, github:'JspIIV', results:55});
   assert.match(board.asOf, /^\d{4}-\d{2}-\d{2}$/);
-  assert.ok(upstreamRows[expectedChanged - 1].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[expectedChanged - 1].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[expectedChanged - 1]));
+  assert.ok(upstreamRows[expectedChanged - 2].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[expectedChanged - 2].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[expectedChanged - 2]));
+  assert.ok(upstreamRows[expectedChanged - 1].includes('<span class="upstream-repo">nconsigny/evm-pq-verifiers</span>') && upstreamRows[expectedChanged - 1].includes('<a class="upstream-state" href="https://github.com/nconsigny/evm-pq-verifiers/commit/1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[expectedChanged - 1]));
   // One upstream pull request that took two results lists both, each with its own track pull request.
   assert.equal(upstreamRows.filter(row => row.includes('Merged in pull request 5907')).length, 2);
   assert.ok(upstream.includes('<h3 class="research-subhead">Submitted upstream<span>4</span></h3>') && upstream.split('<ul class="upstream-list">')[1].split('<li>').length - 1 === 4);

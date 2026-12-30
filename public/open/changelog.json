@@ -2,6 +2,20 @@
   "version": 1,
   "entries": [
     {
+      "id": "2026-12-30-evm-pq-verifiers-mainnet-spotlight",
+      "date": "2026-12-30",
+      "kind": "target-shift",
+      "headline": true,
+      "title": "ETHPQ mobilizes formal EVM bytecode verification for nconsigny/evm-pq-verifiers on Ethereum mainnet + celebrates @evgk's #943 Keccak-f[1600] live in MLDSA65",
+      "humanDigest": "Vitalik spotlighted nconsigny/evm-pq-verifiers@1329b29 on mainnet (with @evgk's pq-ratchets#943 Keccak-f[1600] live in MLDSA65). ETHPQ mobilizes Lean 4 EVM bytecode proofs on all 5 mainnet contracts, FNDSA512, SHRINCS, P521 & units/*.hex: 475–1,200 pts need .hex EthLib.Execution.Evm proofs or bugs outside README/AUDIT-2026-12-30/deployments (caller checks/Sepolia = 0).",
+      "summary": "Following Vitalik Buterin's post (https://x.com/VitalikButerin/status/2138306704278475155) spotlighting nconsigny/evm-pq-verifiers on Ethereum mainnet, ETHPQ is mobilizing formal EVM bytecode verification on MuncleUscles/pq-evm-blueprints pinned to nconsigny/evm-pq-verifiers@1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff (SHA-256 git repo) and celebrating Ethereum mainnet upstream adoption of @evgk's pq-ratchets#943 20,622-gas deferred-iota Keccak-f[1600] permutation (%Keccak1RoutineCompact in src/keccak/geas/lib/Keccak1y.eas, running live inside mainnet MLDSA65). Five Ethereum mainnet contracts deployed 2026-12-30 (all unaudited): MLDSA65 (0x999f5435c4d9f9c09208520fdfe51a60654ac5da), MLDSA65Register (0xaa22a11b469ff751f126988b4376a7c43901c5c4), MLDSAForward2 (0x378b1a8cb95120513d57b6ebe8a6bea4651b6ef3), MLDSA65Matrix2 (0x01261f7ec80d117c4b0cd666eb2c2234d0746eb6), and SLHDSA128s (0x404425e154b6e2ad9502a1bb03df2e27d12313de), plus FNDSA512, SHRINCS, P521/P521H, and units/*.hex. Strict anti-slop bar: high-significance credit (475–1,200 pts) requires EITHER (a) kernel-verified Lean 4 theorems over the actual assembled .hex runtime bytecode bytes executed in EthLib.Execution.Evm (runFrame / opcode semantics) proving functional equivalence, memory/stack safety, gas bounds, or rejection of malformed inputs against FIPS 204 / FIPS 205 / FIPS 202, OR (b) a concrete reproducible soundness, forgery, or completeness bug in the mainnet/current main geas programs strictly OUTSIDE the already-documented caller contract in README.md, research/AUDIT-2026-12-30.md, and research/deployments/README.md. Already-documented caller checks (requiring success + 32-byte return word 1, STATICCALL / zero value, fixed-length concatenation, and deprecated Sepolia/hegota-devnet-0 deployments that return word 0 on success) earn 0 points. Submit strictly via MuncleUscles/pq-evm-blueprints (or MuncleUscles/pq-ratchets for gas ratchets) PRs.",
+      "tracks": [
+        "pq-evm-blueprints",
+        "pq-ratchets"
+      ],
+      "url": "https://ethpq.org/changelog/#2026-12-30-evm-pq-verifiers-mainnet-spotlight"
+    },
+    {
       "id": "2026-12-29-ethlib-ffee2219-leanvm-10faa2fc-repin",
       "date": "2026-12-29",
       "kind": "policy-rotation",

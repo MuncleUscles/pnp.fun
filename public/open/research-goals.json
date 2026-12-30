@@ -4171,6 +4171,14 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7705",
       "changed": "https://github.com/ethereum/EthLib/commit/15d4d3b96c19a15e50e02c4a5855c72867a9da1a",
       "short": "Proved one slot of honest agreement fixes a Gloas epoch's chain through PQ in EthLib."
+    },
+    {
+      "track": "pq-ratchets",
+      "pr": 943,
+      "by": "evgk",
+      "upstream": "https://github.com/nconsigny/evm-pq-verifiers/blob/1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff/src/keccak/geas/lib/Keccak1y.eas",
+      "changed": "https://github.com/nconsigny/evm-pq-verifiers/commit/1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff",
+      "short": "Ported the 20,622-gas deferred-iota Keccak-f[1600] permutation into nconsigny/evm-pq-verifiers (%Keccak1RoutineCompact in src/keccak/geas/lib/Keccak1y.eas), deployed on Ethereum mainnet inside MLDSA65 (0x999f5435c4d9f9c09208520fdfe51a60654ac5da)."
     }
   ],
   "watching": [
