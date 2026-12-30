@@ -4251,6 +4251,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7724",
       "changed": "https://github.com/ethereum/EthLib/commit/39a807973a1c7c68b004d6c0c0709132a6293f54",
       "short": "Proved checkpoint sync reaches the same finality and head before Gloas in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6420,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7726",
+      "changed": "https://github.com/ethereum/EthLib/commit/6a6d02f86b4ceedc110fbd8adaba347c5d4abf0e",
+      "short": "Proved queued EIP-7002 and EIP-7251 requests are served in order in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6608,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7728",
+      "changed": "https://github.com/ethereum/EthLib/commit/f99e5338c8bbd36a21554b4e1e43b4172a108a5d",
+      "short": "Proved sharp upper and lower bounds on SSZ multiproof helper counts in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6485,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7730",
+      "changed": "https://github.com/ethereum/EthLib/commit/b21b1fdd3ef6c35f6e0994045c3e0a496c9f13b5",
+      "short": "Proved a mainnet store takes valid blocks and PTC votes at Gloas in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6510,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7731",
+      "changed": "https://github.com/ethereum/EthLib/commit/da878059d0bf915c44faadf27e79c3912f8daa20",
+      "short": "Proved a mainnet node replays a valid chain to a head in EthLib."
     }
   ],
   "watching": [
