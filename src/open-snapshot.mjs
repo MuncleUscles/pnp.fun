@@ -12,7 +12,9 @@ const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const commit = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
 const address = value => typeof value === 'string' && /^0x[a-fA-F0-9]{40}$/.test(value);
 const integer = value => typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 : typeof value === 'string' && value.length <= 78 && /^(0|[1-9][0-9]*)$/.test(value);
-const text = (value, maximum) => typeof value === 'string' && value.length <= maximum;
+// Python slices compact excerpts by Unicode code points (`[:EXCERPT_CHARS]`),
+// while JS `.length` counts UTF-16 code units (surrogate pairs like `𝒮` count as 2).
+const text = (value, maximum) => typeof value === 'string' && (value.length <= maximum || (value.length <= maximum * 2 && [...value].length <= maximum));
 const same = (left, right) => canonical(left) === canonical(right);
 const canonical = value => JSON.stringify(sort(value));
 const sort = value => Array.isArray(value) ? value.map(sort) : object(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, sort(value[key])])) : typeof value === 'number' ? String(value) : value;
