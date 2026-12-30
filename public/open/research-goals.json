@@ -4059,6 +4059,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7673",
       "changed": "https://github.com/ethereum/EthLib/commit/3917652efbc06b06d0e97bc11ba95629ca6aa1fe",
       "short": "Proved timely signed payload votes reach assigned peer PTC seats across stores sharing a dependent root unless hash roots collide in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6571,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7689",
+      "changed": "https://github.com/ethereum/EthLib/commit/74d88158459d11df2e20e55615ea73e089d35aa0",
+      "short": "Bounded accountable stake for many distinct checkpoint roots finalized at one epoch in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6564,
+      "by": "alaminvyn",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7690",
+      "changed": "https://github.com/ethereum/EthLib/commit/b46be408190a8174405d57665c27611d55ff25f4",
+      "short": "Bounded the EIP-1559 base fee step per unit of gas and proved strict monotonicity in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6574,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7694",
+      "changed": "https://github.com/ethereum/EthLib/commit/e0138a32b8b34fffec53c48aaeeace1d3c2e21d8",
+      "short": "Bounded the builder withdrawal queue length through PQ migration for any preset in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6585,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7697",
+      "changed": "https://github.com/ethereum/EthLib/commit/477b5936a606e14b98bb1a5ebdd1bc52ff27f432",
+      "short": "Bounded builder net stake loss by old debt and signature-checked bids from Gloas through PQ in EthLib."
     }
   ],
   "watching": [
