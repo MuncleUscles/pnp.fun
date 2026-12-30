@@ -4203,6 +4203,30 @@
       "upstream": "https://github.com/nconsigny/evm-pq-verifiers/blob/1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff/src/keccak/geas/lib/Keccak1y.eas",
       "changed": "https://github.com/nconsigny/evm-pq-verifiers/commit/1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff",
       "short": "Ported the 20,622-gas deferred-iota Keccak-f[1600] permutation into nconsigny/evm-pq-verifiers (%Keccak1RoutineCompact in src/keccak/geas/lib/Keccak1y.eas), deployed on Ethereum mainnet inside MLDSA65 (0x999f5435c4d9f9c09208520fdfe51a60654ac5da)."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6562,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7715",
+      "changed": "https://github.com/ethereum/EthLib/commit/d10b9616d17cf699a4eda4b42325de67f4de1a6e",
+      "short": "Proved two thirds of active stake signed each finalized checkpoint in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6496,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7716",
+      "changed": "https://github.com/ethereum/EthLib/commit/2f9d6c1c60425db98f1d0f0452cfd111f9256230",
+      "short": "Proved accepted sync committee gossip is not rejected by honest peers in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6448,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7719",
+      "changed": "https://github.com/ethereum/EthLib/commit/92bbd27a6f1452cac64bbeb874ab45b62b3b87db",
+      "short": "Proved Gloas attesters and PTC members on duty can vote on mainnet in EthLib."
     }
   ],
   "watching": [
