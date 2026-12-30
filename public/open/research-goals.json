@@ -3907,6 +3907,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7632",
       "changed": "https://github.com/ethereum/EthLib/commit/4dd959364b484f273e9c912a660e3bd36f5f0bdc",
       "short": "Proved two honest beacon nodes agree on justified and finalized checkpoints after one quiet network delay in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6413,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7633",
+      "changed": "https://github.com/ethereum/EthLib/commit/034912bdc403605f9ac1f70f40742e54388f3175",
+      "short": "Proved an equivocator recorded by one honest node propagates to every up-to-date honest store one delay past GST in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6389,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7634",
+      "changed": "https://github.com/ethereum/EthLib/commit/183f32821e84e321f7cc02dae4c515377631ce2d",
+      "short": "Proved two quiet up-to-date honest nodes choose the same fork-choice head before Gloas in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6401,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7635",
+      "changed": "https://github.com/ethereum/EthLib/commit/127ee8361f3ebf196c18bbd99584910b1a62112e",
+      "short": "Proved honest stores admit delayed blocks and keep honest proposals before Gloas under synchrony in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6327,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7636",
+      "changed": "https://github.com/ethereum/EthLib/commit/52c08e74ac90314fd777e7f5237b7f0f1e7ad6a0",
+      "short": "Bounded combined consensus and execution ether supply across Electra to Fulu runs in EthLib."
     }
   ],
   "watching": [
