@@ -350,8 +350,8 @@ test('the research page opens on headline figures, and results merged upstream w
   assert.ok(goals.ported.length >= 143);
   for (const item of goals.ported) {
     assert.ok(/^(pq-evm-blueprints|keccak-proving|verified-ethereum|pq-ratchets)$/.test(item.track) && Number.isSafeInteger(item.pr) && item.short.endsWith('.'));
-    assert.match(item.upstream, /^https:\/\/github\.com\/(ethereum\/EthLib|ZKNoxHQ\/ETHDILITHIUM)\/pull\/\d+$/);
-    assert.match(item.changed, /^https:\/\/github\.com\/(ethereum\/EthLib|ZKNoxHQ\/ETHDILITHIUM)\/commit\/[0-9a-f]{40}$/);
+    assert.match(item.upstream, /^https:\/\/github\.com\/((ethereum\/EthLib|ZKNoxHQ\/ETHDILITHIUM)\/pull\/\d+|nconsigny\/evm-pq-verifiers\/blob\/[0-9a-f]{40,64}\/.+)$/);
+    assert.match(item.changed, /^https:\/\/github\.com\/(ethereum\/EthLib|ZKNoxHQ\/ETHDILITHIUM|nconsigny\/evm-pq-verifiers)\/commit\/[0-9a-f]{40,64}$/);
   }
 });
 
