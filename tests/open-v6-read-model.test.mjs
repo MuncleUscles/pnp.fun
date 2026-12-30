@@ -52,6 +52,15 @@ test('ResearchV6 validation stays strict about header shape, labels, cards, verd
   for (const [mutate, error] of cases) { const r = clone(credited); mutate(r); assert.throws(() => check(r), error, String(mutate)); }
   const carded = clone(expired); carded.prior_card = clone(credited.prior_card);
   assert.throws(() => check(carded), /invalid prior card/);
+  // Python slices excerpts by Unicode code points ([:600]); surrogate pairs like 𝒮 (U+1D4AE)
+  // have JS UTF-16 .length > 600 even when the code-point count is 600.
+  const astral = clone(credited);
+  astral.prior_card.claim = '𝒮'.repeat(2) + 'x'.repeat(598);
+  assert.equal(astral.prior_card.claim.length, 602);
+  assert.doesNotThrow(() => check(astral));
+  const astralTooLong = clone(credited);
+  astralTooLong.prior_card.claim = '𝒮'.repeat(2) + 'x'.repeat(599);
+  assert.throws(() => check(astralTooLong), /invalid prior card/);
 });
 
 test('a ResearchV5 ledger still rejects compact or ratchet records', () => {
