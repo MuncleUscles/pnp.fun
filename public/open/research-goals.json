@@ -3939,6 +3939,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7636",
       "changed": "https://github.com/ethereum/EthLib/commit/52c08e74ac90314fd777e7f5237b7f0f1e7ad6a0",
       "short": "Bounded combined consensus and execution ether supply across Electra to Fulu runs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6511,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7637",
+      "changed": "https://github.com/ethereum/EthLib/commit/0a2caafee742185653eadc1f751530d3ee9d4abd",
+      "short": "Proved two execution nodes reached from one anchor block never disagree on a block unless Keccak-256 collides in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6251,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7638",
+      "changed": "https://github.com/ethereum/EthLib/commit/7b5a0b14e967f4481db628d4acad8d8963d00590",
+      "short": "Proved e2store decoding resumes at the last complete record boundary on any stream extension in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6229,
+      "by": "instasamer",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7639",
+      "changed": "https://github.com/ethereum/EthLib/commit/d61b7ff4200feed2e5e338d423ebee8f08213311",
+      "short": "Proved QUIC TLS handshake invariants and phase transition graphs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6224,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7640",
+      "changed": "https://github.com/ethereum/EthLib/commit/f7d839fe8598bd42aa8a3c80e7fb4c48879bf1a3",
+      "short": "Bounded KECCAK256 absorbed blocks by gas spent across EVM calls, creations, and pre-Glamsterdam transactions in EthLib."
     }
   ],
   "watching": [
