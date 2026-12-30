@@ -3971,6 +3971,22 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7640",
       "changed": "https://github.com/ethereum/EthLib/commit/f7d839fe8598bd42aa8a3c80e7fb4c48879bf1a3",
       "short": "Bounded KECCAK256 absorbed blocks by gas spent across EVM calls, creations, and pre-Glamsterdam transactions in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6547,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7648",
+      "changed": "https://github.com/ethereum/EthLib/commit/a4b02a0473aaac8431b688c5b3dc5ad27a66a773",
+      "short": "Proved JSON-RPC exact-fields check passes exactly when object field names reorder the distinct expected names in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6414,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7649",
+      "changed": "https://github.com/ethereum/EthLib/commit/b3fef0a3df8266fde8fd9012e65435b53d29a7c5",
+      "short": "Proved an honest validator with recent votes for blocks at most one epoch old may sign under slashing protection in EthLib."
     }
   ],
   "watching": [
