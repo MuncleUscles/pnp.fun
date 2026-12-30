@@ -4243,6 +4243,14 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7723",
       "changed": "https://github.com/ethereum/EthLib/commit/11db757fc89fce503f930c297079ed89c8df10c5",
       "short": "Proved two agreed epoch starts finalize the first epoch in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6412,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7724",
+      "changed": "https://github.com/ethereum/EthLib/commit/39a807973a1c7c68b004d6c0c0709132a6293f54",
+      "short": "Proved checkpoint sync reaches the same finality and head before Gloas in EthLib."
     }
   ],
   "watching": [
