@@ -4043,6 +4043,22 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7674",
       "changed": "https://github.com/ethereum/EthLib/commit/835fddae348291f071bd23a2d5ab03cfd824bca6",
       "short": "Predicted the first gas error or settled totals of a mixed transaction batch replayed after a prefix under EIP-7928 and EIP-8037 in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6561,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7672",
+      "changed": "https://github.com/ethereum/EthLib/commit/704749dd705d3a0876eaa10136a68b539d0827ec",
+      "short": "Proved forkchoice updates in a row commute on known blocks and match running each update alone on the initial node in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6560,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7673",
+      "changed": "https://github.com/ethereum/EthLib/commit/3917652efbc06b06d0e97bc11ba95629ca6aa1fe",
+      "short": "Proved timely signed payload votes reach assigned peer PTC seats across stores sharing a dependent root unless hash roots collide in EthLib."
     }
   ],
   "watching": [
