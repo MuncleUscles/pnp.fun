@@ -1,0 +1,34 @@
+{
+  "id": "p521-field-mul-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "mulP521(uint256[5],uint256[5])",
+  "selector": "99478cb0",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "69af1dd8baf6c4cfa0698cda9aba0909f2c2e0fd91814caa5c822d879f305367",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "p521-field-mul-v1",
+    "valid": 5,
+    "behavior": 16
+  },
+  "baseline_value": 1037,
+  "min_step_delta": 10,
+  "hard_bound": 150,
+  "max_codesize": 2048,
+  "require_source": true,
+  "upstream": {
+    "repository": "nconsigny/evm-pq-verifiers",
+    "commit": "1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff",
+    "path": "src/p521/yul/lib/P521Field.yul",
+    "function": "p521Multiply",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3, upstream-pinned: nconsigny/evm-pq-verifiers (src/p521/yul/lib/P521Field.yul: p521Multiply) 5-limb (four 105-bit limbs + one 101-bit limb) P-521 prime field multiplication mod 2^521 - 1 with canonical limb bounds (reverts if any limb exceeds its mask). Capped at max_codesize 2,048 bytes with SPDX-License-Identifier: MIT enforced."
+}

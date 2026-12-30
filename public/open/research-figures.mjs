@@ -324,6 +324,10 @@ export const ratchetNames = {
   'leansphincs-144bit-wotsc-leaf-evm':'leanSPHINCS WOTS+C leaf (144-bit)',
   'ethfalcon-core-evm':'ZKNox ETHFALCON fused core (n = 512)',
   'quorum-precomputed-quotient-evm':'QuorumPrecomputed Goldilocks F_p^3 quotient',
+  'fndsa512-product-evm':'FN-DSA-512 pointwise product + 14-bit PK unpack',
+  'mldsa65-unpackz-evm':'Mainnet MLDSA65 20-bit z SWAR unpack',
+  'keccak4y-round-evm':'Mainnet MLDSA65 4-way Keccak-f[1600] 1-round',
+  'p521-field-mul-evm':'P-521 5-limb prime field multiplication',
 };
 const ratchetUnits = {exec_gas:'gas', and_gates:'AND gates'};
 // A count as the ledger gives it (number, bigint or digits) or as the site prints it ("365,268 gas").

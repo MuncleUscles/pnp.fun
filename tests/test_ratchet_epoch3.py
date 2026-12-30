@@ -55,6 +55,8 @@ UPSTREAM_PINS = {
     'ZKNoxHQ/ETHDILITHIUM': 'f9f4fe1d84e68304b425e054c273c276fe44ba11',
     'leanEthereum/leanPCS': '38432076ad4b8154f427f4e0eb851e8f799d8dc3',
     'leanEthereum/leanVM': 'b813e6792f81be77b6b6bef8baae539a0426fe48',
+    'glaux-eth/pq-stark-prover': '6c03b1df0789f31151723ff8309159eeb2ab0f08',
+    'nconsigny/evm-pq-verifiers': '1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff',
 }
 
 UPSTREAM_EXAMPLE = {
@@ -113,6 +115,22 @@ EPOCH3 = {
     'quorum-precomputed-quotient-evm': (
         'aed92bcea0ca53ddf3a42ebd9e0620d93ad881058afe23381b316c89c428f2b1',
         4148, 40, 400, 2048, 4024,
+    ),
+    'fndsa512-product-evm': (
+        'be03d3248accc14fae3a62c445ba4d77cb5033d86bdbc271c27d0f0f154dda39',
+        44206, 440, 4000, 2048, 43691,
+    ),
+    'mldsa65-unpackz-evm': (
+        'a87e901c330224d633d070dc109de25456d54d4c59122989bb29848f71b153e6',
+        12345, 120, 1500, 2048, 11779,
+    ),
+    'keccak4y-round-evm': (
+        '48f6523d035427c0849315c58a8836e212f63159b9d42d0833058a886beac8ea',
+        3151, 30, 400, 4096, 3082,
+    ),
+    'p521-field-mul-evm': (
+        '2be01f8e80c77e5cef99f659387b484c3cdc57fc668eb7ecbde3fcad428f831e',
+        1037, 10, 150, 2048, 835,
     ),
 }
 

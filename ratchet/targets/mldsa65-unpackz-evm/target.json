@@ -1,0 +1,34 @@
+{
+  "id": "mldsa65-unpackz-evm",
+  "checker": "evm-equivalence-v1",
+  "metric": "exec_gas",
+  "direction": "minimize",
+  "abi": "unpackZ65(bytes32[20])",
+  "selector": "26f651cd",
+  "hardfork": "prague",
+  "reference": {
+    "file": "reference.hex",
+    "sha256": "c5e4a97dd1d3655abbb265f89f7e1e9ff3fefb675e1a591250a4569f4c0ddb18",
+    "source": "Reference.sol",
+    "compiler": "solc 0.8.37+commit.f401782d --evm-version prague --optimize --optimize-runs 200 --metadata-hash none --no-cbor-metadata"
+  },
+  "corpus": {
+    "generator": "mldsa65-unpackz-v1",
+    "valid": 5,
+    "behavior": 6
+  },
+  "baseline_value": 12345,
+  "min_step_delta": 120,
+  "hard_bound": 1500,
+  "max_codesize": 2048,
+  "require_source": true,
+  "upstream": {
+    "repository": "nconsigny/evm-pq-verifiers",
+    "commit": "1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff",
+    "path": "src/mldsa/yul/lib/MLDSA65Z.yul",
+    "function": "MLDSA65Z.zfields/zlast + MLDSACore.readZ",
+    "license": "MIT",
+    "enforce_spdx": true
+  },
+  "description": "Epoch 3, upstream-pinned: nconsigny/evm-pq-verifiers mainnet MLDSA65 (0x999f5435c4d9f9c09208520fdfe51a60654ac5da, src/mldsa/yul/lib/MLDSA65Z.yul + MLDSACore.yul) 256-coefficient 20-bit ML-DSA-65 (FIPS 204, gamma1 = 2^19) z polynomial SWAR mulmod bit-unpacking (640 bytes -> 64 4x64-bit words Q + 2^19 - f) with parallel norm-bound flag check. Capped at max_codesize 2,048 bytes with SPDX-License-Identifier: MIT enforced."
+}
