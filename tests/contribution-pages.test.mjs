@@ -86,6 +86,67 @@ test('contribution archive does not retry Studio -32029 rate limits and avoids 3
  assert.deepEqual(preserved.tracks[id],previous.tracks[id]);
 });
 
+test('collectContributionArchive skips settled prefix pages and falls back on unsettled rows or policy changes',async()=>{
+ const zeroPoints=Object.fromEntries(['total_awarded','total_initial_points','total_impact_points','total_note_points','total_returned_points','total_award_budgets','total_reserved_points'].map(key=>[key,'0']));
+ const settledRows=Array.from({length:30},(_,i)=>({id:`row-${i}`,evidence:{},status:'credited',reservePoints:'0'}));
+ const previous=saved(settledRows);
+ const summary={count:'42',offset:30,points:zeroPoints};
+ const listCalls=[];
+ const read=async(method,args)=>{
+  assert.equal(method,'list_contributions');
+  listCalls.push(args);
+  return {items:settledRows.slice(args[0],args[0]+args[1]).map(r=>r.id),total:42};
+ };
+ // All 30 cached rows are settled: only the top boundary page [18, 12] is verified (1 call instead of 3).
+ const warm=await collectContributionArchive({[id]:summary},{},{[id]:read},previous,{wait:async()=>{}});
+ assert.deepEqual(listCalls,[[18,12]]);
+ assert.equal(archiveRows(warm,id).length,30);
+ assert.deepEqual(archiveRows(warm,id).map(r=>r.id),settledRows.map(r=>r.id));
+
+ // An unsettled row at index 10 limits settledPrefix to 10: walks pages down to <= 10 ([18, 12] and [6, 12]), skipping [0, 6].
+ const withOpen=settledRows.map((row,i)=>i===10?{...row,status:'credited',reservePoints:'50'}:row);
+ const openPrevious=saved(withOpen);
+ const openListCalls=[];
+ const openRead=async(method,args)=>{
+  if(method==='list_contributions'){
+   openListCalls.push(args);
+   return {items:settledRows.slice(args[0],args[0]+args[1]).map(r=>r.id),total:42};
+  }
+  if(method==='get'){
+   return {
+    evidence:{id:args[0],repository:'MuncleUscles/'+id,problem:id,branch:'research',contract:deployments[id].ledger,
+     policy:deployments[id].policy,wallet:'0x'+'1'.repeat(40),pr:1,head:'a'.repeat(40),base:'b'.repeat(40),
+     bundle_hash:'b'.repeat(64),artifact_hash:'c'.repeat(64),statement_hash:'d'.repeat(64),
+     protocol_commit:'e'.repeat(40),worker_commit:'e'.repeat(40),
+     claim:'Test claim',context:'Test context',research_direction:'Test direction',formal_statement:'theorem t : True := trivial',
+     dependencies:[],verified_dependencies:[],title:'Test title',kind:'lemma',
+     claim_comment_created_at:'2026-12-03T08:00:00Z',evidence_kind:'formal',verification:'verified',github_author_id:'1'},
+    status:'rejected',credited_points:'0',digest:'f'.repeat(64),verdict:null,
+   };
+  }
+  if(method==='get_impact')return {downstream:args[0],status:'not-requested',reason:'',allocations:[]};
+  throw Error('unexpected method '+method);
+ };
+ const partial=await collectContributionArchive({[id]:summary},{},{[id]:openRead},openPrevious,{wait:async()=>{}});
+ assert.deepEqual(openListCalls,[[18,12],[6,12]]);
+ assert.equal(archiveRows(partial,id).length,30);
+ assert.equal(archiveRows(partial,id)[10].status,'rejected');
+
+ // A different ledger or policy forces a full walk from offset down to 0.
+ const rotated=Object.keys(deployments).find(track=>Array.isArray(deployments[track].priorPolicyHashes)&&deployments[track].priorPolicyHashes.length);
+ assert.ok(rotated,'track with priorPolicyHashes');
+ const priorPrevious={version:1,tracks:{[rotated]:{ledger:deployments[rotated].ledger,policy:deployments[rotated].priorPolicyHashes[0],checkedAt,rows:settledRows}}};
+ const fullCalls=[];
+ const fullRead=async(method,args)=>{
+  assert.equal(method,'list_contributions');
+  fullCalls.push(args);
+  return {items:settledRows.slice(args[0],args[0]+args[1]).map(r=>r.id),total:42};
+ };
+ const rebuilt=await collectContributionArchive({[rotated]:summary},{},{[rotated]:fullRead},priorPrevious,{wait:async()=>{}});
+ assert.deepEqual(fullCalls,[[18,12],[6,12],[0,6]]);
+ assert.equal(archiveRows(rebuilt,rotated).length,30);
+});
+
 function metricsFixture() {
   const calls = new Map();
   const readers = Object.fromEntries(initiativeIds.map((id,i)=>[id,async(method,args)=>{

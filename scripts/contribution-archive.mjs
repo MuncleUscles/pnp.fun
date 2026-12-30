@@ -1,5 +1,5 @@
 import {archiveRows} from '../public/open/contribution-pages.mjs';
-import {readTrackPage} from '../public/open/problem-directory.mjs';
+import {readTrackPage, settled} from '../public/open/problem-directory.mjs';
 import {rpcRateLimit} from '../src/rpc-errors.mjs';
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 
@@ -18,16 +18,32 @@ export async function collectContributionArchive(feeds, problems, readers, previ
   const tracks = {};
   for (const [id,summary] of Object.entries(feeds)) {
     const cached = archiveRows(previous,id);
+    const previousTrack = previous?.tracks?.[id];
+    const canReusePrefix = Boolean(
+      cached.length &&
+      previousTrack?.ledger === deployments[id]?.ledger &&
+      previousTrack?.policy === deployments[id]?.policy &&
+      cached.length <= summary.offset
+    );
+    let settledPrefix = 0;
+    if (canReusePrefix) {
+      while (settledPrefix < cached.length && settled(cached[settledPrefix])) settledPrefix++;
+    }
     const previousRows = new Map(cached.map(row => [row.id,row]));
     const rows = [];
     let end = summary.offset;
     try {
-      while (end > 0) {
-        const at = end, page = await again(() => readTrackPage(id,readers[id],summary,at,{problem:problems[id],previous:previousRows,grown:true}));
-        rows.unshift(...page.rows);
-        end = page.offset;
+      if (end > 0) {
+        // Walk backwards only down to the contiguous settled prefix (still verifying the top
+        // boundary page once so a shrunk/mismatched ledger is rejected).
+        do {
+          const at = end, page = await again(() => readTrackPage(id,readers[id],summary,at,{problem:problems[id],previous:previousRows,grown:true}));
+          rows.unshift(...page.rows);
+          end = page.offset;
+        } while (end > settledPrefix);
+        if (end > 0) rows.unshift(...cached.slice(0, end));
       }
-      if (new Set(rows.map(row => row.id)).size !== summary.offset) throw Error('Incomplete contribution history');
+      if (rows.length !== summary.offset || new Set(rows.map(row => row.id)).size !== summary.offset) throw Error('Incomplete contribution history');
       tracks[id] = {ledger:deployments[id].ledger,policy:deployments[id].policy,checkedAt:new Date().toISOString(),rows};
     } catch (error) {
       if (cached.length) tracks[id] = previous.tracks[id];

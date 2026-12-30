@@ -4,7 +4,7 @@ import {staticIntake} from '../src/formal-intake.mjs';
 import fs from 'node:fs';import path from 'node:path';import os from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';import {recoverMessageAddress,isAddress} from 'viem';
-import {loadOpenProblem,validateOpenClaim,requireOpenConfiguration,verifyOpenCheckout,verifyPinnedTools,parseProblemJSON,decodeOpenSubmission,openSubmissionBlobs,sha256,readProblemFile,validateOpenArtifactBytes,currentArtifactValidationOptions,readOpenRecordInheritance,policyMilestones,SUBMISSION_LICENSE_SPDX,TRIPLE_LICENSE_MEMBERS,shouldRequireSubmissionLicense} from '../src/open-research.mjs';
+import {loadOpenProblem,validateOpenClaim,requireOpenConfiguration,verifyOpenCheckout,verifyPinnedTools,parseProblemJSON,decodeOpenSubmission,openSubmissionBlobs,sha256,readProblemFile,validateOpenArtifactBytes,currentArtifactValidationOptions,readOpenRecordInheritance,policyMilestones,STUDIO_META_CACHE_TTL_MS,SUBMISSION_LICENSE_SPDX,TRIPLE_LICENSE_MEMBERS,shouldRequireSubmissionLicense} from '../src/open-research.mjs';
 import {requiresSubmittedClaim,STATIC_PREFLIGHT_TITLE} from '../src/hosted-lean.mjs';
 import {digest,message} from '../src/security.mjs';import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
@@ -920,7 +920,11 @@ export function createOpenNativeReader(problem,{createClient=clientFor}={}){
  const initialize=async()=>{
   client=paceStudioClient(createClient());
   if(Number(await client.getChainId())!==problem.deployment.chainId)throw Error('Wrong chain');
-  await requireOpenConfiguration(problem,(method,args)=>read(client,problem.deployment.contract,method,args));
+  const endpoint=client?.[Symbol.for('pnp.studioClientEndpoint')];
+  await requireOpenConfiguration(problem,(method,args)=>read(client,problem.deployment.contract,method,args),{
+   cacheTtlMs:endpoint?STUDIO_META_CACHE_TTL_MS:0,
+   cacheScope:endpoint||'',
+  });
  };
  return async(method,args)=>{
   await (ready??=initialize());

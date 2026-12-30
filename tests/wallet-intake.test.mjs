@@ -275,7 +275,7 @@ test('prepareWalletWork + requireOpenNative via paced clientFor() share cached g
   save:async()=>{},
   verifyLedger:()=>requireOpenNative(f.problem,paced),
  });
- assert.deepEqual(calls,{chain:1,tx:1,intakeConfig:1,ledgerConfig:2,has:2});
+ assert.deepEqual(calls,{chain:1,tx:1,intakeConfig:1,ledgerConfig:1,has:2});
  assert.deepEqual(fetchCalls,['eth_chainId']);
 });
 

@@ -23,7 +23,7 @@ const STUDIONET_CHAIN_ID=61999;
 const FALLBACK_FETCH={};
 const chainIdByFetch=new WeakMap();
 const chainIdInFlightByFetch=new WeakMap();
-export const STUDIO_CLIENT_ENDPOINT=Symbol('studioClientEndpoint');
+export const STUDIO_CLIENT_ENDPOINT=Symbol.for('pnp.studioClientEndpoint');
 export const FINALIZED_POLL_BUDGET_MS=240*2500;
 export const REVIEW_POLL_BUDGET_MS=120*2500;
 
@@ -81,6 +81,11 @@ export const clientFor=key=>{
  };
  return client;
 };
+// Exponential backoff (2.5s, 5s, 10s, 20s) with jitter so workers do not stampede a saturated Studio DB.
+export function retryBackoffMs(attempt,error){
+ const base=Math.min(20000,2500*(2**(attempt-1)));
+ return readDelay(base,error);
+}
 export async function retry(fn,{wait=sleep}={}){
  for(let attempt=1;attempt<=5;attempt++){
   try{return await fn();}
@@ -93,7 +98,7 @@ export async function retry(fn,{wait=sleep}={}){
     throw Object.assign(Error(`Studio RPC rate limit reached (${STUDIO_RATE_LIMIT_CODE}).${guidance}`),{code:STUDIO_RATE_LIMIT_CODE,data});
    }
    if(attempt===5)throw error;
-   await wait(readDelay(1500*attempt,error));
+   await wait(retryBackoffMs(attempt,error));
   }
  }
 }

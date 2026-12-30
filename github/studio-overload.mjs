@@ -29,7 +29,7 @@ export async function studioRead(operation) {
     if (rpcRateLimit(error)) throw error;
     for (let e = error, depth = 0; e && depth < 8; e = e.cause, depth++) {
       const message = e.message ?? '';
-      if ([502, 503, 504].includes(e.status) || plainGateway(e) ||
+      if ([429, 502, 503, 504].includes(e.status) || plainGateway(e) ||
           [message, e.details].some(isBusyDiagnostic))
         throw busyRead();
     }
@@ -37,9 +37,16 @@ export async function studioRead(operation) {
   }
 }
 
+const TRANSIENT_JITTER_CODES = new Set([
+  STUDIO_READ_BUSY, 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET',
+]);
+
 // Spread simultaneous tracks inside the existing retry budget.
-export const readDelay = (ms, error) => error?.code === STUDIO_READ_BUSY
-  ? Math.floor(ms * (0.8 + 0.2 * Math.random())) : ms;
+export const readDelay = (ms, error) => (
+  TRANSIENT_JITTER_CODES.has(error?.code) ||
+  error?.status === 429 ||
+  error?.name === 'TimeoutError'
+) ? Math.floor(ms * (0.8 + 0.2 * Math.random())) : ms;
 
 // One shared cap across foreground and speculative gen_call reads. Acquire
 // before pacing so queued requests cannot burst when a slot opens.
