@@ -4123,6 +4123,54 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7700",
       "changed": "https://github.com/ethereum/EthLib/commit/7952460684c260e8adb8ec7368274d9d64f7916a",
       "short": "Proved a validator on duty can always vote on mainnet under house signing premises in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6289,
+      "by": "luclu",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7699",
+      "changed": "https://github.com/ethereum/EthLib/commit/7cc6c917f2ffedde62967e84d1a7ebf8c06dab82",
+      "short": "Lifted the empty parent execution requests restriction from PQ honest block proposals and slot-aggregate vote gathering in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6377,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7701",
+      "changed": "https://github.com/ethereum/EthLib/commit/e644fa2d9bf4c62d63ffb9b0d0cc11d0ec2aa1ec",
+      "short": "Bounded a dutiful unslashed validator's balance loss by its charged withdrawals from Electra before PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6438,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7702",
+      "changed": "https://github.com/ethereum/EthLib/commit/4167d10490b6c6e405bec262ea90f27338f22882",
+      "short": "Proved a Gloas mainnet beacon node serves validator vote data within the 29-day window in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6411,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7703",
+      "changed": "https://github.com/ethereum/EthLib/commit/c1f0dfcb0f9731a2d577bc620c5eed4b6203dd42",
+      "short": "Proved an honest voter votes for a timely honest block proposed in its slot in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6418,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7704",
+      "changed": "https://github.com/ethereum/EthLib/commit/44442e593e23dfba82f195976953ee3577a76398",
+      "short": "Proved an agreed block persists across subsequent slots before Gloas while opposing votes stay lighter in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6429,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7705",
+      "changed": "https://github.com/ethereum/EthLib/commit/15d4d3b96c19a15e50e02c4a5855c72867a9da1a",
+      "short": "Proved one slot of honest agreement fixes a Gloas epoch's chain through PQ in EthLib."
     }
   ],
   "watching": [
