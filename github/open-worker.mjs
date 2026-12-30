@@ -18,7 +18,7 @@ import {StudioAuthority,StudioAuthorityV6,verifyFinalizedOutcome} from '../src/s
 import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_WAVE2_DEC20_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES} from '../src/full-lean.mjs';
-import {verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
+import {STUDIO_META_CACHE_TTL_MS,verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {legacyRegistrationFence,REGISTRATION_WAIT_MS,exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,openClaimStillMergeable,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
@@ -1576,7 +1576,11 @@ async function main(){
  if(!/^[1-9][0-9]*$/.test(commentText)||!positiveId(commentId))throw Error('Selected signed claim comment ID required');
  const {verifier,executor,reader,native,nativeAccepted}=options.clients||createOpenOperatorClients(d,env);
  // The previous policy is acceptable for registration only while the chain's grace window is open.
- const problem=Object.hasOwn(loaded,'gracePolicy')?loaded:await withPolicyGrace(loaded,(method,args)=>native(method,args));
+ const graceEndpoint=reader?.[Symbol.for('pnp.studioClientEndpoint')]||executor?.[Symbol.for('pnp.studioClientEndpoint')];
+ const problem=Object.hasOwn(loaded,'gracePolicy')?loaded:await withPolicyGrace(loaded,(method,args)=>native(method,args),{
+  cacheTtlMs:graceEndpoint?STUDIO_META_CACHE_TTL_MS:0,
+  cacheScope:graceEndpoint||'',
+ });
  const github=options.github||new GitHub({repository:d.repository,token:env.GITHUB_TOKEN});
  // Only loading a report for editing or saving it establishes its write base.
  const blobShas=new Map(),unconfirmed=new Set(),attempts=new Map();

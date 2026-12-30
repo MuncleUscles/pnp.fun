@@ -65,7 +65,7 @@ export async function readTrackActivity(id, read) {
 }
 
 // A record that can no longer change: rejected, expired, or credited with nothing left in reserve.
-const settled = row => Boolean(row?.evidence) && (row.status === 'rejected' || row.status === 'expired' || (row.status === 'credited' && row.reservePoints === '0'));
+export const settled = row => Boolean(row?.evidence) && (row.status === 'rejected' || row.status === 'expired' || (row.status === 'credited' && row.reservePoints === '0'));
 
 // Fetch a bounded page on its own finalized ledger. Record IDs and point totals
 // have meaning only within that ledger.

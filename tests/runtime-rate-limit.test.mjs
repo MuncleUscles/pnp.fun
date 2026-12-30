@@ -41,7 +41,7 @@ test('a transient error with rate-limit wording still uses the ordinary retry pa
   }, {wait: async ms => { waits.push(ms); }});
   assert.equal(result, 'recovered');
   assert.equal(reads, 2);
-  assert.deepEqual(waits, [1500]);
+  assert.deepEqual(waits, [2500]);
 });
 
 test('ordinary errors still get at most five attempts', async () => {
@@ -53,7 +53,7 @@ test('ordinary errors still get at most five attempts', async () => {
     throw error;
   }, {wait: async ms => { waits.push(ms); }}), e => e === error);
   assert.equal(reads, 5);
-  assert.deepEqual(waits, [1500, 3000, 4500, 6000]);
+  assert.deepEqual(waits, [2500, 5000, 10000, 20000]);
 });
 
 test('a rate-limited receipt read stops finality polling for the known hash', async () => {

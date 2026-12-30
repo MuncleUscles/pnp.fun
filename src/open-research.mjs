@@ -257,10 +257,67 @@ export function openGracePolicy(grace,problem,{now=Date.now()}={}){
  return grace.previous;
 }
 
+export const STUDIO_META_CACHE_TTL_MS=5*60*1000;
+const studioMetaCache=new Map();
+
+function resolveStudioMetaCacheFile(cacheFile){
+ if(cacheFile!==undefined)return cacheFile||null;
+ if(process.env.PNP_STUDIO_META_CACHE)return process.env.PNP_STUDIO_META_CACHE;
+ if(process.env.GITHUB_ACTIONS==='true')return '/tmp/pnp-studio-meta-cache.json';
+ return null;
+}
+
+function studioMetaCacheKey(kind,problem,cacheScope=''){
+ const d=problem?.deployment;
+ if(!d?.contract)return null;
+ return `${kind}:${String(cacheScope)}:${String(d.contract).toLowerCase()}:${problem.policyHash??''}:${d.codeHash??''}:${d.protocolVersion??''}`;
+}
+
+function readStudioMetaCache(key,{cacheTtlMs,cacheFile,now}){
+ if(!key||!(cacheTtlMs>0))return null;
+ const fresh=entry=>entry&&typeof entry==='object'&&Number.isFinite(entry.cachedAt)&&entry.cachedAt<=now&&now-entry.cachedAt<cacheTtlMs;
+ const mem=studioMetaCache.get(key);
+ if(fresh(mem))return mem;
+ const file=resolveStudioMetaCacheFile(cacheFile);
+ if(!file)return null;
+ try{
+  const parsed=JSON.parse(fs.readFileSync(file,'utf8'));
+  const entry=parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed[key]:null;
+  if(fresh(entry)){
+   studioMetaCache.set(key,entry);
+   return entry;
+  }
+ }catch{}
+ return null;
+}
+
+function writeStudioMetaCache(key,entry,{cacheTtlMs,cacheFile}){
+ if(!key||!(cacheTtlMs>0))return;
+ studioMetaCache.set(key,entry);
+ const file=resolveStudioMetaCacheFile(cacheFile);
+ if(!file)return;
+ try{
+  let data={};
+  try{
+   const parsed=JSON.parse(fs.readFileSync(file,'utf8'));
+   if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))data=parsed;
+  }catch{}
+  data[key]=entry;
+  const serialized=JSON.stringify(data);
+  const tmp=`${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  fs.writeFileSync(tmp,serialized,{mode:0o600});
+  fs.renameSync(tmp,file);
+ }catch{}
+}
+
 /** Reads get_policy_grace and returns the problem with `gracePolicy` set. Any read failure (an older contract has no such view) leaves the problem strict. */
-export async function withPolicyGrace(problem,read,{now=Date.now()}={}){
+export async function withPolicyGrace(problem,read,{now=Date.now(),cacheTtlMs=0,cacheFile,cacheScope=''}={}){
+ const key=studioMetaCacheKey('grace',problem,cacheScope);
+ const cached=readStudioMetaCache(key,{cacheTtlMs,cacheFile,now});
+ if(cached&&Object.hasOwn(cached,'grace'))return {...problem,gracePolicy:openGracePolicy(cached.grace,problem,{now})};
  let grace;
  try{grace=await read('get_policy_grace',[]);}catch{return {...problem,gracePolicy:null};}
+ writeStudioMetaCache(key,{cachedAt:now,grace},{cacheTtlMs,cacheFile});
  return {...problem,gracePolicy:openGracePolicy(grace,problem,{now})};
 }
 
@@ -371,9 +428,22 @@ export function assertOpenUpgradeState(state,deployment){
  return state;
 }
 
-export async function requireOpenConfiguration(problem,read){
- const config=assertOpenConfiguration(await read('get_config',[]),openNativeConfiguration(problem));
- if(problem.deployment?.protocolVersion===6)assertOpenUpgradeState(await read('get_upgrade_state',[]),problem.deployment);
+export async function requireOpenConfiguration(problem,read,{cacheTtlMs=0,cacheFile,cacheScope='',now=Date.now()}={}){
+ const expected=openNativeConfiguration(problem);
+ const key=studioMetaCacheKey('config',problem,cacheScope);
+ const cached=readStudioMetaCache(key,{cacheTtlMs,cacheFile,now});
+ if(cached&&Object.hasOwn(cached,'config')){
+  try{
+   const config=assertOpenConfiguration(cached.config,expected);
+   if(problem.deployment?.protocolVersion===6)assertOpenUpgradeState(cached.upgradeState,problem.deployment);
+   return config;
+  }catch{
+   studioMetaCache.delete(key);
+  }
+ }
+ const config=assertOpenConfiguration(await read('get_config',[]),expected);
+ const upgradeState=problem.deployment?.protocolVersion===6?assertOpenUpgradeState(await read('get_upgrade_state',[]),problem.deployment):null;
+ writeStudioMetaCache(key,{cachedAt:now,config,upgradeState},{cacheTtlMs,cacheFile});
  return config;
 }
 

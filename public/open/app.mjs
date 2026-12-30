@@ -225,7 +225,7 @@ function renderTrackProgress(track, value) {
 function loadActivity(id, force = false) {
  const previous = attempted.get(id), held = activity.get(id);
  const lastRead = Math.max(previous?.at ?? 0, Date.parse(held?.checkedAt) || 0);
- if (!trackReads || data?.preview || previous?.pending || (!force && Date.now() - lastRead < 300000)) {
+ if (!trackReads || data?.preview || previous?.pending || (!force && (held || Date.now() - lastRead < 300000))) {
   renderActivity(id, previous?.failed);
   return;
  }
@@ -910,12 +910,12 @@ async function showPublishedViews(){
  ]);
  if(research.status==='fulfilled'){
   currentView={mode:'published',snapshot:research.value};records=[...research.value.records];impacts=[...research.value.impacts];nextEnd=0;
-  $('status').textContent=openSnapshotLabel(research.value,{refreshing:true});
+  $('status').textContent=openSnapshotLabel(research.value);
  }
  if(accounts.status==='fulfilled'&&accounts.value){
   accountView={mode:'published',snapshot:accounts.value};identities.clear();
   for(const user of accounts.value.accounts)if(user.login)identities.set(user.github_author_id,user);
-  $('accounts-status').textContent=githubAccountsSnapshotLabel(accounts.value,{refreshing:true});
+  $('accounts-status').textContent=githubAccountsSnapshotLabel(accounts.value);
  }
  if(federation.status==='fulfilled'&&federation.value){
   federationView={mode:'published',snapshot:federation.value};
@@ -985,24 +985,13 @@ $('ranking-track').addEventListener('change',()=>{
  renderLeaderboard();
 });
 $('federation-track').addEventListener('change',renderFederation);
-const feedRefreshInterval = 5 * 60 * 1000;
-let lastFeedRefresh = Date.now();
-
 async function refreshFeed() {
  if (!data || data.preview || !trackReads || $('refresh-feed').disabled) return;
- lastFeedRefresh = Date.now();
  $('refresh-feed').disabled = true;
  try { await Promise.all([refresh(), ...Object.keys(otherTrackContracts).map(track => loadActivity(track, true))]); }
  finally { $('refresh-feed').disabled = false; renderFeed(); }
 }
-function refreshVisibleFeed() {
- if (!document.hidden && (['', '#/', '#/problems', '#/contributions','#/graph','#/federation','#/leaderboard'].includes(location.hash)||location.hash.startsWith('#/contributions/')||location.hash.startsWith('#/leaderboard?')||location.hash.startsWith('#/contributions?')||location.hash.startsWith('#/problems/'))
-     && Date.now() - lastFeedRefresh >= feedRefreshInterval) void refreshFeed();
-}
 $('refresh-feed').addEventListener('click', refreshFeed);
-document.addEventListener('visibilitychange', refreshVisibleFeed);
-window.addEventListener('hashchange', refreshVisibleFeed);
-window.setInterval(refreshVisibleFeed, feedRefreshInterval);
 $('refresh').addEventListener('click',refresh);$('older').addEventListener('click',earlier);
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('agent-instructions').value);$('copy-status').textContent='Copied. Paste the instructions into a new coding task.';}catch{$('agent-instructions').focus();$('agent-instructions').select();$('copy-status').textContent='Select and copy the instructions above, or share the full guide.';}});
 route();
@@ -1036,6 +1025,6 @@ try{
  void loadRatchets();
  route(); renderFeed();
  if(data.preview){$('status').textContent='Local design preview. Live reads are disabled and no example results are presented as research.';$('refresh').disabled=true;route();}else{
-  busy=true;$('refresh').disabled=true;$('older').disabled=true;await Promise.all([showPublishedViews(),...Object.keys(otherTrackContracts).map(id=>refreshTrackAttribution(id,true))]);busy=false;await refresh();
+  busy=true;$('refresh').disabled=true;$('older').disabled=true;await Promise.all([showPublishedViews(),...Object.keys(otherTrackContracts).map(id=>refreshTrackAttribution(id,true))]);busy=false;$('refresh').disabled=false;$('older').disabled=false;if(!currentView?.snapshot)await refresh();
  }
 }catch(error){for(const id of Object.keys(deployments))renderActivity(id,true);renderRatchets(ratchetSeries(ratchetTrack?.ratchets),'unavailable');console.warn('Configuration failed',error);$('status').textContent='Reviewed configuration unavailable. The contribution guide is still available; live records cannot be displayed.';$('refresh').disabled=true;}

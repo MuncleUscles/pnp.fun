@@ -71,7 +71,7 @@ test('exhausted read attempts reuse the journal retry budget with jitter and saf
     throw Object.assign(Error('RPC failed with private data'),{details:busy});
   },{wait:async ms=>waits.push(ms)}),{wait:async ms=>restarts.push(ms),warn:()=>{}}),expected);
   assert.equal(calls,15);
-  assert.deepEqual(waits,[1350,2700,4050,5400,1350,2700,4050,5400,1350,2700,4050,5400]);
+  assert.deepEqual(waits,[2250,4500,9000,18000,2250,4500,9000,18000,2250,4500,9000,18000]);
   assert.deepEqual(restarts,[13500,40500]);
 });
 

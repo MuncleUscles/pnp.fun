@@ -14,7 +14,7 @@ import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity,validateGitHubIdentityEvidence} from '../src/github-identity.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
 import {
- decodeOpenSubmission,openSubmissionBlobs,parseProblemJSON,requireOpenConfiguration,sha256,shouldRequireSubmissionLicense,stableJSON,
+ decodeOpenSubmission,openSubmissionBlobs,parseProblemJSON,requireOpenConfiguration,sha256,shouldRequireSubmissionLicense,stableJSON,STUDIO_META_CACHE_TTL_MS,
  currentArtifactValidationOptions,validateOpenArtifactBytes,validateOpenClaim,verifyOpenCheckout,readOpenRecordInheritance,openLedgerPolicies,acceptedOpenClaimPin,retiredOpenComment,
 } from '../src/open-research.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,pathsAbsentFromTree,requiresUpToDateBranch,verifyCanonicalMergeCommit} from '../src/canonical-ancestor.mjs';
@@ -60,7 +60,11 @@ const LEGACY_ADAPTER_REPORTS=new Map(LEGACY_ADAPTER_MANIFEST.adapters.map(entry=
 export async function requireOpenNative(problem,client){
  const {deployment:d}=problem;
  ensure(await studioRead(()=>client.getChainId())===d.chainId,'Wrong native chain');
- return requireOpenConfiguration(problem,(method,args)=>read(client,d.contract,method,args));
+ const endpoint=client?.[Symbol.for('pnp.studioClientEndpoint')];
+ return requireOpenConfiguration(problem,(method,args)=>read(client,d.contract,method,args),{
+  cacheTtlMs:endpoint?STUDIO_META_CACHE_TTL_MS:0,
+  cacheScope:endpoint||'',
+ });
 }
 
 function text(bytes){

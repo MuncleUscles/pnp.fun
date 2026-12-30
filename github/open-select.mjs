@@ -18,7 +18,7 @@ import {walletIntake} from '../src/wallet-intake.mjs';
 import {openBuildPlan} from './open-build-plan.mjs';
 import {fetchVerifiedPreverifyArtifact,intakeSince,isolatedProofRejection,listPreverifyArtifactState,preverifyBeforeStart,WAIT_FOR_PREVERIFY,preverifyHoldProbe,preverifyPendingReader} from './preverify-cache.mjs';
 import {canonical,digest,message} from '../src/security.mjs';
-import {loadOpenProblem,policyMilestones,validateOpenClaim,verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
+import {loadOpenProblem,policyMilestones,STUDIO_META_CACHE_TTL_MS,validateOpenClaim,verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
@@ -524,7 +524,13 @@ export function loadWorkflowOpenProblem(environment){
 }
 
 // Marks the previous policy as acceptable for new claims only while the chain's grace window is open.
-export const withChainPolicyGrace=(problem,client)=>withPolicyGrace(problem,(method,args)=>read(client,problem.deployment.contract,method,args));
+export const withChainPolicyGrace=(problem,client)=>{
+ const endpoint=client?.[Symbol.for('pnp.studioClientEndpoint')];
+ return withPolicyGrace(problem,(method,args)=>read(client,problem.deployment.contract,method,args),{
+  cacheTtlMs:endpoint?STUDIO_META_CACHE_TTL_MS:0,
+  cacheScope:endpoint||'',
+ });
+};
 
 export async function readOpenClaimComment({comment,problem,commentId,allowPriorPolicies=false}){
  if(!positiveId(commentId)||comment?.id!==commentId||
