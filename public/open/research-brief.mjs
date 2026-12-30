@@ -54,6 +54,10 @@ const ratchetReferences = [
   {id:'leansphincs-144bit-wotsc-leaf-evm', what:'Hegotá 144-bit leanSPHINCS WOTS+C (16 base-4 chains, w = 4, targetSum = 24) leaf kernel, max_codesize ≤ 2,048 B (Epoch 3)', reference:75701, best:75701, unit:'gas'},
   {id:'ethfalcon-core-evm', what:'Active-main ZKNox ETHFALCON fused core verifier, n = 512, max_codesize ≤ 4,045 B (Epoch 3)', reference:1305990, best:1305990, unit:'gas'},
   {id:'quorum-precomputed-quotient-evm', what:'Active-main glaux-eth/pq-stark-prover Goldilocks F_p^3 6-step Horner quotient, max_codesize ≤ 2,048 B (Epoch 3)', reference:4148, best:4148, unit:'gas'},
+  {id:'fndsa512-product-evm', what:'Active-main nconsigny/evm-pq-verifiers FN-DSA-512 pointwise product + 14-bit PK unpack, max_codesize ≤ 2,048 B (Epoch 3)', reference:44206, best:44206, unit:'gas'},
+  {id:'mldsa65-unpackz-evm', what:'Mainnet nconsigny/evm-pq-verifiers MLDSA65 20-bit z SWAR unpack + norm flag, max_codesize ≤ 2,048 B (Epoch 3)', reference:12345, best:12345, unit:'gas'},
+  {id:'keccak4y-round-evm', what:'Mainnet nconsigny/evm-pq-verifiers 4-way parallel Keccak-f[1600] 1-round, max_codesize ≤ 4,096 B (Epoch 3)', reference:3151, best:3151, unit:'gas'},
+  {id:'p521-field-mul-evm', what:'Active-main nconsigny/evm-pq-verifiers P-521 5-limb prime field multiply mod 2^521 - 1, max_codesize ≤ 2,048 B (Epoch 3)', reference:1037, best:1037, unit:'gas'},
 ];
 // Where a target has records, its best is the lowest of them. `ratchetResults` reads the bundled
 // ratchet-history.json; a build passes the list it has brought up to date.

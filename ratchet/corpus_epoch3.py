@@ -661,6 +661,103 @@ def corpus_quorum_precomputed_quotient(target):
     return valid, behavior
 
 
+def corpus_fndsa512_product(target):
+    """nconsigny/evm-pq-verifiers FNDSACore.product: 128 4x64-bit s2_ntt words + 896 bytes packed 14-bit h."""
+    sel = bytes.fromhex(target['selector'])
+    enc = lambda s, h: sel + s + h
+    zero_s, zero_h = b'\x00' * 4096, b'\x00' * 896
+    max_s = b''.join(((Q_FALCON - 1) * 0x0000000000000001000000000000000100000000000000010000000000000001).to_bytes(32, 'big') for _ in range(128))
+    max_h = b'\xff' * 896
+    rnd_s = lambda k: _stream('fndsa512-product/s', k, 4096)
+    rnd_h = lambda k: _stream('fndsa512-product/h', k, 896)
+    # Build one strictly canonical h (< Q_FALCON per 14-bit chunk)
+    canon_h = bytearray()
+    raw_c = _stream('fndsa512-product/canon', 0, 1024)
+    for i in range(128):
+        vals = [int.from_bytes(raw_c[8 * i + 2 * j: 8 * i + 2 * j + 2], 'big') % Q_FALCON for j in range(4)]
+        y = vals[0] | (vals[1] << 14) | (vals[2] << 28) | (vals[3] << 42)
+        canon_h += y.to_bytes(7, 'big')
+    valid = [
+        enc(zero_s, zero_h),
+        enc(max_s, bytes(canon_h)),
+        enc(max_s, max_h),
+        enc(rnd_s(0), rnd_h(0)),
+        enc(rnd_s(1), rnd_h(1)),
+    ]
+    v = valid[3]
+    behavior = [v[:4995], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+def corpus_mldsa65_unpackz(target):
+    """nconsigny/evm-pq-verifiers MLDSA65Z.zfields/zlast + MLDSACore.readZ: 640-byte packed 20-bit z."""
+    sel = bytes.fromhex(target['selector'])
+    valid = [
+        sel + b'\x00' * 640,
+        sel + b'\xff' * 640,
+        sel + _stream('mldsa65-unpackz/z', 0, 640),
+        sel + _stream('mldsa65-unpackz/z', 1, 640),
+        sel + (b'\x55\xaa' * 320),
+    ]
+    v = valid[2]
+    behavior = [v[:643], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+def corpus_keccak4y_round(target):
+    """nconsigny/evm-pq-verifiers Keccak4y 1-round: 25 256-bit words (4x64-bit lanes) + 1 RC word."""
+    sel = bytes.fromhex(target['selector'])
+    rc0 = (0x0000000000000001 * 0x0000000000000001000000000000000100000000000000010000000000000001).to_bytes(32, 'big')
+    rc1 = (0x800000008000808b * 0x0000000000000001000000000000000100000000000000010000000000000001).to_bytes(32, 'big')
+    valid = [
+        sel + b'\x00' * 800 + b'\x00' * 32,
+        sel + b'\xff' * 800 + b'\xff' * 32,
+        sel + _stream('keccak4y-round/st', 0, 800) + rc0,
+        sel + _stream('keccak4y-round/st', 1, 800) + rc1,
+        sel + _stream('keccak4y-round/st', 2, 800) + _stream('keccak4y-round/rc', 2, 32),
+    ]
+    v = valid[2]
+    behavior = [v[:835], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
+def corpus_p521_field_mul(target):
+    """nconsigny/evm-pq-verifiers P521Field.p521Multiply: 5-limb (4x105b + 1x101b) multiplication mod 2^521 - 1."""
+    sel = bytes.fromhex(target['selector'])
+    M, M4 = (1 << 105) - 1, (1 << 101) - 1
+    b32 = lambda v: int(v).to_bytes(32, 'big')
+    enc = lambda a, b: sel + b''.join(b32(v) for v in a) + b''.join(b32(v) for v in b)
+
+    def rnd_el(tag, k):
+        raw = _stream(tag, k, 5 * 16)
+        limbs = [int.from_bytes(raw[16 * i: 16 * i + 16], 'big') & M for i in range(4)]
+        limbs.append(int.from_bytes(raw[64:80], 'big') & M4)
+        return limbs
+
+    a0, b0 = rnd_el('p521/a', 0), rnd_el('p521/b', 0)
+    a1, b1 = rnd_el('p521/a', 1), rnd_el('p521/b', 1)
+    max_el = [M, M, M, M, M4]
+    valid = [
+        enc([0] * 5, [0] * 5),
+        enc([1, 0, 0, 0, 0], a0),
+        enc(max_el, max_el),
+        enc(a0, b0),
+        enc(a1, b1),
+    ]
+    behavior = []
+    for i in range(5):
+        aa = list(a0)
+        aa[i] = (M4 if i == 4 else M) + 1
+        behavior.append(enc(aa, b0))
+    for i in range(5):
+        bb = list(b0)
+        bb[i] = (M4 if i == 4 else M) + 1
+        behavior.append(enc(a0, bb))
+    v = valid[3]
+    behavior += [v[:323], v + b'\x00', v + b'\xff' * 32, v[:4], b'', b'\x12\x34\x56\x78' + v[4:]]
+    return valid, behavior
+
+
 GENERATORS = {
     'ethfalcon-nttfw512-v1': corpus_ethfalcon_nttfw512,
     'ethfalcon-nttinv512-v1': corpus_ethfalcon_nttinv512,
@@ -673,4 +770,8 @@ GENERATORS = {
     'leanpcs-privacy-piop-sumcheck-v1': corpus_leanpcs_privacy_piop_sumcheck,
     'leansphincs-144bit-wotsc-leaf-v1': corpus_leansphincs_144bit_wotsc_leaf,
     'quorum-precomputed-quotient-v1': corpus_quorum_precomputed_quotient,
+    'fndsa512-product-v1': corpus_fndsa512_product,
+    'mldsa65-unpackz-v1': corpus_mldsa65_unpackz,
+    'keccak4y-round-v1': corpus_keccak4y_round,
+    'p521-field-mul-v1': corpus_p521_field_mul,
 }

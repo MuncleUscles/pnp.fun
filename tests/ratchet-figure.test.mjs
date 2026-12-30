@@ -37,6 +37,10 @@ test('the published ratchet targets parse into one series each, at their referen
     ['leansphincs-144bit-wotsc-leaf-evm', 75701, 760, 'gas', 75701, 0],
     ['ethfalcon-core-evm', 1305990, 13000, 'gas', 1305990, 0],
     ['quorum-precomputed-quotient-evm', 4148, 40, 'gas', 4148, 0],
+    ['fndsa512-product-evm', 44206, 440, 'gas', 44206, 0],
+    ['mldsa65-unpackz-evm', 12345, 120, 'gas', 12345, 0],
+    ['keccak4y-round-evm', 3151, 30, 'gas', 3151, 0],
+    ['p521-field-mul-evm', 1037, 10, 'gas', 1037, 0],
   ]);   // keccak-f1600-24r-evm and all 11 Epoch 3 targets are enrolled on the live ledger, so they are drawn
   assert.ok(track.ratchets.every(r => r.status !== 'enrollment-pending'));
   // A published target marked enrollment-pending has no frontier yet and is skipped.
@@ -53,7 +57,7 @@ test('before the ledger answers the figure shows references only and says why', 
     assert.ok(html.includes(words), status);
     assert.ok(!html.includes('no record yet') && !html.includes('No record yet') && !html.includes('ratchet-axis'), status);
     assert.equal(html.split('class="ratchet-row"').length - 1, track.ratchets.filter(r => r.status !== 'enrollment-pending').length);
-    assert.equal(track.ratchets.length, 22);
+    assert.equal(track.ratchets.length, 26);
     assert.ok(html.includes('A first record needs 361,618 or less.') && html.includes('A first record needs 38,336 or less.'));
   }
   // Records handed over with a non-live status are not drawn.

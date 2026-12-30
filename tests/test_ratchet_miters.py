@@ -40,6 +40,7 @@ EPOCH3_TARGETS = [
     'leanpcs-gf128-mulfield-coset8-evm',
     'leanpcs-privacy-piop-sumcheck-evm', 'leansphincs-144bit-wotsc-leaf-evm',
     'quorum-precomputed-quotient-evm',
+    'fndsa512-product-evm', 'mldsa65-unpackz-evm', 'keccak4y-round-evm', 'p521-field-mul-evm',
 ]
 KECCAK_PIN = json.loads((TARGETS / 'keccak24' / 'keccak24.json').read_text())
 WORKERS = min(4, os.cpu_count() or 1)
