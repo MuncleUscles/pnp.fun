@@ -106,7 +106,7 @@ export function initiativeAgentPrompt() {
     '- Tier-1 No-Lean (MuncleUscles/pq-ratchets Epoch 3): Z3+revm gas ratchets (ETHFALCON/ETHDILITHIUM/leanPCS/leanSPHINCS; `pnp ratchet-init TARGET_ID PUBLIC_WALLET`).\n' +
     '- ots.golf (III-E) & Challenge III-C (MuncleUscles/post-quantum-signatures): OptimalOTS records & EIP-7623 SPHINCS- floors.\n\n' +
     'Inspect all six tracks at https://ethpq.org (`README.md` + `AGENTS.md`).\n' + list +
-    '\n\nSelection rule:\n' +
+    '\n\nSelection rule for balanced coverage:\n' +
     '- Disjoint territories (`accept: false` out-of-scope): post-quantum-signatures = OTS/sig floors; keccak-proving = Keccak circuits/RMFE/keccak_gkr; verified-ethereum = leanVM/leanPCS/WHIR/EIP-8288; pq-evm-blueprints = EthLib pq CL/EL/PeerDAS/EVM; pq-ratchets = no-Lean ratchets; pq-theory = QROM/trails/proximity.\n' +
     '- Check open PRs & `pnp list 0 10`. Reuse verified proofs (`pnp bricks`, `pnp snap`; <=8 direct/32 transitive/1 MiB); `formal_statement < 20,000` B, `ethlibLint: true`, `Rat.ext`.\n' +
     '- Anti-farming (`accept: false`/sig<=1): no 1-step def-unfolding `iff`s, toy algebras, routine bundles, thin wrappers, or ratchet micro-steps.\n' +
