@@ -4355,6 +4355,70 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7756",
       "changed": "https://github.com/ethereum/EthLib/commit/7b1f892faaf2bfbcecc4368f10c842dbf7446e8b",
       "short": "Proved only an SSTORE at a contract changes its storage slot in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6304,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7744",
+      "changed": "https://github.com/ethereum/EthLib/commit/6175cca1f45d65fc98c50ac90080ed8c58479019",
+      "short": "Proved independent transactions run alike in any order in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6354,
+      "by": "instasamer",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7755",
+      "changed": "https://github.com/ethereum/EthLib/commit/c71b9a64c076f8a39e08182f7686aeab9f9452c6",
+      "short": "Proved a fresh QUIC TLS client accepts the ServerHello in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6635,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7757",
+      "changed": "https://github.com/ethereum/EthLib/commit/3272650f87ae550ae0eae88e0f878df3cf8ac758",
+      "short": "Proved queued consolidations leave on time through PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6643,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7758",
+      "changed": "https://github.com/ethereum/EthLib/commit/5f063e8eab3910dcf0aa09b339d0e20e770634cf",
+      "short": "Proved a mass slashing halts mainnet justification for a week in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6669,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7760",
+      "changed": "https://github.com/ethereum/EthLib/commit/191df0f2bf433f3deec3df5abb3a4ac0d36342d6",
+      "short": "Characterized SpecOn by SpecUnder and reachable child messages in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6680,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7761",
+      "changed": "https://github.com/ethereum/EthLib/commit/bb93bfe113ae8ea906c9d29f0ec517eb6bd8a455",
+      "short": "Bounded the per-block supply change by receipt fees in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6673,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7762",
+      "changed": "https://github.com/ethereum/EthLib/commit/24c0b2e2358131b5386c9ba0392e3467a4254fa7",
+      "short": "Bounded competing eth/70 receipt replies at a flagged cut in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6672,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7763",
+      "changed": "https://github.com/ethereum/EthLib/commit/b6abe6eec6a7b97f28e03271aefdfc9595cd1932",
+      "short": "Proved equal votes at repeated PTC positions in EthLib."
     }
   ],
   "watching": [
