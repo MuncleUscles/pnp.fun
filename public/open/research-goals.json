@@ -4451,6 +4451,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7768",
       "changed": "https://github.com/ethereum/EthLib/commit/af1df42f1e44c3a314924502eead3dfd75f89109",
       "short": "Characterized light client update redelivery after timeout force-updates in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6700,
+      "by": "blackcapweb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7769",
+      "changed": "https://github.com/ethereum/EthLib/commit/d4bc8c265d4c097faec5b22cdbaa34dacec45aff",
+      "short": "Bounded RFC 5952 IPv6 text within one character of the shortest form in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6664,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7770",
+      "changed": "https://github.com/ethereum/EthLib/commit/441b03a58d3924f1bd904df01853e04b70d3b994",
+      "short": "Proved a unified guarded induction principle for processRegistryUpdates in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6676,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7771",
+      "changed": "https://github.com/ethereum/EthLib/commit/49bb4a9fdcdbec1313dfd2fbb08dfada61e9be0a",
+      "short": "Characterized the shortest sync committee contribution history in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6638,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7772",
+      "changed": "https://github.com/ethereum/EthLib/commit/5f1389f4483e6f4aca4c585c8a82d7eebc78176d",
+      "short": "Characterized Gloas stores that miss payload envelopes in EthLib."
     }
   ],
   "watching": [
