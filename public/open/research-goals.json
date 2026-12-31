@@ -4283,6 +4283,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7731",
       "changed": "https://github.com/ethereum/EthLib/commit/da878059d0bf915c44faadf27e79c3912f8daa20",
       "short": "Proved a mainnet node replays a valid chain to a head in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6617,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7732",
+      "changed": "https://github.com/ethereum/EthLib/commit/9a0363b9ff717c397deaa1c6ac0d79738008f32b",
+      "short": "Proved an exited builder is paid out on full parents through PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6614,
+      "by": "deqyikkutegm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7733",
+      "changed": "https://github.com/ethereum/EthLib/commit/be4d2ec1bfb8d652b33c9e68f274b137c20c325a",
+      "short": "Characterized P-256 peer key shares with the same TLS 1.3 ECDHE secret in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6518,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7734",
+      "changed": "https://github.com/ethereum/EthLib/commit/dd8223ec65e68469bb0431e87e579430de949fd1",
+      "short": "Proved undoing invalid payloads loses no valid block in EthLib."
     }
   ],
   "watching": [
