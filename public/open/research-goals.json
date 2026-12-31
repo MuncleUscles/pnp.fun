@@ -4419,6 +4419,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7763",
       "changed": "https://github.com/ethereum/EthLib/commit/b6abe6eec6a7b97f28e03271aefdfc9595cd1932",
       "short": "Proved equal votes at repeated PTC positions in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7005,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7764",
+      "changed": "https://github.com/ethereum/EthLib/commit/6beff03ca2aac2366f1f3dc4d4afd7ca71b24371",
+      "short": "Proved framed Snappy reads resume on longer streams under larger demands in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6687,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7765",
+      "changed": "https://github.com/ethereum/EthLib/commit/d610362ca91a4d4e2f1e854cceda8a78ae675d89",
+      "short": "Proved sent and received eth session events reorder once peer Status arrives in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6690,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7766",
+      "changed": "https://github.com/ethereum/EthLib/commit/2296502146f987c505b42623cb21fd232cb3a670",
+      "short": "Related full and compact eth_simulateV1 replies in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6689,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7768",
+      "changed": "https://github.com/ethereum/EthLib/commit/af1df42f1e44c3a314924502eead3dfd75f89109",
+      "short": "Characterized light client update redelivery after timeout force-updates in EthLib."
     }
   ],
   "watching": [
