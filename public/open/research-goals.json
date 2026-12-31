@@ -4323,6 +4323,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7736",
       "changed": "https://github.com/ethereum/EthLib/commit/d3245d722df1f94d40b3ecc888ceefd44099c146",
       "short": "Proved a mainnet Fulu proposer on duty can grow the chain in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6358,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7741",
+      "changed": "https://github.com/ethereum/EthLib/commit/e10755258accbe6fa4b26576b8f882f382d6b1b9",
+      "short": "Proved account transactions carry consecutive nonces in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6307,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7743",
+      "changed": "https://github.com/ethereum/EthLib/commit/c2e138600e31615623cb1c3d9bf00cdede670e5d",
+      "short": "Extended only-credited accounts to nonce 0 from Cancun in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6314,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7745",
+      "changed": "https://github.com/ethereum/EthLib/commit/3a0eca79be8c75889ea62476ca7db12cfb249207",
+      "short": "Proved receipt logs name the frame that wrote them in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6379,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7756",
+      "changed": "https://github.com/ethereum/EthLib/commit/7b1f892faaf2bfbcecc4368f10c842dbf7446e8b",
+      "short": "Proved only an SSTORE at a contract changes its storage slot in EthLib."
     }
   ],
   "watching": [
