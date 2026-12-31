@@ -243,7 +243,7 @@ test('once moved, pnp.fun/ethereum-pq/ redirects and keeps its data files', () =
   assert.match(upstream, new RegExp(`<p class="upstream-people">${expectedChanged} results from ${board.rows.length} contributors\\. <a href="[^"]*#/leaderboard\\?track=ethereum-pq">Upstream leaderboard</a></p>`));
   assert.deepEqual([board.version, board.results, board.credited, board.register], [1, expectedChanged, expectedChanged, 'https://ethpq.org/research/#upstream']);
   assert.ok(board.rows.length >= 61);
-  assert.deepEqual(board.rows[0], {rank:1, github:'JspIIV', results:67});
+  assert.deepEqual(board.rows[0], {rank:1, github:'JspIIV', results:71});
   assert.match(board.asOf, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(upstreamRows[expectedChanged - 2].includes('<span class="upstream-repo">leanEthereum/leanVM</span>') && upstreamRows[expectedChanged - 2].includes('<a class="upstream-state" href="https://github.com/leanEthereum/leanVM/commit/56f4864cba0a9505c0faa607707daf831db704d0">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[expectedChanged - 2]));
   assert.ok(upstreamRows[expectedChanged - 1].includes('<span class="upstream-repo">nconsigny/evm-pq-verifiers</span>') && upstreamRows[expectedChanged - 1].includes('<a class="upstream-state" href="https://github.com/nconsigny/evm-pq-verifiers/commit/1329b29e7bb8516b7821fa4ab6043696b4d321e76a5bb60c354fb9800a017fff">Changed by its maintainers</a>') && !/Merged/.test(upstreamRows[expectedChanged - 1]));
