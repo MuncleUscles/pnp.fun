@@ -4307,6 +4307,22 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7734",
       "changed": "https://github.com/ethereum/EthLib/commit/dd8223ec65e68469bb0431e87e579430de949fd1",
       "short": "Proved undoing invalid payloads loses no valid block in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6569,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7735",
+      "changed": "https://github.com/ethereum/EthLib/commit/446b51d04d1f6be8ba7a39d096fd92c67a39d3fb",
+      "short": "Proved an honest Electra or Fulu block can carry an attester slashing in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6541,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7736",
+      "changed": "https://github.com/ethereum/EthLib/commit/d3245d722df1f94d40b3ecc888ceefd44099c146",
+      "short": "Proved a mainnet Fulu proposer on duty can grow the chain in EthLib."
     }
   ],
   "watching": [
