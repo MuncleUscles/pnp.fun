@@ -138,7 +138,7 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
  // Studio. `script[method]` is the queue of statuses the next transaction of that method moves
  // through, one per read; the last one it reached stays. `fail[method]` makes a FINALIZED
  // receipt of that method a failed execution; `writeFails[method]` makes its broadcast throw.
- const state={pr:{...f.pr,mergeable:true,mergeable_state:'clean'},events:[],txs:[],script:{},fail:{},writeFails:{}};
+ const state={pr:{...f.pr,mergeable:true,mergeable_state:'clean'},events:[],txs:[],script:{},fail:{},writeFails:{},logs:[]};
  const tx=method=>state.txs.find(t=>t.method===method||(method==='release'&&t.method.startsWith('release_')));
  // Move the transaction of `method` along `statuses` on its next reads (or at once with now=true).
  const script=(method,statuses,{now=false}={})=>{
@@ -192,15 +192,17 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
   if(method==='get_points'){state.events.push(name+':get_points');return '400';}
   if(method==='get_impact'){
    state.events.push(name+':get_impact');
+   if(state.impact)return state.impact;
    return {status:'settled',downstream:id,source_digest:digest(evidenceJSON),budget:'0',returned_points:'0'};
   }
+  if(method==='get_impact_route_proposal'&&state.impact)return {round:0};
   assert.equal(method,'get');assert.deepEqual(args,[id]);
   const r=record(withAccepted);
   state.events.push(`${name}:get:${r?.status??'missing'}`);
   if(!r)throw Error('Unknown contribution '+id);
   return r;
  };
- const history=async()=>{state.events.push('rpc:history');return state.history??[];};
+ const history=async()=>{state.events.push('rpc:history');state.beforeHistory?.();return state.history??[];};
  const chain=async()=>{state.events.push('rpc:chain');return 61999;};
  const clients={
   verifier:{account:{address:verifier.address},readOperatorHistory:history,getTransaction:getTransaction(verifier.address),writeContract:writeContract(verifier.address)},
@@ -257,7 +259,7 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
  // count the time they would have waited, so a timeout is reached after the same reads.
  const fast=async run=>{
   const {warn,log}=console,realTimeout=globalThis.setTimeout;
-  console.warn=console.log=()=>{};
+  console.warn=()=>{};console.log=line=>{state.logs.push(String(line));};
   globalThis.setTimeout=(fn,ms,...args)=>realTimeout(fn,0,...args);
   try{return await run();}finally{Object.assign(console,{warn,log});globalThis.setTimeout=realTimeout;}
  };
@@ -1257,6 +1259,28 @@ function publication(w){
  if(report.finalizedCheck)delete report.finalizedCheck.id;
  return {report,entry:w.index(),comments:w.bodies.filter((body,i)=>body!==w.bodies[i-1])};
 }
+
+test('a history limit keeps the drain and warns for an impact review only',async t=>{
+ const text='Incomplete or changing Studio history';
+ // `after` is the call already sent when the executor's history stops being readable, so the
+ // failing call is the next one: review_impact after the merge, adjudicate after register.
+ const step=async(w,after,error)=>{
+  const output=path.join(w.root,'..','output');fs.writeFileSync(output,'');
+  w.state.beforeHistory=()=>{if(w.tx(after))throw error;};
+  w.state.impact={status:'not-requested',downstream:w.id};
+  w.state.logs.length=0;
+  assert.equal(await w.run({primary:true,actOnAccepted:false,env:{GITHUB_OUTPUT:output}}),1);
+  return {output:fs.readFileSync(output,'utf8'),warnings:w.state.logs.filter(line=>line.startsWith('::')),
+   error:w.saved().error,status:w.saved().status,sent:w.state.txs.map(t=>t.method)};
+ };
+ const merged=['register','adjudicate','confirm_merge'];
+ assert.deepEqual(await step(await creditMergeWorld(t),'confirm_merge',Error(text)),{output:'settled_claim_failure=true\n',
+  warnings:[`::warning title=Claim step ended in an error::PR #${PR}, review_impact: ${text}`],error:text,status:'credited',sent:merged});
+ assert.deepEqual(await step(await creditMergeWorld(t),'confirm_merge',Object.assign(Error(text),{fatal:true})),
+  {output:'',warnings:[],error:text,status:'credited',sent:merged});
+ const w=await acceptedWorld();t.after(w.cleanup);
+ assert.deepEqual(await step(w,'register',Error(text)),{output:'',warnings:[],error:text,status:'submitted',sent:['register']});
+});
 
 test('credit switch off preserves all requests and uploaded bytes of the previous start and merge',async t=>{
  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-12T12:00:00Z')});

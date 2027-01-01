@@ -14,10 +14,13 @@ const NONCE_HISTORY_BUDGET_MS = 30_000;
 export const UNBROADCAST_GRACE_MS = 120_000;
 const INTENT_SCAN_MARGIN_MS = 3_600_000;
 
-// The only calls that may skip the history lookup before a first send. The contract returns
-// without effect when the impact is already settled, so a repeat pays nothing twice.
+// The only calls that may skip the history lookup before a first send. A settlement returns
+// without effect when the impact is already settled, so a repeat pays nothing twice. A
+// repeated release_unmerged fails without effect: the record is then expired, and nothing
+// makes an expired record active again. The worker reads the record after such a failure.
 // Never add a call that draws a jury: a repeat of it is a second draw.
-export const isRepeatSafe = method => method === 'settle_impact' || method === 'settle_impact_routed';
+const REPEAT_SAFE = new Set(['settle_impact', 'settle_impact_routed', 'release_unmerged']);
+export const isRepeatSafe = method => REPEAT_SAFE.has(method);
 
 function validNonceCount(value) {
   const count = typeof value === 'bigint' ? Number(value) : typeof value === 'number' ? value : NaN;
@@ -134,7 +137,7 @@ export async function journaledTransaction({
     // scan stays complete whenever the history still fits the reader's row limit.
     async function lookup(consumedNonce) {
       // Repeat-safe only: a replaced intent's earlier send may predate signedAt, and missing
-      // it costs a contract no-op. An old claim's own bound can be beyond the scan limit.
+      // it costs a call without effect. An old claim's own bound can be beyond the scan limit.
       let since = notBefore;
       if (repeatSafe && typeof entry?.signedAt === 'string') {
         const signedBound = Date.parse(entry.signedAt) - INTENT_SCAN_MARGIN_MS;
@@ -159,9 +162,9 @@ export async function journaledTransaction({
     }
 
     if (!entry?.hash) {
-      // repeatSafe: a busy operator history can be too long to scan, and a second settlement
-      // is a contract no-op. Never set it for a call that draws a jury. A saved intent and a
-      // recovery-only call still scan. No scan marks are written when nothing was scanned.
+      // repeatSafe: a busy operator history can be too long to scan, and a second call
+      // has no effect (see isRepeatSafe). Never set it for a call that draws a jury. A saved
+      // intent and a recovery-only call still scan. No scan marks are written when nothing was scanned.
       let recovered = null;
       if (entry || !repeatSafe || recoverOnly) {
         mark('scanStartedAt');

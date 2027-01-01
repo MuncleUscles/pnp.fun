@@ -50,6 +50,9 @@ const secrets=()=>[process.env.GITHUB_TOKEN,process.env.VERIFIER_SIGNING_KEY,pro
 export const redactStudioSecrets=value=>secrets().reduce((text,key)=>text.split(key).join('[redacted]'),String(value))
  .replace(/glk_[A-Za-z0-9._~-]{8,200}/g,'[redacted]');
 export const safeError=error=>redactStudioSecrets(error?.message);
+// One GitHub warning on the run page. Escaped so that the text stays one workflow command.
+export const warningAnnotation=(title,text)=>
+ `::warning title=${title}::${text.replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A')}`;
 
 // Ask the evidence file's own guard whether it refuses this report for text in the form of a
 // Studio API key. Any other refusal, such as the size limit, is left to the save itself.
@@ -927,7 +930,21 @@ export function appendGithubOutput(key,value,env=process.env){
  catch{return false;}
 }
 
-export function isSettledClaimFailure({report,error,releaseOnly=false}={}){
+// The history reader's refusal of an operator history it cannot read far enough back.
+const HISTORY_SCAN_ERROR='Incomplete or changing Studio history';
+
+/**
+ * May the run go on to other claims after this recorded failure? `method` is the call that failed.
+ * A history too long to scan back to one old claim says nothing about the other claims. Only a
+ * release-only claim and an impact review qualify. This never lets a call skip its own scan.
+ */
+function isHistoryScanExemption({report,error,releaseOnly=false,method}){
+ return error?.message===HISTORY_SCAN_ERROR&&(releaseOnly||method==='review_impact')&&
+  Boolean(report)&&error.fatal!==true&&!report.operatorStop;
+}
+
+export function isSettledClaimFailure({report,error,releaseOnly=false,method}={}){
+ if(isHistoryScanExemption({report,error,releaseOnly,method}))return true;
  if(releaseOnly)return false;
  if(!report||!['invalid','rejected'].includes(report.status))return false;
  if(report.temporaryFailure===true||report.blockedConsensus===true||report.operatorStop)return false;
@@ -1581,7 +1598,8 @@ export function executeOpenClaim(options={}){
 }
 
 async function main(){
- const primary=nextClaimOptions===undefined;
+ // The workflow's own step passes no options. Tests name the primary step explicitly.
+ const primary=nextClaimOptions===undefined||nextClaimOptions.primary===true;
  const options=nextClaimOptions||{};
  nextClaimOptions=undefined;
  const env=options.env||process.env;
@@ -1803,7 +1821,7 @@ async function main(){
  }
  const walletSubmitted=await prepareWalletWork({intake:options.intake||walletIntake(problem,reader),candidate,report,requestedRetry,
   newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,reader)});
- let verifiedRegistration;
+ let verifiedRegistration,failedCall;
  async function tx(stage,client,method,args,recoverOnly=false,{final=false}={}){
   async function publishReview(){
    const hash=report.transactions[stage]?.hash;
@@ -1866,6 +1884,7 @@ async function main(){
    if(early&&!earlyMerge)accepted.note(stage,{client,method,args},result);
    return result.hash;
   }catch(error){
+   failedCall={error,method};
    if(pendingMerge&&blockedOpenConsensus(error)){
     delete saved.acceptedAt;
     delete saved.finalityDeferredAt;
@@ -1959,16 +1978,23 @@ async function main(){
   // A release is decided on finalized state only.
   if(accepted.pending())await accepted.settle();
   // A saved release that Studio never executed is set aside first, so the PR is checked again.
-  await retireUnexecutedRelease({report,save,
+  const retireRelease=()=>retireUnexecutedRelease({report,save,
    transactionStatus:async hash=>studioTransactionStatus(await retryStudioRead(()=>executor.getTransaction({hash}))),
    recordStatus:async()=>(await recordState()).status});
+  await retireRelease();
   const expired=await expireStaleUnmergedClaim({
    pr:current,claim,branchHead:branch=>github.branchHead(branch),
    isValidOpenClaimOnBranch:({pr})=>openClaimLive({github,claim,pr}),
    registered:Object.hasOwn(report.transactions,'register'),expirationStarted:Object.hasOwn(report.transactions,'expire'),
    confirmRegistration:confirmRecoveredRegistration,
    readRecord:async()=>Object.hasOwn(report.transactions,'register')?recordState():{status:'unregistered'},
-   release:reason=>tx('expire',executor,openReleaseMethod(d.protocolVersion,report.transactions),[id,releaseReason(reason,report.releaseAttempts)]),
+   release:async reason=>{
+    try{await tx('expire',executor,openReleaseMethod(d.protocolVersion,report.transactions),[id,releaseReason(reason,report.releaseAttempts)]);}
+    catch(error){
+     // The contract refuses a repeated release. If the record is already expired, this one is done.
+     if(!(error instanceof FinalizedExecutionError)||await retireRelease()!=='record-already-expired')throw error;
+    }
+   },
   });
   if(expired&&expireUnregisteredOpenReport(report))await save();
   return expired;
@@ -2266,8 +2292,13 @@ async function main(){
    const duplicate=duplicateRegistration(report,cause,d,options.writer);
    if(duplicate)return duplicate;
   }
-  if(primary&&isSettledClaimFailure({report,error:cause,releaseOnly:candidate.recoveryOnly===true})){
+  const claimFailure={report,error:cause,releaseOnly:candidate.recoveryOnly===true,
+   method:failedCall?.error===cause?failedCall.method:undefined};
+  if(primary&&isSettledClaimFailure(claimFailure)){
    appendGithubOutput('settled_claim_failure','true',env);
+   // The run now stays green and this claim is still stuck, so say so where a reader will see it.
+   if(isHistoryScanExemption(claimFailure))console.log(warningAnnotation('Claim step ended in an error',
+    `PR #${claim.pr}, ${claimFailure.releaseOnly?'release':claimFailure.method}: ${safeError(cause).slice(0,120)}`));
   }
   throw Error(failure);
  }

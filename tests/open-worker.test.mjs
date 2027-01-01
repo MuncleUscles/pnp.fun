@@ -23,9 +23,10 @@ import {
 import {FinalizedExecutionError,clean} from "../github/runtime.mjs";
 import {drainClaimExecutor} from '../github/open-batch-drain.mjs';
 import {createOpenPriorCache,prepareOpenPriorContext,settleOpenImpact,verifierRun,prepareWalletWork,blockedOpenConsensus,openEvidenceJSON,requireOpenRecord,expireUnregisteredOpenReport,openClaimFailureOutcome,adjudicateOpenRecord,recoverStaleOpenRegistration,bindOpenRegistration,
- savedRegisteredEvidence,releaseOnlyForFencedClaim,dispatchedCommentId,recordOpenFailure,openIndexEntry,executeOpenClaim,
+ savedRegisteredEvidence,isSettledClaimFailure,releaseOnlyForFencedClaim,dispatchedCommentId,recordOpenFailure,openIndexEntry,executeOpenClaim,
  syncOpenTrackingComment,writeOpenReport,evidenceWriteConflict,forgetOpenIndexWrites,drainElapsedCreditedImpacts} from '../github/open-worker.mjs';
 import {serializeEvidenceFile} from '../github/evidence-file.mjs';
+import {readOperatorHistory} from '../github/studio-history.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -1378,7 +1379,7 @@ async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGon
  const files=new Map([[file,report],['index.json',{entries:[{id:candidate.id,contract:d.contract,chainId:d.chainId,
   repository:d.repository,commentId:COMMENT,status:report.status,needsResume:!report.blockedConsensus,updatedAt:CREATED}]}]]);
  // `outcomes[n]` is how Studio ends the n-th release it accepts: FINALIZED unless named otherwise.
- const state={native:'submitted',pr:{...f.pr,...prChange},writeFails,outcomes,writes:[],releases:[],puts:0,tracker:[],checks:[],evidence:[]};
+ const state={native:'submitted',pr:{...f.pr,...prChange},writeFails,outcomes,writes:[],releases:[],puts:0,tracker:[],checks:[],evidence:[],history:async()=>[],onRelease:null,onRead:null,logs:[]};
  const receipt=(hash,from,method,args)=>({hash,from_address:from,to_address:d.contract,statusName:'FINALIZED',result:6,
   result_name:'MAJORITY_AGREE',leader_only:false,data:{calldata:{raw:[...Buffer.from(abi.calldata.encode({method,args}))]}},
   consensus_data:{leader_receipt:[{execution_result:'SUCCESS'}],validators:[{mode:'validator',vote:'agree',execution_result:'SUCCESS'}]}});
@@ -1386,9 +1387,10 @@ async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGon
   verifier:{account:{address:verifier.address},readOperatorHistory:async()=>[],
    getTransaction:async({hash})=>{assert.equal(hash,REGISTER);return receipt(REGISTER,verifier.address,'register',[registered]);},
    writeContract:async call=>{state.writes.push('verifier:'+call.functionName);throw Error('the verifier never writes for a release');}},
-  executor:{account:{address:d.executor},readOperatorHistory:async()=>[],getTransactionCount:async()=>5,
+  executor:{account:{address:d.executor},readOperatorHistory:query=>state.history(query),getTransactionCount:async()=>5,
    getTransaction:async({hash})=>{
     const sent=state.releases.find(item=>item.hash===hash);assert(sent,'unknown release '+hash);
+    state.onRead?.();
     const result=receipt(hash,d.executor,sent.call.functionName,sent.call.args);
     if(sent.outcome==='ERROR'){
      result.consensus_data={leader_receipt:[{execution_result:'ERROR',result:{status:'contract_error',payload:'only unmerged active work can expire'}}],
@@ -1402,6 +1404,7 @@ async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGon
     const outcome=state.outcomes[state.releases.length]??'FINALIZED',hash=RELEASES[state.releases.length];
     state.releases.push({hash,call,outcome});
     if(outcome==='FINALIZED')state.native='expired';
+    state.onRelease?.();
     return hash;
    }},
   reader:{getChainId:async()=>61999,readContract:async({functionName})=>{
@@ -1443,7 +1446,7 @@ async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGon
   assert.fail(endpoint);
  }};
  const quiet=async run=>{
-  const {warn,log}=console;console.warn=console.log=()=>{};
+  const {warn,log}=console;console.warn=()=>{};console.log=line=>{state.logs.push(String(line));};
   try{return await run();}finally{Object.assign(console,{warn,log});}
  };
  const saved=()=>files.get(file);
@@ -1611,6 +1614,121 @@ test('a second release that lost the race to the first completes without a third
  const report=w.saved();
  assert.equal(report.status,'expired');assert(report.completedAt);
  assert.deepEqual(report.releaseAttempts.map(item=>item.cause),['UNDETERMINED','record-already-expired']);
+});
+
+// The executor's history on a busy track: 3,000 rows, all newer than the claim.
+function busyHistory(){
+ const reads=[],rows=3000,now=Date.now();
+ const row=(i,{address,sender})=>({hash:'0x'+(i+1).toString(16).padStart(64,'0'),type:2,nonce:rows-i,triggered_by_hash:null,
+  from_address:sender,to_address:address,created_at:new Date(now-i*60_000).toISOString(),
+  data:{calldata:Buffer.from(abi.calldata.encode({method:'finalize',args:['other',0]})).toString('base64')}});
+ return {reads,read:query=>readOperatorHistory(query,async({address,sender,page,limit})=>{
+  reads.push(page);
+  return {pagination:{page,limit,total:rows,totalPages:Math.ceil(rows/limit)},
+   transactions:Array.from({length:limit},(_,i)=>row((page-1)*limit+i,{address,sender}))};
+ })};
+}
+
+test('a fenced claim older than the readable history is released without reading it',async t=>{
+ const w=await releaseWorld({pr:CLOSED}),history=busyHistory();t.after(w.cleanup);
+ w.state.history=history.read;
+ assert.equal(await w.run(),null);
+ assert.deepEqual(history.reads,[]);
+ assert.deepEqual(w.state.writes,ONE_RELEASE);
+ assert.equal(w.saved().status,'expired');assert(w.saved().completedAt);
+});
+
+test('a release that finds the slot already released ends as done in the same run',async t=>{
+ for(const fenced of [true,false]){
+  const w=await releaseWorld({pr:CLOSED,fenced,retired:!fenced,outcomes:['ERROR']});t.after(w.cleanup);
+  // An earlier release nobody saved lands after this run read the record as submitted.
+  w.state.onRelease=()=>{w.state.native='expired';};
+  assert.equal(await w.run(),null);
+  assert.deepEqual(w.state.writes,ONE_RELEASE);
+  const report=w.saved();
+  assert.equal(report.status,'expired');assert(report.completedAt);
+  assert.equal(report.releaseFailedAt,undefined);assert.equal(report.error,undefined);assert.equal(report.blockedConsensus,undefined);
+  assert.deepEqual(report.releaseAttempts.map(item=>item.cause),['record-already-expired']);
+  w.age(7*3600_000);
+  assert.equal(await w.select(),null);
+ }
+});
+
+test('a release that already happened before the run sends nothing',async t=>{
+ const w=await releaseWorld({pr:CLOSED});t.after(w.cleanup);
+ w.state.native='expired';w.state.history=busyHistory().read;
+ assert.equal(await w.run(),null);
+ assert.deepEqual(w.state.writes,[]);
+ assert.equal(w.saved().status,'expired');assert(w.saved().completedAt);
+});
+
+test('a release-only claim stopped by the history limit is recorded and lets the run drain',async t=>{
+ const w=await releaseWorld({pr:CLOSED,writeFails:Object.assign(Error('fetch failed'),{code:'RESEARCH_NETWORK'})});t.after(w.cleanup);
+ // This signer saves no signing time, so the next lookup has only the claim's own, older bound.
+ assert.match(await w.run(),/fetch failed/);
+ const history=busyHistory();w.state.writeFails=null;w.state.history=history.read;
+ const message=await w.run();
+ assert.equal(message,'Incomplete or changing Studio history');assert(history.reads.length>0);
+ assert.deepEqual(w.state.writes,ONE_RELEASE);
+ const report=w.saved();
+ assert.equal(report.error,message);assert(report.releaseFailedAt);assert.equal(report.blockedConsensus,true);
+ assert.equal(await w.select(),null,'held back, so the drain does not select it again');
+ assert.equal(isSettledClaimFailure({report,error:Error(message),releaseOnly:true}),true);
+ assert.equal(isSettledClaimFailure({report,error:Error(message)}),false);
+});
+
+const HISTORY_ERROR='Incomplete or changing Studio history';
+// One primary step: its output file, and the GitHub annotations it printed.
+async function primaryStep(w){
+ const output=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'open-primary-')),'output');
+ fs.writeFileSync(output,'');w.state.logs.length=0;
+ try{
+  const error=await w.run({primary:true,env:{GITHUB_OUTPUT:output}});
+  return {error,output:fs.readFileSync(output,'utf8'),warnings:w.state.logs.filter(line=>line.startsWith('::'))};
+ }finally{fs.rmSync(path.dirname(output),{recursive:true,force:true});}
+}
+// A fenced claim whose first release left an intent and no hash, so the next run must scan.
+async function uncertainRelease(t,options){
+ const w=await releaseWorld({pr:CLOSED,writeFails:Object.assign(Error('fetch failed'),{code:'RESEARCH_NETWORK'}),...options});t.after(w.cleanup);
+ assert.match(await w.run(),/fetch failed/);
+ w.state.writeFails=null;
+ return w;
+}
+
+test('a primary release stopped by the history limit keeps the drain and prints one warning',async t=>{
+ const w=await uncertainRelease(t);
+ w.state.history=busyHistory().read;
+ assert.deepEqual(await primaryStep(w),{error:HISTORY_ERROR,output:'settled_claim_failure=true\n',
+  warnings:[`::warning title=Claim step ended in an error::PR #${PR}, release: ${HISTORY_ERROR}`]});
+ assert.equal(w.saved().error,HISTORY_ERROR);
+});
+
+test('any other failure of a primary release, a fatal one and an operator stop keep the run red',async t=>{
+ const cases=[
+  [Error('Invalid or overlapping Studio history page')],
+  [Object.assign(Error(HISTORY_ERROR),{fatal:true})],
+  // Only a maintainer's dispatch runs a stopped claim at all.
+  [Error(HISTORY_ERROR),{report:{operatorStop:{stage:'merge'}},eventName:'workflow_dispatch',inputs:{comment_id:String(COMMENT)}}],
+ ];
+ for(const [error,options] of cases){
+  const w=await uncertainRelease(t,options);
+  w.state.history=async()=>{throw error;};
+  assert.deepEqual(await primaryStep(w),{error:error.message,output:'',warnings:[]});
+ }
+});
+
+test('a release whose receipt cannot be read is not done, even when the record has expired',async t=>{
+ const w=await releaseWorld({pr:CLOSED,outcomes:['ERROR']});t.after(w.cleanup);
+ assert.match(await w.run(),/Finalized execution failed/);
+ // The saved failure is verified again. That read fails just as another release lands.
+ w.state.onRead=()=>{w.state.native='expired';throw Error('Studio receipt unreadable');};
+ assert.match(await w.run(),/Studio receipt unreadable/);
+ assert.equal(w.saved().completedAt,undefined);assert(w.saved().transactions.expire.failedReceipt);
+ // The next run reads the record first and finishes without a second release.
+ w.state.onRead=null;
+ assert.equal(await w.run(),null);
+ assert.equal(w.saved().status,'expired');assert(w.saved().completedAt);
+ assert.deepEqual(w.state.writes,ONE_RELEASE);
 });
 
 test('a failed release on the ordinary path waits out the same backoff',async()=>{
@@ -1970,6 +2088,10 @@ test('a switch-off release uploads the same report bytes as the worker before sh
  const {evidenceCheck:_check,trackingCommentId:_tracker,...before}=JSON.parse(putsOf(seen,w.file).at(-1).bytes.toString());
  // So is the later split of each stage's send time.
  for(const timing of Object.values(before.timings??{}))for(const key of ['intentMs','broadcastMs','hashSaveMs'])delete timing[key];
+ // A first release no longer scans the history, so its two scan marks, 0 on this clock, are gone.
+ const {at,totalMs,...rest}=before.timings.expire;
+ assert.deepEqual([rest.scanMs,rest.sendMs],[undefined,undefined]);
+ before.timings.expire={at,totalMs,scanMs:0,sendMs:0,...rest};
  const bytes=serializeEvidenceFile(w.file,before);
  assert.equal(digest(bytes),'4e506f73fd0f26afb5a3b47c36503e7519eeeaa654f70eeda5ed8d6bf56b4dff');
 });
