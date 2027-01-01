@@ -782,7 +782,9 @@ test('drainElapsedCreditedImpacts settles elapsed windows without sleeping and s
   if(args?.[0]===IDS.primary||args?.[0]===IDS.done)assert.fail('skipped entries are not read');
   return elapsed.native(method,args);
  };
- const transact=async({stage,method,args,recoverOnly,transactions,client,sender})=>{
+ const flags=[];
+ const transact=async({stage,method,args,recoverOnly,repeatSafe,transactions,client,sender})=>{
+  flags.push([method,repeatSafe]);
   assert.equal(client,'executor-client');assert.equal(sender,deployment.executor);
   const hash=await elapsed.tx(stage,method,args,recoverOnly);
   transactions[stage]??={hash};
@@ -796,6 +798,7 @@ test('drainElapsedCreditedImpacts settles elapsed windows without sleeping and s
   transact,now:()=>now,runUrl:'https://github.com/Owner/problem/actions/runs/1'});
  assert.ok(Date.now()-started<2000);
  assert.deepEqual(settled,[IDS.elapsed]);
+ assert.deepEqual(flags,[['review_impact',false],['settle_impact',true],['review_impact',false]]);
  assert.deepEqual(elapsed.state.sent.map(s=>[s.stage,s.method,s.recoverOnly]),[
   ['impact-r0','review_impact',true],['settle-impact-r0','settle_impact',false],['impact-r0','review_impact',true]]);
  const saved=files.get(`reports/${IDS.elapsed}.json`);

@@ -80,6 +80,13 @@ test('writes measure compact UTF-8 bytes and only claim reports get the legacy a
   }
 });
 
+test('the writer refuses text in the form of a Studio API key with the message the worker looks for',()=>{
+  const save=text=>serializeEvidenceFile(report,{attestation:{evidence:{proof:'-- '+text+'\n'}}});
+  for(const text of ['glk_'+'abcdefgh','x'+'glk_'+'a._~-bcd1'])
+    assert.throws(()=>save(text),{message:'Malformed evidence file: Studio API key must not appear in evidence'});
+  for(const text of ['glk_'+'abcdefg','glk-'+'abcdefgh','glk_ '+'abcdefgh'])assert.doesNotThrow(()=>save(text));
+});
+
 test('a changed blob, hash, encoding or size cannot stand in for the referenced evidence',async()=>{
   for(const mutation of [{sha:'a'.repeat(40)},{size:10},{encoding:'none'},{content:Buffer.from('different bytes').toString('base64')},{content:'%%%='}]){
     const f=fixture({large:true});Object.assign(f.blob,mutation);
