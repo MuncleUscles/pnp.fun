@@ -4483,6 +4483,54 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7772",
       "changed": "https://github.com/ethereum/EthLib/commit/5f1389f4483e6f4aca4c585c8a82d7eebc78176d",
       "short": "Characterized Gloas stores that miss payload envelopes in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6706,
+      "by": "misaka-eth",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7775",
+      "changed": "https://github.com/ethereum/EthLib/commit/aeb36f34aba068252fafbc5d4e995e3589b1162a",
+      "short": "Derived every traceBlock and traceTransaction field selection from one full-field trace in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6710,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7776",
+      "changed": "https://github.com/ethereum/EthLib/commit/e2600863212b3337d3578000aa319dedf9dbf6b9",
+      "short": "Characterized order-independent sync committee reward settlement in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6707,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7777",
+      "changed": "https://github.com/ethereum/EthLib/commit/030ca533ed0f5b08c3b4f24edc5abb9b5161193c",
+      "short": "Proved the multi-block request-excess reflection bound and attainment for EIP-7002/EIP-7251 in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6662,
+      "by": "an8442780-debug",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7778",
+      "changed": "https://github.com/ethereum/EthLib/commit/130d5c55f85e87c545db2a1a91ec9c5510ec33cc",
+      "short": "Proved balanced-residue lower bounds on pairwise PeerDAS custody group and column overlap in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6703,
+      "by": "JoshMelton",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7779",
+      "changed": "https://github.com/ethereum/EthLib/commit/ddae29e8553b55f90e397c1c9f67a72391735868",
+      "short": "Characterized timely PQ aggregators after losses across all PQ forks and mainnet in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6704,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7780",
+      "changed": "https://github.com/ethereum/EthLib/commit/92244812f448ad4ca584956af4dc463b6ff52053",
+      "short": "Determined Glamsterdam first-frame code and entry gas from EIP-7702 authorizations in EthLib."
     }
   ],
   "watching": [
