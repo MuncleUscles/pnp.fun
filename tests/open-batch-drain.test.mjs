@@ -15,7 +15,7 @@ import {
  defaultJobBudgetMs,
  drainOpenClaimBatch,
  drainOpenClaimPipeline,pipelineCandidateKeys,
- isFatalBatchError,
+ isFatalBatchError,logDrainSummary,
  isPinnedSelectionTrigger,
  pinnedTriggerCommentId,
  shouldRunBatchDrain,
@@ -1032,4 +1032,28 @@ for(const change of ['deleted at entry','moved at entry'])test('both starts reje
  const off=await readAheadQueue(false,{change}),on=await readAheadQueue(true,{change});
  assert.deepEqual(on.result,off.result);
  assert.deepEqual(on.result.outcomes.filter(o=>o.commentId===1002).map(o=>o.status),['claim-error']);
+});
+
+test('the drain summary counts failed claim steps and warns once with escaped messages',()=>{
+ const lines=[],log={log:line=>lines.push(line)};
+ const failed=(error,status='claim-error')=>({status,error});
+ logDrainSummary({stopReason:'queue-empty',outcomes:[{status:'completed'},{status:'deferred'}]},{pipeline:true,log});
+ assert.deepEqual(lines.splice(0),['Pipeline ran 2 claim step(s), 0 ended in an error, 0 in a temporary error (stopReason=queue-empty).']);
+
+ // Temporary errors alone are counted but never warned about.
+ logDrainSummary({stopReason:'temporary-failure',outcomes:[failed('busy','temporary-error'),failed('busy','temporary-error')]},{pipeline:true,log});
+ assert.deepEqual(lines.splice(0),['Pipeline ran 2 claim step(s), 0 ended in an error, 2 in a temporary error (stopReason=temporary-failure).']);
+
+ const key='glk_abcdefgh12345678';
+ logDrainSummary({stopReason:'batch-limit',outcomes:[
+  {status:'completed'},
+  failed('100% broken\r\n::error::injected'),
+  failed('history '+key),failed('history '+key),failed('history '+key),failed('busy','temporary-error'),
+  failed('x'.repeat(119)+'yz'),failed('x'.repeat(119)+'yz'),
+  failed('four'),failed('five'),failed('six'),
+ ]},{pipeline:false,log});
+ assert.deepEqual(lines,[
+  'Batch drain ran 11 claim step(s), 9 ended in an error, 1 in a temporary error (stopReason=batch-limit).',
+  '::warning title=Claim steps ended in an error::3x history [redacted]%0A2x '+'x'.repeat(119)+'y%0A1x 100%25 broken%0D%0A::error::injected%0A1x four%0A1x five',
+ ]);
 });

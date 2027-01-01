@@ -12,6 +12,12 @@ const activeJournals = new WeakMap();
 const KNOWN_MATCH = new Set(['STUDIO_MATCH_UNFINALIZED', 'STUDIO_MATCH_UNAVAILABLE', 'STUDIO_MATCH_INVALID', 'STUDIO_REGISTER_DECIDED', 'STUDIO_REGISTER_UNEXECUTED', 'STUDIO_MERGE_AWAITING_FINALITY']);
 const NONCE_HISTORY_BUDGET_MS = 30_000;
 export const UNBROADCAST_GRACE_MS = 120_000;
+const INTENT_SCAN_MARGIN_MS = 3_600_000;
+
+// The only calls that may skip the history lookup before a first send. The contract returns
+// without effect when the impact is already settled, so a repeat pays nothing twice.
+// Never add a call that draws a jury: a repeat of it is a second draw.
+export const isRepeatSafe = method => method === 'settle_impact' || method === 'settle_impact_routed';
 
 function validNonceCount(value) {
   const count = typeof value === 'bigint' ? Number(value) : typeof value === 'number' ? value : NaN;
@@ -38,12 +44,13 @@ function sameIntent(saved, expected) {
 export async function journaledTransaction({
   client, address, sender, method, args, independent = false, transactions, stage, save, recoverOnly = false,
   staleIntentAt, now = Date.now, wait, notBefore, timing, acceptAccepted = false, receiptForm, deferPendingRegistration = false,
-  trackPendingMerge = false, deferPendingMerge = false, writer,
+  trackPendingMerge = false, deferPendingMerge = false, writer, repeatSafe = false,
 }) {
   if (typeof address !== 'string' || !ADDRESS.test(address) ||
       typeof sender !== 'string' || !ADDRESS.test(sender) ||
       typeof method !== 'string' || !method || !Array.isArray(args) ||
       typeof independent !== 'boolean' || typeof recoverOnly !== 'boolean' || typeof acceptAccepted !== 'boolean' ||
+      typeof repeatSafe !== 'boolean' ||
       !transactions || typeof transactions !== 'object' || Array.isArray(transactions) ||
       typeof stage !== 'string' || !stage || typeof save !== 'function' || typeof now !== 'function' ||
       (notBefore !== undefined && !(Number.isSafeInteger(notBefore) && notBefore > 0))) {
@@ -126,9 +133,16 @@ export async function journaledTransaction({
     // comment's creation). A saved intent means a broadcast may have happened, so that
     // scan stays complete whenever the history still fits the reader's row limit.
     async function lookup(consumedNonce) {
+      // Repeat-safe only: a replaced intent's earlier send may predate signedAt, and missing
+      // it costs a contract no-op. An old claim's own bound can be beyond the scan limit.
+      let since = notBefore;
+      if (repeatSafe && typeof entry?.signedAt === 'string') {
+        const signedBound = Date.parse(entry.signedAt) - INTENT_SCAN_MARGIN_MS;
+        if (signedBound > (notBefore ?? 0)) since = signedBound;
+      }
       try {
         return await recoverReceipt(client, { ...expected, consumedNonce, trackPendingMerge,
-          ...(notBefore === undefined ? {} : { since: notBefore, complete: Boolean(entry) }) });
+          ...(since === undefined ? {} : { since, complete: Boolean(entry) }) });
       } catch (error) {
         if (error instanceof FinalizedExecutionError) {
           await rememberFailure(error);
@@ -145,9 +159,15 @@ export async function journaledTransaction({
     }
 
     if (!entry?.hash) {
-      mark('scanStartedAt');
-      const recovered = await lookup();
-      mark('scanEndedAt');
+      // repeatSafe: a busy operator history can be too long to scan, and a second settlement
+      // is a contract no-op. Never set it for a call that draws a jury. A saved intent and a
+      // recovery-only call still scan. No scan marks are written when nothing was scanned.
+      let recovered = null;
+      if (entry || !repeatSafe || recoverOnly) {
+        mark('scanStartedAt');
+        recovered = await lookup();
+        mark('scanEndedAt');
+      }
       if (recovered) return await storeFinal(recovered.hash, clean(recovered.receipt), true);
       let replaceNonce, differentCall;
       const inspectNonce = nonce => Object.assign(Error(

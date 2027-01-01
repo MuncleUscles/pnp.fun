@@ -24,7 +24,7 @@ import {CanonicalMergeMismatch,isCanonicalAncestor,openClaimStillMergeable,paths
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim,retireUnexecutedRelease,releaseReason} from './claim-recovery.mjs';
 import {shortReceipt} from './receipt-form.mjs';
-import {journaledTransaction} from './journaled-transaction.mjs';
+import {isRepeatSafe,journaledTransaction} from './journaled-transaction.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
@@ -1506,7 +1506,7 @@ export async function drainElapsedCreditedImpacts({github,problem,native,executo
    async function tx(stage,method,args,recoverOnly=false){
     try{
      return (await transact({client:executor,address:d.contract,sender:d.executor,method,args,independent:method==='review_impact',
-      recoverOnly,transactions:otherReport.transactions,stage,save,receiptForm,staleIntentAt:priorUpdatedAt,
+      recoverOnly,repeatSafe:isRepeatSafe(method),transactions:otherReport.transactions,stage,save,receiptForm,staleIntentAt:priorUpdatedAt,
       notBefore:claimHistoryBound(otherReport.commentCreatedAt)})).hash;
     }catch(error){
      if(error.code==='STUDIO_NONCE_UNRESOLVED'){
@@ -1819,7 +1819,8 @@ async function main(){
   try{
    const result=await transact({
     client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,writer:options.writer,
-    independent:['adjudicate','review_impact'].includes(method),recoverOnly,transactions:report.transactions,stage,save:saveTransaction,receiptForm,
+    independent:['adjudicate','review_impact'].includes(method),recoverOnly,repeatSafe:isRepeatSafe(method),
+    transactions:report.transactions,stage,save:saveTransaction,receiptForm,
     retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
     deferPendingRegistration:method==='register'&&Boolean(report.registrationPendingSince),
     trackPendingMerge:method==='confirm_merge'&&d.protocolVersion===6,

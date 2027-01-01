@@ -10,7 +10,7 @@ import {walletIntake} from '../src/wallet-intake.mjs';
 import {EvidenceChangedElsewhere,readEvidenceFile} from './evidence-file.mjs';
 import {recoverExecutorOperation,recoverResearchOperation,temporaryResearchFailure} from './research-recovery.mjs';
 import {lazyOpenPullRequests,listOpenPullRequests,MAX_OPEN_PR_PAGES,pullRequestComments,loadWorkflowOpenProblem,needsDockerPlan,exactOpenReport,openIndexScope,positiveId,preverifyWaitEnabled,releaseOnlyClaim,selectOpenClaim,selectedBuildPlan,signedBefore,withChainPolicyGrace,withLiveMilestones} from './open-select.mjs';
-import {createOpenOperatorClients,createOpenPriorCache,executeOpenClaim,confirmedDuplicateRegistration,publishedOpenIndexEntry,openCreditDueAt,openPipelineEnabled,safeError,WINDOW_MARGIN_MS} from './open-worker.mjs';
+import {createOpenOperatorClients,createOpenPriorCache,executeOpenClaim,confirmedDuplicateRegistration,publishedOpenIndexEntry,openCreditDueAt,openPipelineEnabled,redactStudioSecrets,safeError,WINDOW_MARGIN_MS} from './open-worker.mjs';
 import {pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {PREVERIFY_RUN_MAX_AGE_MS,WAIT_FOR_PREVERIFY,intakeSince,fetchVerifiedPreverifyArtifact,preverifyArtifactName,preverifyHoldProbe,preverifyPendingReader,preverifyStartedName} from './preverify-cache.mjs';
 import {clientFor,sleep} from './runtime.mjs';
@@ -232,6 +232,21 @@ export function isFatalBatchError(error){
  }
 
  return {outcomes,processedIds:[...processedIds],stopReason};
+}
+
+// A claim error does not turn the run red, so name the errors where a reader will see them.
+export function logDrainSummary({outcomes,stopReason},{pipeline,log=console}){
+ const failed=outcomes.filter(o=>o.status==='claim-error');
+ const temporary=outcomes.filter(o=>o.status==='temporary-error').length;
+ log.log(`${pipeline?'Pipeline':'Batch drain'} ran ${outcomes.length} claim step(s), ${failed.length} ended in an error, ${temporary} in a temporary error (stopReason=${stopReason}).`);
+ if(!failed.length)return;
+ const counts=new Map();
+ for(const {error} of failed){
+  const message=redactStudioSecrets(error??'').slice(0,120);
+  counts.set(message,(counts.get(message)??0)+1);
+ }
+ const text=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([message,count])=>`${count}x ${message}`).join('\n');
+ log.log(`::warning title=Claim steps ended in an error::${text.replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A')}`);
 }
 
 // Rolling pipeline (ResearchV6). The challenge window only waits, so while one
@@ -1701,7 +1716,7 @@ async function main({persistedSkips}={}){
   executeClaim:limited(call=>clients.rpc?clients.rpc.duringStep(()=>execute(call)):execute(call)),
  });
  if(result.outcomes.length){
-  console.log(`${pipeline?'Pipeline':'Batch drain'} ran ${result.outcomes.length} claim step(s) (stopReason=${result.stopReason}).`);
+  logDrainSummary(result,{pipeline});
  }
  if(result.stopReason==='time-budget'){
   await maybeDispatchTimeBudgetSuccessor({
