@@ -4811,6 +4811,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7818",
       "changed": "https://github.com/ethereum/EthLib/commit/737c83126a6435b4fb111055a7fd9468f5366dd3",
       "short": "Characterized exact starting balance ceilings for overflow-free epoch rewards and penalties from Altair onward in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6863,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7824",
+      "changed": "https://github.com/ethereum/EthLib/commit/14b7a633117901ae6e2359ea932e60d217d4c6e1",
+      "short": "Characterized block-reward slashing parts as sums of whistleblower credits and exact credit values in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6846,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7825",
+      "changed": "https://github.com/ethereum/EthLib/commit/8e7c1b1c36aad11be8fd2d51d0f44c0bd7d5e5ec",
+      "short": "Characterized delayed snap/2 downloads across pivot updates per part up to local hash collision in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6861,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7826",
+      "changed": "https://github.com/ethereum/EthLib/commit/fccf098dd9ad6c34e376d845e5b2576d751c4090",
+      "short": "Characterized status handshake agreement across finalized anchors in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6898,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7827",
+      "changed": "https://github.com/ethereum/EthLib/commit/955f375a5a9a0037d4e889a1bbcde502cea81622",
+      "short": "Characterized fork-choice head totality on beacon node runs with interleaved invalid-payload removals in EthLib."
     }
   ],
   "watching": [
