@@ -4739,6 +4739,46 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7809",
       "changed": "https://github.com/ethereum/EthLib/commit/0a8beed7fc5fd95e211c607e94e266e823cbba9b",
       "short": "Bounded EIP-8141 frame-transaction gas used and coinbase tip from a successful validation prefix in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6847,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7810",
+      "changed": "https://github.com/ethereum/EthLib/commit/6f028db4760c1d78022f69930efbc560c33f51b7",
+      "short": "Characterized which RPC block lookups change after an INVALID forkchoice update in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6849,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7811",
+      "changed": "https://github.com/ethereum/EthLib/commit/53f5c379f53a7450a404b5744060fb5a273a33f9",
+      "short": "Bounded the ether burned by EIP-1559 base fees along any block run from London onward in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6840,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7812",
+      "changed": "https://github.com/ethereum/EthLib/commit/ba5973d438a2643f4610f429ee559d7498dbb1c4",
+      "short": "Proved PQ pending-deposit passes credit registered validators with exact balance conservation in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6844,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7813",
+      "changed": "https://github.com/ethereum/EthLib/commit/afda71d184a87ca5adb7b98441c41b46379bc019",
+      "short": "Proved gossip-accepted Gloas execution payload envelopes deliver to honest peers or exhibit a block collision in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6831,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7814",
+      "changed": "https://github.com/ethereum/EthLib/commit/be703f22ab56b08d81fddf8d9529daffd8ecd11c",
+      "short": "Characterized Casper FFG finality advancement by target-quorum streaks on validated runs in EthLib."
     }
   ],
   "watching": [
