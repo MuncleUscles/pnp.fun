@@ -958,6 +958,13 @@ test('isolated verification leaves the worker event loop available for network I
  });
 });
 
+test('every open worker send derives repeatSafe from its method name',()=>{
+ const src=fs.readFileSync(new URL('../github/open-worker.mjs',import.meta.url),'utf8');
+ // Both direct senders: the deferred settlement drain and the claim step.
+ assert.equal(src.match(/repeatSafe:isRepeatSafe\(method\)/g)?.length,2);
+ assert.equal(src.match(/repeatSafe/g).length,2);
+});
+
 test('failed reserve payment requires a verified failure and the original native route',async()=>{
  const route=hash('a'), receipt={hash:'0x'+hash('b')}, impact={round:0,routing_revision:0,route_commitments_hash:route};
  const stage='settle-impact-r0', transactions={[stage]:{hash:receipt.hash,failedReceipt:receipt}};

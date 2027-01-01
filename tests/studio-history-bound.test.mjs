@@ -1,11 +1,14 @@
 // Bounded operator-history scan: receipt recovery may stop at the first row older
 // than the time before which its exact call cannot exist.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { abi } from 'genlayer-js';
 import { readOperatorHistory, MAX_HISTORY_SCAN_ROWS } from '../github/studio-history.mjs';
 import { recoverReceipt } from '../github/receipt-recovery.mjs';
-import { journaledTransaction } from '../github/journaled-transaction.mjs';
+import { isRepeatSafe, journaledTransaction } from '../github/journaled-transaction.mjs';
+import { settleOpenImpact } from '../github/open-worker.mjs';
+import { FinalizedExecutionError } from '../github/runtime.mjs';
 
 const address = '0x' + '1'.repeat(40);
 const sender = '0x' + 'a'.repeat(40);
@@ -322,4 +325,172 @@ test('multi-page scans exceeding 32 MB cumulative calldata succeed while single-
       created_at: new Date(T0 - i * 60_000).toISOString(), data: { calldata: seventeenMb },
     })),
   })), /Studio history calldata exceeds the byte limit/);
+});
+
+// A settlement on a busy track: more newer rows than a scan may read.
+function settlement(rows = 3000) {
+  const history = explorer(rows), sent = [], hash = '0x' + 'd'.repeat(64);
+  const receipt = { hash, from_address: sender, to_address: address, statusName: 'FINALIZED', result: 6,
+    result_name: 'MAJORITY_AGREE', leader_only: false,
+    data: { calldata: { raw: [...Buffer.from(abi.calldata.encode({ method: 'settle_impact', args: ['id', 0] }))] } },
+    consensus_data: { leader_receipt: [{ execution_result: 'SUCCESS' }],
+      validators: [{ mode: 'validator', vote: 'agree', execution_result: 'SUCCESS' }] } };
+  const client = { account: { address: sender },
+    readOperatorHistory: query => readOperatorHistory(query, history.readPage),
+    getTransaction: async () => receipt,
+    writeContract: async call => { sent.push(call.functionName); return hash; } };
+  const options = { client, address, sender, method: 'settle_impact', args: ['id', 0], stage: 'settle-impact-r0',
+    save: async () => {}, notBefore: T0 - 86_400_000 * 30 };
+  return { history, sent, hash, options };
+}
+
+test('only the two settlement calls are safe to repeat', () => {
+  for (const method of ['settle_impact', 'settle_impact_routed']) assert.equal(isRepeatSafe(method), true, method);
+  for (const method of ['adjudicate', 'begin_adjudication', 'review_impact', 'register', 'confirm_merge',
+    'finalize', 'settle_attribution', 'settle_author_claim']) assert.equal(isRepeatSafe(method), false, method);
+});
+
+test('a repeat-safe first send reads no history however many newer rows exist', async () => {
+  const { history, sent, hash, options } = settlement();
+  const transactions = {}, timing = {};
+  await journaledTransaction({ ...options, transactions, timing, repeatSafe: true });
+  assert.deepEqual(sent, ['settle_impact']);
+  assert.deepEqual(history.pages, []);
+  assert.equal(transactions['settle-impact-r0'].hash, hash);
+  assert.ok(transactions['settle-impact-r0'].receipt);
+  assert.deepEqual([timing.scanStartedAt, timing.scanEndedAt], [undefined, undefined]);
+  assert.equal(typeof timing.sentAt, 'number');
+  // The saved stage is verified again without a second send.
+  await journaledTransaction({ ...options, transactions, repeatSafe: true });
+  assert.equal(sent.length, 1);
+});
+
+test('without repeatSafe the same settlement still refuses an incomplete history', async () => {
+  const { history, sent, options } = settlement();
+  await assert.rejects(journaledTransaction({ ...options, transactions: {} }), /Incomplete or changing Studio history/);
+  assert.ok(history.pages.length > 0);
+  assert.deepEqual(sent, []);
+});
+
+test('repeatSafe does not skip the scan for recovery or for a saved intent without a hash', async () => {
+  const recovery = settlement();
+  await assert.rejects(journaledTransaction({ ...recovery.options, transactions: {}, repeatSafe: true, recoverOnly: true }),
+    /Incomplete or changing Studio history/);
+  assert.ok(recovery.history.pages.length > 0);
+  assert.deepEqual(recovery.sent, []);
+
+  const empty = settlement(0);
+  await assert.rejects(journaledTransaction({ ...empty.options, transactions: {}, repeatSafe: true, recoverOnly: true }),
+    { code: 'RECOVERY_STAGE_MISSING' });
+  assert.deepEqual(empty.sent, []);
+
+  const saved = settlement();
+  const first = {};
+  await journaledTransaction({ ...saved.options, transactions: first, repeatSafe: true });
+  const uncertain = { 'settle-impact-r0': { intent: { ...first['settle-impact-r0'].intent } } };
+  await assert.rejects(journaledTransaction({ ...saved.options, transactions: uncertain, repeatSafe: true }),
+    /Incomplete or changing Studio history/);
+  assert.ok(saved.history.pages.length > 0);
+  assert.equal(saved.sent.length, 1);
+});
+
+test('a failed settlement known only to the history is sent once more and still reaches the routed fallback', async () => {
+  const route = 'e'.repeat(64), earlier = hashOf(1), again = '0x' + 'd'.repeat(64), routed = '0x' + 'f'.repeat(64);
+  const receipt = (hash, method, args, result) => ({ hash, from_address: sender, to_address: address,
+    statusName: 'FINALIZED', result: 6, result_name: 'MAJORITY_AGREE', leader_only: false,
+    data: { calldata: { raw: [...Buffer.from(abi.calldata.encode({ method, args }))] } },
+    consensus_data: { leader_receipt: [{ execution_result: result }],
+      validators: [{ mode: 'validator', vote: 'agree', execution_result: result }] } });
+  const receipts = {
+    [earlier]: receipt(earlier, 'settle_impact', ['id', 0], 'ERROR'),
+    [again]: receipt(again, 'settle_impact', ['id', 0], 'ERROR'),
+    [routed]: receipt(routed, 'settle_impact_routed', ['id', 0, 0, route], 'SUCCESS'),
+  };
+  // The only trace of the earlier attempt is its history row; no journal stage was saved.
+  const sent = [], reads = [], row = { hash: earlier, type: 2, from_address: sender, to_address: address,
+    data: { calldata: Buffer.from(abi.calldata.encode({ method: 'settle_impact', args: ['id', 0] })).toString('base64') } };
+  const client = { account: { address: sender },
+    readOperatorHistory: async () => { reads.push(1); return [row]; },
+    getTransaction: async ({ hash }) => receipts[hash],
+    writeContract: async call => { sent.push(call.functionName); return call.functionName === 'settle_impact' ? again : routed; } };
+  const transactions = {};
+  const tx = (stage, method, args, recoverOnly = false) => journaledTransaction({ client, address, sender, method, args,
+    recoverOnly, repeatSafe: isRepeatSafe(method), transactions, stage, save: async () => {} });
+  const settle = () => settleOpenImpact({ id: 'id', impact: { round: 0, routing_revision: 0, route_commitments_hash: route },
+    transactions, tx });
+
+  // First pass: the caller sees the ordinary finalized failure, now of the new send.
+  await assert.rejects(settle(), error => error instanceof FinalizedExecutionError && error.hash === again);
+  assert.deepEqual(sent, ['settle_impact']);
+  assert.deepEqual(reads, []);
+  assert.equal(transactions['settle-impact-r0'].hash, again);
+  assert.equal(transactions['settle-impact-r0'].failedReceipt.hash, again);
+
+  // Next pass: the saved failure is re-verified and the routed call goes out.
+  await settle();
+  assert.deepEqual(sent, ['settle_impact', 'settle_impact_routed']);
+  assert.equal(transactions['settle-impact-r0-route0-' + route].hash, routed);
+  assert.deepEqual(reads, []);
+});
+
+// An earlier settlement send left an intent without a hash on a claim older than 3,000 rows.
+function uncertainSettlement({ signedAt = new Date(T0 - 5 * 60_000).toISOString(), landedRow } = {}) {
+  const base = settlement(), signed = [];
+  const { history, options, hash } = base;
+  const client = { ...options.client,
+    readOperatorHistory: query => readOperatorHistory(query, async request => {
+      const response = await history.readPage(request);
+      return { ...response, transactions: response.transactions.map(row => row.hash !== landedRow ? row : { ...row,
+        data: { calldata: Buffer.from(abi.calldata.encode({ method: 'settle_impact', args: ['id', 0] })).toString('base64') } }) };
+    }),
+    getTransaction: async query => ({ ...await options.client.getTransaction(query), hash: query.hash }),
+    getTransactionCount: async () => 7,
+    writeContractWithIntent: async (call, beforeSigning) => {
+      await beforeSigning({ nonce: 7, signedAt: new Date(T0).toISOString() });
+      signed.push(call.functionName);
+      return hash;
+    } };
+  const intent = { address, sender, method: 'settle_impact', independent: false,
+    argsSha256: createHash('sha256').update(abi.calldata.encode(['id', 0])).digest('hex') };
+  const transactions = { 'settle-impact-r0': { intent, nonce: 7, ...(signedAt === undefined ? {} : { signedAt }) } };
+  return { history, signed, hash, transactions,
+    options: { ...options, client, transactions, now: () => T0, staleIntentAt: new Date(T0 - 5 * 60_000).toISOString() } };
+}
+
+test('an uncertain repeat-safe send is looked up from its intent time and sent again with its nonce', async () => {
+  const { history, signed, hash, transactions, options } = uncertainSettlement();
+  await journaledTransaction({ ...options, repeatSafe: true });
+  // Two short scans, before and after the nonce read: 5 minutes of intent age plus the hour.
+  assert.equal(history.pages.length, 34);
+  assert.equal(Math.max(...history.pages), 17);
+  assert.deepEqual(signed, ['settle_impact']);
+  assert.equal(transactions['settle-impact-r0'].nonce, 7);
+  assert.equal(transactions['settle-impact-r0'].hash, hash);
+});
+
+test('an uncertain repeat-safe send that landed after its intent is found and not sent again', async () => {
+  const { signed, transactions, options } = uncertainSettlement({ landedRow: hashOf(3) });
+  await journaledTransaction({ ...options, repeatSafe: true });
+  assert.deepEqual(signed, []);
+  assert.equal(transactions['settle-impact-r0'].hash, hashOf(3));
+});
+
+test('the intent time does not narrow the scan without repeatSafe or without a readable signedAt', async () => {
+  for (const [signedAt, repeatSafe] of [[new Date(T0 - 5 * 60_000).toISOString(), false],
+    [undefined, true], ['yesterday', true]]) {
+    const { history, signed, transactions, options } = uncertainSettlement();
+    if (signedAt === undefined) delete transactions['settle-impact-r0'].signedAt;
+    else transactions['settle-impact-r0'].signedAt = signedAt;
+    await assert.rejects(journaledTransaction({ ...options, repeatSafe }), /Incomplete or changing Studio history/);
+    assert.ok(history.pages.length > 17, String(signedAt));
+    assert.deepEqual(signed, []);
+  }
+});
+
+test('a settlement with a saved hash reads no history', async () => {
+  const { history, signed, hash, transactions, options } = uncertainSettlement();
+  transactions['settle-impact-r0'].hash = hash;
+  await journaledTransaction({ ...options, repeatSafe: true });
+  assert.deepEqual(history.pages, []);
+  assert.deepEqual(signed, []);
 });
