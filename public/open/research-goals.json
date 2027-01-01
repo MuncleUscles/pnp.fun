@@ -4571,6 +4571,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7786",
       "changed": "https://github.com/ethereum/EthLib/commit/7f39729a30db8c74976577f8ad874e7c14d567e7",
       "short": "Bounded fast-confirmation margin loss under attester slashing batches in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6725,
+      "by": "DaveDave-infosec",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7787",
+      "changed": "https://github.com/ethereum/EthLib/commit/27f200ee22dfd8aed2190593d24375c43ec4b4e2",
+      "short": "Characterized the fixed SSZ blob sidecar width and request/response chunk bounds in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6734,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7788",
+      "changed": "https://github.com/ethereum/EthLib/commit/d91a5ebf3b488e5e516727a19e715f7e447d52d5",
+      "short": "Showed which accounts an accepted EIP-8141 frame transaction names in the block access list in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6730,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7789",
+      "changed": "https://github.com/ethereum/EthLib/commit/339aa33c57dbfdd26493fa32152b319e51f8560b",
+      "short": "Showed that skipping a certified PQ payload requires conflicting PTC votes or a block-root collision in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6718,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7790",
+      "changed": "https://github.com/ethereum/EthLib/commit/02bd644ccaf59f92a9a2af1bb80b401f97d6e766",
+      "short": "Characterized PTC duties fetched ahead along chain steps before and across PQ in EthLib."
     }
   ],
   "watching": [
