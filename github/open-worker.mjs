@@ -51,6 +51,23 @@ export const redactStudioSecrets=value=>secrets().reduce((text,key)=>text.split(
  .replace(/glk_[A-Za-z0-9._~-]{8,200}/g,'[redacted]');
 export const safeError=error=>redactStudioSecrets(error?.message);
 
+// Ask the evidence file's own guard whether it refuses this report for text in the form of a
+// Studio API key. Any other refusal, such as the size limit, is left to the save itself.
+function holdsKeyText(file,report){
+ try{serializeEvidenceFile(file,report);return false;}
+ catch(error){return /Studio API key must not appear in evidence$/.test(error.message);}
+}
+const KEY_TEXT_REJECTION='Submission cannot be published: it has text that looks like a Studio API key (glk_ and then eight or more characters), which no evidence may hold. '+
+ 'Change that text and sign a new claim. If it is a real key, revoke it, because this pull request is public.';
+// A review, an impact result or a receipt can bring such text after registration. Save it
+// redacted, so that the claim goes on. What the registration binds is never altered.
+function savableReport(file,report){
+ const data=clean(report);
+ if(!holdsKeyText(file,data))return report;
+ const {claim,attestation,evidenceJSON,...rest}=data;
+ return {...JSON.parse(redactStudioSecrets(JSON.stringify(rest))),claim,attestation,evidenceJSON};
+}
+
 export async function authorizeWalletWork({intake,candidate,report,requestedRetry}){
  const {claim,commentId}=candidate;
  const submitted=await intake.has(candidate);
@@ -1404,6 +1421,7 @@ export function publishedOpenIndexEntry(args,previous){
 // and may call it again on a fresh read when its write was refused.
 export async function writeOpenReport({report,problem,claim,id,commentId,getFile,putFile,updateIndex,env=process.env}){
  const d=problem.deployment,reportPath=`reports/${id}.json`;
+ report=savableReport(reportPath,report);
  let written;
  const appliesToClaim=entry=>entry.id===id&&openIndexScope(entry,d);
  const apply=async(index,retried=false)=>{
@@ -1755,7 +1773,7 @@ async function main(){
   }
   if(!candidate.recoveryOnly||releaseOnly){
    try{
-    const body=formatOpenTrackingComment({report,problem,candidate,pr,env});
+    const body=redactStudioSecrets(formatOpenTrackingComment({report,problem,candidate,pr,env}));
     await syncOpenTrackingComment({github,prNumber:claim.pr,commentId,body,state:trackingState});
    }catch(commentError){
     console.warn('Could not sync PR tracking comment:',safeError(commentError));
@@ -1865,7 +1883,7 @@ async function main(){
  }
  async function check(name,conclusion,title,summary,externalId){
   const evidence=name==='open-mathematics/evidence',appId=evidence?d.verifierAppId:d.appId;
-  const marker=report.evidenceCheck,output={title,summary:summary.slice(0,60000)};
+  const marker=report.evidenceCheck,output={title,summary:redactStudioSecrets(summary).slice(0,60000)};
   if(evidence&&conclusion==='success'&&marker?.head===claim.head&&marker.conclusion===conclusion&&marker.externalId===externalId){
    // A different claim on this head may have replaced the check. Restore it if it is gone.
    try{
@@ -2006,7 +2024,13 @@ async function main(){
      ...(previous.image!==undefined?{image:previous.image}:{}),
     }:problem.policy,
    }:problem;
-   report.evidenceJSON=await openEvidenceJSON({attestation,problem:proofProblem,candidate,authorId:pr.user.id,cached:report.evidenceJSON,relatedContributions});
+   const evidenceJSON=await openEvidenceJSON({attestation,problem:proofProblem,candidate,authorId:pr.user.id,cached:report.evidenceJSON,relatedContributions});
+   // Refused evidence on the report would also stop the save of its own failure.
+   if(holdsKeyText(reportPath,{attestation,evidenceJSON})&&invalidateUnregisteredOpenReport(report)){
+    delete report.attestation;delete report.evidenceJSON;
+    throw Error(KEY_TEXT_REJECTION);
+   }
+   report.evidenceJSON=evidenceJSON;
   }
   report.attestation=attestation;
   evidenceValidated=true;
