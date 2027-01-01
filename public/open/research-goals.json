@@ -4603,6 +4603,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7790",
       "changed": "https://github.com/ethereum/EthLib/commit/02bd644ccaf59f92a9a2af1bb80b401f97d6e766",
       "short": "Characterized PTC duties fetched ahead along chain steps before and across PQ in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6765,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7791",
+      "changed": "https://github.com/ethereum/EthLib/commit/8ec32422c9629e842716da668397393be9dfdd26",
+      "short": "Characterized when eth_createAccessList fails with code 800 in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6783,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7792",
+      "changed": "https://github.com/ethereum/EthLib/commit/4d5c05e366ab1f3fc4b6292f88cda607f68be1a7",
+      "short": "Showed that an EIP-7702 self-authorization nonce gap forces a failed receipt in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6754,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7793",
+      "changed": "https://github.com/ethereum/EthLib/commit/24f9f1e364356c031d6e9f5f56cca26b74864995",
+      "short": "Extended the EIP-161 no-empty-account invariant back to Spurious Dragon before Paris in EthLib."
     }
   ],
   "watching": [
