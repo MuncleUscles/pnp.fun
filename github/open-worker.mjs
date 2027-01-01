@@ -250,6 +250,15 @@ export async function bindOpenRegistration({github,report,candidate,problem,expi
  }
 }
 
+// The claim id comes from PR, head and claim digest; each report, the contract's duplicate-id refusal and the
+// record digest tie it to one signed comment, so no call of the claim can predate it. The margin absorbs
+// clock skew between GitHub and Studio. Receipt recovery stops reading operator history at this time.
+export const HISTORY_BOUND_MARGIN_MS=60*60_000;
+export function claimHistoryBound(createdAt){
+ const created=Date.parse(createdAt??'');
+ return Number.isFinite(created)&&created>HISTORY_BOUND_MARGIN_MS?Math.floor(created)-HISTORY_BOUND_MARGIN_MS:undefined;
+}
+
 export async function adjudicateOpenRecord({id,record,tx}){
  if(!['submitted','challenged'].includes(record.status))return false;
  const round=Number(record.round);
@@ -434,6 +443,7 @@ async function main(){
    client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,
    independent:['adjudicate','review_impact'].includes(method),recoverOnly,transactions:report.transactions,stage,save:saveTransaction,
    retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,
+   notBefore:claimHistoryBound(createdAt),
   });
   return result.hash;
  }

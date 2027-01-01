@@ -24,13 +24,15 @@ function sameIntent(saved, expected) {
 // An intent-only stage protects an uncertain broadcast even while Studio history lags.
 export async function journaledTransaction({
   client, address, sender, method, args, independent = false, transactions, stage, save, recoverOnly = false,
+  notBefore,
 }) {
   if (typeof address !== 'string' || !ADDRESS.test(address) ||
       typeof sender !== 'string' || !ADDRESS.test(sender) ||
       typeof method !== 'string' || !method || !Array.isArray(args) ||
       typeof independent !== 'boolean' || typeof recoverOnly !== 'boolean' ||
       !transactions || typeof transactions !== 'object' || Array.isArray(transactions) ||
-      typeof stage !== 'string' || !stage || typeof save !== 'function') {
+      typeof stage !== 'string' || !stage || typeof save !== 'function' ||
+      (notBefore !== undefined && !(Number.isSafeInteger(notBefore) && notBefore > 0))) {
     throw Error('An exact transaction and persistent journal stage are required');
   }
 
@@ -84,10 +86,15 @@ export async function journaledTransaction({
       error.stage = stage;
     }
 
+    // notBefore is a time before which this exact call cannot exist (the signed claim
+    // comment's creation). A saved intent means a broadcast may have happened, so that
+    // scan stays complete whenever the history still fits the reader's row limit.
+    const lookup = () => recoverReceipt(client, notBefore === undefined ? expected
+      : { ...expected, since: notBefore, complete: Boolean(entry) });
     if (!entry?.hash) {
       let recovered;
       try {
-        recovered = await recoverReceipt(client, expected);
+        recovered = await lookup();
       } catch (error) {
         if (error instanceof FinalizedExecutionError) {
           await rememberFailure(error);

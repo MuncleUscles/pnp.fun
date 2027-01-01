@@ -34,14 +34,17 @@ function readHistoryCall(row) {
 
 // Look up a previously broadcast call whose hash did not reach the worker's journal.
 // Null is an absence from this Studio history snapshot, which can lag a new broadcast.
-export async function recoverReceipt(client, { address, sender, method, args, independent = false }) {
+// `since` (epoch ms) is a time before which this exact call cannot have been sent.
+// It lets the history reader stop early; `complete` prefers the whole history.
+export async function recoverReceipt(client, { address, sender, method, args, independent = false, since, complete = false }) {
   if (typeof address !== 'string' || !ADDRESS.test(address) ||
       typeof sender !== 'string' || !ADDRESS.test(sender) ||
-      typeof method !== 'string' || !method || !Array.isArray(args) || typeof independent !== 'boolean') {
+      typeof method !== 'string' || !method || !Array.isArray(args) || typeof independent !== 'boolean' ||
+      (since !== undefined && !(Number.isSafeInteger(since) && since > 0)) || typeof complete !== 'boolean') {
     throw Error('Receipt recovery requires the exact contract, sender, method and typed arguments');
   }
   const expectedArgs = Buffer.from(abi.calldata.encode(args));
-  const history = await operatorHistory(client, { address, sender });
+  const history = await operatorHistory(client, since === undefined ? { address, sender } : { address, sender, since, complete });
   if (!Array.isArray(history)) {
     throw Error('Complete Studio transaction history must be an array with at most 1,000 rows from the enrolled sender');
   }
