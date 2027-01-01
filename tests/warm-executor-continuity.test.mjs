@@ -109,6 +109,23 @@ test('isSettledClaimFailure returns true only for settled contributor invalid/re
  }),false);
 });
 
+test('a history too long to scan back to one claim keeps the drain only for a release or an impact review',()=>{
+ const error=Error('Incomplete or changing Studio history'),fenced={status:'submitted',temporaryFailure:false,blockedConsensus:true};
+ assert.equal(isSettledClaimFailure({report:fenced,error,releaseOnly:true}),true);
+ const credited={status:'credited',temporaryFailure:false,blockedConsensus:false};
+ assert.equal(isSettledClaimFailure({report:credited,error,method:'review_impact'}),true);
+ // Ordinary work that hits the same refusal, whatever call it was about to send.
+ for(const method of [undefined,'register','adjudicate','begin_adjudication','confirm_merge','finalize','release_unmerged'])
+  assert.equal(isSettledClaimFailure({report:{...fenced,blockedConsensus:false},error,method}),false,String(method));
+ // Any other failure of a release or an impact review, and a claim held for the operator.
+ for(const message of ['Finalized execution failed: 0x1','Incomplete or changing Studio history\nStale-claim recovery: GitHub 502','Invalid or overlapping Studio history page','Wrong native chain']){
+  assert.equal(isSettledClaimFailure({report:fenced,error:Error(message),releaseOnly:true}),false,message);
+  assert.equal(isSettledClaimFailure({report:credited,error:Error(message),method:'review_impact'}),false,message);
+ }
+ assert.equal(isSettledClaimFailure({report:{...fenced,operatorStop:{stage:'merge'}},error,releaseOnly:true}),false);
+ assert.equal(isSettledClaimFailure({error,releaseOnly:true}),false);
+});
+
 test('maybeDispatchTimeBudgetSuccessor dispatches on time-budget with progress when no successor is parked',async()=>{
  const calls=[];
  const github={
