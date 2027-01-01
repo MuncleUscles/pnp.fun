@@ -666,9 +666,12 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
         prove_partitioned_outputs = None
     if (target_id == 'leanpcs-gf128-mulfield-coset8-evm' and not shared.sym_hashes
             and sum(x.ok for x in ref) == sum(x.ok for x in cand) == 1):
-        from .gf2_fold import prove_fold_outputs
+        from .gf2_fold import prove_fold_outputs as prove_field_outputs
+    elif (target_id == 'leanpcs-privacy-piop-sumcheck-evm' and len(shared.sym_hashes) == 8
+          and sum(x.ok for x in ref) == sum(x.ok for x in cand) == 1):
+        from .piop import prove_piop_outputs as prove_field_outputs
     else:
-        prove_fold_outputs = None
+        prove_field_outputs = None
     for r in ref:
         for c in cand:
             mm = mismatch(r, c)
@@ -679,8 +682,8 @@ def prove_equivalent(ref_code, cand_code, anvil=None, limits=None, *, target_id=
                     and prove_partitioned_outputs(r, c)):
                 pairs['bv'] += 1
                 continue
-            if (prove_fold_outputs is not None and r.ok and c.ok
-                    and prove_fold_outputs(r, c, shared.calldata)):
+            if (prove_field_outputs is not None and r.ok and c.ok
+                    and prove_field_outputs(r, c, shared.calldata)):
                 pairs['bv'] += 1
                 continue
             paths = axioms + list(r.path) + list(c.path)
