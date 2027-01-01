@@ -4843,6 +4843,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7827",
       "changed": "https://github.com/ethereum/EthLib/commit/955f375a5a9a0037d4e889a1bbcde502cea81622",
       "short": "Characterized fork-choice head totality on beacon node runs with interleaved invalid-payload removals in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6867,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7833",
+      "changed": "https://github.com/ethereum/EthLib/commit/0530878e876c4528aeb03daa9ed3173c9b6499e8",
+      "short": "Proved hash-pinned RPC calls survive Engine API reorgs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6879,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7834",
+      "changed": "https://github.com/ethereum/EthLib/commit/24eadeb507226947da27cae7bc4cd3e391e53a32",
+      "short": "Proved hash-pinned and canonical transaction, receipt, and log lookups survive later Engine API steps in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6871,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7835",
+      "changed": "https://github.com/ethereum/EthLib/commit/4e53986541f15af03193d2bb3f3203cc4aa2d2ab",
+      "short": "Proved Beacon API chain events cover lost cached ancestor roots across reorgs in EthLib."
     }
   ],
   "watching": [
