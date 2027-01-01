@@ -4643,6 +4643,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7796",
       "changed": "https://github.com/ethereum/EthLib/commit/12fb843c085a2762650c02e856f2c642532b56d2",
       "short": "Traced boundary exits and proved signer bounds past the PQ upgrade on the PQ branch in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6770,
+      "by": "lijiayu4445",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7798",
+      "changed": "https://github.com/ethereum/EthLib/commit/636154d9205382838f7082a3d576adf65304c2d6",
+      "short": "Characterized the optional account state and deleted accounts after applying a block access list in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6721,
+      "by": "galihprinanto",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7799",
+      "changed": "https://github.com/ethereum/EthLib/commit/d5a46c160942f764e371b53a3c549cac64615918",
+      "short": "Derived pre-Electra committee size bounds from the active-count path in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6811,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7800",
+      "changed": "https://github.com/ethereum/EthLib/commit/b1cda4ca8d08e96977ea676b583a38082854303a",
+      "short": "Read post-block account balances and burned fees from the EIP-7928 block access list in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6798,
+      "by": "playfaculty",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7801",
+      "changed": "https://github.com/ethereum/EthLib/commit/0ec2e24de2eba4032830787cf345c626602aafc4",
+      "short": "Bounded EIP-8037 execution and state gas counters from typed receipts and paid gas deltas in EthLib."
     }
   ],
   "watching": [
