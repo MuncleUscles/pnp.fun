@@ -152,8 +152,11 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
  // The receipt shape hosted Studio returns (act-on-accepted.test.mjs), at the transaction's status.
  const receipt=t=>{
   const failed=t.status==='FINALIZED'&&t.failed;
-  return {hash:t.hash,from_address:t.from,to_address:d.contract,status:t.status,result:1,result_name:'MAJORITY_AGREE',
-   txExecutionResult:failed?2:1,txExecutionResultName:failed?'FINISHED_WITH_ERROR':'FINISHED_WITH_RETURN',
+  const canceled=t.status==='CANCELED';
+  return {hash:t.hash,from_address:t.from,to_address:d.contract,status:t.status,
+   result:canceled?5:1,result_name:canceled?'NO_MAJORITY':'MAJORITY_AGREE',
+   txExecutionResult:canceled?0:failed?2:1,txExecutionResultName:canceled?'NOT_VOTED':failed?'FINISHED_WITH_ERROR':'FINISHED_WITH_RETURN',
+   ...(canceled?{lifecycle:{state:'canceled'}}:{}),
    leader_only:false,appealed:false,appeal_failed:0,data:{calldata:{raw:[...Buffer.from(abi.calldata.encode({method:t.method,args:t.args}))]}},
    consensus_data:{leader_receipt:leader(failed),validators:[{mode:'validator',vote:'agree',execution_result:failed?'ERROR':'SUCCESS'}]}};
  };
@@ -1668,5 +1671,76 @@ test('author active-slot deferral (#516): holds claim as awaiting-author-slot in
  assert.equal(saved.transactions.register,undefined);
  assert.equal(saved.awaitingAuthorSlot?.reason,slotReason);
  assert.equal(w.index().needsResume,true);
+ assert.equal(w.index().githubAuthorId,AUTHOR);
+});
+
+const unknownContribution=()=>Object.assign(Error('execution failed'),{
+ data:{receipt:{execution_result:'ERROR',result:'AXVua25vd24gY29udHJpYnV0aW9u'}},
+});
+
+async function unexecutedWorld(t,scenario){
+ const w=await acceptedWorld();t.after(w.cleanup);
+ const finalized=scenario==='finalized-nonexec';
+ w.script('register',[finalized?'FINALIZED':'CANCELED']);
+ if(finalized)w.state.alterReceipt=(live,tx)=>tx.method==='register'?{...live,result:5,result_name:'NO_MAJORITY',
+  lifecycle:{state:'finalized',outcome:'undetermined'}}:live;
+ for(const name of ['native','nativeAccepted']){
+  const original=w.clients[name];
+  w.clients[name]=async(method,args,options)=>{
+   if(method!=='get')return original(method,args,options);
+   assert.equal(options.skipRetryOnUnknown,true);
+   if(scenario==='native-present')return {status:'submitted',round:0,evidence:{}};
+   if(scenario==='inconclusive')throw Object.assign(Error('Rate limit'),{code:429});
+   throw unknownContribution();
+  };
+ }
+ return w;
+}
+
+for(const [scenario,cause] of [['canceled','CANCELED'],['finalized-nonexec','UNDETERMINED'],['native-present'],['inconclusive']])
+test('unexecuted register and redispatch (#510): '+scenario,async t=>{
+ const w=await unexecutedWorld(t,scenario);
+ for(const env of [{},w.dispatch]){
+  const result=await w.run({env:{...env,OPEN_INTAKE_CAP:'enforce'}});
+  assert.match(result.error,/Transaction (CANCELED|UNDETERMINED)/);
+  const saved=w.saved(),u=saved.registrationUnexecuted;
+  assert.equal(saved.status,'registration-pending');
+  assert.equal(saved.blockedConsensus,true);
+  assert.equal(w.index().needsResume,false);
+  assert.equal(saved.registrationAbsencePending?.hash,scenario==='inconclusive'?REGISTER:undefined);
+  assert.equal(w.index().registrationUnexecuted,cause?true:undefined);
+  if(cause){
+   assert.equal(u.hash,REGISTER);assert.equal(u.cause,cause);assert.equal(u.nativeAbsent,true);
+  }else assert.equal(u,undefined);
+ }
+ assert.equal(w.state.events.filter(e=>e==='write:register').length,1);
+});
+
+test('transient redispatch leaves a confirmed absence fenced (#510)',async t=>{
+ const w=await unexecutedWorld(t,'canceled');
+ await w.run({env:{OPEN_INTAKE_CAP:'enforce'}});
+ assert.equal(w.index().registrationUnexecuted,true);
+ w.clients.verifier.getTransaction=async()=>{throw Object.assign(Error('fetch failed'),{cause:{code:'ECONNRESET'}});};
+ await w.run({env:{...w.dispatch,OPEN_INTAKE_CAP:'enforce'}});
+ assert.equal(w.saved().registrationUnexecuted?.nativeAbsent,true);
+ assert.equal(w.index().registrationUnexecuted,true);
+ assert.equal(w.index().needsResume,false);
+});
+
+test('cap off retains the author across inconclusive probes and appealable redispatch (#510)',async t=>{
+ const w=await unexecutedWorld(t,'inconclusive');
+ await w.run();
+ assert.equal(w.saved().registrationAbsencePending?.hash,REGISTER);
+ assert.equal(w.index().registrationUnexecuted,undefined);
+ assert.equal(w.saved().githubAuthorId,AUTHOR);
+ assert.equal(w.index().githubAuthorId,AUTHOR);
+ w.script('register',['UNDETERMINED'],{now:true});
+ assert.equal((await w.run({env:w.dispatch})).deferred,true);
+ const saved=w.saved();
+ assert.equal(saved.status,'registration-pending');
+ assert.equal(saved.registrationAbsencePending,undefined);
+ assert.equal(saved.registrationUnexecuted,undefined);
+ assert.ok(saved.registrationPendingSince);
+ assert.equal(saved.githubAuthorId,AUTHOR);
  assert.equal(w.index().githubAuthorId,AUTHOR);
 });

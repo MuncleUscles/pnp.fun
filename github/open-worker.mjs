@@ -28,7 +28,7 @@ import {isRepeatSafe,journaledTransaction} from './journaled-transaction.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
-import {clientFor,read,readAccepted,clean,sleep,retryStudioRead,studioTransactionStatus,FinalizedExecutionError,STUDIO_CLIENT_ENDPOINT} from './runtime.mjs';
+import {clientFor,read,readAccepted,clean,sleep,retryStudioRead,studioTransactionStatus,FinalizedExecutionError,STUDIO_CLIENT_ENDPOINT,isUnknownContribution,hasConfirmedUnexecutedRegistration,hasUnresolvedRegistration,UNEXECUTED_REGISTER_CAUSES} from './runtime.mjs';
 import {studioReadInterval,withStudioBatchPacing} from './batch-studio-client.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {requiresSubmittedClaim} from '../src/hosted-lean.mjs';
@@ -464,9 +464,10 @@ export async function recordOpenFailure({report,error,failure=String(error.messa
   report.completedAt=new Date().toISOString();
   delete report.blockedConsensus;
  }else{
-  // A failed release leaves the fence as it found it: it never reopens a fenced claim for
-  // automatic processing, and a release that timed out in Studio is not a failed review.
-  report.blockedConsensus=releaseOnly?report.blockedConsensus===true:blockedOpenConsensus(error,failure);
+  // A failed release leaves the fence as it found it, except when this run verified
+  // a pre-admission unexecuted registration (or inconclusive absence check) without a record.
+  const unexecutedFence=status==='registration-pending'&&!report.record&&!report.completedAt&&!report.registrationPendingSince&&!report.operatorStop&&Boolean(report.registrationUnexecuted?.nativeAbsent===true||report.registrationAbsencePending);
+  report.blockedConsensus=unexecutedFence?true:(releaseOnly?report.blockedConsensus===true:blockedOpenConsensus(error,failure));
  }
  // This marker comes only from this run's verified native decision and check
  // publication, never from a saved report. Stale-claim expiry still revokes it.
@@ -1084,6 +1085,23 @@ export async function prepareWalletWork({intake,candidate,report,requestedRetry,
  return submitted;
 }
 
+export async function probeNativeRegistration({id,native,nativeAccepted,log=console}){
+ if(typeof native!=='function'||typeof nativeAccepted!=='function')return 'inconclusive';
+ let sawInconclusive=false;
+ for(const [label,readFn] of [['latest-final',native],['latest-nonfinal',nativeAccepted]]){
+  try{
+   await readFn('get',[id],{skipRetryOnUnknown:true});
+   return 'present';
+  }catch(error){
+   if(!isUnknownContribution(error)){
+    sawInconclusive=true;
+    log?.warn?.(`probeNativeRegistration(${id}, ${label}) inconclusive: ${redactStudioSecrets(error?.message??error)}`);
+   }
+  }
+ }
+ return sawInconclusive?'inconclusive':'absent';
+}
+
 // `pr` is optional: without it the text assumes the PR is still open.
 export function formatOpenTrackingComment({report,problem,candidate,pr,env=process.env}){
  const d=problem.deployment,claim=candidate.claim,commentId=candidate.commentId;
@@ -1092,13 +1110,18 @@ export function formatOpenTrackingComment({report,problem,candidate,pr,env=proce
  const shortHead=String(claim.head||'').slice(0,12);
  const runLink=report.run?`[Worker Actions run](${report.run})`:'Worker Actions run';
  const reportLink=`[Archived report](https://github.com/${d.repository}/blob/evidence/reports/${report.id}.json)`;
- const reviewHash=report.reviewLinkHash||Object.entries(report.transactions||{})
-  .filter(([k])=>k.startsWith('adjudicate-r')).map(([,v])=>v?.hash).find(Boolean);
+ const unexecutedRegister=hasConfirmedUnexecutedRegistration(report);
+ const unresolvedRegister=hasUnresolvedRegistration(report);
+ const reviewHash=unresolvedRegister?null:(report.reviewLinkHash||Object.entries(report.transactions||{})
+  .filter(([k])=>k.startsWith('adjudicate-r')).map(([,v])=>v?.hash).find(Boolean));
  const reviewLink=reviewHash?` · [Live Studio review & appeal](https://pnp.fun/#/appeals/${reviewHash})`:'';
  const errorText=String(report.error??report.registrationRejection?.reason??'').trim();
  // Research notes have no Lean stage; never describe one as running or passed.
  const isResearchNote=report.evidenceKind==='research-note'||report.attestation?.evidence?.evidence_kind==='research-note'||
   report.record?.evidence?.evidence_kind==='research-note'||/at most 1 credited non-formal research note per track/.test(errorText);
+ const isRatchet=report.evidenceKind==='ratchet'||report.attestation?.evidence?.evidence_kind==='ratchet'||
+  report.record?.evidence?.evidence_kind==='ratchet';
+ const verification=isRatchet?'Ratchet verification passed':isResearchNote?'Envelope & schema check passed (research note — no Lean stage)':'6-checker verification passed';
  const willAutoClose=capConfig(env).mode==='enforce'
   &&!report.blockedConsensus&&!report.operatorStop&&!report.temporaryFailure&&report.needsResume!==true
   &&Boolean(report.completedAt)
@@ -1167,6 +1190,27 @@ export function formatOpenTrackingComment({report,problem,candidate,pr,env=proce
      :`**Your agent** — fix the error reported below, comment \`Open-Mathematics-Check\` (or run \`pnp preflight ${claim.pr} --wait\`) to verify before signing, push a new commit, and submit a fresh signed claim.`);
    stage1='Failed';stage2='Not started';stage3='Not started';stage4='Stopped (no retry)';
   }
+ }else if(unexecutedRegister){
+  const {cause:outcome,hash:regHash}=report.registrationUnexecuted;
+  const hasAttemptedReview=Object.keys(report.transactions||{}).some(k=>k.startsWith('adjudicate-r'));
+  const detail=outcome==='CANCELED'?'was canceled before native admission':`finalized without executing (${outcome}) before native admission`;
+  const reviewNote=hasAttemptedReview
+   ?'an earlier pre-finality review attempt is recorded in the journal but is not actionable because registration did not finalize'
+   :'no actionable adjudication transaction exists for an unregistered claim';
+  const fresh=prClosed
+   ?`sign and submit a fresh claim from a new PR against \`${d.branch}\` (or from this one, reopened)`
+   :`rebase onto current \`${d.branch}\` if needed, push the updated head, and post and submit a fresh signed claim`;
+  headline=`**${verification}, but the \`register\` transaction ${detail}.** No finalized native admission or actionable merit review remains, and this claim holds no native record, active author slot, or content fence.`;
+  whoActsNext=`**Your agent** — do **not** attempt a wallet review retry (${reviewNote}). To proceed, ${fresh} (do **not** edit your original signed comment).`;
+  stage1='Passed';stage2=`Registration not executed (${outcome}; \`${regHash.slice(0,12)}…\`)`;stage3='Not started';stage4='Not started';
+ }else if(unresolvedRegister){
+  const regHash=report.registrationAbsencePending?.hash??report.transactions?.register?.hash;
+  const outcome=report.registrationAbsencePending?.cause;
+  headline=outcome
+   ?`**${verification}, and the \`register\` transaction did not execute (${outcome}), but live native absence could not yet be confirmed.** Do not resubmit or assume the slot is free until contract state is verified.`
+   :`**${verification}, and this registration claim is stopped without an actionable adjudication hash.** Live contract state must be reconciled before resubmitting.`;
+  whoActsNext='**Operator / platform worker** — verify live contract state for this claim before releasing its slot or advising resubmission. Do **not** attempt a wallet review retry (no actionable adjudication hash is recorded).';
+  stage1='Passed';stage2=regHash?`Registration pending reconciliation (\`${String(regHash).slice(0,12)}…\`)`:'Registration pending reconciliation';stage3='Not started';stage4='Not started';
  }else if(prClosed&&(report.blockedConsensus||report.record)){
   // A retry or a review needs an open PR on the signed head, so never ask for either here.
   const passed=isResearchNote?'Envelope & schema check passed (research note — no Lean stage)':'6-checker verification passed';
@@ -1217,7 +1261,9 @@ export function formatOpenTrackingComment({report,problem,candidate,pr,env=proce
   whoActsNext='**Platform worker (automatic)** — keep your original signed claim comment unedited while all 6 checkers run.';
   stage1='Running (~2–5 min, 18m 20s cap)';stage2='Next (~1–3 min)';stage3='Pending (5 min)';stage4='Pending';
  }
- const stage1Row=isResearchNote
+ const stage1Row=isRatchet&&unresolvedRegister
+  ?'| 1. Pinned ratchet checker | ~1–3 min |'
+  :isResearchNote
   ?'| 1. Envelope & schema preflight (research note; no Lean stage) | ~10–30 s |'
   :'| 1. Isolated Lean 4.36 + 6-checker check | ~2–5 min (18m 20s max) |';
 
@@ -1415,9 +1461,10 @@ export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`re
   ...(report.registrationPendingSince?{registrationPendingSince:report.registrationPendingSince}:{}),
   ...(report.mergeFailedAt&&!report.completedAt&&!report.mergeCommit?{mergeFailedAt:report.mergeFailedAt}:{}),
   ...(creditDueAt!==undefined?{creditDueAt,...(report.transactions.merge.finalityDeferredAt?{creditFinalityDeferred:true}:{})}:{}),
-  ...((cap.enabled||report.status==='awaiting-author-slot')&&positiveId(authorId)?{githubAuthorId:authorId}:{}),
+  ...((cap.enabled||['awaiting-author-slot','registration-pending'].includes(report.status))&&positiveId(authorId)?{githubAuthorId:authorId}:{}),
   ...(cap.enabled&&prCreatedAt?{prCreatedAt}:{}),
   ...(failureKind?{failureKind}:{}),
+  ...(hasConfirmedUnexecutedRegistration(report)?{registrationUnexecuted:true}:{}),
   needsResume:!report.completedAt&&!report.blockedConsensus&&!report.operatorStop&&!terminal.has(report.status)&&report.status!=='dependency-audit-pending',
  };
 }
@@ -1586,8 +1633,8 @@ export function createOpenOperatorClients(d,env=process.env,observeRpc){
  try{rpc=observeRpc?.(executor[STUDIO_CLIENT_ENDPOINT]);}catch{}
  const contractRead=contractReadLimit();
  const reader=withStudioBatchPacing(executor,{contractRead,intervalMs:studioReadInterval(env),runRequest:rpc?.asReader});
- const native=(method,args)=>read(reader,d.contract,method,args);
- const nativeAccepted=(method,args)=>readAccepted(reader,d.contract,method,args);
+ const native=(method,args,readOptions)=>read(reader,d.contract,method,args,readOptions);
+ const nativeAccepted=(method,args,readOptions)=>readAccepted(reader,d.contract,method,args,readOptions);
  return {verifier,executor,reader,native,nativeAccepted,rpc,contractRead};
 }
 
@@ -1773,6 +1820,7 @@ async function main(){
  // part of its state (say the report but not the index): the next save then always writes.
  let lastWritten=null,indexedIntake=false;
  async function save(){
+  if(report.status==='registration-pending'&&positiveId(pr?.user?.id)&&!report.githubAuthorId)report.githubAuthorId=pr.user.id;
   const {updatedAt:_,run:__,...content}=report,written=JSON.stringify(clean(content));
   // A save that would upload the same bytes as this run's previous one is skipped, and
   // updatedAt stays as saved. The first save of a run always writes: the queue retries
@@ -2242,7 +2290,8 @@ async function main(){
   // drop it when the registration finalized as failed (a successful appeal executes an
   // accepted transaction again), so the report says what it would say with the switch off.
   if(await settleOpenAcceptedRecord({report,readFinal:recordState,save,
-   address:d.contract,sender:d.verifier,verified:verifiedRegistration,receiptForm,onDropped:error=>{cause=error;},
+   address:d.contract,sender:d.verifier,verified:verifiedRegistration,receiptForm,
+   onDropped:error=>{cause=verifiedRegistration=error;},
    readRegistration:hash=>retryStudioRead(()=>verifier.getTransaction({hash}))}).catch(readError=>{
    if(readError instanceof EvidenceChangedElsewhere)throw readError;
    failure+='\nFinalized record: '+safeError(readError);return 'unread';
@@ -2265,12 +2314,27 @@ async function main(){
    const detail=registration&&!needsOperator?failure:safeError(cause);
    report.error=registration&&needsOperator?'Registration still awaits finality. Inspect the saved hash in Studio. '+detail:detail;
    report.temporaryFailure=false;
+   delete report.registrationUnexecuted;
+   delete report.registrationAbsencePending;
    await save();
    console.warn('Claim deferred:',report.error);
    return {id,commentId,status:report.status,deferred:true};
   }
-  if(cause===verifiedRegistration&&cause.code!=='STUDIO_REGISTER_DECIDED'){
+  if(cause===verifiedRegistration){
    delete report.registrationPendingSince;delete report.operatorStop;
+   delete report.registrationUnexecuted;delete report.registrationAbsencePending;
+   const reg=report.transactions.register;
+   if(cause.code==='STUDIO_REGISTER_UNEXECUTED'&&UNEXECUTED_REGISTER_CAUSES.has(cause.registerOutcome)&&
+      !report.record&&report.recordAcceptedOnly!==true&&reg?.hash?.toLowerCase()===cause.hash.toLowerCase()&&
+      reg.receipt==null&&reg.failedReceipt==null){
+    const probe=await probeNativeRegistration({id,native,nativeAccepted});
+    const marker={hash:cause.hash.toLowerCase(),cause:cause.registerOutcome},at=new Date().toISOString();
+    if(probe==='absent')report.registrationUnexecuted={...marker,nativeAbsent:true,verifiedAt:at};
+    if(probe==='inconclusive')report.registrationAbsencePending={...marker,at};
+   }
+  }else if(!candidate.recoveryOnly&&!temporaryResearchFailure(cause)&&
+     (report.record||report.recordAcceptedOnly===true||cause.code==='STUDIO_FINALIZED_OUTCOME_INVALID')){
+   delete report.registrationUnexecuted;delete report.registrationAbsencePending;
   }
   // While the record is still accepted-only the registration is not final, and the recovery
   // would wait for the same finality again; the next pass or the release sweep covers it.
