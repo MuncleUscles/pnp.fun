@@ -86,7 +86,7 @@ export function retryBackoffMs(attempt,error){
  const base=Math.min(20000,2500*(2**(attempt-1)));
  return readDelay(base,error);
 }
-export async function retry(fn,{wait=sleep}={}){
+export async function retry(fn,{wait=sleep,skipRetryOnUnknown=false}={}){
  for(let attempt=1;attempt<=5;attempt++){
   try{return await fn();}
   catch(error){
@@ -97,6 +97,7 @@ export async function retry(fn,{wait=sleep}={}){
     if(retryAfterSeconds!==undefined)data.retry_after_seconds=retryAfterSeconds;
     throw Object.assign(Error(`Studio RPC rate limit reached (${STUDIO_RATE_LIMIT_CODE}).${guidance}`),{code:STUDIO_RATE_LIMIT_CODE,data});
    }
+   if(skipRetryOnUnknown&&isUnknownContribution(error))throw error;
    if(attempt===5)throw error;
    await wait(retryBackoffMs(attempt,error));
   }
@@ -175,6 +176,30 @@ export function finalizedExecutionFailure(receipt,expected){
  return new FinalizedExecutionError(evidence,reason);
 }
 
+export function isUnknownContribution(error){
+ for(let depth=0;error&&typeof error==='object'&&depth<8;depth++,error=error.cause){
+  const receipt=error.data?.receipt;
+  // Exact GenVM UserError result, not a substring of an arbitrary RPC failure.
+  if(receipt?.execution_result==='ERROR'&&receipt.result==='AXVua25vd24gY29udHJpYnV0aW9u')return true;
+ }
+ return false;
+}
+export const UNEXECUTED_REGISTER_CAUSES=new Set(['CANCELED','UNDETERMINED','VALIDATORS-TIMEOUT']);
+// A fenced registration alone is enough to suppress review links, never to free a slot.
+export function hasUnresolvedRegistration(report){
+ return report?.status==='registration-pending'&&report.blockedConsensus===true&&
+  !report.record&&Boolean(report.transactions?.register);
+}
+export function hasConfirmedUnexecutedRegistration(report){
+ const u=report?.registrationUnexecuted,reg=report?.transactions?.register;
+ return hasUnresolvedRegistration(report)&&report.nativeRegistrationObserved!==true&&report.recordAcceptedOnly!==true&&
+  !report.completedAt&&!report.operatorStop&&!report.registrationPendingSince&&
+  !Array.isArray(u)&&u?.nativeAbsent===true&&UNEXECUTED_REGISTER_CAUSES.has(u.cause)&&
+  typeof u.verifiedAt==='string'&&Number.isFinite(Date.parse(u.verifiedAt))&&
+  typeof u.hash==='string'&&/^0x[a-f0-9]{64}$/i.test(u.hash)&&
+  !Array.isArray(reg)&&typeof reg.hash==='string'&&reg.hash.toLowerCase()===u.hash.toLowerCase()&&
+  reg.receipt==null&&reg.failedReceipt==null;
+}
 // These decided states can still go through an appeal. A canceled transaction
 // and a finalized non-execution cannot execute later under that hash.
 const appealableDecisions=new Set(['UNDETERMINED','LEADER_TIMEOUT','VALIDATORS_TIMEOUT']);
@@ -261,8 +286,10 @@ export function finalReceipt(r,status,hash,expected,{trackPendingMerge=false,def
   if(appealableDecisions.has(status))throw pendingFinalityError(r,status,hash,expected);
   verifyReceiptCall(r,{hash,...expected});
   if(r.from_address?.toLowerCase()!==expected.sender.toLowerCase())throw Error('Registration receipt has an unexpected sender');
+  if(status==='CANCELED'&&!validCanceledReceipt(r))
+   throw Object.assign(Error('Invalid canceled registration receipt: '+hash),{hash,code:'STUDIO_FINALIZED_OUTCOME_INVALID'});
   const label=unexecuted?unexecuted.outcome.toUpperCase():status;
-  throw Object.assign(Error('Transaction '+label+': '+hash),{hash,code:'STUDIO_REGISTER_UNEXECUTED'});
+  throw Object.assign(Error('Transaction '+label+': '+hash),{hash,code:'STUDIO_REGISTER_UNEXECUTED',registerOutcome:label});
  }
  if(status!=='FINALIZED'){
   if(merge&&appealableDecisions.has(status))throw pendingFinalityError(r,status,hash,expected);
@@ -319,8 +346,8 @@ export async function acceptedOrFinalized(client,hash,expected,options){
 }
 // Contract state including transactions that are ACCEPTED and not yet FINALIZED. It may
 // steer the worker; it never feeds a merge decision or a published number.
-export const readAccepted=async(client,address,method,args)=>normalize(await retryStudioRead(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-nonfinal'})));
-export const read=async(client,address,method,args)=>normalize(await retryStudioRead(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-final'})));
+export const readAccepted=async(client,address,method,args,options)=>normalize(await retryStudioRead(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-nonfinal'}),options));
+export const read=async(client,address,method,args,options)=>normalize(await retryStudioRead(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-final'}),options));
 export function saveJSON(file,value){
  const target=path.resolve(file),temporary=target+'.'+randomBytes(8).toString('hex')+'.tmp';
  let fd;

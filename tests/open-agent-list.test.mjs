@@ -89,7 +89,7 @@ test('status explains a pre-registration failure without inventing a native verd
  const stackOverflow=await readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>({...report,error:"Kernel nanoda rejected serialized proof: thread 'thread_1' (9) has overflowed its stack"})});
  assert.equal(stackOverflow.worker.category,'checker-resource-limit');assert.equal(stackOverflow.worker.terminal,true);
  assert.match(stackOverflow.next,/NOT been judged on merit/);assert.match(stackOverflow.next,/No retry is scheduled/);
- for(const status of ['verifying','registration-pending','submitted','credited']){
+ for(const status of ['verifying','registration-pending','awaiting-author-slot','submitted','credited']){
   const pending=await readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>({...report,status})});
   assert.equal(pending.native,null);assert.equal(pending.worker.status,status);assert.equal(pending.worker.terminal,false);assert.match(pending.next,/transaction may still be pending/);assert.equal(Object.hasOwn(pending,'points'),false);
  }

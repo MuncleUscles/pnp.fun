@@ -10,7 +10,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {recoverExecutorOperation,recoverResearchOperation,temporaryStudioHistoryFailure} from './research-recovery.mjs';
 import {recoverMessageAddress} from 'viem';
 import {GitHub} from '../src/github.mjs';
-import {clientFor,read} from './runtime.mjs';
+import {clientFor,read,hasConfirmedUnexecutedRegistration} from './runtime.mjs';
 import {withStudioBatchPacing} from './batch-studio-client.mjs';
 import {clearEvidence,deploymentCatchup,deploymentSuccessor} from './open-handoff.mjs';
 import {readEvidenceFile} from './evidence-file.mjs';
@@ -22,9 +22,12 @@ import {loadOpenProblem,policyMilestones,STUDIO_META_CACHE_TTL_MS,validateOpenCl
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
-const ACTIVE_AUTHOR_SLOT_STATUSES=new Set(['submitted','provisional','challenged','approved','registration-pending']);
+export const ACTIVE_AUTHOR_SLOT_STATUSES=new Set(['submitted','provisional','challenged','approved','registration-pending']);
 const TERMINAL=new Set(['invalid','expired']);
 const terminalEntry=entry=>TERMINAL.has(entry.status)||(entry.status==='rejected'&&entry.needsResume!==true);
+export const waitingForAuthorSlot=report=>Boolean(report&&!report.completedAt&&!terminalEntry(report)&&
+ (report.status==='awaiting-author-slot'||report.awaitingAuthorSlot)&&!report.record&&
+ report.nativeRegistrationObserved!==true&&!Object.hasOwn(report.transactions??{},'register'));
 const PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\n```json\n([\s\S]+)\n```\s*$/;
 const RELAXED_PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\r?\n```json\r?\n([\s\S]+)\r?\n```\s*$/;
 const CONTRIBUTION_ID=/^pr-[1-9][0-9]*-[a-f0-9]{12}-[a-f0-9]{12}$/;
@@ -428,7 +431,7 @@ export function reserveActiveSlot(capState,{authorId,wallet,prNumber,reservedPrs
  * Extract locally signature-verified signed claims from already-fetched inline
  * GraphQL comments (zero network calls; never reads contributor submission.json).
  */
-async function extractInlineSignedClaims(item,problem){
+async function extractInlineSignedClaims(item,problem,excludedClaimIds){
  if(!Array.isArray(item?._inlineComments)||!positiveId(item?.user?.id))return {signedWallet:null,hasCurrentHeadClaim:false,claims:[]};
  const claims=[];
  let headWallet=null,fallbackWallet=null;
@@ -437,7 +440,7 @@ async function extractInlineSignedClaims(item,problem){
   if(comment.user?.id!==item.user.id)continue;
   let parsed;
   try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{continue;}
-  if(parsed.claim.pr!==item.number)continue;
+  if(parsed.claim.pr!==item.number||excludedClaimIds?.has(parsed.id))continue;
   claims.push({comment,parsed});
   if(typeof item.head?.sha==='string'&&parsed.claim.head===item.head.sha)headWallet=parsed.claim.wallet;
   fallbackWallet=parsed.claim.wallet;
@@ -446,12 +449,12 @@ async function extractInlineSignedClaims(item,problem){
 }
 
 /** Single-pass cap classification over a queue PR listing using inline verified wallets only. */
-export async function classifyQueuePrsForCap({prs,problem,indexEntries,config,now=Date.now()}){
+export async function classifyQueuePrsForCap({prs,problem,indexEntries,config,now=Date.now(),excludedClaimIds}){
  const inlineClaimsByPr=new Map();
  const capPrs=[];
  for(const item of prs){
   if(!item||!positiveId(item.number)||item.isSubmission===false)continue;
-  const extracted=await extractInlineSignedClaims(item,problem);
+  const extracted=await extractInlineSignedClaims(item,problem,excludedClaimIds);
   if(extracted.claims.length)inlineClaimsByPr.set(item.number,extracted.claims);
   const explicitWallet=typeof item.signedWallet==='string'&&item.signedWallet?item.signedWallet:null;
   const signedWallet=explicitWallet??extracted.signedWallet;
@@ -582,7 +585,7 @@ export async function readOpenRecoveryClaim({report,problem,commentId}){
  if(!envelope||typeof envelope!=='object'||Object.keys(envelope).length!==2||
   !Object.hasOwn(envelope,'claim')||!Object.hasOwn(envelope,'signature'))throw Error('Saved exact signed envelope required');
  const {claim,signature}=envelope;
- const registered=Boolean(report?.transactions?.register);
+ const registered=Boolean(report.transactions.register)||report.nativeRegistrationObserved===true;
  validateOpenClaim(claim,problem,{now:Date.parse(report.commentCreatedAt),allowPriorPolicies:registered,allowRetiredPins:registered,
   commentId,createdAt:report.commentCreatedAt,authorId:report.attestation.evidence?.github_author_id});
  if(typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature)||
@@ -590,7 +593,7 @@ export async function readOpenRecoveryClaim({report,problem,commentId}){
   throw Error('Invalid saved wallet claim');
  const candidate={id:`pr-${claim.pr}-${claim.head.slice(0,12)}-${digest(claim).slice(0,12)}`,
   commentId,createdAt:report.commentCreatedAt,claim,envelope,recoveryOnly:true,
-  abandonOnly:!Object.hasOwn(report.transactions,'register')};
+  abandonOnly:!registered&&!waitingForAuthorSlot(report)&&!Object.hasOwn(report.transactions,'register')};
  if(!exactOpenReport(candidate,report,problem.deployment))throw Error('Saved recovery report binding mismatch');
  return candidate;
 }
@@ -644,6 +647,7 @@ export async function selectOpenRecoveryClaim({github,problem,commentId,readEvid
  if(matches.length!==1)return null;
  const report=await readEvidence(`reports/${matches[0].id}.json`);
  if(!report||report.completedAt||['credited','rejected','invalid','expired'].includes(report.status))return null;
+ if(hasConfirmedUnexecutedRegistration(report))return null;
  if(automatic&&(report.operatorStop||releaseFailedRecently(report)))return null;
  let candidate;
  try{candidate=await readOpenRecoveryClaim({report,problem,commentId});}catch{return null;}
@@ -782,7 +786,23 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
  if(index&&(!Array.isArray(index.entries)||index.entries.some(e=>!e||typeof e.id!=='string')))throw Error('Malformed evidence index');
  const entries=(index?.entries||[]).filter(entry=>openIndexScope(entry,d));
  const cap=capConfig(env);
- const trackEntries=cap.enabled?(index?.entries||[]).filter(capTrackScope(d)):null;
+ // Only a matching report can release an indexed reservation. A partial publication holds it.
+ const confirmedUnexecutedIds=new Set();
+ if(cap.enabled||eventName!=='workflow_dispatch'||!event.inputs?.comment_id){
+  for(const e of entries){
+   if(e.status!=='registration-pending'||e.needsResume!==false||e.registrationUnexecuted!==true||
+      e.registrationPendingSince||!positiveId(e.commentId)||!positiveId(e.pr)||typeof e.head!=='string')continue;
+   checkBudget?.();
+   const saved=await readReport(e.id).catch(()=>null);
+   if(!openIndexScope(saved,d)||saved.id!==e.id||saved.commentId!==e.commentId||saved.pr!==e.pr||saved.head!==e.head)continue;
+   if(positiveId(e.githubAuthorId)&&[saved.githubAuthorId,saved.attestation?.evidence?.github_author_id]
+      .some(id=>positiveId(id)&&id!==e.githubAuthorId))continue;
+   if(hasConfirmedUnexecutedRegistration(saved))confirmedUnexecutedIds.add(e.id);
+  }
+ }
+ const trackEntries=cap.enabled?(index?.entries||[]).filter(capTrackScope(d)).map(e=>
+  e.registrationUnexecuted===true&&!(openIndexScope(e,d)&&confirmedUnexecutedIds.has(e.id))
+   ?{...e,registrationUnexecuted:false}:e):null;
  const capState=cap.enabled?createSelectionCapState({indexEntries:trackEntries,deployment:d,config:cap,now:now()}):null;
  const logReportModeStreak=authorId=>{
   if(cap.lockoutMode!=='report'||!capState||!positiveId(authorId)||loggedStreakAccounts.has(authorId))return;
@@ -850,7 +870,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
     :[...allPrs,{...pr,isSubmission:true,signedWallet:wallet}];
   }
   const {classification}=await classifyQueuePrsForCap({
-   prs:workingPrs,problem,indexEntries:trackEntries,config:cap,now:now(),
+   prs:workingPrs,problem,indexEntries:trackEntries,config:cap,now:now(),excludedClaimIds:confirmedUnexecutedIds,
   });
   const existing=classification.byPrNumber.get(pr.number);
   // C7: another claim's Tier-1 or terminal row on this PR/head never exempts a different claimId.
@@ -864,7 +884,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   // Triggering comment may not be in the listing's inline comments yet or may carry a newer wallet; re-classify with its verified wallet.
   const withWallet=workingPrs.map(item=>item?.number===pr.number?{...item,signedWallet:wallet}:item);
   const {classification:updated}=await classifyQueuePrsForCap({
-   prs:withWallet,problem,indexEntries:trackEntries,config:cap,now:now(),
+   prs:withWallet,problem,indexEntries:trackEntries,config:cap,now:now(),excludedClaimIds:confirmedUnexecutedIds,
   });
   return updated.byPrNumber.get(pr.number)??null;
  }
@@ -1023,6 +1043,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   // A fenced registered claim is never resumed here. Once its PR can no longer use it
   // (closed, retargeted, on another head, or unable to merge) only its slot is released.
   // An open PR on its signed head stays fenced; a merged PR is never released.
+  if(!explicit&&hasConfirmedUnexecutedRegistration(report))return null;
   if(!explicit&&!legacyRegistrationFence(report)&&report?.blockedConsensus===true&&report.transactions?.register&&!current){
    const release=await selectOpenRecoveryClaim({github,problem,commentId,readEvidence,entries,automatic:true});
    return release&&release.abandonOnly!==true&&release.id===item.id?release:null;
@@ -1117,6 +1138,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
    defineHidden(item,'_authorId',verifiedPr.user.id);
   }
   defineHidden(item,'_report',report??null);
+  if(current&&!explicit&&await slotStillBusy(item))return null;
   if(hasVerifiedResult){
    defineHidden(item,'_verified',verifiedResult);
    if(verifiedResult===null)defineHidden(item,'_verifiedAt',now());
@@ -1169,6 +1191,24 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   return candidate(comment,pr,{commentId,...options});
  }
 
+ const activeSlots=entries.filter(e=>ACTIVE_AUTHOR_SLOT_STATUSES.has(e.status)&&!confirmedUnexecutedIds.has(e.id))
+  .map(({id,githubAuthorId})=>({id,githubAuthorId}));
+ const authorHasOtherActiveSlot=(authorId,claimId)=>positiveId(authorId)&&
+  activeSlots.some(e=>e.id!==claimId&&e.githubAuthorId===authorId);
+ // Backfill older cap-off rows once per selection, only if a waiting claim needs them.
+ const missingAuthors=activeSlots.filter(e=>!positiveId(e.githubAuthorId)&&CONTRIBUTION_ID.test(e.id)).values();
+ async function slotStillBusy(item){
+  if(!waitingForAuthorSlot(item._report))return false;
+  if(authorHasOtherActiveSlot(item._authorId,item.id))return true;
+  for(const e of missingAuthors){
+   checkBudget?.();
+   const saved=e.id===item.id?item._report:await readReport(e.id);
+   e.githubAuthorId=saved?.githubAuthorId??saved?.attestation?.evidence?.github_author_id;
+   if(e.id!==item.id&&e.githubAuthorId===item._authorId)return true;
+  }
+  return false;
+ }
+
  // The recovery workflow receives only a default-branch completion event or
  // its own deployment push. Rebind the saved comment through normal selection.
  if(eventName==='workflow_run'||eventName==='push'){
@@ -1184,7 +1224,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   const unfinished=entries.filter(entry=>entry.needsResume===true&&!terminalEntry(entry)&&
    CONTRIBUTION_ID.test(entry.id)&&positiveId(entry.commentId)&&(!failedRun||entry.run===failedRun));
   for(const entry of unfinished.slice(0,100)){
-   const report=await readEvidence(`reports/${entry.id}.json`);
+   const report=await readReport(entry.id);
    if(!report||report.completedAt||report.blockedConsensus||report.commentId!==entry.commentId||
       (failedRun&&report.run!==failedRun))continue;
    // Older workers recorded only the error text. Match their known transport
@@ -1193,7 +1233,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
     /^(fetch failed|GitHub (408|429|500|502|503|504))$/.test(report.error));
    // Older reports explicitly marked Studio history HTTP outages as permanent.
    if(interrupted!==true&&!temporaryStudioHistoryFailure(report.error)&&event.workflow_run?.conclusion!=='timed_out')continue;
-   const item=await byCommentId(entry.commentId,{requireSaved:true});
+   const item=await byCommentId(entry.commentId,{requireSaved:true,preloadedReport:report});
    if(item?.id===entry.id&&!item.recoveryOnly)return item;
   }
   return null;
@@ -1205,7 +1245,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   const pr=await github.pr(original.claim.pr);
   if(pr.user?.id!==retryRequest.author||pr.state!=='open'||pr.merged!==false||
      pr.head?.sha!==original.claim.head||!await baseCurrent(original.claim,pr))return null;
-  const report=await readEvidence(`reports/${original.id}.json`);
+  const report=original._report;
   const stage=report?.transactions?.[`adjudicate-r${report.record?.round}`];
   if(!stage||stage.hash!==retryRequest.hash||(intake&&original.retryHash!==retryRequest.hash))return null;
   return {...original,retryHash:retryRequest.hash};
@@ -1217,20 +1257,8 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
  if(requested)return byCommentId(requested,{explicit:eventName==='workflow_dispatch'});
  // Failed consensus still needs stale-slot cleanup if its original comment
  // disappears. Normal selection remains blocked by the saved failure journal.
- const activeSlotIdsByAuthor=new Map();
- for(const e of entries){
-  if(ACTIVE_AUTHOR_SLOT_STATUSES.has(e.status)&&!terminalEntry(e)&&positiveId(e.githubAuthorId)){
-   let set=activeSlotIdsByAuthor.get(e.githubAuthorId);
-   if(!set){set=new Set();activeSlotIdsByAuthor.set(e.githubAuthorId,set);}
-   set.add(e.id);
-  }
- }
- const authorHasOtherActiveSlot=(authorId,claimId)=>{
-  if(!positiveId(authorId))return false;
-  const ids=activeSlotIdsByAuthor.get(authorId);
-  return Boolean(ids&&(ids.size>1||(ids.size===1&&!ids.has(claimId))));
- };
- const resumable=entries.filter(e=>(e.needsResume===true||['submitted','provisional','challenged','approved','registration-pending'].includes(e.status))&&!terminalEntry(e)&&positiveId(e.commentId)&&!(e.status==='awaiting-author-slot'&&authorHasOtherActiveSlot(e.githubAuthorId,e.id)))
+ const skipClaim=id=>confirmedUnexecutedIds.has(id)||entries.some(e=>e.id===id&&(terminalEntry(e)||(e.status==='credited'&&e.needsResume!==true)));
+ const resumable=entries.filter(e=>!confirmedUnexecutedIds.has(e.id)&&(e.needsResume===true||ACTIVE_AUTHOR_SLOT_STATUSES.has(e.status))&&!terminalEntry(e)&&positiveId(e.commentId))
   .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,100);
  async function firstResumable(entries){
   for(const entry of entries){
@@ -1316,7 +1344,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
     let parsed;
     try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{if(stats)stats.invalid++;addPermanentSkip(comment?.id);continue;}
     if(parsed.claim.pr!==item.number||(positiveId(item.user?.id)&&comment.user?.id!==item.user.id)){permanentSkips?.add(comment.id);continue;}
-    if(entries.some(e=>e.id===parsed.id&&(terminalEntry(e)||(e.status==='credited'&&e.needsResume!==true)))){if(stats)stats.terminal++;addPermanentSkip(comment.id);continue;}
+    if(skipClaim(parsed.id)){if(stats)stats.terminal++;addPermanentSkip(comment.id);continue;}
     if(isActiveExcluded){
      if(stats)stats.excluded++;
      if(!skipCapForNonSubmission&&item.mergeable!==false&&(typeof item.head?.sha!=='string'||parsed.claim.head===item.head.sha)&&
@@ -1431,6 +1459,7 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
      addMutableSkip(held.comment.id,{head:pr.head??held.item.head,draft:pr.draft===true},reason,held.priorMutable);
      continue;
     }
+    if(positiveId(pr.user?.id)&&entries.some(e=>e.githubAuthorId===pr.user.id&&e.id!==held.parsed.id&&e.status==='registration-pending'&&!terminalEntry(e)&&!confirmedUnexecutedIds.has(e.id)))continue;
     const selected=await candidate(held.comment,pr,{capChecked:true,prFromCache:heldFromCache,onLivePr:livePr=>{if(livePr){entry.pr=livePr;pr=livePr;}entry.fromCache=false;heldFromCache=false;}});
     if(selected){
      mutableSkips?.delete(held.comment.id);
@@ -1483,9 +1512,8 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
     if(typeof comment?.body!=='string'||!comment.body.startsWith('Open-Mathematics-Claim: ')){addPermanentSkip(comment?.id);continue;}
     let parsed;
     try{parsed=await readOpenClaimComment({comment,problem,commentId:comment.id});}catch{if(stats)stats.invalid++;addPermanentSkip(comment?.id);continue;}
-    if(entries.some(e=>e.id===parsed.id&&(terminalEntry(e)||(e.status==='credited'&&e.needsResume!==true)))){if(stats)stats.terminal++;addPermanentSkip(comment.id);continue;}
+    if(skipClaim(parsed.id)){if(stats)stats.terminal++;addPermanentSkip(comment.id);continue;}
     if(positiveId(item.user?.id)&&positiveId(comment.user?.id)&&item.user.id!==comment.user.id){addPermanentSkip(comment.id);continue;}
-    if(authorHasOtherActiveSlot(item.user?.id,parsed.id))continue;
     if(authorHasOtherActiveSlot(item.user?.id,parsed.id))continue;
     if(item.mergeable===false){addMutableSkip(comment.id,item,'conflict',priorMutable);break;}
     let preloadedReport;

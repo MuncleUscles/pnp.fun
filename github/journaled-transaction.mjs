@@ -47,7 +47,7 @@ function sameIntent(saved, expected) {
 export async function journaledTransaction({
   client, address, sender, method, args, independent = false, transactions, stage, save, recoverOnly = false,
   staleIntentAt, now = Date.now, wait, notBefore, timing, acceptAccepted = false, receiptForm, deferPendingRegistration = false,
-  trackPendingMerge = false, deferPendingMerge = false, writer, repeatSafe = false,
+  trackPendingMerge = false, deferPendingMerge = false, writer, repeatSafe = false, onReceiptConflict,
 }) {
   if (typeof address !== 'string' || !ADDRESS.test(address) ||
       typeof sender !== 'string' || !ADDRESS.test(sender) ||
@@ -123,6 +123,7 @@ export async function journaledTransaction({
     }
 
     async function rememberFailure(error) {
+      if (entry?.receipt != null) onReceiptConflict?.(error);
       if (!entry?.intent || entry.hash !== error.hash || entry.receipt != null ||
           !isDeepStrictEqual(entry.failedReceipt, error.receipt)) {
         remember({ intent, hash: error.hash, failedReceipt: error.receipt });

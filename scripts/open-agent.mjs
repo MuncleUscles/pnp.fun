@@ -9,8 +9,7 @@ import {requiresSubmittedClaim,STATIC_PREFLIGHT_TITLE} from '../src/hosted-lean.
 import {digest,message} from '../src/security.mjs';import {GitHub} from '../src/github.mjs';
 import {fetchGitHubIdentity} from '../src/github-identity.mjs';
 import {readEvidenceFile} from '../github/evidence-file.mjs';
-import {clientFor,read,finalized,retry} from '../github/runtime.mjs';
-import {normalize} from '../src/studio.mjs';
+import {clientFor,read,finalized,isUnknownContribution,hasConfirmedUnexecutedRegistration,hasUnresolvedRegistration} from '../github/runtime.mjs';
 import {loadLocalSigner,publicEnvelope} from './problem-agent.mjs';import {contributorPath} from './agent.mjs';
 import {createStudioClient} from '../src/studio-client.mjs';
 import {resolveOpenDependencies,writeOpenDependencyManifest,openVerifierFailure} from '../github/open-verify.mjs';
@@ -868,6 +867,21 @@ export function classifyOpenWorkerStatus(report,repository){
    next:'The finalized contract read found no registered contribution; registration was rejected before native merit review, and is not a native merit decision and does not establish points. No retry is scheduled. Inspect `worker.error` and revise before submitting a new claim.',
   };
  }
+ if(hasConfirmedUnexecutedRegistration(report)){
+  const hasAttemptedReview=Object.keys(report.transactions||{}).some(k=>k.startsWith('adjudicate-r'));
+  return {
+   category:'registration-unexecuted',
+   terminal:false,
+   next:`The finalized contract read found no registered contribution. The \`register\` transaction did not execute before native admission (no finalized native admission or actionable merit review remains, and no native record, active author slot, or content fence is held). Do not attempt a wallet review retry${hasAttemptedReview?' (an earlier pre-finality review attempt is recorded in the journal but is not actionable)':''}. Rebase onto current \`upstream/research\` if needed, push the updated head, and sign and submit a fresh claim.`,
+  };
+ }
+ if(hasUnresolvedRegistration(report)){
+  return {
+   category:'registration-unexecuted-checking',
+   terminal:false,
+   next:'The finalized contract read found no registered contribution at this time, but the saved registration claim has not yet been confirmed absent for slot release. Do not attempt a wallet review retry or resubmit until contract state is reconciled.',
+  };
+ }
  return {
   category:'in-progress',
   terminal:false,
@@ -930,23 +944,10 @@ export function createOpenNativeReader(problem,{createClient=clientFor}={}){
  };
  return async(method,args)=>{
   await (ready??=initialize());
-  const result=await retry(async()=>{
-   try{return {value:await client.readContract({address:problem.deployment.contract,functionName:method,args,transactionHashVariant:'latest-final'})};}
-   catch(error){if(isUnknownContribution(error))return {absent:error};throw error;}
-  });
-  // Absence is a completed view result; repeated reads waste the shared RPC quota.
-  if(result.absent)throw result.absent;
-  return normalize(result.value);
+  return read(client,problem.deployment.contract,method,args,{skipRetryOnUnknown:true});
  };
 }
-export function isUnknownContribution(error){
- for(let depth=0;error&&typeof error==='object'&&depth<8;depth++,error=error.cause){
-  const receipt=error.data?.receipt;
-  // Exact GenVM UserError result, not a substring of an arbitrary RPC failure.
-  if(receipt?.execution_result==='ERROR'&&receipt.result==='AXVua25vd24gY29udHJpYnV0aW9u')return true;
- }
- return false;
-}
+export {isUnknownContribution};
 export async function readOpenContributionStatus({index,number,problem,native,readReport}){
  const d=problem.deployment;
  let entry=currentOpenStatus(index,number,d);
@@ -962,7 +963,7 @@ export async function readOpenContributionStatus({index,number,problem,native,re
   const report=await readReport(file);
   if(!report||report.id!==entry.id||report.pr!==number||report.repository!==entry.repository||report.chainId!==entry.chainId||
      report.contract?.toLowerCase()!==entry.contract.toLowerCase()||report.head!==entry.head||
-     !['verifying','dependency-audit-pending','registration-pending','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
+     !['verifying','dependency-audit-pending','registration-pending','awaiting-author-slot','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
    throw Error('Worker report differs from indexed contribution scope');
   const pendingAudit=report.status==='dependency-audit-pending'||(report.status==='invalid'&&
    report.error==='Proof verifier rejected: Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded');
@@ -1043,14 +1044,18 @@ export async function withGitHubRetry(operation,{attempts=3,wait=ms=>new Promise
 // Returns null when the indexed entry already covers the current PR head.
 export async function inspectQueuedOpenClaim({github,problem,number,indexedEntry=null,intake,now=Date.now()}){
  const d=problem.deployment,pr=await github.pr(number);
- if(indexedEntry&&indexedEntry.head===pr?.head?.sha)return null;
  const base={pr:number,prHead:pr?.head?.sha??null,prBase:pr?.base?.sha??null,indexedHead:indexedEntry?.head??null,indexedStatus:indexedEntry?.status??null};
+ const unexecutedSameHead=indexedEntry?.head===pr?.head?.sha&&indexedEntry?.status==='registration-pending'&&indexedEntry.registrationUnexecuted===true&&indexedEntry.needsResume===false;
+ if(indexedEntry&&indexedEntry.head===pr?.head?.sha&&!unexecutedSameHead)return null;
  if(pr?.state!=='open'||pr.merged)return {...base,queueState:'pr-closed-or-merged',status:'pr-closed-or-merged',
   next:`PR #${number} is no longer open; no new claim can be processed. Open a new PR on current ${d.branch} for further work.`};
+ if(unexecutedSameHead&&!positiveInt(indexedEntry.commentId))return null;
  const [comments,canonicalHead]=await Promise.all([github.request(`/issues/${number}/comments?per_page=100`),github.branchHead(d.branch)]);
  let candidate=null;
  const claims=(Array.isArray(comments)?comments:[]).filter(c=>c?.user?.id===pr.user?.id&&typeof c.body==='string'&&c.body.startsWith('Open-Mathematics-Claim: '))
+  .filter(c=>!unexecutedSameHead||c.id>indexedEntry.commentId)
   .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id);
+ if(unexecutedSameHead&&!claims.length)return null;
  for(const comment of claims){
   try{candidate=await readOpenClaimComment({comment,problem,commentId:comment.id});break;}catch{}
  }
@@ -1298,7 +1303,8 @@ export async function run(argv=process.argv.slice(2)){
     loadYourImpact({indexData,trackId:d.problem,repository:d.repository,wallet:status?.archived?.wallet??queue?.claim?.wallet??localWalletSafe(),githubAuthorId:status?.archived?.githubAuthorId??null,githubLogin:process.env.GITHUB_USER||process.env.GH_USER||null}),
    ]);
    if(!status){out({...queue??{pr:number,status:'No indexed outcome',next:'Check the wallet transaction and follow the worker in Actions. The worker picks up finalized requests automatically. Keep the original signed comment in place.'},whatsNew,...(yourImpact?{yourImpact}:{})});return;}
-   out({...status,...queue?{currentClaim:queue}:{},whatsNew,...(yourImpact?{yourImpact}:{})});
+   const overrideNext=Boolean(queue&&status?.worker?.category==='registration-unexecuted'&&(queue.queueState==='pr-closed-or-merged'||(positiveInt(queue.claim?.commentId)&&positiveInt(status.archived?.commentId)&&queue.claim.commentId>status.archived.commentId)));
+   out({...status,...(overrideNext?{next:queue.next}:{}),...queue?{currentClaim:queue}:{},whatsNew,...(yourImpact?{yourImpact}:{})});
   }else if(command==='challenge'){
    const [id,file]=rest,isImpact=rest.includes('--impact'),evidence=fs.readFileSync(path.isAbsolute(file)?file:workFile(file),'utf8'),state=await native(isImpact?'get_impact':'get',[id]),method=isImpact?'challenge_impact':'challenge';
    if(evidence.trim().length<20||evidence.length>4000||state.status!=='provisional'||Date.now()>=Number(state.deadline)*1000||Number(state.round)>=2)throw Error('Substantive evidence and an open challenge window required');
