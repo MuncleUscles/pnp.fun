@@ -5,7 +5,7 @@ import {createAccount} from 'genlayer-js';import {recoverMessageAddress} from 'v
 import {GitHub,executeDecision} from '../src/github.mjs';import {StudioAuthority} from '../src/studio.mjs';
 import {digest,canonical,message,validateClaim,verifyAttestation} from '../src/security.mjs';
 import {validateSubmission} from '../src/submission.mjs';
-import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
+import {blockedConsensusFailure,claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {clientFor,read,clean,sleep} from './runtime.mjs';
 const deployment=JSON.parse(fs.readFileSync('public/deployment.json','utf8'));
 const proofPolicy=JSON.parse(fs.readFileSync('lean/policy.json','utf8'));
@@ -147,7 +147,7 @@ try{
   report.registrationRejection=registrationRejection;
   report.completedAt=new Date().toISOString();
   delete report.blockedConsensus;
- }else report.blockedConsensus=/UNDETERMINED|CANCELED|LEADER_TIMEOUT|Finalized execution failed|failed receipt verification|corrected attribution requires|attribution changed before impact/.test(failure);
+ }else report.blockedConsensus=blockedConsensusFailure(e,failure);
  report.error=[process.env.GITHUB_TOKEN,process.env.VERIFIER_SIGNING_KEY,process.env.EXECUTOR_SIGNING_KEY].filter(Boolean).reduce((m,key)=>m.split(key).join('[redacted]'),failure);
  await save();
  if(registrationRejection)await check('open-mathematics/finalized','failure','GenLayer registration rejected',registrationRejection.reason,registrationRejection.hash);

@@ -99,7 +99,7 @@ export async function sendResearchRequest(args,{problem,signerRoots}, {
   if(!report||!exactOpenReport(candidate,report,d)||!['submitted','challenged'].includes(record?.status)||
      Number(record.adjudication_started_round)!==round||Number(record.adjudication_finished_round)===round||
      report.transactions?.[`adjudicate-r${round}`]?.hash!==prior||!await intake.canRetry(candidate,prior,round))
-   throw Error('Retry requires the latest finalized undetermined or canceled review of this open claim and round');
+   throw Error('Retry requires the latest finalized undetermined, timed-out, no-majority, deterministic-violation, or canceled review of this open claim and round');
  }
  if(!send){console.log(JSON.stringify({...info,studio:'https://studio.genlayer.com/contracts?import-contract='+intake.contract,genlayerCli:cliSubmission(intake.contract,request),next:'Repeat with --send to use GenLayerJS. For the optional CLI command, select studionet and confirm the active account matches sender.'},null,2));return;}
  const account=loadSigner(process.env.CONTRIBUTOR_KEY_FILE,signerRoots);

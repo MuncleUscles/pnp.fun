@@ -176,12 +176,38 @@ export function finalizedExecutionFailure(receipt,expected){
 }
 
 // These decided states can still go through an appeal. A canceled transaction
-// and a finalized disagreement cannot execute later under that hash.
+// and a finalized non-execution cannot execute later under that hash.
 const appealableDecisions=new Set(['UNDETERMINED','LEADER_TIMEOUT','VALIDATORS_TIMEOUT']);
 const nonexecutions={
- 2:['MAJORITY_DISAGREE','undetermined'],3:['MAJORITY_TIMEOUT','validators-timeout'],
- 4:['DETERMINISTIC_VIOLATION','undetermined'],5:['NO_MAJORITY','undetermined'],
+ 2:{names:new Set(['MAJORITY_DISAGREE']),outcome:'undetermined'},
+ // Studio emits result_name="TIMEOUT" for result=3 while genlayer-js maps 3 to "MAJORITY_TIMEOUT".
+ 3:{names:new Set(['MAJORITY_TIMEOUT','TIMEOUT']),outcome:'validators-timeout'},
+ 4:{names:new Set(['DETERMINISTIC_VIOLATION']),outcome:'undetermined'},
+ 5:{names:new Set(['NO_MAJORITY']),outcome:'undetermined'},
 };
+const nonexecutionTxResults={
+ 0:'NOT_VOTED',
+ 1:'FINISHED_WITH_RETURN',
+ 2:'FINISHED_WITH_ERROR',
+ // Studio v0.123.15 emits 3/TIMEOUT for CONSENSUS_LEADER_EXEC_TIMEOUT and CONSENSUS_VALIDATOR_EXEC_TIMEOUT.
+ 3:'TIMEOUT',
+};
+const nonexecutionTxResultNames=new Set(Object.values(nonexecutionTxResults));
+export function finalizedNonExecution(r){
+ if(!r||typeof r!=='object'||Array.isArray(r))return null;
+ try{if(studioTransactionStatus(r)!=='FINALIZED')return null;}catch{return null;}
+ const decision=Number.isInteger(r.result)&&Object.hasOwn(nonexecutions,r.result)?nonexecutions[r.result]:undefined;
+ if(!decision||r.leader_only!==false||r.lifecycle?.state!=='finalized'||r.lifecycle?.outcome!==decision.outcome)return null;
+ const names=['result_name','resultName'].filter(k=>Object.hasOwn(r,k)&&r[k]!==undefined);
+ if(!names.length||names.some(k=>!decision.names.has(r[k])))return null;
+ if(Object.hasOwn(r,'txExecutionResult')&&(!Number.isInteger(r.txExecutionResult)||!Object.hasOwn(nonexecutionTxResults,r.txExecutionResult)))return null;
+ if(Object.hasOwn(r,'txExecutionResultName')){
+  if(Object.hasOwn(r,'txExecutionResult')){
+   if(r.txExecutionResultName!==nonexecutionTxResults[r.txExecutionResult])return null;
+  }else if(!nonexecutionTxResultNames.has(r.txExecutionResultName))return null;
+ }
+ return decision;
+}
 const exactRegistration=expected=>expected?.method==='register'&&typeof expected.sender==='string'&&Array.isArray(expected.args);
 const exactMerge=expected=>expected?.method==='confirm_merge'&&typeof expected.sender==='string'&&Array.isArray(expected.args);
 
@@ -205,15 +231,12 @@ function pendingFinalityError(r,status,hash,expected,timedOut=false){
 export function finalReceipt(r,status,hash,expected,{trackPendingMerge=false,deferPendingMerge=false,deferPendingRegistration=false}={}){
  const registration=exactRegistration(expected);
  const merge=trackPendingMerge&&exactMerge(expected);
- const decision=Number.isInteger(r.result)&&nonexecutions[r.result];
- const unexecuted=status==='FINALIZED'&&decision&&r.leader_only===false&&
-  r.lifecycle?.state==='finalized'&&r.lifecycle.outcome===decision[1]&&
-  (r.result_name??r.resultName)===decision[0]&&(r.resultName===undefined||r.resultName===decision[0]);
+ const unexecuted=status==='FINALIZED'?finalizedNonExecution(r):null;
  if(registration&&(unexecuted||status==='CANCELED'||appealableDecisions.has(status))){
   if(appealableDecisions.has(status))throw pendingFinalityError(r,status,hash,expected);
   verifyReceiptCall(r,{hash,...expected});
   if(r.from_address?.toLowerCase()!==expected.sender.toLowerCase())throw Error('Registration receipt has an unexpected sender');
-  const label=unexecuted?r.lifecycle.outcome.toUpperCase():status;
+  const label=unexecuted?unexecuted.outcome.toUpperCase():status;
   throw Object.assign(Error('Transaction '+label+': '+hash),{hash,code:'STUDIO_REGISTER_UNEXECUTED'});
  }
  if(status!=='FINALIZED'){
