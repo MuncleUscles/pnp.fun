@@ -4987,6 +4987,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7891",
       "changed": "https://github.com/ethereum/EthLib/commit/a485559440b7d03c01877d8d961ed48d6cae975e",
       "short": "Proved the proposer reward numerator and root bound for current-epoch attestations across presets in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7048,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7895",
+      "changed": "https://github.com/ethereum/EthLib/commit/cb010775e3bc7ffbaa298fe2ae2e8cca463ec36c",
+      "short": "Proved how block withdrawals preserve or delete account storage across every fork in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7021,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7896",
+      "changed": "https://github.com/ethereum/EthLib/commit/dace9ecc291ac39465c47fc319319fa34a696926",
+      "short": "Proved that a vote target fixes its dependent root and characterizes attester head events in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7020,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7897",
+      "changed": "https://github.com/ethereum/EthLib/commit/edf9e4ea6e788cdba53fa40961f5cdf9341f4771",
+      "short": "Proved that published columns preserve Gloas execution payload envelope results as a full batch in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7030,
+      "by": "instasamer",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7898",
+      "changed": "https://github.com/ethereum/EthLib/commit/d8a5b863f6be4ba48993c76c6f14242bae91c257",
+      "short": "Proved that libp2p TLS authentication accepts every valid P-256 key pair and proved P-256 ECDSA signature existence in EthLib."
     }
   ],
   "watching": [
