@@ -193,6 +193,36 @@ const nonexecutionTxResults={
  3:'TIMEOUT',
 };
 const nonexecutionTxResultNames=new Set(Object.values(nonexecutionTxResults));
+const canceledResults={
+ 0:new Set(['IDLE']),
+ ...Object.fromEntries(Object.entries(nonexecutions).map(([k,v])=>[k,v.names])),
+};
+const canceledResultNames=new Set(Object.values(canceledResults).flatMap(s=>[...s]));
+export function validNonExecutionTxResult(r){
+ if(!r||typeof r!=='object'||Array.isArray(r))return false;
+ if(Object.hasOwn(r,'txExecutionResult')&&(!Number.isInteger(r.txExecutionResult)||!Object.hasOwn(nonexecutionTxResults,r.txExecutionResult)))return false;
+ if(Object.hasOwn(r,'txExecutionResultName')){
+  if(Object.hasOwn(r,'txExecutionResult')){
+   if(r.txExecutionResultName!==nonexecutionTxResults[r.txExecutionResult])return false;
+  }else if(!nonexecutionTxResultNames.has(r.txExecutionResultName))return false;
+ }
+ return true;
+}
+export function validCanceledReceipt(r){
+ if(!r||typeof r!=='object'||Array.isArray(r))return false;
+ try{if(studioTransactionStatus(r)!=='CANCELED')return false;}catch{return false;}
+ if(r.leader_only!==false)return false;
+ if(Object.hasOwn(r,'lifecycle')&&(r.lifecycle?.state!=='canceled'||r.lifecycle?.outcome!==undefined))return false;
+ const names=['result_name','resultName'].filter(k=>Object.hasOwn(r,k)&&r[k]!==undefined);
+ if(Object.hasOwn(r,'result')&&r.result!==undefined){
+  const allowed=Number.isInteger(r.result)&&Object.hasOwn(canceledResults,r.result)?canceledResults[r.result]:undefined;
+  if(!allowed||names.some(k=>!allowed.has(r[k])))return false;
+ }else{
+  if(names.some(k=>!canceledResultNames.has(r[k])))return false;
+  if(names.length===2&&r[names[0]]!==r[names[1]]&&!names.every(k=>nonexecutions[3].names.has(r[k])))return false;
+ }
+ return validNonExecutionTxResult(r);
+}
 export function finalizedNonExecution(r){
  if(!r||typeof r!=='object'||Array.isArray(r))return null;
  try{if(studioTransactionStatus(r)!=='FINALIZED')return null;}catch{return null;}
@@ -200,12 +230,7 @@ export function finalizedNonExecution(r){
  if(!decision||r.leader_only!==false||r.lifecycle?.state!=='finalized'||r.lifecycle?.outcome!==decision.outcome)return null;
  const names=['result_name','resultName'].filter(k=>Object.hasOwn(r,k)&&r[k]!==undefined);
  if(!names.length||names.some(k=>!decision.names.has(r[k])))return null;
- if(Object.hasOwn(r,'txExecutionResult')&&(!Number.isInteger(r.txExecutionResult)||!Object.hasOwn(nonexecutionTxResults,r.txExecutionResult)))return null;
- if(Object.hasOwn(r,'txExecutionResultName')){
-  if(Object.hasOwn(r,'txExecutionResult')){
-   if(r.txExecutionResultName!==nonexecutionTxResults[r.txExecutionResult])return null;
-  }else if(!nonexecutionTxResultNames.has(r.txExecutionResultName))return null;
- }
+ if(!validNonExecutionTxResult(r))return null;
  return decision;
 }
 const exactRegistration=expected=>expected?.method==='register'&&typeof expected.sender==='string'&&Array.isArray(expected.args);

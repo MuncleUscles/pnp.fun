@@ -73,6 +73,14 @@ test('ResearchV6 canRetry binds the 3rd calldata argument to the finalized evide
  const canceled={...structuredClone(observations.modernCanceled),from_address:executor,to_address:ledger,
   data:{calldata:{raw:[...abi.calldata.encode({method:'adjudicate',args:['cid-1',0,evidence]})]}}};
  assert.equal(await retryableReview(client(canceled,record),problem(6),ledger,candidate,canceled.hash,0),true);
+ for(const extra of [
+  {txExecutionResult:1,txExecutionResultName:'FINISHED_WITH_RETURN',consensus_data:{leader_receipt:[{mode:'leader',execution_result:'SUCCESS'}],error:'max_recovery_cycles_exceeded'}},
+  {txExecutionResult:2,txExecutionResultName:'FINISHED_WITH_ERROR',consensus_data:{leader_receipt:[{mode:'leader',execution_result:'ERROR'}],error:'max_recovery_cycles_exceeded'}},
+  {txExecutionResult:3,txExecutionResultName:'TIMEOUT',result:3,result_name:'TIMEOUT',resultName:'MAJORITY_TIMEOUT',consensus_data:{leader_receipt:[{mode:'leader',execution_result:'ERROR'}],error:'max_recovery_cycles_exceeded'}},
+ ]){
+  assert.equal(await retryableReview(client({...canceled,...extra},record),problem(6),ledger,candidate,canceled.hash,0),true,JSON.stringify(extra.txExecutionResultName));
+ }
+ assert.equal(await retryableReview(client({...canceled,result:5,result_name:'TIMEOUT'},record),problem(6),ledger,candidate,canceled.hash,0),false,'canceled contradictory result/name');
  assert.equal(await retryableReview(client(canceled,{evidence_digest:sha256(evidence+' ')}),problem(6),ledger,candidate,canceled.hash,0),false,'canceled digest mismatch');
  assert.equal(await retryableReview(client({...canceled,from_address:'0x'+'3'.repeat(40)},record),problem(6),ledger,candidate,canceled.hash,0),false,'canceled wrong sender');
  assert.equal(await retryableReview(client({...canceled,leader_only:true},record),problem(6),ledger,candidate,canceled.hash,0),false,'canceled leader_only');
@@ -126,6 +134,11 @@ test('ResearchV6 canRetry binds the 3rd calldata argument to the finalized evide
   err=>{decided=err;return err.code==='STUDIO_REGISTER_DECIDED'&&err.message===`Transaction VALIDATORS_TIMEOUT: ${pendingTimeout.hash}`;});
  assert.equal(blockedConsensusFailure(decided),false,'appealable register timeout must not block consensus');
  assert.equal(blockedConsensusFailure(Object.assign(Error('Invalid finalized consensus outcome'),{code:'STUDIO_FINALIZED_OUTCOME_INVALID'})),true);
+ assert.equal(blockedConsensusFailure(Object.assign(Error('Attestation mismatch'),{code:'WORKER_ATTESTATION_MISMATCH'})),true);
+ assert.equal(blockedConsensusFailure(Object.assign(Error('Transaction UNDETERMINED'),{code:'STUDIO_REGISTER_UNEXECUTED'})),true);
+ assert.equal(blockedConsensusFailure(Error('corrected attribution requires a separately reviewed impact routing policy')),true);
+ assert.equal(blockedConsensusFailure(Error('attribution changed before impact settlement')),true);
+ assert.equal(blockedConsensusFailure(Error('transient network error')),false);
 });
 
 test('ResearchV6 ratchet registration failures surface their exact contract reason',()=>{

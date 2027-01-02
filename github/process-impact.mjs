@@ -8,6 +8,7 @@ import {digest} from '../src/security.mjs';
 import {verifyReceipt} from '../src/studio.mjs';
 import {clientFor,read,clean,sleep} from './runtime.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
+import {blockedConsensusFailure} from './claim-recovery.mjs';
 const d=JSON.parse(fs.readFileSync('public/deployment.json'));
 if(d.protocolVersion!==3||d.codeHash!==digest(fs.readFileSync('contracts/research.py'))||d.policy!==digest(fs.readFileSync('lean/policy.json')))throw Error('Exact reviewed v3 deployment required');
 if(process.env.GITHUB_REF!=='refs/heads/protocol'||process.env.GITHUB_REPOSITORY!==d.repository)throw Error('Trusted protocol branch required');
@@ -56,4 +57,4 @@ try{
   report.completedAt=new Date().toISOString();
  }
  delete report.error;delete report.blockedConsensus;await save();console.log('Later impact:',id,report.impact.status,report.impact.paid_points||'0');
-}catch(error){report.error=[process.env.GITHUB_TOKEN,process.env.EXECUTOR_SIGNING_KEY].filter(Boolean).reduce((s,k)=>s.split(k).join('[redacted]'),String(error.message));report.blockedConsensus=/UNDETERMINED|CANCELED|LEADER_TIMEOUT|VALIDATORS_TIMEOUT|Finalized execution failed|failed receipt verification|corrected attribution|attribution changed/.test(report.error);await save();throw Error(report.error);}
+}catch(error){report.error=[process.env.GITHUB_TOKEN,process.env.EXECUTOR_SIGNING_KEY].filter(Boolean).reduce((s,k)=>s.split(k).join('[redacted]'),String(error.message));report.blockedConsensus=blockedConsensusFailure(error,report.error);await save();throw Error(report.error);}

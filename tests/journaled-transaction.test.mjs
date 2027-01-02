@@ -361,6 +361,33 @@ test('explicit same-round retry accepts a terminal CANCELED NO_MAJORITY review a
   const minimal = canceled();
   delete minimal.lifecycle; delete minimal.txExecutionResult; delete minimal.txExecutionResultName;
   assert.equal(confirmedUndetermined(minimal, { hash, address, sender, method, args }), true);
+  // Studio's recover_stuck_transactions preserves leader_receipt when canceling (txExecutionResult 1/2/3).
+  for (const extra of [
+    { txExecutionResult: 1, txExecutionResultName: 'FINISHED_WITH_RETURN', consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'SUCCESS' }], error: 'max_recovery_cycles_exceeded' } },
+    { txExecutionResult: 2, txExecutionResultName: 'FINISHED_WITH_ERROR', consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'ERROR' }], error: 'max_recovery_cycles_exceeded' } },
+    { txExecutionResult: 3, txExecutionResultName: 'TIMEOUT', consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'ERROR' }], error: 'max_recovery_cycles_exceeded' } },
+    { result: 3, result_name: 'TIMEOUT', resultName: 'MAJORITY_TIMEOUT', txExecutionResult: 3, txExecutionResultName: 'TIMEOUT' },
+    { result: 0, result_name: 'IDLE' },
+  ]) {
+    assert.equal(confirmedUndetermined(canceled(extra), { hash, address, sender, method, args }), true, JSON.stringify(extra));
+    const hExec = harness({ [stage]: { hash } });
+    hExec.state.history = [historyRow()];
+    hExec.input.client.getTransaction = async ({ hash: id }) => id === hash ? canceled(extra) : finalized({ hash: secondHash });
+    hExec.state.onWrite = () => secondHash;
+    const rotated = await journaledReview({ ...hExec.input, retryHash: hash });
+    assert.deepEqual(rotated.undeterminedAttempts, [hash]);
+    assert.equal(rotated.hash, secondHash);
+    assert.equal(hExec.state.calls.filter(x => x === 'write').length, 1);
+  }
+  const onlyCanceledCode = canceled({ txExecutionResult: 1 });
+  delete onlyCanceledCode.txExecutionResultName;
+  assert.equal(confirmedUndetermined(onlyCanceledCode, { hash, address, sender, method, args }), true);
+  const onlyCanceledName = canceled({ txExecutionResultName: 'TIMEOUT' });
+  delete onlyCanceledName.txExecutionResult;
+  assert.equal(confirmedUndetermined(onlyCanceledName, { hash, address, sender, method, args }), true);
+  const resultlessTimeoutAlias = canceled({ result_name: 'TIMEOUT', resultName: 'MAJORITY_TIMEOUT' });
+  delete resultlessTimeoutAlias.result;
+  assert.equal(confirmedUndetermined(resultlessTimeoutAlias, { hash, address, sender, method, args }), true);
 
   // Full journaledReview retry flow succeeds once and records the canceled hash in undeterminedAttempts.
   const h = harness({ [stage]: { hash } });
@@ -379,9 +406,18 @@ test('explicit same-round retry accepts a terminal CANCELED NO_MAJORITY review a
     { result: 1, result_name: 'MAJORITY_AGREE' },
     { result: 6, result_name: 'MAJORITY_AGREE' },
     { resultName: 'MAJORITY_AGREE' },
+    { result: 5, result_name: 'TIMEOUT', resultName: 'TIMEOUT' },
+    { result: 0, result_name: 'NO_MAJORITY' },
     { result_name: 'NO_MAJORITY', resultName: 'MAJORITY_DISAGREE' },
     { txExecutionResult: 1 },
     { txExecutionResultName: 'FINISHED_WITH_RETURN' },
+    { txExecutionResult: 1, txExecutionResultName: 'TIMEOUT' },
+    { txExecutionResult: 2, txExecutionResultName: 'FINISHED_WITH_RETURN' },
+    { txExecutionResult: 3, txExecutionResultName: 'NOT_VOTED' },
+    { txExecutionResult: 4, txExecutionResultName: 'NONDET_DISAGREE' },
+    { txExecutionResult: 5, txExecutionResultName: 'DETERMINISTIC_VIOLATION' },
+    { txExecutionResult: undefined },
+    { txExecutionResultName: 'UNKNOWN' },
     { lifecycle: { state: 'finalized', outcome: 'accepted' } },
     { lifecycle: { state: 'canceled', outcome: 'accepted' } },
     { status: 6, statusName: 'UNDETERMINED' },
@@ -389,6 +425,9 @@ test('explicit same-round retry accepts a terminal CANCELED NO_MAJORITY review a
   ]) {
     assert.equal(confirmedUndetermined(canceled(bad), { hash, address, sender, method, args }), false, JSON.stringify(bad));
   }
+  const badOnlyCanceledName = canceled({ txExecutionResultName: 'NONDET_DISAGREE' });
+  delete badOnlyCanceledName.txExecutionResult;
+  assert.equal(confirmedUndetermined(badOnlyCanceledName, { hash, address, sender, method, args }), false);
   assert.throws(() => confirmedUndetermined(canceled({ to_address: other }), { hash, address, sender, method, args }), /Invalid finalized execution receipt/);
   assert.throws(() => confirmedUndetermined(canceled({ data: { calldata: { raw: [...encode(method, [args[0], 2])] } } }), { hash, address, sender, method, args }), /Wrong contract method/);
 });
