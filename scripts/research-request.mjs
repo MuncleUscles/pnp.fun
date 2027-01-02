@@ -1,7 +1,7 @@
 // Submit from a contributor's Studio wallet. The GitHub comment binds its author to the signed claim.
 import {GitHub} from '../src/github.mjs';
 import {walletIntake,walletRequest} from '../src/wallet-intake.mjs';
-import {clientFor,read,finalized} from '../github/runtime.mjs';
+import {clientFor,read,finalized,isUnknownContribution} from '../github/runtime.mjs';
 import {exactOpenReport,MAX_COMMENT_PAGES,readOpenClaimComment,requestPages,requireClaimAuthor,withChainPolicyGrace} from '../github/open-select.mjs';
 import {readEvidenceFile} from '../github/evidence-file.mjs';
 import {listPreverifyArtifacts} from '../github/preverify-cache.mjs';
@@ -94,12 +94,20 @@ export async function sendResearchRequest(args,{problem,signerRoots}, {
  const notify='Open-Mathematics-Process: '+commentId;
  if(alreadySent){console.log(JSON.stringify({...info,status:'already finalized',optionalWakeComment:notify},null,2));return;}
  if(prior){
-  const record=await read(client,d.contract,'get',[id]),round=Number(record?.round);
+  let record;
+  try{record=await read(client,d.contract,'get',[id],{skipRetryOnUnknown:true});}
+  catch(error){
+   if(isUnknownContribution(error)){
+    throw Error('No native claim is registered for this comment, so wallet review retry cannot run. If the register transaction was canceled or did not execute before admission, rebase if needed and sign and submit a fresh claim instead.');
+   }
+   throw error;
+  }
+  const round=Number(record?.round);
   const report=(await readEvidenceFile(github,`reports/${id}.json`))?.data;
   if(!report||!exactOpenReport(candidate,report,d)||!['submitted','challenged'].includes(record?.status)||
      Number(record.adjudication_started_round)!==round||Number(record.adjudication_finished_round)===round||
      report.transactions?.[`adjudicate-r${round}`]?.hash!==prior||!await intake.canRetry(candidate,prior,round))
-   throw Error('Retry requires the latest finalized undetermined, timed-out, no-majority, deterministic-violation, or canceled review of this open claim and round');
+   throw Error('Retry requires the latest finalized undetermined, timed-out, no-majority, deterministic-violation, or canceled adjudicate review transaction of this open claim and round (not a register transaction)');
  }
  if(!send){console.log(JSON.stringify({...info,studio:'https://studio.genlayer.com/contracts?import-contract='+intake.contract,genlayerCli:cliSubmission(intake.contract,request),next:'Repeat with --send to use GenLayerJS. For the optional CLI command, select studionet and confirm the active account matches sender.'},null,2));return;}
  const account=loadSigner(process.env.CONTRIBUTOR_KEY_FILE,signerRoots);

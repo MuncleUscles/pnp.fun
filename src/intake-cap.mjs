@@ -421,7 +421,10 @@ export function isTerminalDecisionForPr(indexEntries, prNumber, headSha, claimId
 
 /** True iff an index entry represents a Tier 1 (registered or active-worker) submission. */
 export function isTier1Entry(entry) {
- return Boolean(entry && TIER1_STATUSES.has(entry.status));
+ if (!entry || !TIER1_STATUSES.has(entry.status)) return false;
+ if (entry.status === 'registration-pending' && entry.registrationUnexecuted === true &&
+     entry.needsResume === false && !entry.registrationPendingSince) return false;
+ return true;
 }
 
 /**
