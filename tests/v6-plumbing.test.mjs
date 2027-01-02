@@ -67,6 +67,15 @@ test('ResearchV6 canRetry binds the 3rd calldata argument to the finalized evide
  assert.equal(await retryableReview(client(accepted,record),problem(6),ledger,candidate,accepted.hash,0),false,'only undetermined reviews retry');
  const otherSender={...r,from_address:'0x'+'3'.repeat(40)};
  assert.equal(await retryableReview(client(otherSender,record),problem(6),ledger,candidate,r.hash,0),false);
+
+ // Terminal CANCELED / NO_MAJORITY (max_recovery_cycles_exceeded) review is retryable when calldata binds the exact claim, round, and evidence digest.
+ const canceled={...structuredClone(observations.modernCanceled),from_address:executor,to_address:ledger,
+  data:{calldata:{raw:[...abi.calldata.encode({method:'adjudicate',args:['cid-1',0,evidence]})]}}};
+ assert.equal(await retryableReview(client(canceled,record),problem(6),ledger,candidate,canceled.hash,0),true);
+ assert.equal(await retryableReview(client(canceled,{evidence_digest:sha256(evidence+' ')}),problem(6),ledger,candidate,canceled.hash,0),false,'canceled digest mismatch');
+ assert.equal(await retryableReview(client({...canceled,from_address:'0x'+'3'.repeat(40)},record),problem(6),ledger,candidate,canceled.hash,0),false,'canceled wrong sender');
+ assert.equal(await retryableReview(client({...canceled,leader_only:true},record),problem(6),ledger,candidate,canceled.hash,0),false,'canceled leader_only');
+ await assert.rejects(retryableReview(client(canceled,record),problem(6),ledger,candidate,canceled.hash,1),/Wrong contract method/,'canceled stale round');
 });
 
 test('ResearchV6 ratchet registration failures surface their exact contract reason',()=>{
