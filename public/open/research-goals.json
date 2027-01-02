@@ -4907,6 +4907,54 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7843",
       "changed": "https://github.com/ethereum/EthLib/commit/ae88f5364dd0e2ee4525b19b0372f4a723a9b32d",
       "short": "Proved the SSZ export value reader preserves its result under any larger nesting budget in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6938,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7853",
+      "changed": "https://github.com/ethereum/EthLib/commit/3382d2c1ec857b8b8a49d9790e6d5646d3eb14cb",
+      "short": "Proved sender-free transaction gas floors from Pectra lower-bound block gas reservations and receipt cumulative gas in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6881,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7854",
+      "changed": "https://github.com/ethereum/EthLib/commit/a6c7ca65bfddbbe0342d291ad45642de29812eaa",
+      "short": "Proved Fulu data column replies by root are complete for sampled blocks under the custody serving rule in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6945,
+      "by": "padin09621950-creator",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7855",
+      "changed": "https://github.com/ethereum/EthLib/commit/f3eb8fa5f2bf8b4ce931ed431856b80e7d3696fa",
+      "short": "Halved the random-oracle birthday collision bound to q^2 / (2N) across EthLib cryptography and consensus proofs."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6955,
+      "by": "instasamer",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7886",
+      "changed": "https://github.com/ethereum/EthLib/commit/a025b3ff1b1f8a96d6ae40fbc189a0d4fab4a70d",
+      "short": "Proved QUIC TLS 1.3 transcripts record ordered handshake messages including HelloRetryRequest and bind them up to a SHA-256 collision in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6970,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7864",
+      "changed": "https://github.com/ethereum/EthLib/commit/76c5899bdd55f0ef6908971c05363cf1ecae7a56",
+      "short": "Proved minimum lock times for staked ether across exit and ejection routes from genesis in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6947,
+      "by": "githubbjj",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7865",
+      "changed": "https://github.com/ethereum/EthLib/commit/d7b9ff59efb95f4de198ab10ac3a440096bda6de",
+      "short": "Proved Gloas builder ether leaves only for signature-checked bids or to the registering deposit address in EthLib."
     }
   ],
   "watching": [
