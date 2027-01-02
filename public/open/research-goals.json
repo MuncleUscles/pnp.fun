@@ -4955,6 +4955,38 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7865",
       "changed": "https://github.com/ethereum/EthLib/commit/d7b9ff59efb95f4de198ab10ac3a440096bda6de",
       "short": "Proved Gloas builder ether leaves only for signature-checked bids or to the registering deposit address in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7059,
+      "by": "helvb",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7888",
+      "changed": "https://github.com/ethereum/EthLib/commit/c2d2a8f1169e89e9df71386c0aaed5e192e64a95",
+      "short": "Characterized the unique eth/70 receipt resume index after a byte-budget cut across requested blocks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7046,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7889",
+      "changed": "https://github.com/ethereum/EthLib/commit/a7896ad877eaf4f194fa48358c0e0c49732ccc47",
+      "short": "Computed total active balance across an epoch boundary from per-validator effective-balance updates in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7028,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7890",
+      "changed": "https://github.com/ethereum/EthLib/commit/8e40e9297a4c1ddfe6efbfe5d3d273b37954a50f",
+      "short": "Bounded how many blocks a blob fee cap derived from eth_feeHistory lasts under consecutive full-blob blocks in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7029,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7891",
+      "changed": "https://github.com/ethereum/EthLib/commit/a485559440b7d03c01877d8d961ed48d6cae975e",
+      "short": "Proved the proposer reward numerator and root bound for current-epoch attestations across presets in EthLib."
     }
   ],
   "watching": [
