@@ -56,4 +56,4 @@ try{
   report.completedAt=new Date().toISOString();
  }
  delete report.error;delete report.blockedConsensus;await save();console.log('Later impact:',id,report.impact.status,report.impact.paid_points||'0');
-}catch(error){report.error=[process.env.GITHUB_TOKEN,process.env.EXECUTOR_SIGNING_KEY].filter(Boolean).reduce((s,k)=>s.split(k).join('[redacted]'),String(error.message));report.blockedConsensus=/UNDETERMINED|CANCELED|LEADER_TIMEOUT|Finalized execution failed|failed receipt verification|corrected attribution|attribution changed/.test(report.error);await save();throw Error(report.error);}
+}catch(error){report.error=[process.env.GITHUB_TOKEN,process.env.EXECUTOR_SIGNING_KEY].filter(Boolean).reduce((s,k)=>s.split(k).join('[redacted]'),String(error.message));report.blockedConsensus=/UNDETERMINED|CANCELED|LEADER_TIMEOUT|VALIDATORS_TIMEOUT|Finalized execution failed|failed receipt verification|corrected attribution|attribution changed/.test(report.error);await save();throw Error(report.error);}

@@ -3,6 +3,12 @@ import { FinalizedExecutionError } from './runtime.mjs';
 const RELEASABLE = new Set(['submitted', 'provisional', 'challenged', 'approved']);
 const EXPIRATION_REASON = 'The unmerged PR closed, no longer matches its signed head or target branch, conflicts with the canonical branch (its submission path already exists there), or its signed base is no longer a bounded canonical ancestor. This decision and its statement reservation expire.';
 
+export function blockedConsensusFailure(error, failure = String(error?.message ?? error)) {
+  if (error?.code === 'STUDIO_REGISTER_DECIDED') return false;
+  return ['WORKER_ATTESTATION_MISMATCH', 'STUDIO_FINALIZED_OUTCOME_INVALID', 'STUDIO_REGISTER_UNEXECUTED'].includes(error?.code) ||
+    /UNDETERMINED|CANCELED|LEADER_TIMEOUT|VALIDATORS_TIMEOUT|Finalized execution failed|failed receipt verification|corrected attribution requires|attribution changed before impact/.test(failure);
+}
+
 export function claimFailureOutcome(report, error) {
   const registration = report.transactions.register;
   if (!report.record && error instanceof FinalizedExecutionError &&

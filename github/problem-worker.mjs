@@ -12,7 +12,7 @@ import {canonical,digest} from '../src/security.mjs';
 import {verifyProtocolCheckout} from '../src/problem.mjs';
 import {exactProblemReport,loadWorkflowProblem,positiveId,readClaimComment,requireClaimAuthor} from './problem-select.mjs';
 import {requireOpenProblemGoal,requireProblemNative,verifyProblemAttestation} from './problem-verify.mjs';
-import {claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
+import {blockedConsensusFailure,claimFailureOutcome,expireStaleUnmergedClaim} from './claim-recovery.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
 import {clientFor,read,clean,sleep} from './runtime.mjs';
 
@@ -283,8 +283,7 @@ async function main(){
    report.completedAt=new Date().toISOString();
    delete report.blockedConsensus;
   }else{
-   report.blockedConsensus=error.code==='WORKER_ATTESTATION_MISMATCH'||
-    /UNDETERMINED|CANCELED|LEADER_TIMEOUT|Finalized execution failed|failed receipt verification|corrected attribution requires|attribution changed before impact/.test(failure);
+   report.blockedConsensus=blockedConsensusFailure(error,failure);
   }
   report.error=failure;
   await save();

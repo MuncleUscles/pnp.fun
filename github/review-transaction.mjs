@@ -1,6 +1,6 @@
 import {operatorHistory} from './studio-history.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
-import {pollWithAdaptiveBackoff,REVIEW_POLL_BUDGET_MS,sleep,studioTransactionStatus} from './runtime.mjs';
+import {finalizedNonExecution,pollWithAdaptiveBackoff,REVIEW_POLL_BUDGET_MS,sleep,studioTransactionStatus} from './runtime.mjs';
 import {verifyReceiptCall} from '../src/studio.mjs';
 
 const hashPattern = /^0x[a-f0-9]{64}$/;
@@ -9,10 +9,7 @@ const appealableFailures = new Set(['UNDETERMINED','LEADER_TIMEOUT','VALIDATORS_
 export function confirmedUndetermined(receipt, {hash,address,sender,method='adjudicate',args}) {
   const status = studioTransactionStatus(receipt);
   if (receipt.from_address?.toLowerCase() !== sender.toLowerCase() || receipt.leader_only !== false) return false;
-  const finalizedUndetermined = status === 'FINALIZED' &&
-    receipt.lifecycle?.state === 'finalized' && receipt.lifecycle?.outcome === 'undetermined' &&
-    receipt.result === 2 && (receipt.result_name ?? receipt.resultName) === 'MAJORITY_DISAGREE' &&
-    (receipt.resultName === undefined || receipt.resultName === 'MAJORITY_DISAGREE');
+  const finalizedUnexecuted = status === 'FINALIZED' && Boolean(finalizedNonExecution(receipt));
   const canceled = status === 'CANCELED' &&
     (!Object.hasOwn(receipt, 'lifecycle') || (receipt.lifecycle?.state === 'canceled' && receipt.lifecycle?.outcome === undefined)) &&
     receipt.result !== 1 && receipt.result !== 6 &&
@@ -20,7 +17,7 @@ export function confirmedUndetermined(receipt, {hash,address,sender,method='adju
     (receipt.result_name === undefined || receipt.resultName === undefined || receipt.result_name === receipt.resultName) &&
     (!Object.hasOwn(receipt, 'txExecutionResult') || receipt.txExecutionResult === 0) &&
     (!Object.hasOwn(receipt, 'txExecutionResultName') || receipt.txExecutionResultName === 'NOT_VOTED');
-  if (!finalizedUndetermined && !canceled) return false;
+  if (!finalizedUnexecuted && !canceled) return false;
   verifyReceiptCall(receipt,{hash,address,method,args});
   return true;
 }
@@ -49,7 +46,7 @@ async function processReview(options) {
     for (const hash of excluded) {
       const r = await client.getTransaction({hash});
       if (!confirmedUndetermined(r,{hash,address,sender,method,args}))
-        throw Error('Retry requires a finalized UNDETERMINED or CANCELED review on this exact claim and round');
+        throw Error('Retry requires a finalized UNDETERMINED, TIMEOUT, NO_MAJORITY, DETERMINISTIC_VIOLATION, or CANCELED review on this exact claim and round');
     }
   }
 

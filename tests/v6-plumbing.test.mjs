@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import {abi} from 'genlayer-js';
 import {retryableReview} from '../src/wallet-intake.mjs';
 import {sha256} from '../src/open-research.mjs';
-import {finalizedExecutionFailure,FinalizedExecutionError} from '../github/runtime.mjs';
+import {finalizedNonExecution,finalReceipt,finalizedExecutionFailure,FinalizedExecutionError} from '../github/runtime.mjs';
+import {blockedConsensusFailure} from '../github/claim-recovery.mjs';
 import {deploymentContractSource,operatorClientOptions as openOptions} from '../scripts/manage-open.mjs';
 import {operatorClientOptions as intakeOptions} from '../scripts/manage-wallet-intake.mjs';
 
@@ -76,6 +77,55 @@ test('ResearchV6 canRetry binds the 3rd calldata argument to the finalized evide
  assert.equal(await retryableReview(client({...canceled,from_address:'0x'+'3'.repeat(40)},record),problem(6),ledger,candidate,canceled.hash,0),false,'canceled wrong sender');
  assert.equal(await retryableReview(client({...canceled,leader_only:true},record),problem(6),ledger,candidate,canceled.hash,0),false,'canceled leader_only');
  await assert.rejects(retryableReview(client(canceled,record),problem(6),ledger,candidate,canceled.hash,1),/Wrong contract method/,'canceled stale round');
+
+ // Finalized TIMEOUT, NO_MAJORITY, and DETERMINISTIC_VIOLATION reviews are retryable with the same binding checks.
+ for(const extra of [
+  {result:3,result_name:'TIMEOUT',txExecutionResult:1,txExecutionResultName:'FINISHED_WITH_RETURN',lifecycle:{state:'finalized',outcome:'validators-timeout'}},
+  {result:3,result_name:'MAJORITY_TIMEOUT',txExecutionResult:1,txExecutionResultName:'FINISHED_WITH_RETURN',lifecycle:{state:'finalized',outcome:'validators-timeout'}},
+  {result:3,result_name:'TIMEOUT',txExecutionResult:3,txExecutionResultName:'TIMEOUT',lifecycle:{state:'finalized',outcome:'validators-timeout'},
+   consensus_data:{leader_receipt:[{mode:'leader',execution_result:'ERROR'}]}},
+  {result:5,result_name:'NO_MAJORITY',txExecutionResult:2,txExecutionResultName:'FINISHED_WITH_ERROR',lifecycle:{state:'finalized',outcome:'undetermined'},
+   consensus_data:{leader_receipt:[{mode:'leader',execution_result:'ERROR'}]}},
+  {result:4,result_name:'DETERMINISTIC_VIOLATION',txExecutionResult:0,txExecutionResultName:'NOT_VOTED',lifecycle:{state:'finalized',outcome:'undetermined'}},
+ ]){
+  const nonexec={...r,...extra};
+  assert.equal(await retryableReview(client(nonexec,record),problem(6),ledger,candidate,nonexec.hash,0),true,JSON.stringify(extra.result_name));
+  assert.equal(await retryableReview(client(nonexec,{evidence_digest:sha256(evidence+' ')}),problem(6),ledger,candidate,nonexec.hash,0),false,extra.result_name+' digest mismatch');
+  assert.equal(await retryableReview(client({...nonexec,from_address:'0x'+'3'.repeat(40)},record),problem(6),ledger,candidate,nonexec.hash,0),false,extra.result_name+' wrong sender');
+  assert.equal(await retryableReview(client({...nonexec,leader_only:true},record),problem(6),ledger,candidate,nonexec.hash,0),false,extra.result_name+' leader_only');
+  await assert.rejects(retryableReview(client(nonexec,record),problem(6),ledger,candidate,nonexec.hash,1),/Wrong contract method/,extra.result_name+' stale round');
+ }
+
+ // finalizedNonExecution is self-contained and returns null for non-finalized, missing, or conflicting status receipts.
+ assert.equal(finalizedNonExecution({...r,status:11,statusName:'VALIDATORS_TIMEOUT',result:3,result_name:'TIMEOUT',lifecycle:{state:'finalized',outcome:'validators-timeout'}}),null);
+ assert.equal(finalizedNonExecution({...r,status:7,statusName:'ACCEPTED',result:3,result_name:'TIMEOUT',lifecycle:{state:'finalized',outcome:'validators-timeout'}}),null);
+ const noStatus={...r,result:3,result_name:'TIMEOUT',lifecycle:{state:'finalized',outcome:'validators-timeout'}};
+ delete noStatus.status;delete noStatus.statusName;
+ assert.equal(finalizedNonExecution(noStatus),null);
+
+ // Registration finalReceipt classifies finalized TIMEOUT (both TIMEOUT and MAJORITY_TIMEOUT, including txExecutionResult 3/TIMEOUT),
+ // NO_MAJORITY, and DETERMINISTIC_VIOLATION as STUDIO_REGISTER_UNEXECUTED, and appealable timeouts as STUDIO_REGISTER_DECIDED.
+ const regData={calldata:{raw:[...abi.calldata.encode({method:'register',args:[evidence]})]}};
+ for(const extra of [
+  {result:3,result_name:'TIMEOUT',txExecutionResult:1,txExecutionResultName:'FINISHED_WITH_RETURN',lifecycle:{state:'finalized',outcome:'validators-timeout'},label:'VALIDATORS-TIMEOUT'},
+  {result:3,result_name:'MAJORITY_TIMEOUT',txExecutionResult:1,txExecutionResultName:'FINISHED_WITH_RETURN',lifecycle:{state:'finalized',outcome:'validators-timeout'},label:'VALIDATORS-TIMEOUT'},
+  {result:3,result_name:'TIMEOUT',txExecutionResult:3,txExecutionResultName:'TIMEOUT',lifecycle:{state:'finalized',outcome:'validators-timeout'},label:'VALIDATORS-TIMEOUT'},
+  {result:5,result_name:'NO_MAJORITY',txExecutionResult:2,txExecutionResultName:'FINISHED_WITH_ERROR',lifecycle:{state:'finalized',outcome:'undetermined'},label:'UNDETERMINED'},
+  {result:4,result_name:'DETERMINISTIC_VIOLATION',txExecutionResult:0,txExecutionResultName:'NOT_VOTED',lifecycle:{state:'finalized',outcome:'undetermined'},label:'UNDETERMINED'},
+ ]){
+  const {label,...fields}=extra;
+  const reg={...r,...fields,data:regData};
+  let caught;
+  assert.throws(()=>finalReceipt(reg,'FINALIZED',reg.hash,{address:ledger,sender:executor,method:'register',args:[evidence]}),
+   err=>{caught=err;return err.code==='STUDIO_REGISTER_UNEXECUTED'&&err.message===`Transaction ${label}: ${reg.hash}`;});
+  assert.equal(blockedConsensusFailure(caught),true,label+' must block consensus');
+ }
+ const pendingTimeout={...r,status:11,statusName:'VALIDATORS_TIMEOUT',data:regData};
+ let decided;
+ assert.throws(()=>finalReceipt(pendingTimeout,'VALIDATORS_TIMEOUT',pendingTimeout.hash,{address:ledger,sender:executor,method:'register',args:[evidence]}),
+  err=>{decided=err;return err.code==='STUDIO_REGISTER_DECIDED'&&err.message===`Transaction VALIDATORS_TIMEOUT: ${pendingTimeout.hash}`;});
+ assert.equal(blockedConsensusFailure(decided),false,'appealable register timeout must not block consensus');
+ assert.equal(blockedConsensusFailure(Object.assign(Error('Invalid finalized consensus outcome'),{code:'STUDIO_FINALIZED_OUTCOME_INVALID'})),true);
 });
 
 test('ResearchV6 ratchet registration failures surface their exact contract reason',()=>{

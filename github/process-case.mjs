@@ -100,6 +100,6 @@ try{
 }catch(error){
  report.error=[process.env.GITHUB_TOKEN,process.env.VERIFIER_SIGNING_KEY,process.env.EXECUTOR_SIGNING_KEY].filter(Boolean).reduce((s,k)=>s.split(k).join('[redacted]'),String(error.message));
  report.failedRound=Number(report.case?.round??selected.round);report.failedConfigHash=configHash;
- report.blockedConsensus=/UNDETERMINED|CANCELED|LEADER_TIMEOUT|Finalized execution failed|failed receipt verification/.test(report.error);
+ report.blockedConsensus=/UNDETERMINED|CANCELED|LEADER_TIMEOUT|VALIDATORS_TIMEOUT|Finalized execution failed|failed receipt verification/.test(report.error);
  await save();throw Error(report.error);
 }

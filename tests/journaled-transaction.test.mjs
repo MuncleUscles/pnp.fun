@@ -393,6 +393,95 @@ test('explicit same-round retry accepts a terminal CANCELED NO_MAJORITY review a
   assert.throws(() => confirmedUndetermined(canceled({ data: { calldata: { raw: [...encode(method, [args[0], 2])] } } }), { hash, address, sender, method, args }), /Wrong contract method/);
 });
 
+test('explicit same-round retry accepts finalized non-execution outcomes (TIMEOUT/MAJORITY_TIMEOUT, NO_MAJORITY, DETERMINISTIC_VIOLATION, MAJORITY_DISAGREE) and rejects mismatches', async () => {
+  const nonexec = (changes = {}) => ({
+    hash, from_address: sender, to_address: address, status: 7, statusName: 'FINALIZED',
+    result: 3, result_name: 'TIMEOUT', txExecutionResult: 1, txExecutionResultName: 'FINISHED_WITH_RETURN',
+    lifecycle: { state: 'finalized', outcome: 'validators-timeout' }, leader_only: false, appealed: false,
+    data: { calldata: { raw: [...encode()] } },
+    consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'SUCCESS' }] },
+    ...changes,
+  });
+  const validShapes = [
+    // Real Studio shapes: pqs#6192 / peb#6857 / ve#6913
+    nonexec(),
+    // genlayer-js normalized TIMEOUT name
+    nonexec({ result_name: undefined, resultName: 'MAJORITY_TIMEOUT' }),
+    // Mixed Studio result_name + genlayer-js resultName for result=3
+    nonexec({ result_name: 'TIMEOUT', resultName: 'MAJORITY_TIMEOUT' }),
+    // Real Studio shape: ve#6661 (FINALIZED NO_MAJORITY with ERROR / FINISHED_WITH_ERROR)
+    nonexec({ result: 5, result_name: 'NO_MAJORITY', txExecutionResult: 2, txExecutionResultName: 'FINISHED_WITH_ERROR',
+      lifecycle: { state: 'finalized', outcome: 'undetermined' },
+      consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'ERROR' }] } }),
+    // Real Studio shape: kp#5072 (FINALIZED MAJORITY_DISAGREE with ERROR / FINISHED_WITH_ERROR)
+    nonexec({ result: 2, result_name: 'MAJORITY_DISAGREE', txExecutionResult: 2, txExecutionResultName: 'FINISHED_WITH_ERROR',
+      lifecycle: { state: 'finalized', outcome: 'undetermined' },
+      consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'ERROR' }] } }),
+    // DETERMINISTIC_VIOLATION
+    nonexec({ result: 4, result_name: 'DETERMINISTIC_VIOLATION', txExecutionResult: 0, txExecutionResultName: 'NOT_VOTED',
+      lifecycle: { state: 'finalized', outcome: 'undetermined' } }),
+    // NOT_VOTED on TIMEOUT
+    nonexec({ txExecutionResult: 0, txExecutionResultName: 'NOT_VOTED' }),
+    // Studio v0.123.15 emits 3/TIMEOUT for leader/validator execution timeout
+    nonexec({ txExecutionResult: 3, txExecutionResultName: 'TIMEOUT',
+      consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'ERROR' }] } }),
+    // Explicit undefined resultName alongside valid result_name
+    nonexec({ resultName: undefined }),
+  ];
+  for (const receipt of validShapes) {
+    assert.equal(confirmedUndetermined(receipt, { hash, address, sender, method, args }), true, JSON.stringify({
+      result: receipt.result, result_name: receipt.result_name, resultName: receipt.resultName,
+      txExecutionResult: receipt.txExecutionResult, lifecycle: receipt.lifecycle,
+    }));
+  }
+
+  // Full journaledReview rotation for a finalized TIMEOUT review.
+  const h = harness({ [stage]: { hash } });
+  h.state.history = [historyRow()];
+  h.input.client.getTransaction = async ({ hash: id }) => id === hash ? nonexec() : finalized({ hash: secondHash });
+  h.state.onWrite = () => secondHash;
+  const entry = await journaledReview({ ...h.input, retryHash: hash });
+  assert.deepEqual(entry.undeterminedAttempts, [hash]);
+  assert.equal(entry.hash, secondHash);
+  assert.equal(h.state.calls.filter(x => x === 'write').length, 1);
+
+  // Reject mismatches, MAJORITY_AGREE, leader_only, invalid txExecutionResult, and wrong lifecycle/status.
+  for (const bad of [
+    { from_address: other },
+    { leader_only: true },
+    { status: 6, statusName: 'UNDETERMINED' },
+    { status: 5, statusName: 'ACCEPTED' },
+    { status: 12, statusName: 'LEADER_TIMEOUT' },
+    { result: 1, result_name: 'MAJORITY_AGREE', lifecycle: { state: 'finalized', outcome: 'accepted' } },
+    { result: 6, result_name: 'MAJORITY_AGREE', lifecycle: { state: 'finalized', outcome: 'accepted' } },
+    { result: 3, result_name: 'MAJORITY_DISAGREE' },
+    { result: 3, result_name: 'TIMEOUT', resultName: 'MAJORITY_DISAGREE' },
+    { result: 3, result_name: 'TIMEOUT', resultName: null },
+    { result: 2, result_name: 'TIMEOUT', lifecycle: { state: 'finalized', outcome: 'undetermined' } },
+    { result: 3, result_name: 'TIMEOUT', lifecycle: { state: 'finalized', outcome: 'undetermined' } },
+    { result: 4, result_name: 'DETERMINISTIC_VIOLATION', lifecycle: { state: 'finalized', outcome: 'validators-timeout' } },
+    { result: 5, result_name: 'NO_MAJORITY', lifecycle: { state: 'finalized', outcome: 'accepted' } },
+    { lifecycle: undefined },
+    { lifecycle: { state: 'decided', outcome: 'validators-timeout' } },
+    { txExecutionResult: 4, txExecutionResultName: 'NONDET_DISAGREE' },
+    { txExecutionResult: 5, txExecutionResultName: 'DETERMINISTIC_VIOLATION' },
+    { txExecutionResult: 1, txExecutionResultName: 'TIMEOUT' },
+    { txExecutionResult: 1, txExecutionResultName: 'FINISHED_WITH_ERROR' },
+    { txExecutionResult: undefined },
+    { txExecutionResultName: 'UNKNOWN' },
+  ]) {
+    assert.equal(confirmedUndetermined(nonexec(bad), { hash, address, sender, method, args }), false, JSON.stringify(bad));
+  }
+  const missingNames = nonexec();
+  delete missingNames.result_name;
+  assert.equal(confirmedUndetermined(missingNames, { hash, address, sender, method, args }), false);
+  const onlyTxName = nonexec({ txExecutionResultName: 'NONDET_DISAGREE' });
+  delete onlyTxName.txExecutionResult;
+  assert.equal(confirmedUndetermined(onlyTxName, { hash, address, sender, method, args }), false);
+  assert.throws(() => confirmedUndetermined(nonexec({ to_address: other }), { hash, address, sender, method, args }), /Invalid finalized execution receipt/);
+  assert.throws(() => confirmedUndetermined(nonexec({ data: { calldata: { raw: [...encode(method, [args[0], 2])] } } }), { hash, address, sender, method, args }), /Wrong contract method/);
+});
+
 test('automatic recovery reconciles a lost broadcast response without a second write', async () => {
  const {recoverResearchOperation} = await import('../github/research-recovery.mjs');
  const first = harness();
