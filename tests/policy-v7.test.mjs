@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {FULL_LEAN,FORMAL_SUMMARY_FORMAT,LEGACY_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_WAVE2_DEC20_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES,V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,estimateBundleRisks,formalBundleSummary,fullLeanLimits,policyBaselineOnlyStatement,policyNoSelfDefsInStatement,validateFormalBundleSummary,validateFullLeanBundle} from '../src/full-lean.mjs';
-import {loadOpenProblem,validateOpenArtifactBytes,sha256,stableJSON} from '../src/open-research.mjs';
+import {FULL_LEAN,FORMAL_SUMMARY_FORMAT,LEANXMSS_VRF_V7_LIBRARIES,LEGACY_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_WAVE2_DEC20_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES,V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,estimateBundleRisks,formalBundleSummary,fullLeanLimits,policyBaselineOnlyStatement,policyNoSelfDefsInStatement,validateFormalBundleSummary,validateFullLeanBundle} from '../src/full-lean.mjs';
+import {currentArtifactValidationOptions,loadOpenProblem,validateOpenArtifactBytes,sha256,stableJSON} from '../src/open-research.mjs';
 import {formalBundleTemplate,formalReuseReference} from '../scripts/open-agent.mjs';
 import {resolveOpenDependencies,validateOpenResult,verifyOpenAttestation,writeOpenDependencyManifest} from '../github/open-verify.mjs';
 import {canonical,digest} from '../src/security.mjs';
@@ -90,6 +90,49 @@ test('v7 bundle validation supports EthLib ecosystem prefixes, PnpTrunk checkpoi
  for(const bad of ['EthLib','PnpTrunk','Statement','OptimalOTS','Lean.Expr','System.IO','Extern.C','Cslib.Basic','Batteries.Data.List']){
   assert.throws(()=>validateFullLeanBundle({...b,imports:[bad],dependencies:[]},{policyVersion:7}));
  }
+});
+
+test('leanxmss-vrf loads only with its exact pins, and only that stack may import its own roots',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'policy-v7-leanxmss-vrf-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.mkdirSync(path.join(dir,'.open-math'),{recursive:true});
+ const load=libraries=>{
+  const policy=v7Policy({problem:'leanxmss-vrf',repository:'MuncleUscles/leanxmss-vrf',libraries,
+   image:'ghcr.io/muncleuscles/open-math-leanxmss-vrf-v7@sha256:'+hash('d')}),bytes=json(policy);
+  fs.writeFileSync(path.join(dir,'.open-math/open-policy.json'),bytes);
+  fs.writeFileSync(path.join(dir,'.open-math/open.json'),json({
+   schemaVersion:5,id:'leanxmss-vrf',repository:policy.repository,branch:'research',configBranch:'main',
+   protocol:{repository:'MuncleUscles/pnp.fun',commit:commit('1')},
+   policy:{path:'.open-math/open-policy.json',sha256:sha256(bytes)},
+  }));
+  return loadOpenProblem(dir,{requireDeployment:false});
+ };
+ const libraries=structuredClone(LEANXMSS_VRF_V7_LIBRARIES);
+ assert.deepEqual(load(libraries).policy.libraries,libraries);
+ for(const i of libraries.keys()){
+  const tampered=structuredClone(libraries);tampered[i].commit=commit('0');
+  assert.throws(()=>load(tampered),/librar/i);
+ }
+
+ const own=['EthXmss.Statements.X64','EthVRF.Spec.LeanVrf','Model.SufCma','Scheme.Spec','Statements.Security','Proof.Base.Keccak'];
+ const bundleFor=imports=>({version:2,imports,source:'theorem result : True := trivial\n',theorem:'result',dependencies:[]});
+ assert.equal(validateFullLeanBundle(bundleFor([...own,'Kraken.X64.WP','VCVio.Basic','Mathlib.Data.Nat.Basic']),{policyVersion:7,libraries}).imports.length,9);
+ for(const m of own){
+  const b=bundleFor([m]),bytes=Buffer.from(json(b));
+  assert.equal(validateOpenArtifactBytes(bytes,'formal',currentArtifactValidationOptions(v7Policy({libraries}))),json(b));
+  for(const other of [V7_LIBRARIES,PRIOR_WAVE2_DEC20_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_V7_LIBRARIES,LEGACY_V7_LIBRARIES,PQ_THEORY_V7_LIBRARIES,VERIFIED_ETHEREUM_V7_LIBRARIES,PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,undefined])
+   assert.throws(()=>validateOpenArtifactBytes(bytes,'formal',currentArtifactValidationOptions(v7Policy({libraries:other}))),/pinned library imports/);
+  assert.throws(()=>validateFullLeanBundle(b,{policyVersion:6,libraries}),/Mathlib/);
+  assert.equal(formalReuseReference({evidence_kind:'formal',proof:json(b),bundle_hash:sha256(json(b))},{policyVersion:7,libraries}).version,2);
+ }
+ // Bundles over 32 KB travel as a summary, which checks imports again.
+ const big=json({...bundleFor(['EthVRF.Spec.LeanVrf']),source:'-- '+'x'.repeat(33000)+'\ntheorem result : True := trivial\n'});
+ const summary=formalBundleSummary({artifactText:big,artifactPath:'research/artifacts/big.json',result:{statement_hash:hash('1'),proposition_hash:hash('2')}});
+ assert.deepEqual(validateFormalBundleSummary(summary,{},{libraries}).imports,['EthVRF.Spec.LeanVrf']);
+ assert.throws(()=>validateFormalBundleSummary(summary,{},{libraries:VERIFIED_ETHEREUM_V7_LIBRARIES}),/imports/);
+ assert.throws(()=>validateFormalBundleSummary(summary),/imports/);
+ for(const bad of ['Model','leanXMSS','AxiomsCheck','Challenge','EthXmssX.Spec'])
+  assert.throws(()=>validateFullLeanBundle(bundleFor([bad]),{policyVersion:7,libraries}));
 });
 
 test('loadOpenProblem and CLI helpers accept exact v7 policy pins (including pq-evm-blueprints) and reject tampered libraries',t=>{

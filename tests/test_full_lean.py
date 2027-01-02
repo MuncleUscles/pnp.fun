@@ -23,6 +23,7 @@ from full_lean.bundle import (
     V7_MANIFEST_PINS, PRIOR_V7_MANIFEST_PINS, LEGACY_V7_MANIFEST_PINS, PQ_THEORY_V7_MANIFEST_PINS,
     VERIFIED_ETHEREUM_V7_MANIFEST_PINS, VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS,
     V7_EXTRA_REPO_PINS, PRIOR_V7_EXTRA_REPO_PINS,
+    LEANXMSS_VRF_COMMIT, LEANXMSS_VRF_PREFIXES, LEANXMSS_VRF_V7_LIBRARIES, LEANXMSS_VRF_V7_MANIFEST_PINS,
     lint_ethlib_source, require_ethlib_contributing, strip_lean_comments_and_strings,
 )
 from full_lean.export import (Export, MAX_EXPORT, MAX_NODES, V7_MAX_EXPORT, V7_MAX_NODES,
@@ -98,6 +99,21 @@ class FullLeanDataTests(unittest.TestCase):
         self.assertIn(source.encode(), assembled)
         self.assertEqual(imports, ['Init']); self.assertEqual(order, [])
         self.assertEqual(theorem(root), 'B_' + sha(raw) + '.Contribution.result')
+
+    def test_leanxmss_vrf_import_roots_are_scoped_to_its_stack(self):
+        others = (None, V7_LIBRARIES, PRIOR_WAVE2_DEC20_V7_LIBRARIES, PRIOR_WAVE2_V7_LIBRARIES, PRIOR_V7_LIBRARIES,
+                  LEGACY_V7_LIBRARIES, PQ_THEORY_V7_LIBRARIES, VERIFIED_ETHEREUM_V7_LIBRARIES,
+                  PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES, PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES)
+        empty = b'{\n  "version": 1,\n  "artifacts": []\n}\n'
+        for prefix in LEANXMSS_VRF_PREFIXES:
+            raw = bundle(imports=[prefix + '.Spec'])
+            self.assertEqual(parse_bundle(raw, 7, libraries=LEANXMSS_VRF_V7_LIBRARIES)['imports'], [prefix + '.Spec'])
+            load_closure(raw, empty, 7, libraries=LEANXMSS_VRF_V7_LIBRARIES)
+            for libraries in others:
+                with self.assertRaises(ValueError): parse_bundle(raw, 7, libraries=libraries)
+            with self.assertRaises(ValueError): parse_bundle(raw, 6, libraries=LEANXMSS_VRF_V7_LIBRARIES)
+            with self.assertRaises(ValueError): parse_bundle(bundle(imports=[prefix]), 7, libraries=LEANXMSS_VRF_V7_LIBRARIES)
+        parse_bundle(bundle(imports=['Kraken.X64.WP', 'Mathlib.Data.Nat.Basic']), 7, libraries=LEANXMSS_VRF_V7_LIBRARIES)
 
     def test_envelope_rejects_configs_bad_imports_and_duplicate_keys(self):
         for raw in [bundle(imports=['Mathlib']), bundle(imports=['Mathlib;touch.bad']),
@@ -972,6 +988,7 @@ class FullLeanDataTests(unittest.TestCase):
                 (VERIFIED_ETHEREUM_V7_LIBRARIES, 'verified-ethereum-v7-policy.json'),
                 (PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES, 'prior-dec20-verified-ethereum-v7-policy.json'),
                 (PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES, 'prior-verified-ethereum-v7-policy.json'),
+                (LEANXMSS_VRF_V7_LIBRARIES, 'leanxmss-vrf-v7-policy.json'),
             ):
                 alt_policy = copy.deepcopy(policy)
                 alt_policy['libraries'] = copy.deepcopy(expected_libs)
@@ -1156,6 +1173,31 @@ class FullLeanDataTests(unittest.TestCase):
                 self.assertIn(f'.lake/packages/{pkg} rev-parse HEAD)" = {rev}', ve_baseline_cmds[0])
             for repo_dir, rev in VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS:
                 self.assertIn(f'git -C {repo_dir} rev-parse HEAD)" = {rev}', ve_baseline_cmds[0])
+            # leanxmss-vrf: eth-xmss-vrf's formal/ workspace, every manifest package pinned, no extra repos.
+            lv_file = root_dir / 'leanxmss-vrf-v7-policy.json'
+            lv_args = copy.copy(args)
+            lv_args.policy = str(lv_file)
+            lv_args.policy_hash = sha(lv_file.read_bytes())
+            lv_args.syntax_only = False
+            os.environ['TRUSTED_LEAN_IMAGE'] = pinned_image
+            try:
+                verifier.export_candidate = fake_ve_export
+                verifier.run_container = fake_ve_run
+                lv_res = verifier.verify(lv_args)
+            finally:
+                verifier.export_candidate = orig_export
+                verifier.run_container = orig_run
+                if orig_env is None: os.environ.pop('TRUSTED_LEAN_IMAGE', None)
+                else: os.environ['TRUSTED_LEAN_IMAGE'] = orig_env
+            self.assertEqual(lv_res['full_kernel']['libraries'], LEANXMSS_VRF_V7_LIBRARIES)
+            self.assertEqual(len(ve_baseline_cmds), 2)
+            lv_cmd = ve_baseline_cmds[1]
+            self.assertIn(f'git -C /opt/full-lean rev-parse HEAD)" = {LEANXMSS_VRF_COMMIT}', lv_cmd)
+            for pkg, rev in LEANXMSS_VRF_V7_MANIFEST_PINS:
+                self.assertIn(f'/opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}', lv_cmd)
+            for other in (verifier.ETHLIB_COMMIT, VERIFIED_ETHEREUM_LEANVM_COMMIT, ARKLIB_COMMIT, 'CompPoly'):
+                self.assertNotIn(other, lv_cmd)
+
             ve_src, ve_imps = assemble([{
                 'bundle_hash': 'e' * 64,
                 'bundle': {

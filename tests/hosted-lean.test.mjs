@@ -8,7 +8,7 @@ import os from 'node:os';
 import {requiresSubmittedClaim,STATIC_PREFLIGHT_TITLE} from '../src/hosted-lean.mjs';
 import {finishStaticPreflight,inspectPreflightPR,reportPreflightFailure} from '../github/open-preflight.mjs';
 
-const tracks=['keccak-proving','pq-evm-blueprints','post-quantum-signatures','verified-ethereum','pq-theory'];
+const tracks=['keccak-proving','pq-evm-blueprints','post-quantum-signatures','verified-ethereum','pq-theory','leanxmss-vrf'];
 const repo=name=>'MuncleUscles/'+name;
 const head='a'.repeat(40);
 test('a stale preflight fails without reporting against a newer revision',async()=>{

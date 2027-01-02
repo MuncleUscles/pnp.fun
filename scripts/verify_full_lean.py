@@ -39,6 +39,7 @@ from full_lean.bundle import (TOOLCHAIN, MATHLIB_COMMIT, ETHLIB_COMMIT, PRIOR_WA
                               V7_EXTRA_REPO_PINS, PRIOR_WAVE2_V7_EXTRA_REPO_PINS, PRIOR_V7_EXTRA_REPO_PINS,
                               VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS, PRIOR_DEC20_VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS,
                               PRIOR_VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS,
+                              LEANXMSS_VRF_COMMIT, LEANXMSS_VRF_V7_LIBRARIES, LEANXMSS_VRF_V7_MANIFEST_PINS,
                               ALLOWED_AXIOMS, policy_limits, load_closure, assemble, theorem, module_plan,
                               assemble_module, assemble_root_module)
 from full_lean.legacy_adapters import applied_adapters
@@ -172,7 +173,7 @@ def policy_input(args):
         require(policy['libraries'] in (V7_LIBRARIES, PRIOR_WAVE2_DEC20_V7_LIBRARIES, PRIOR_WAVE2_V7_LIBRARIES,
                                         PRIOR_V7_LIBRARIES, LEGACY_V7_LIBRARIES, PQ_THEORY_V7_LIBRARIES,
                                         VERIFIED_ETHEREUM_V7_LIBRARIES, PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES,
-                                        PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES),
+                                        PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES, LEANXMSS_VRF_V7_LIBRARIES),
                 'Pinned v7 upstream libraries required')
         if has_image:
             require(isinstance(policy['image'], str) and IMAGE_V7.fullmatch(policy['image']),
@@ -609,7 +610,8 @@ def verify(args):
     version = policy['version']
     raw = bounded_file(args.bundle, policy_limits(version)['max_bundle'])
     manifest = bounded_file(args.dependencies, 65536) if args.dependencies else b'{\n  "version": 1,\n  "artifacts": []\n}\n'
-    root, artifacts, order = load_closure(raw, manifest, policy_version=version, ethlib_lint=policy_ethlib_lint(policy))
+    root, artifacts, order = load_closure(raw, manifest, policy_version=version, ethlib_lint=policy_ethlib_lint(policy),
+                                          libraries=policy.get('libraries'))
     source, imports = assemble([artifacts[key] for key in order] + [root], policy_version=version)
     if getattr(args, 'syntax_only', False):
         return {'result': 'syntax-pass', 'mode': 'syntax-only', 'checker': 'open-mathematics-v5',
@@ -789,6 +791,12 @@ def verify(args):
                         f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
                         for pkg, rev in PQ_THEORY_V7_MANIFEST_PINS
                     )
+                )
+            elif policy['libraries'] == LEANXMSS_VRF_V7_LIBRARIES:
+                # One Lake workspace holds every library, so `lake env` already has the whole LEAN_PATH.
+                pin_check = f'test "$(git -C /opt/full-lean rev-parse HEAD)" = {LEANXMSS_VRF_COMMIT}; ' + ''.join(
+                    f'test "$(git -C /opt/full-lean/.lake/packages/{pkg} rev-parse HEAD)" = {rev}; '
+                    for pkg, rev in LEANXMSS_VRF_V7_MANIFEST_PINS
                 )
             elif policy['libraries'] == PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES:
                 pin_check = (

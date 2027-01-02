@@ -8,7 +8,7 @@ import {digest,validateClaim} from './security.mjs';
 import {validateProvenance} from './submission.mjs';
 import {readProblemFile,parseProblemJSON,sha256,stableJSON,isHash,isCommit} from './problem.mjs';
 import {validateOpenPredecessor,openLedgerPolicies} from './open-snapshot.mjs';
-import {FULL_LEAN,isReviewedV7Libraries,policyBaselineOnlyStatement,policyEthlibLint,policyNoSelfDefsInStatement,validateFullLeanBundle} from './full-lean.mjs';
+import {FULL_LEAN,isReviewedV7Libraries,policyBaselineOnlyStatement,policyEthlibLint,policyNoSelfDefsInStatement,stackImportPrefixes,validateFullLeanBundle} from './full-lean.mjs';
 import {assertEthlibContributingCompliance} from './ethlib-lint.mjs';
 export {policyBaselineOnlyStatement,policyEthlibLint,policyNoSelfDefsInStatement};
 import {MAX_RATCHET_ARTIFACT,RATCHET_CHECKERS,RATCHET_RESEARCH_KINDS,leanPolicyVersion,policyEvidenceKinds,policyRatchets,validatePolicyV8Ratchets,validateRatchetConfig,validateRatchets} from './ratchet.mjs';
@@ -30,7 +30,7 @@ const str=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
 const got=(v,min)=>typeof v!=='string'?'non-string':v.trim().length<min?v.trim().length:v.length;
 const span=(label,v,min,max)=>`${label} ${min}..${max} chars, got ${got(v,min)}`;
 const repo=v=>typeof v==='string'&&/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(v);
-const supportedProblems=new Set(['p-vs-np','yang-mills','navier-stokes','post-quantum-signatures','keccak-proving','verified-ethereum','pq-evm-blueprints','pq-ratchets','pq-theory','rattle-json-ratchets','verified-wasm']);
+const supportedProblems=new Set(['p-vs-np','yang-mills','navier-stokes','post-quantum-signatures','keccak-proving','verified-ethereum','pq-evm-blueprints','pq-ratchets','pq-theory','rattle-json-ratchets','verified-wasm','leanxmss-vrf']);
 const wallet=v=>isAddress(v||'')&&!/^0x0{40}$/i.test(v);
 const slug='[a-z0-9][a-z0-9-]{0,63}';
 const recordPath=new RegExp(`^research/submissions/(${slug})\\.json$`);
@@ -458,6 +458,8 @@ export function currentArtifactValidationOptions(policy){
   policyVersion:policy?.version,
   ethlibLint:policyEthlibLint(policy),
   researchNoteRequireRustRepro:policyResearchNoteRequireRustRepro(policy),
+  // Only a stack with import roots of its own needs its pins at the artifact check.
+  ...(stackImportPrefixes(policy?.libraries).length?{libraries:policy.libraries}:{}),
  };
 }
 const RUST_CRATE_PATH=/\bcrates\/[A-Za-z0-9_./-]+\.rs\b/;
@@ -472,7 +474,7 @@ export function assertResearchNoteRustRepro(text){
  need(false,`research-note bug reports on this track require a concrete crates/.../*.rs path and a fenced rust #[test] reproducer (missing ${missing.join(' and ')})`);
 }
 
-export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint=false,researchNoteRequireRustRepro=false}={}){
+export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint=false,researchNoteRequireRustRepro=false,libraries}={}){
  need(bytes instanceof Uint8Array&&['formal','research-note','ratchet'].includes(kind),'artifact bytes and evidence kind required');
  if(kind==='ratchet'){
   // Raw ratchet artifacts are data for the isolated checker; only their hash and a bounded summary go on chain.
@@ -491,7 +493,7 @@ export function validateOpenArtifactBytes(bytes,kind,{policyVersion=6,ethlibLint
  need(text.trim().length>0&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text),'nonempty UTF-8 artifact without control characters required');
  if(kind==='formal'){
   const b=parseProblemJSON(bytes,'Submission artifact JSON');
-  if(b.version===2){validateFullLeanBundle(b,{policyVersion:leanPolicyVersion({version:policyVersion}),ethlibLint});return text;}
+  if(b.version===2){validateFullLeanBundle(b,{policyVersion:leanPolicyVersion({version:policyVersion}),ethlibLint,libraries});return text;}
   need(exact(b,['version','definitions','statement','proof','dependencies'])&&b.version===1&&Array.isArray(b.definitions)&&b.definitions.length<=8&&typeof b.statement==='string'&&b.statement===b.statement.trim()&&Buffer.byteLength(b.statement)>0&&Buffer.byteLength(b.statement)<=4000&&typeof b.proof==='string'&&b.proof.startsWith('by\n')&&Buffer.byteLength(b.proof)<=12000&&Array.isArray(b.dependencies)&&b.dependencies.length<=4,'bounded exact formal bundle required; run check for expression validation');
  }else if(kind==='research-note'){
   if(ethlibLint)assertEthlibContributingCompliance(text,{kind:'markdown',prefix:'Open research: '});

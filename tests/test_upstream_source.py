@@ -207,6 +207,13 @@ class UpstreamSourceExtractionTests(unittest.TestCase):
             self.assertIn('def acceptHandshake', snippet3)
             self.assertIn('Real target handshake validator.', snippet3)
 
+    def test_leanxmss_vrf_sources_are_searched_after_the_existing_roots(self):
+        from full_lean.upstream_source import DEFAULT_UPSTREAM_ROOTS
+        roots = list(DEFAULT_UPSTREAM_ROOTS)
+        self.assertEqual(roots[0], '/opt/full-lean')
+        self.assertEqual(roots.count('/opt/full-lean/.lake/packages/leanxmss/formal'), 1)
+        self.assertEqual(roots.count('/opt/full-lean/.lake/packages/Kraken'), 1)
+
     def test_graceful_none_fallback(self):
         # Empty / Mathlib-only statement returns None.
         self.assertIsNone(extract_pinned_upstream_source('theorem : (app Eq Nat.zero Nat.zero)', None, None))

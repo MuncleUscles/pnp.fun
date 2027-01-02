@@ -442,16 +442,16 @@ export function formalBundleTemplate({policyVersion=6}={}){
  if(policyVersion!==6)throw Error('Unsupported formal policy version');
  return {version:2,imports:['Mathlib.Data.Int.Basic','Mathlib.Tactic.Ring'],source:'namespace Contribution\n\n-- Textbook identity: an example of the format, not a new research result.\ntheorem result (x y : Int) :\n    (x + y) ^ 2 = x ^ 2 + 2 * x * y + y ^ 2 := by\n  ring\n\nend Contribution\n',theorem:'Contribution.result',dependencies:[]};
 }
-export function formalReuseReference(evidence,{policyVersion=6}={}){
+export function formalReuseReference(evidence,{policyVersion=6,libraries}={}){
  if(evidence?.evidence_kind!=='formal')return null;
  if(typeof evidence.proof!=='string')throw Error('Exact formal bundle bytes required for reuse');
  if(policyVersion>=7&&isFormalBundleSummary(evidence.proof)){
-  const summary=validateFormalBundleSummary(evidence.proof,evidence);
+  const summary=validateFormalBundleSummary(evidence.proof,evidence,{libraries});
   const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${summary.theorem}`;
   return {version:2,namespace,theorem,reference:`_root_.${theorem}`};
  }
  if(sha256(evidence.proof)!==evidence.bundle_hash)throw Error('Exact formal bundle bytes required for reuse');
- const bundle=JSON.parse(validateOpenArtifactBytes(Buffer.from(evidence.proof),'formal',{policyVersion}));
+ const bundle=JSON.parse(validateOpenArtifactBytes(Buffer.from(evidence.proof),'formal',{policyVersion,libraries}));
  const namespace=`B_${evidence.bundle_hash}`,theorem=`${namespace}.${bundle.version===2?bundle.theorem:'result'}`;
  return {version:bundle.version,namespace,theorem,reference:`_root_.${theorem}`};
 }
@@ -1273,7 +1273,7 @@ export async function run(argv=process.argv.slice(2)){
    }
    throw Error(`Timed out waiting for open-mathematics/preflight on PR #${number}; check ${actionsUrl}`);
   }else if(command==='show'){
-   const r=await native('get',[rest[0]]),inheritance=await readOpenRecordInheritance(r,rest[0],problem,id=>native('get_inheritance',[id])),reuse=formalReuseReference(r.evidence,{policyVersion:problem.policy.version});out({record:r,inheritance,namespace:reuse?.namespace??null,reuse,next:'Only credited formal artifacts can be imported. Use the exact fully qualified reference; put its ID and bundle_hash in the bundle, and the same ID with actual use and importance in the record.'});
+   const r=await native('get',[rest[0]]),inheritance=await readOpenRecordInheritance(r,rest[0],problem,id=>native('get_inheritance',[id])),reuse=formalReuseReference(r.evidence,{policyVersion:problem.policy.version,libraries:problem.policy.libraries});out({record:r,inheritance,namespace:reuse?.namespace??null,reuse,next:'Only credited formal artifacts can be imported. Use the exact fully qualified reference; put its ID and bundle_hash in the bundle, and the same ID with actual use and importance in the record.'});
   }else if(command==='prepare'||command==='sign'){
    await native('get_config',[]);
    const number=Number(rest[0]),recordPath=rest[1],account=command==='sign'?loadLocalSigner(process.env.CONTRIBUTOR_KEY_FILE,signerRoots):null,wallet=account?.address||rest[2];

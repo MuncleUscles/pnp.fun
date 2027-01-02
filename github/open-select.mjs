@@ -34,11 +34,12 @@ export const positiveId=value=>Number.isSafeInteger(value)&&value>0;
 export const botComment=c=>typeof c?.body==='string'&&c?.user?.type==='Bot';
 const oldest=(a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at)||a.id-b.id;
 export const MAX_OPEN_PR_PAGES=5,MAX_COMMENT_PAGES=3;
-// Scan up to 2,000 PRs over GraphQL on the five formal ETHPQ tracks.
+// Scan up to 2,000 PRs over GraphQL on the six formal ETHPQ tracks.
 // REST, other tracks and the separate notification pass stay at 500.
 const largeQueues=new Set([
  'muncleuscles/verified-ethereum','muncleuscles/pq-evm-blueprints',
  'muncleuscles/post-quantum-signatures','muncleuscles/keccak-proving','muncleuscles/pq-theory',
+ 'muncleuscles/leanxmss-vrf',
 ]);
 export const openQueuePageLimit=repository=>largeQueues.has(repository?.toLowerCase())?20:MAX_OPEN_PR_PAGES;
 const PAGE_SIZE=100;
