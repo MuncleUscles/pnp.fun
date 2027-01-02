@@ -4867,6 +4867,46 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7835",
       "changed": "https://github.com/ethereum/EthLib/commit/4e53986541f15af03193d2bb3f3203cc4aa2d2ab",
       "short": "Proved Beacon API chain events cover lost cached ancestor roots across reorgs in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6919,
+      "by": "alaminvyn",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7839",
+      "changed": "https://github.com/ethereum/EthLib/commit/75ac0857080ed4607608c88cc2f3881b46722ea4",
+      "short": "Proved a uniform lower bound on the blob base fee multiplier over whole update fractions in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6843,
+      "by": "alaminvyn",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7840",
+      "changed": "https://github.com/ethereum/EthLib/commit/1be22e803f1646e2aa62a103b22a67c578e827ed",
+      "short": "Characterized EVM message triples under an assumption via independent per-step child runners in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6908,
+      "by": "JspIIV",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7841",
+      "changed": "https://github.com/ethereum/EthLib/commit/e2fbf9d57c054bcc31a91b0453c2e91e80850a64",
+      "short": "Proved GossipSub pull delivery for fresh publications with one remaining request slot in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6935,
+      "by": "evgk",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7842",
+      "changed": "https://github.com/ethereum/EthLib/commit/9f44f7dc0a712a159a59b377c90d467563fdebe4",
+      "short": "Proved builder debt decreases by dropped payments at epoch settlement and exposed registry bid coverage in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 6933,
+      "by": "PowerVANO",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7843",
+      "changed": "https://github.com/ethereum/EthLib/commit/ae88f5364dd0e2ee4525b19b0372f4a723a9b32d",
+      "short": "Proved the SSZ export value reader preserves its result under any larger nesting budget in EthLib."
     }
   ],
   "watching": [
