@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {privateKeyToAccount} from 'viem/accounts';
+import {openIndexEntry} from '../github/open-worker.mjs';
 import {selectOpenClaim} from '../github/open-select.mjs';
 import {digest,message} from '../src/security.mjs';
 
@@ -55,7 +56,7 @@ async function signedClaimComment({prNumber,commentId,authorId,wallet,head,base,
  };
 }
 
-test('selectOpenClaim (#516): skips fresh and awaiting-author-slot claims while author has an active in-flight slot, and resumes once cleared',async()=>{
+async function slotQueue(){
  const base=commit('a');
  const a1=await signedClaimComment({prNumber:10,commentId:100,authorId:1001,wallet:walletA,head:commit('1'),base,createdAt:'2026-12-28T01:00:00Z'});
  const a2=await signedClaimComment({prNumber:11,commentId:101,authorId:1001,wallet:walletA,head:commit('2'),base,createdAt:'2026-12-28T01:05:00Z'});
@@ -81,6 +82,11 @@ test('selectOpenClaim (#516): skips fresh and awaiting-author-slot claims while 
   },
  };
 
+ return {base,github,a1,a2,a3,b1};
+}
+
+test('selectOpenClaim (#516): skips fresh and awaiting-author-slot claims while author has an active in-flight slot, and resumes once cleared',async()=>{
+ const {base,github,a1,a2,a3,b1}=await slotQueue();
  const makeEvidence=(activeStatus)=>{
   const files=new Map([
    ['index.json',{entries:[
@@ -110,4 +116,53 @@ test('selectOpenClaim (#516): skips fresh and awaiting-author-slot claims while 
   listPulls:async()=>[a1.pr,a2.pr,a3.pr,b1.pr],
  });
  assert.equal(selectedAfterClear?.id,a2.id);
+});
+
+test('waiting claims respect active authors across automatic events, legacy rows and partial publication',async()=>{
+ const {github,a1,a2,a3,b1}=await slotQueue();
+ const run=`https://github.com/${policy.repository}/actions/runs/123`;
+ const report=(item,status)=>({id:item.id,contract:deployment.contract,chainId:61999,repository:policy.repository,
+  pr:item.pr.number,head:item.claim.head,base:item.claim.base,commentId:item.comment.id,claim:item.envelope,
+  commentCreatedAt:item.comment.created_at,updatedAt:item.comment.created_at,run,status,transactions:{},githubAuthorId:1001});
+ const index=(item,saved)=>openIndexEntry({report:saved,problem,claim:item.claim,id:item.id,commentId:item.comment.id,env:{}});
+ const active=report(a1,'submitted'),waiting={...report(a2,'awaiting-author-slot'),temporaryFailure:true,
+  awaitingAuthorSlot:{hash:'0x'+hash('4')},attestation:{evidence:{github_author_id:1001}}};
+ delete waiting.githubAuthorId;
+ const busy=index(a1,active),pending=index(a2,waiting);
+ assert.equal(busy.githubAuthorId,1001);assert.equal(pending.githubAuthorId,1001);
+ assert.equal(pending.waitingForAuthorSlot,true);
+ assert.equal(index(a1,report(a1,'credited')).githubAuthorId,undefined);
+ const issue={action:'created',issue:{number:11,pull_request:{}},comment:a2.comment};
+ const repository={full_name:policy.repository};
+ const events=[['schedule',{}],['issue_comment',issue],
+  ['issue_comment',{...issue,comment:{id:900,body:'Open-Mathematics-Process: 101'}}],
+  ['push',{repository,ref:'refs/heads/main'}],['workflow_run',{repository,action:'completed',workflow_run:{
+   id:123,path:'.github/workflows/research.yml',head_repository:repository,head_branch:'main',conclusion:'failure'}}]];
+ const old={...busy,githubAuthorId:undefined};
+ const legacy=Array.from({length:20},(_,i)=>({...old,id:`pr-${30+i}-aaaaaaaaaaaa-bbbbbbbbbbbb`}));
+ async function pick(eventName,event,rows,saved=waiting,entry=pending){
+  let reads=0;
+  const readEvidence=async file=>{
+   if(file==='index.json')return {entries:[...rows,entry]};
+   if(file===`reports/${a2.id}.json`){reads++;return saved;}
+   return file===`reports/${a1.id}.json`?active:null;
+  };
+  const selected=await selectOpenClaim({github,problem,eventName,event,env:{},readEvidence,
+   excludeCommentIds:new Set([100]),listPulls:async()=>[a1.pr,a2.pr,a3.pr,b1.pr]});
+  if(eventName!=='schedule')assert.equal(reads,1,eventName);
+  return selected?.id;
+ }
+ for(const [eventName,event] of events){
+  const blocked=eventName==='schedule'?b1.id:undefined;
+  assert.equal(await pick(eventName,event,[busy]),blocked,eventName);
+  const stale={...pending,status:'verifying',waitingForAuthorSlot:undefined,githubAuthorId:undefined};
+  for(const status of ['verifying','awaiting-author-slot']){
+   assert.equal(await pick(eventName,event,[...legacy,old],{...waiting,status},stale),blocked,eventName);
+  }
+  assert.equal(await pick(eventName,event,[]),a2.id,eventName);
+ }
+ assert.equal(await pick('workflow_dispatch',{inputs:{comment_id:'101'}},[busy]),a2.id);
+ for(const extra of [{nativeRegistrationObserved:true},{transactions:{register:{hash:'0x'+hash('5')}}}]){
+  assert.equal(await pick('issue_comment',issue,[busy],{...waiting,...extra}),a2.id);
+ }
 });

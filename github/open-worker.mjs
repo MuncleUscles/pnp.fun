@@ -19,16 +19,18 @@ import {ratchetBeats} from '../src/ratchet.mjs';
 import {canonical,digest} from '../src/security.mjs';
 import {PRIOR_V7_LIBRARIES,PRIOR_WAVE2_V7_LIBRARIES,PRIOR_WAVE2_DEC20_V7_LIBRARIES,PRIOR_VERIFIED_ETHEREUM_V7_LIBRARIES,PRIOR_DEC20_VERIFIED_ETHEREUM_V7_LIBRARIES} from '../src/full-lean.mjs';
 import {STUDIO_META_CACHE_TTL_MS,verifyOpenCheckout,withPolicyGrace} from '../src/open-research.mjs';
-import {legacyRegistrationFence,REGISTRATION_WAIT_MS,exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
+import {ACTIVE_AUTHOR_SLOT_STATUSES,waitingForAuthorSlot,legacyRegistrationFence,REGISTRATION_WAIT_MS,exactOpenReport,loadWorkflowOpenProblem,openIndexScope,openTrackScope,positiveId,botComment,readOpenClaimComment,requireClaimAuthor,selectOpenRecoveryClaim,releaseUnfinished,staleOpenRecoveryPR,openClaimLive,advancedBranchHint,slugCollisionHint,requestPages,MAX_OPEN_PR_PAGES} from './open-select.mjs';
 import {CanonicalMergeMismatch,isCanonicalAncestor,openClaimStillMergeable,pathsCollide,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 import {requireOpenNative,verifyOpenAttestation} from './open-verify.mjs';
 import {claimFailureOutcome,expireStaleUnmergedClaim,retireUnexecutedRelease,releaseReason} from './claim-recovery.mjs';
 import {shortReceipt} from './receipt-form.mjs';
 import {isRepeatSafe,journaledTransaction} from './journaled-transaction.mjs';
 import {walletIntake} from '../src/wallet-intake.mjs';
+import {operatorHistory} from './studio-history.mjs';
+import {recoverReceipt} from './receipt-recovery.mjs';
 import {journaledReview} from './review-transaction.mjs';
 import {routedImpactCall} from './federation-worker.mjs';
-import {clientFor,read,readAccepted,clean,sleep,retryStudioRead,studioTransactionStatus,FinalizedExecutionError,STUDIO_CLIENT_ENDPOINT,isUnknownContribution,hasConfirmedUnexecutedRegistration,hasUnresolvedRegistration,UNEXECUTED_REGISTER_CAUSES} from './runtime.mjs';
+import {clientFor,read,readAccepted,clean,sleep,retryStudioRead,studioTransactionStatus,FinalizedExecutionError,finalizedExecutionFailure,STUDIO_CLIENT_ENDPOINT,isUnknownContribution,hasConfirmedUnexecutedRegistration,hasUnresolvedRegistration,UNEXECUTED_REGISTER_CAUSES} from './runtime.mjs';
 import {studioReadInterval,withStudioBatchPacing} from './batch-studio-client.mjs';
 import {classifyOpenWorkerStatus} from '../scripts/open-agent.mjs';
 import {requiresSubmittedClaim} from '../src/hosted-lean.mjs';
@@ -154,6 +156,49 @@ const IDEMPOTENT_REGISTER_REASONS=new Set([
  'signed claim already registered',
 ]);
 const AUTHOR_ACTIVE_SLOT_REASON='one active contribution per GitHub account; finish or expire the existing claim';
+const MAX_AUTHOR_SLOT_COLLISIONS=8;
+const registrationStop=message=>Object.assign(Error(message),{code:'STUDIO_REGISTRATION_CONFLICT',stage:'register'});
+const protectRegistration=()=>{throw registrationStop('Contradictory finalized failure for a registration with a saved receipt');};
+const hasLaterStage=report=>Object.keys(report.transactions).some(stage=>stage!=='register');
+const hasRegistration=report=>Object.hasOwn(report.transactions,'register')||report.nativeRegistrationObserved===true||Boolean(report.record);
+
+function attemptHashes(hash,hashes=[]){
+ if(!Array.isArray(hashes))throw registrationStop('Invalid registration attempt history');
+ const all=hash===undefined?hashes:[...hashes,hash];
+ if(!all.length||all.some(h=>typeof h!=='string'||!/^0x[a-f0-9]{64}$/i.test(h)))
+  throw registrationStop('Invalid registration attempt history');
+ return [...new Set(all.map(h=>h.toLowerCase()))];
+}
+function collisionHashes(report){
+ const slot=report.awaitingAuthorSlot;
+ if(slot===undefined&&report.status!=='awaiting-author-slot')return [];
+ return attemptHashes(slot?.hash,slot?.hashes);
+}
+
+// Exclude only failures verified in this pass, before the journal checks for ambiguity.
+async function registrationHistory(client,expected,collisions,duplicates=[],current){
+ if(collisions.length>MAX_AUTHOR_SLOT_COLLISIONS||duplicates.length>1)
+  throw registrationStop('Registration attempt history exceeds the automatic reconciliation budget');
+ const excluded=new Set([...collisions,...duplicates]);
+ if(excluded.size!==collisions.length+duplicates.length)throw registrationStop('Conflicting registration attempt history');
+ for(const hash of excluded){
+  let failure=current;
+  if(hash!==current?.hash.toLowerCase()){
+   const receipt=await retryStudioRead(async()=>{
+    try{return await client.getTransaction({hash});}
+    catch(error){if(error?.name!=='TransactionNotFoundError')throw error;}
+   });
+   if(!receipt)throw registrationStop(`Registration ${hash} was not found in Studio`);
+   try{failure=studioTransactionStatus(receipt)==='FINALIZED'&&finalizedExecutionFailure(receipt,{...expected,hash});}
+   catch(error){throw registrationStop(error.message);}
+  }
+  const valid=collisions.includes(hash)?failure?.reason===AUTHOR_ACTIVE_SLOT_REASON:IDEMPOTENT_REGISTER_REASONS.has(failure?.reason);
+  if(!valid)throw registrationStop(`Registration ${hash} does not match an allowed finalized registration error`);
+ }
+ const reader=Object.create(client);
+ reader.readOperatorHistory=async query=>(await operatorHistory(client,query)).filter(row=>!excluded.has(row?.hash?.toLowerCase()));
+ return reader;
+}
 
 function cachedHasField(cached,field){
  try{
@@ -428,7 +473,7 @@ export async function reconcileOpenImpact({id,record,report,native,tx,waitWindow
 }
 
 export function expireUnregisteredOpenReport(report){
- if(Object.hasOwn(report.transactions,'register'))return false;
+ if(hasRegistration(report))return false;
  report.status='expired';
  report.expiredBeforeRegistration=true;
  report.completedAt=new Date().toISOString();
@@ -437,13 +482,15 @@ export function expireUnregisteredOpenReport(report){
 }
 
 function invalidateUnregisteredOpenReport(report){
- if(Object.hasOwn(report.transactions,'register'))return false;
+ if(hasRegistration(report))return false;
  report.status='invalid';report.invalidBeforeRegistration=true;
  report.completedAt=new Date().toISOString();delete report.blockedConsensus;
  return true;
 }
 
 export function openClaimFailureOutcome(report,error){
+ if(report.nativeRegistrationObserved===true&&!report.record)return {status:'registration-pending'};
+ if(waitingForAuthorSlot(report))return {status:'awaiting-author-slot'};
  if(report.expiredBeforeRegistration===true&&!Object.hasOwn(report.transactions,'register'))return {status:'expired'};
  if(report.invalidBeforeRegistration===true&&!Object.hasOwn(report.transactions,'register'))return {status:'invalid'};
  if(error.code==='DEPENDENCY_AUDIT_LIMIT'&&!report.attestation&&!report.record&&!report.transactions.register)
@@ -531,7 +578,14 @@ export function confirmedDuplicateRegistration(result,writer,report){
  return Boolean(witness&&witness.writer===writer&&!writer.stopped&&witness.reportDigest===digest(report));
 }
 
-export async function bindOpenRegistration({github,report,candidate,problem,expire,save}){
+async function abandonRegistration(report,finish,observeNative){
+ if(hasRegistration(report))return false;
+ if(waitingForAuthorSlot(report)&&await observeNative())
+  throw Object.assign(Error('Native registration exists without a confirmed registration receipt'),{code:'RECOVERY_STAGE_MISSING',stage:'register'});
+ return finish(report);
+}
+
+export async function bindOpenRegistration({github,report,candidate,problem,expire,save,observeNative}){
  const {claim,envelope,commentId,createdAt}=candidate;
  try{
   const selected=await github.bindAuthor(envelope,{commentId,createdAt});
@@ -545,7 +599,7 @@ export async function bindOpenRegistration({github,report,candidate,problem,expi
    try{
     const current=await github.pr(claim.pr);
     if(current.merged===true||await expire(current)){
-     if(report.status!=='expired'&&expireUnregisteredOpenReport(report))await save();
+     if(report.status!=='expired'&&await abandonRegistration(report,expireUnregisteredOpenReport,observeNative))await save();
     }else{
      let original;
      try{original=await github.request(`/issues/comments/${commentId}`);}
@@ -558,10 +612,10 @@ export async function bindOpenRegistration({github,report,candidate,problem,expi
        valid=parsed.createdAt===createdAt&&canonical(parsed.envelope)===canonical(envelope);
       }catch{}
      }
-     if(!valid&&invalidateUnregisteredOpenReport(report))await save();
+     if(!valid&&await abandonRegistration(report,invalidateUnregisteredOpenReport,observeNative))await save();
     }
    }catch(recovery){
-    if(recovery instanceof EvidenceChangedElsewhere)throw recovery;
+    if(recovery instanceof EvidenceChangedElsewhere||temporaryResearchFailure(recovery))throw recovery;
     error.message+='; stale-claim inspection: '+String(recovery.message);
    }
   }
@@ -631,9 +685,11 @@ export function openAcceptedStages({enabled=false,finalize}){
 
 // A record read at ACCEPTED can outlive that execution. Check the exact native
 // registration before keeping or dropping it, including on a later worker pass.
-export async function settleOpenAcceptedRecord({report,readFinal,save,readRegistration,address,sender,verified,receiptForm,onDropped}){
+export async function settleOpenAcceptedRecord({report,readFinal,save,readRegistration,address,sender,verified,receiptForm,onFailure}){
  if(report.recordAcceptedOnly!==true)return null;
  const {register}=report.transactions;
+ // An adopted hash names the duplicate, never the registration that admitted the claim.
+ if(register?.adoptedExisting)return 'pending';
  if(!register?.hash)return 'pending';
  const hash=register.hash;
  let outcome=verified;
@@ -643,7 +699,8 @@ export async function settleOpenAcceptedRecord({report,readFinal,save,readRegist
   // Reuse the journal's verification and persistence on the single native read.
   try{
    outcome=await journaledTransaction({client:{getTransaction:async()=>receipt},address,sender,method:'register',
-    args:[report.evidenceJSON],transactions:report.transactions,stage:'register',recoverOnly:true,save,receiptForm});
+    args:[report.evidenceJSON],transactions:report.transactions,stage:'register',recoverOnly:true,save,receiptForm,
+    onReceiptConflict:hasLaterStage(report)?protectRegistration:undefined});
   }catch(error){outcome=error;}
  }
  if(!(outcome instanceof Error)&&outcome.hash===hash&&outcome.receipt){
@@ -652,12 +709,14 @@ export async function settleOpenAcceptedRecord({report,readFinal,save,readRegist
  }
  if(outcome.code==='STUDIO_REGISTER_DECIDED')return 'pending';
  if(outcome.hash!==hash||!(outcome instanceof FinalizedExecutionError||outcome.code==='STUDIO_REGISTER_UNEXECUTED'))throw outcome;
+ if(onFailure)return onFailure(outcome);
+ dropAcceptedRegistration(report);
+ await save();
+ return 'dropped';
+}
+function dropAcceptedRegistration(report){
  delete report.record;delete report.recordAcceptedOnly;
  report.status='registration-pending';
- await save();
- // The registration decides the failure even if another stage failed first.
- onDropped?.(outcome);
- return 'dropped';
 }
 
 /**
@@ -1440,7 +1499,9 @@ export function openCreditDueAt(report){
 export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`reports/${id}.json`,env=process.env,previous}){
  const d=problem.deployment,creditDueAt=openCreditDueAt(report),cap=capConfig(env);
  const failureKind=cap.enabled?classifyIntakeFailure(report):null;
- const authorId=positiveId(report?.githubAuthorId)?report.githubAuthorId:previous?.githubAuthorId;
+ const waiting=waitingForAuthorSlot(report);
+ const retainAuthor=cap.enabled||waiting||report.status==='awaiting-author-slot'||ACTIVE_AUTHOR_SLOT_STATUSES.has(report.status);
+ const authorId=[report.githubAuthorId,previous?.githubAuthorId,!cap.enabled&&report.attestation?.evidence?.github_author_id].find(positiveId);
  const prCreatedAt=typeof report?.prCreatedAt==='string'&&report.prCreatedAt
   ?report.prCreatedAt
   :(typeof previous?.prCreatedAt==='string'&&previous.prCreatedAt?previous.prCreatedAt:undefined);
@@ -1461,7 +1522,8 @@ export function openIndexEntry({report,problem,claim,id,commentId,reportPath=`re
   ...(report.registrationPendingSince?{registrationPendingSince:report.registrationPendingSince}:{}),
   ...(report.mergeFailedAt&&!report.completedAt&&!report.mergeCommit?{mergeFailedAt:report.mergeFailedAt}:{}),
   ...(creditDueAt!==undefined?{creditDueAt,...(report.transactions.merge.finalityDeferredAt?{creditFinalityDeferred:true}:{})}:{}),
-  ...((cap.enabled||['awaiting-author-slot','registration-pending'].includes(report.status))&&positiveId(authorId)?{githubAuthorId:authorId}:{}),
+  ...(retainAuthor&&authorId?{githubAuthorId:authorId}:{}),
+  ...(waiting?{waitingForAuthorSlot:true}:{}),
   ...(cap.enabled&&prCreatedAt?{prCreatedAt}:{}),
   ...(failureKind?{failureKind}:{}),
   ...(hasConfirmedUnexecutedRegistration(report)?{registrationUnexecuted:true}:{}),
@@ -1820,7 +1882,7 @@ async function main(){
  // part of its state (say the report but not the index): the next save then always writes.
  let lastWritten=null,indexedIntake=false;
  async function save(){
-  if(report.status==='registration-pending'&&positiveId(pr?.user?.id)&&!report.githubAuthorId)report.githubAuthorId=pr.user.id;
+  if(['registration-pending','awaiting-author-slot'].includes(report.status)&&positiveId(pr?.user?.id)&&!report.githubAuthorId)report.githubAuthorId=pr.user.id;
   const {updatedAt:_,run:__,...content}=report,written=JSON.stringify(clean(content));
   // A save that would upload the same bytes as this run's previous one is skipped, and
   // updatedAt stays as saved. The first save of a run always writes: the queue retries
@@ -1870,6 +1932,32 @@ async function main(){
  const walletSubmitted=await prepareWalletWork({intake:options.intake||walletIntake(problem,reader),candidate,report,requestedRetry,
   newReport:!savedReport,save,verifyLedger:()=>requireOpenNative(problem,reader)});
  let verifiedRegistration,failedCall;
+ async function observeNative(){
+  if(report.nativeRegistrationObserved===true)return true;
+  try{await native('get',[id],{skipRetryOnUnknown:true});}
+  catch(error){if(isUnknownContribution(error))return false;throw error;}
+  report.nativeRegistrationObserved=true;
+  report.status='registration-pending';
+  delete report.registrationUnexecuted;
+  await save();
+  return true;
+ }
+ function registrationCheckpoint(confirmed){
+  const preserveBlockedConsensus=releaseOnly||hasLaterStage(report);
+  const stopped=report.operatorStop?.stage==='register';
+  if(report.status==='awaiting-author-slot')report.status='verifying';
+  const replacing=report.awaitingAuthorSlot&&!report.registrationPendingSince;
+  const resolved=confirmed&&(report.registrationPendingSince||stopped||report.transactions.register?.adoptedExisting);
+  if(!preserveBlockedConsensus&&(replacing||resolved)){
+   delete report.error;delete report.temporaryFailure;
+  }
+  if(!confirmed)return;
+  if((stopped||report.registrationPendingSince)&&!preserveBlockedConsensus)delete report.blockedConsensus;
+  if(stopped)delete report.operatorStop;
+  delete report.registrationPendingSince;delete report.nativeRegistrationObserved;
+  delete report.registrationUnexecuted;delete report.registrationAbsencePending;
+ }
+ const registerCall=()=>({address:d.contract,sender:d.verifier,method:'register',args:[report.evidenceJSON]});
  async function tx(stage,client,method,args,recoverOnly=false,{final=false}={}){
   async function publishReview(){
    const hash=report.transactions[stage]?.hash;
@@ -1884,6 +1972,7 @@ async function main(){
    report.reviewLinkHash=hash;
   }
   async function saveTransaction(){
+   if(stage==='register'&&report.transactions.register)registrationCheckpoint(Boolean(report.transactions.register.receipt));
    if(method==='adjudicate'&&requestedRetry&&report.transactions[stage]?.undeterminedAttempts?.includes(requestedRetry))
     delete report.blockedConsensus;
    await save();
@@ -1901,8 +1990,19 @@ async function main(){
   const earlyMerge=method==='confirm_merge'&&creditAfterFinality&&!saved&&!recoverOnly;
   const early=!final&&(earlyMerge||accepted.early(method));
   try{
+   const sender=client===verifier?d.verifier:d.executor;
+   if(stage==='register'&&!saved?.hash){
+    const collisions=collisionHashes(report);
+    if(collisions.length){
+     if(report.record||hasLaterStage(report))throw registrationStop('Waiting registration already has a record or later stage');
+     client=await registrationHistory(client,registerCall(),collisions);
+     recoverOnly=recoverOnly||await observeNative();
+    }
+    if(report.nativeRegistrationObserved===true)recoverOnly=true;
+   }
    const result=await transact({
-    client,address:d.contract,sender:client===verifier?d.verifier:d.executor,method,args,writer:options.writer,
+    client,address:d.contract,sender,method,args,writer:options.writer,
+    onReceiptConflict:stage==='register'?protectRegistration:undefined,
     independent:['adjudicate','review_impact'].includes(method),recoverOnly,repeatSafe:isRepeatSafe(method),
     transactions:report.transactions,stage,save:saveTransaction,receiptForm,
     retryHash:method==='adjudicate'&&!recoverOnly?requestedRetry:undefined,staleIntentAt:priorUpdatedAt,
@@ -1911,14 +2011,10 @@ async function main(){
     deferPendingMerge:method==='confirm_merge'&&Boolean(saved?.finalityDeferredAt),
     notBefore:claimHistoryBound(createdAt),timing,...(early?{acceptAccepted:true}:{}),
    });
-   if(stage==='register'&&result.receipt){
-    verifiedRegistration=result;
-    if(report.registrationPendingSince){
-     delete report.registrationPendingSince;
-     if(!releaseOnly||report.operatorStop){delete report.blockedConsensus;delete report.error;}
-    }
-   }
-   if(report.operatorStop?.stage===stage){
+   if(stage==='register'){
+    if(result.receipt)verifiedRegistration=result;
+    registrationCheckpoint(Boolean(result.receipt));
+   }else if(report.operatorStop?.stage===stage){
     delete report.operatorStop;delete report.blockedConsensus;delete report.error;
    }
    if(earlyMerge&&result.acceptedReceipt)return {creditPending:true};
@@ -2002,9 +2098,12 @@ async function main(){
   record:async(_,sha)=>{report.mergeCommit=sha;delete report.mergeFailedAt;await save();},
  };
  const completeContribution=(deferredImpact=false)=>completeOpenContribution({report,claim,native,save,github,problem,deferredImpact,readEvidence:async file=>(await getFile(file))?.data});
- async function recordState({settledImpact}={}){
+ async function readBoundRecord(reader,settledImpact){
+  return requireOpenRecord(await reader('get',[id]),report.evidenceJSON,{settledImpact,protocolVersion:d.protocolVersion});
+ }
+ async function recordState({settledImpact,record}={}){
   const acceptedOnly=accepted.pending();
-  const record=requireOpenRecord(await (acceptedOnly?nativeAccepted:native)('get',[id]),report.evidenceJSON,{settledImpact,protocolVersion:d.protocolVersion});
+  record??=await readBoundRecord(acceptedOnly?nativeAccepted:native,settledImpact);
   // The driver recovers the exact merge call before this record can reach a save.
   if(needsMergeReceipt&&record.status==='credited')return record;
   report.record=record;
@@ -2015,10 +2114,82 @@ async function main(){
   await save();
   return record;
  }
+ // A failed duplicate is not the successful call. Cleanup needs the latter, even
+ // when the binding was already checked and adopted on an earlier pass.
+ async function originalRegistration(entry,current){
+  const duplicateAttempts=attemptHashes(entry.hash,entry.duplicateAttempts);
+  const expected=registerCall();
+  const client=await registrationHistory(verifier,expected,collisionHashes(report),duplicateAttempts,current);
+  const found=await recoverReceipt(client,{...expected,since:claimHistoryBound(createdAt),complete:true});
+  if(!found)throw Object.assign(Error('Successful registration receipt not found'),{code:'RECOVERY_STAGE_MISSING'});
+  const receipt=clean(found.receipt);
+  report.transactions.register={hash:found.hash,receipt:receiptForm?receiptForm(receipt):receipt,duplicateAttempts};
+  verifiedRegistration=found;
+  registrationCheckpoint(true);
+  await save();
+  return found.hash;
+ }
+
+ // Only the journal's verified result can retire a collision, adopt a record or
+ // establish non-execution. A failure reading that evidence is not a rejection.
+ async function reconcileRegistration({confirm=false,outcome}={}){
+  if(!outcome){
+   const saved=report.transactions.register;
+   if(confirm&&saved?.adoptedExisting&&!saved.receipt)return {hash:await originalRegistration(saved)};
+   try{return {hash:await tx('register',verifier,'register',[report.evidenceJSON],confirm||!walletSubmitted,{final:confirm})};}
+   catch(error){
+    if(error!==verifiedRegistration)throw error;
+    outcome=error;
+   }
+  }
+  const reg=report.transactions.register;
+  if(outcome.hash!==reg?.hash||!(outcome instanceof FinalizedExecutionError||outcome.code==='STUDIO_REGISTER_UNEXECUTED'))throw outcome;
+  if(report.recordAcceptedOnly===true)dropAcceptedRegistration(report);
+  delete report.registrationUnexecuted;delete report.registrationAbsencePending;
+  if(outcome.code==='STUDIO_REGISTER_UNEXECUTED'){
+   if(!report.record&&report.nativeRegistrationObserved!==true&&reg.receipt==null&&reg.failedReceipt==null&&
+      UNEXECUTED_REGISTER_CAUSES.has(outcome.registerOutcome)){
+    const probe=await probeNativeRegistration({id,native,nativeAccepted});
+    const marker={hash:outcome.hash.toLowerCase(),cause:outcome.registerOutcome},at=new Date().toISOString();
+    if(probe==='absent')report.registrationUnexecuted={...marker,nativeAbsent:true,verifiedAt:at};
+    if(probe==='inconclusive')report.registrationAbsencePending={...marker,at};
+   }
+   throw outcome;
+  }
+  if(IDEMPOTENT_REGISTER_REASONS.has(outcome.reason)){
+   let record;
+   try{record=await readBoundRecord(native);}
+   catch(error){
+    if(outcome.reason==='duplicate or invalid contribution id'&&isUnknownContribution(error)&&
+       !reg.adoptedExisting&&!report.record&&!report.nativeRegistrationObserved)throw outcome;
+    throw error;
+   }
+   if(confirm)return {hash:await originalRegistration(reg,outcome)};
+   reg.duplicateAttempts=attemptHashes(outcome.hash,reg.duplicateAttempts);
+   reg.adoptedExisting=true;
+   delete reg.failedReceipt;delete report.registrationRejection;
+   registrationCheckpoint(true);
+   return {record:await recordState({record})};
+  }
+  if(outcome.reason!==AUTHOR_ACTIVE_SLOT_REASON||confirm||report.record||reg.receipt||
+     report.nativeRegistrationObserved===true||hasLaterStage(report))throw outcome;
+  const hash=outcome.hash.toLowerCase(),hashes=attemptHashes(hash,collisionHashes(report));
+  report.awaitingAuthorSlot={hash,hashes,reason:outcome.reason,at:new Date().toISOString()};
+  delete report.transactions.register;delete report.registrationPendingSince;
+  delete report.completedAt;delete report.registrationRejection;
+  report.status='awaiting-author-slot';
+  if(hashes.length>MAX_AUTHOR_SLOT_COLLISIONS)throw registrationStop(`Author-slot collision retry budget (${MAX_AUTHOR_SLOT_COLLISIONS}) exceeded; inspect awaitingAuthorSlot.hashes before resuming.`);
+  if(report.operatorStop?.stage==='register')delete report.operatorStop;
+  if(!report.operatorStop)delete report.blockedConsensus;
+  report.temporaryFailure=true;report.error=outcome.reason;
+  await save();
+  return {waiting:true};
+ }
  async function confirmRecoveredRegistration(){
-  try{return await tx('register',verifier,'register',[report.evidenceJSON],true,{final:true});}
+  if(verifiedRegistration?.receipt&&!(verifiedRegistration instanceof Error))return verifiedRegistration.hash;
+  try{return (await reconcileRegistration({confirm:true})).hash;}
   catch(error){
-   if(error?.code==='RECOVERY_STAGE_MISSING'&&!Object.hasOwn(report.transactions,'register'))return null;
+   if(error?.code==='RECOVERY_STAGE_MISSING'&&!hasRegistration(report))return null;
    throw error;
   }
  }
@@ -2033,10 +2204,11 @@ async function main(){
   const expired=await expireStaleUnmergedClaim({
    pr:current,claim,branchHead:branch=>github.branchHead(branch),
    isValidOpenClaimOnBranch:({pr})=>openClaimLive({github,claim,pr}),
-   registered:Object.hasOwn(report.transactions,'register'),expirationStarted:Object.hasOwn(report.transactions,'expire'),
+   registered:hasRegistration(report),expirationStarted:Object.hasOwn(report.transactions,'expire'),
    confirmRegistration:confirmRecoveredRegistration,
    readRecord:async()=>Object.hasOwn(report.transactions,'register')?recordState():{status:'unregistered'},
    release:async reason=>{
+    if(!report.transactions.register?.receipt)throw Error('Cannot release without a confirmed registration receipt');
     try{await tx('expire',executor,openReleaseMethod(d.protocolVersion,report.transactions),[id,releaseReason(reason,report.releaseAttempts)]);}
     catch(error){
      // The contract refuses a repeated release. If the record is already expired, this one is done.
@@ -2044,7 +2216,7 @@ async function main(){
     }
    },
   });
-  if(expired&&expireUnregisteredOpenReport(report))await save();
+  if(expired&&await abandonRegistration(report,expireUnregisteredOpenReport,observeNative))await save();
   return expired;
  }
 
@@ -2123,7 +2295,7 @@ async function main(){
     confirmRegistration:confirmRecoveredRegistration,
     readRecord:recordState,expire:expireIfStale});
    if(recoveredOutcome?.status==='unregistered'){
-    if(!invalidateUnregisteredOpenReport(report))throw Error('Registration journal reappeared during unbroadcast recovery');
+    if(!await abandonRegistration(report,invalidateUnregisteredOpenReport,observeNative))throw Error('Registration journal reappeared during unbroadcast recovery');
     report.recovery='This signed claim could no longer be processed, and its unbroadcast registration intent was confirmed absent from Studio.';
     delete report.error;delete report.blockedConsensus;
     await save();
@@ -2144,44 +2316,13 @@ async function main(){
   const summary=attestation.evidence.evidence_kind==='formal'?'Pinned Lean proof and signed submission verified':'Signed research note checked for format. No formal verification.';
   await check('open-mathematics/evidence','success',summary,JSON.stringify(attestation.evidence,null,2),digest(attestation.evidence));
   if(!Object.hasOwn(report.transactions,'register')){
-   await bindOpenRegistration({github,report,candidate,problem,expire:expireIfStale,save});
+   await bindOpenRegistration({github,report,candidate,problem,expire:expireIfStale,save,observeNative});
   }
   let record;
   if(!historicProof){
-   try{
-    await tx('register',verifier,'register',[report.evidenceJSON],!walletSubmitted);
-   }catch(error){
-    if(error instanceof FinalizedExecutionError&&error.stage==='register'&&IDEMPOTENT_REGISTER_REASONS.has(error.reason)){
-     let adopted=null;
-     try{adopted=await recordState();}catch{adopted=null;}
-     if(adopted){
-      if(report.transactions.register){
-       delete report.transactions.register.failedReceipt;
-       report.transactions.register.adoptedExisting=true;
-      }
-      delete report.registrationRejection;
-      delete report.error;
-      delete report.temporaryFailure;
-      await save();
-      record=adopted;
-     }else{
-      throw error;
-     }
-    }else if(error instanceof FinalizedExecutionError&&error.stage==='register'&&error.reason===AUTHOR_ACTIVE_SLOT_REASON){
-     if(positiveId(pr?.user?.id)&&!report.githubAuthorId)report.githubAuthorId=pr.user.id;
-     report.awaitingAuthorSlot={hash:error.hash,reason:error.reason,at:new Date().toISOString()};
-     delete report.transactions.register;
-     report.status='awaiting-author-slot';
-     report.temporaryFailure=true;
-     report.error=error.reason;
-     delete report.completedAt;
-     delete report.registrationRejection;
-     await save();
-     return;
-    }else{
-     throw error;
-    }
-   }
+   const result=await reconcileRegistration();
+   if(result.waiting)return;
+   record=result.record;
   }
   if(!record)record=await recordState();
   if(requestedRetry&&(!['submitted','challenged'].includes(record.status)||
@@ -2274,7 +2415,7 @@ async function main(){
  try{await processPrimary();}
  catch(error){
   if(error instanceof EvidenceChangedElsewhere)throw error;
-  let failure=safeError(error),cause=error;
+  let failure=safeError(error),cause=error,registrationFailure;
   // Recovery below reads the record and may release the claim: finalized state only.
   if(accepted.pending()){
    try{await accepted.settle();}
@@ -2282,20 +2423,28 @@ async function main(){
     if(settleError instanceof EvidenceChangedElsewhere)throw settleError;
     failure+='\nAccepted transaction did not finalize as accepted: '+safeError(settleError);
     // A registration that failed after all decides the outcome, whatever failed first.
-    if(settleError===verifiedRegistration)cause=settleError;
+    if(settleError===verifiedRegistration)registrationFailure=settleError;
    }
   }
   accepted.abandon();
-  // The saved record may come from accepted state. Confirm it from finalized state, or
-  // drop it when the registration finalized as failed (a successful appeal executes an
-  // accepted transaction again), so the report says what it would say with the switch off.
-  if(await settleOpenAcceptedRecord({report,readFinal:recordState,save,
-   address:d.contract,sender:d.verifier,verified:verifiedRegistration,receiptForm,
-   onDropped:error=>{cause=verifiedRegistration=error;},
-   readRegistration:hash=>retryStudioRead(()=>verifier.getTransaction({hash}))}).catch(readError=>{
+  // An appeal can change an ACCEPTED registration before this pass reaches tx().
+  // Feed that verified failure through the same reconciliation as a direct call.
+  try{
+   if(!registrationFailure&&(verifiedRegistration||failedCall?.method!=='register'))await settleOpenAcceptedRecord({report,readFinal:recordState,save,
+    address:d.contract,sender:d.verifier,verified:verifiedRegistration,receiptForm,
+    onFailure:outcome=>{registrationFailure=outcome;},
+    readRegistration:hash=>retryStudioRead(()=>verifier.getTransaction({hash}))});
+   if(registrationFailure){
+    verifiedRegistration=registrationFailure;
+    await reconcileRegistration({outcome:registrationFailure,confirm:releaseOnly});
+    return {id,commentId,status:report.status};
+   }
+  }catch(readError){
    if(readError instanceof EvidenceChangedElsewhere)throw readError;
-   failure+='\nFinalized record: '+safeError(readError);return 'unread';
-  })==='dropped')console.warn('Registration did not finalize as accepted; the accepted record was dropped.');
+   if(temporaryResearchFailure(readError))failure=safeError(readError);
+   else if(readError!==verifiedRegistration)failure+='\nFinalized record: '+safeError(readError);
+   cause=readError;
+  }
   if(cause.code==='STUDIO_MERGE_AWAITING_FINALITY'){
    report.transactions.merge.finalityDeferredAt??=new Date().toISOString();
    report.error=safeError(cause);
@@ -2304,7 +2453,7 @@ async function main(){
    console.warn('Merge confirmation deferred:',report.error);
    return {id,commentId,status:report.status,deferred:true};
   }
-  if(cause.code==='STUDIO_REGISTER_DECIDED'||cause.code==='STUDIO_NONCE_UNRESOLVED'||cause instanceof CanonicalMergeMismatch){
+  if(cause.code==='STUDIO_REGISTER_DECIDED'||cause.code==='STUDIO_NONCE_UNRESOLVED'||cause.code==='STUDIO_REGISTRATION_CONFLICT'||cause instanceof CanonicalMergeMismatch){
    const registration=cause.code==='STUDIO_REGISTER_DECIDED';
    if(registration)report.registrationPendingSince??=new Date().toISOString();
    const needsOperator=!registration||Date.now()-Date.parse(report.registrationPendingSince)>=REGISTRATION_WAIT_MS;
@@ -2321,17 +2470,8 @@ async function main(){
    return {id,commentId,status:report.status,deferred:true};
   }
   if(cause===verifiedRegistration){
-   delete report.registrationPendingSince;delete report.operatorStop;
-   delete report.registrationUnexecuted;delete report.registrationAbsencePending;
-   const reg=report.transactions.register;
-   if(cause.code==='STUDIO_REGISTER_UNEXECUTED'&&UNEXECUTED_REGISTER_CAUSES.has(cause.registerOutcome)&&
-      !report.record&&report.recordAcceptedOnly!==true&&reg?.hash?.toLowerCase()===cause.hash.toLowerCase()&&
-      reg.receipt==null&&reg.failedReceipt==null){
-    const probe=await probeNativeRegistration({id,native,nativeAccepted});
-    const marker={hash:cause.hash.toLowerCase(),cause:cause.registerOutcome},at=new Date().toISOString();
-    if(probe==='absent')report.registrationUnexecuted={...marker,nativeAbsent:true,verifiedAt:at};
-    if(probe==='inconclusive')report.registrationAbsencePending={...marker,at};
-   }
+   delete report.registrationPendingSince;
+   if(report.operatorStop?.stage==='register')delete report.operatorStop;
   }else if(!candidate.recoveryOnly&&!temporaryResearchFailure(cause)&&
      (report.record||report.recordAcceptedOnly===true||cause.code==='STUDIO_FINALIZED_OUTCOME_INVALID')){
    delete report.registrationUnexecuted;delete report.registrationAbsencePending;

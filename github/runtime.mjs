@@ -192,7 +192,7 @@ export function hasUnresolvedRegistration(report){
 }
 export function hasConfirmedUnexecutedRegistration(report){
  const u=report?.registrationUnexecuted,reg=report?.transactions?.register;
- return hasUnresolvedRegistration(report)&&report.recordAcceptedOnly!==true&&
+ return hasUnresolvedRegistration(report)&&report.nativeRegistrationObserved!==true&&report.recordAcceptedOnly!==true&&
   !report.completedAt&&!report.operatorStop&&!report.registrationPendingSince&&
   !Array.isArray(u)&&u?.nativeAbsent===true&&UNEXECUTED_REGISTER_CAUSES.has(u.cause)&&
   typeof u.verifiedAt==='string'&&Number.isFinite(Date.parse(u.verifiedAt))&&

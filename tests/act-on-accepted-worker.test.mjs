@@ -24,8 +24,9 @@ import {sha256,openNativeConfiguration} from '../src/open-research.mjs';
 import {readOpenClaimComment} from '../github/open-select.mjs';
 import {drainClaimExecutor,drainOpenClaimPipeline} from '../github/open-batch-drain.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
-import {adaptivePollDelay,FINALIZED_POLL_BUDGET_MS} from '../github/runtime.mjs';
-import {runOpenWorkerStep,executeOpenClaim,noteOpenInFlightAtAdjudication,openCreditDueAt,openEvidenceJSON,V6_HEADER_FIELDS} from '../github/open-worker.mjs';
+import {adaptivePollDelay,FINALIZED_POLL_BUDGET_MS,read,hasConfirmedUnexecutedRegistration} from '../github/runtime.mjs';
+import {busyRead} from '../github/studio-overload.mjs';
+import {runOpenWorkerStep,executeOpenClaim,openIndexEntry,formatOpenTrackingComment,noteOpenInFlightAtAdjudication,openCreditDueAt,openEvidenceJSON,V6_HEADER_FIELDS} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -163,9 +164,10 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
  const getTransaction=from=>async({hash})=>{
   const t=state.txs.find(item=>item.hash===hash);assert(t,'unknown transaction '+hash);assert.equal(t.from,from);
   if(t.queue.length)t.status=t.queue.shift();
-  if(t.status==='FINALIZED'&&state.fail[t.method])t.failed=true;
+  if(t.status==='FINALIZED'&&(t.reason||state.fail[t.method]))t.failed=true;
   state.events.push(`read:${t.method}:${t.status}`);
   const live=receipt(t);
+  if(t.failed&&t.reason)live.consensus_data.leader_receipt[0].result={status:'rollback',payload:`UserError: ${t.reason}`};
   return state.alterReceipt?.(live,t)??live;
  };
  const writeContract=from=>async call=>{
@@ -180,7 +182,7 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
  // Contract state from the transactions Studio has FINALIZED (and, for accepted state, ACCEPTED).
  const record=withAccepted=>{
   const applied=t=>t&&!t.failed&&(t.status==='FINALIZED'?!state.fail[t.method]:withAccepted&&t.status==='ACCEPTED');
-  if(!state.preRegistered&&!applied(tx('register')))return null;
+  if(!state.preRegistered&&!state.txs.some(t=>t.method==='register'&&applied(t)))return null;
   const e=JSON.parse(evidenceJSON),dg=digest(evidenceJSON);
   const r={evidence:{...Object.fromEntries(V6_HEADER_FIELDS.map(k=>[k,e[k]])),verified_trunk_dependencies:[]},digest:dg,evidence_digest:dg,
    status:'submitted',round:0,verdict:null,deadline:0,adjudication_started_round:0,adjudication_finished_round:-1};
@@ -202,7 +204,7 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
   assert.equal(method,'get');assert.deepEqual(args,[id]);
   const r=record(withAccepted);
   state.events.push(`${name}:get:${r?.status??'missing'}`);
-  if(!r)throw Error('Unknown contribution '+id);
+  if(!r)throw unknownContribution();
   return r;
  };
  const history=async()=>{state.events.push('rpc:history');state.beforeHistory?.();return state.history??[];};
@@ -1294,7 +1296,27 @@ test('credit switch off preserves all requests and uploaded bytes of the previou
   assert.equal(w.saved().transactions.merge.receipt.status,'FINALIZED');
   traces.push({requests:w.calls,order:w.state.events,saves:w.saves});
  }
- assert.deepEqual(traces[1],traces[0]);assert.deepEqual(traces[2],traces[0]);
+ assert.deepEqual(traces[2],traces[1]);
+ if(old){
+  // Only active index rows gained the author ID. Compare every other byte,
+  // including PUT preconditions derived from the preceding index contents.
+  const shas=new Map(),contents=new Map();
+  for(const [i,[route,bytes]] of traces[1].saves.entries())if(route==='/contents/index.json'){
+   const index=JSON.parse(bytes),sha=()=>blob(Buffer.from(JSON.stringify(index)+'\n')).sha;
+   const before=sha();
+   for(const row of index.entries)if(['submitted','provisional','challenged','approved'].includes(row.status)){
+    assert.equal(row.githubAuthorId,AUTHOR);delete row.githubAuthorId;
+   }
+   shas.set(before,sha());
+   traces[1].saves[i][1]=Buffer.from(json(index));
+   contents.set(bytes.toString('base64'),traces[1].saves[i][1].toString('base64'));
+  }
+  for(const [name,route,request] of traces[1].requests)if(name==='request'&&route==='/contents/index.json'&&request.method==='PUT'){
+   request.body.sha=shas.get(request.body.sha)??request.body.sha;
+   request.body.content=contents.get(request.body.content);
+  }
+ }
+ assert.deepEqual(traces[1],traces[0]);
 });
 
 test('credit pending publishes only after the saved merge hash verifies at finality',async t=>{
@@ -1743,4 +1765,393 @@ test('cap off retains the author across inconclusive probes and appealable redis
  assert.ok(saved.registrationPendingSince);
  assert.equal(saved.githubAuthorId,AUTHOR);
  assert.equal(w.index().githubAuthorId,AUTHOR);
+});
+
+const SLOT_REASON='one active contribution per GitHub account; finish or expire the existing claim';
+const DUPLICATE='duplicate or invalid contribution id';
+const ORIGINAL='0x'+hash('2'),COLLISION='0x'+hash('3');
+
+async function authorSlotWorld(t,{failures=[],hashes=[REGISTER,'0x'+hash('5')]}={}){
+ const w=await acceptedWorld();t.after(w.cleanup);
+ const {state,clients,problem:{deployment:d}}=w;
+ let writes=0;
+ state.history=[];
+ function seedTx(hash,{reason,status='FINALIZED',nonce=1,queue=[]}={}){
+  const method='register',args=[w.saved().evidenceJSON];
+  state.txs.push({hash,from:d.verifier,method,args,status,queue,reason,failed:status==='FINALIZED'&&Boolean(reason)});
+  state.history.push({hash,type:2,from_address:d.verifier,to_address:d.contract,nonce,triggered_by_hash:null,
+   data:{calldata:Buffer.from(abi.calldata.encode({method,args})).toString('base64')}});
+  return hash;
+ }
+ function seedCollision(){
+  seedTx(COLLISION,{reason:SLOT_REASON});
+  Object.assign(w.saved(),{status:'awaiting-author-slot',temporaryFailure:true,error:SLOT_REASON,
+   awaitingAuthorSlot:{hash:COLLISION,hashes:[COLLISION],reason:SLOT_REASON,at:CREATED}});
+ }
+ clients.verifier.readOperatorHistory=async()=>{
+  state.events.push('rpc:verifier_history');
+  if(state.historyError)throw state.historyError;
+  return state.history;
+ };
+ clients.verifier.getTransactionCount=async()=>writes+1;
+ clients.verifier.writeContractWithIntent=async(call,onIntent)=>{
+  const nonce=writes+1;
+  assert.deepEqual(call.args,[w.saved().evidenceJSON]);
+  await onIntent({nonce,signedAt:new Date().toISOString()});
+  if(state.interrupt)throw state.interrupt;
+  state.events.push('write:register');
+  const i=writes++;
+  return seedTx(hashes[i],{nonce,reason:failures[i],status:'PENDING',queue:[...state.script.register??['FINALIZED']]});
+ };
+ const request=w.github.request;
+ w.github.request=async(route,options)=>{
+  if(state.deleted&&route===`/issues/comments/${COMMENT}`)throw Error('GitHub 404');
+  if(state.checkError&&route==='/check-runs'&&options.body.name==='open-mathematics/evidence')throw state.checkError;
+  return request(route,options);
+ };
+ return {...w,seedTx,seedCollision,writeCount:()=>writes};
+}
+
+function captureReportCheckpoints(w){
+ const checkpoints=[],request=w.github.request;
+ w.github.request=async(route,options)=>{
+  if(options?.method==='PUT'&&route.startsWith('/contents/reports/'))checkpoints.push(JSON.parse(Buffer.from(options.body.content,'base64')));
+  return request(route,options);
+ };
+ return checkpoints;
+}
+function assertOperatorRegisterStop(w,res,pattern){
+ assert.equal(res.deferred,true,res.failure);
+ const report=w.saved();
+ assert.match(report.error,pattern);
+ assert.deepEqual(report.operatorStop,{stage:'register'});
+ assert.equal(report.blockedConsensus,true);
+ assert.equal(report.temporaryFailure,false);
+ assert.equal(w.index().needsResume,false);
+ assert.ok(!w.since().includes('write:register'));
+ const body=formatOpenTrackingComment({report,problem:w.problem,candidate:w.candidate,pr:w.state.pr});
+ assert.match(body,/Worker stopped for operator review/);
+ assert.match(body,pattern);
+ assert.doesNotMatch(body,/pnp retry/);
+}
+function markAccepted(w,status='submitted'){
+ Object.assign(w.saved(),{recordAcceptedOnly:true,record:{status},status});
+ w.saved().transactions.register={hash:REGISTER,acceptedAt:CREATED};
+}
+
+for(const scenario of ['fresh','legacy','accepted','finality'])test('clean replacement checkpoints: '+scenario,async t=>{
+ const w=await authorSlotWorld(t,{failures:scenario==='fresh'?[SLOT_REASON]:[]});
+ if(scenario==='fresh'){
+  assert.equal((await w.run()).status,'awaiting-author-slot');
+  assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,[REGISTER]);
+  assert.equal(w.saved().transactions.register,undefined);
+  w.saved().error='Temporary RPC hiccup';
+ }else if(scenario==='finality'){
+  Object.assign(w.saved(),{status:'registration-pending',registrationPendingSince:CREATED,temporaryFailure:true,error:'Transaction UNDETERMINED'});
+ }else{
+  w.seedCollision();
+  if(scenario==='legacy')delete w.saved().awaitingAuthorSlot.hashes;
+  if(scenario==='accepted'){
+   w.state.script.register=['ACCEPTED','FINALIZED'];
+   w.script('adjudicate',['ACCEPTED']);
+  }
+ }
+ const checkpoints=captureReportCheckpoints(w);
+ const result=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}}),events=w.since();
+ assert.equal(result.status,'provisional',result.failure);
+ assert.equal(result.windowDeferred,true);
+ assert.ok(events.includes('rpc:verifier_history')&&events.indexOf('rpc:verifier_history')<events.indexOf('write:register'));
+ assert.equal(events.filter(e=>e==='write:register').length,1);
+ const published=checkpoints.filter(cp=>cp.transactions.register);
+ assert.ok(published.some(cp=>cp.transactions.register.hash));
+ if(scenario!=='finality'){
+  assert.equal(w.saved().awaitingAuthorSlot.hash,scenario==='fresh'?REGISTER:COLLISION);
+  assert.ok(published.some(cp=>cp.status==='verifying'));
+ }
+ for(const cp of published.filter(cp=>scenario!=='finality'||cp.transactions.register.receipt)){
+  assert.notEqual(cp.status,'awaiting-author-slot');
+  assert.equal(cp.error,undefined);assert.equal(cp.temporaryFailure,undefined);
+  assert.equal(cp.registrationPendingSince,undefined);
+ }
+ if(scenario==='accepted')assert.ok(w.saved().transactions.register.acceptedAt);
+ else assert.ok(published.some(cp=>cp.transactions.register.receipt));
+});
+
+test('nine collisions retain the full history and stop without locking out other claims on redispatch',async t=>{
+ const hashes=Array.from({length:9},(_,i)=>'0x'+hash(String(i+1)));
+ const w=await authorSlotWorld(t,{hashes,failures:hashes.map(()=>SLOT_REASON)});
+ for(let i=1;i<=9;i++){
+  assert.equal((await w.run()).status,'awaiting-author-slot');
+  assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,hashes.slice(0,i));
+  assert.equal(Boolean(w.saved().operatorStop),i===9);
+ }
+ assert.match((await w.run()).error,/retry budget \(8\) exceeded/);
+ assertOperatorRegisterStop(w,await w.run({env:w.dispatch}),/budget/);
+ assert.equal(w.index().status,'awaiting-author-slot');
+ assert.equal(w.writeCount(),9);
+});
+
+for(const [name,mutate,pattern] of [
+ ['wrong-reason',r=>{r.consensus_data.leader_receipt[0].result.payload='UserError: '+DUPLICATE;}],
+ ['pending',r=>{r.status='PENDING';}],['canceled',r=>{r.status='CANCELED';}],
+ ['success',r=>{r.txExecutionResult=1;r.txExecutionResultName='FINISHED_WITH_RETURN';r.consensus_data.leader_receipt=[{execution_result:'SUCCESS'}];}],
+ ['missing',()=>{throw Object.assign(Error('Transaction not found'),{name:'TransactionNotFoundError'});},/was not found in Studio/],
+ ['non-majority',r=>{r.result=2;r.result_name='MAJORITY_DISAGREE';},/Invalid finalized consensus outcome/],
+ ['wrong-sender',r=>{r.from_address=address('f');},/unexpected sender/],
+ ['wrong-contract',r=>{r.to_address=address('f');},/Invalid finalized execution receipt/],
+ ['wrong-calldata',r=>{r.data.calldata.raw=[...abi.calldata.encode({method:'register',args:['{}']})];},/Wrong contract method or contribution/],
+])test('never exclude an unverified collision: '+name,async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ w.state.alterReceipt=mutate;
+ assertOperatorRegisterStop(w,await w.run(),pattern??/does not match an allowed finalized registration error/);
+ assert.equal(reads(w.state.events,'register','FINALIZED'),1);
+});
+
+for(const kind of ['empty','missing','later-stage','record'])test('unsafe waiting journal stops: '+kind,async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ const saved=w.saved();
+ if(kind==='empty')saved.awaitingAuthorSlot={hashes:[]};
+ if(kind==='missing')delete saved.awaitingAuthorSlot;
+ if(kind==='later-stage')saved.transactions['adjudicate-r0']={hash:REVIEW};
+ if(kind==='record')saved.record={status:'submitted'};
+ assertOperatorRegisterStop(w,await w.run(),/attempt history|record or later stage/);
+});
+
+test('remaining ambiguous calls stay ambiguous across restart',async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ for(const c of ['9','b'])w.state.history.push({...w.state.history[0],hash:'0x'+hash(c)});
+ for(let pass=0;pass<2;pass++){
+  assert.match((await w.run()).failure,/Ambiguous Studio history/);
+  assert.equal(w.saved().transactions.register.ambiguousHistory,true);
+  assert.equal(w.writeCount(),0);
+ }
+});
+
+test('an interrupted replacement reconciles the aged nonce and retains the collision',async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ w.state.interrupt=Error('simulated socket drop');
+ assert.match((await w.run()).failure,/simulated socket drop/);
+ const intent=w.saved().transactions.register;
+ assert.equal(w.writeCount(),0);assert.equal(intent.hash,undefined);assert.equal(intent.nonce,1);
+ assert.notEqual(w.saved().status,'awaiting-author-slot');
+ intent.signedAt=new Date(Date.now()-180_000).toISOString();
+ delete w.state.interrupt;
+ assert.equal((await w.run()).status,'provisional');
+ assert.equal(w.writeCount(),1);assert.equal(w.saved().transactions.register.hash,REGISTER);
+ assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,[COLLISION]);
+ assert.equal(w.saved().error,undefined);assert.equal(w.saved().temporaryFailure,undefined);
+});
+
+test('observed registration survives lagging absence, closure and a different canceled attempt',async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ for(const [preRegistered,state] of [[true,'open'],[false,'open'],[true,'closed']]){
+  w.state.preRegistered=preRegistered;w.state.pr.state=state;
+  assert.match((await w.run()).failure,/No existing call found for recovery-only/);
+  assert.equal(w.saved().nativeRegistrationObserved,true);
+  assert.equal(w.saved().status,'registration-pending');
+  assert.equal(w.index().waitingForAuthorSlot,undefined);
+  assert.equal(w.saved().expiredBeforeRegistration,undefined);
+ }
+ w.state.pr.state='open';w.state.preRegistered=false;
+ w.seedTx(REGISTER,{status:'CANCELED'});
+ assert.match((await w.run()).failure,/Transaction CANCELED/);
+ assert.equal(w.saved().nativeRegistrationObserved,true);
+ assert.equal(w.saved().registrationUnexecuted,undefined);
+ assert.equal(w.index().registrationUnexecuted,undefined);
+ const report={...w.saved(),registrationUnexecuted:{hash:REGISTER,cause:'CANCELED',nativeAbsent:true,verifiedAt:CREATED}};
+ assert.equal(hasConfirmedUnexecutedRegistration(report),false);
+ assert.equal(openIndexEntry({report,problem:w.problem,claim:w.candidate.claim,id:w.id,commentId:COMMENT}).registrationUnexecuted,undefined);
+ assert.equal(w.writeCount(),0);
+});
+
+for(const scenario of ['closed','closed-deleted','merged','deleted-at-bind','closed-at-bind'])
+test('probe before abandoning a waiting claim: '+scenario,async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();w.state.preRegistered=true;
+ if(scenario.startsWith('closed')&&scenario!=='closed-at-bind')w.state.pr.state='closed';
+ if(scenario==='closed-deleted')w.state.deleted=true;
+ if(scenario==='merged')w.state.pr.merged=true;
+ if(scenario.endsWith('-at-bind'))w.github.bindAuthor=async()=>{
+  if(scenario==='closed-at-bind')w.state.pr.state='closed';else w.state.deleted=true;
+  throw Error('binding lost');
+ };
+ assert.match((await w.run()).failure,/Native registration exists without a confirmed registration receipt/);
+ assert.equal(w.saved().nativeRegistrationObserved,true);
+ assert.equal(w.saved().completedAt,undefined);
+ assert.equal(w.saved().status,'registration-pending');
+ assert.equal(w.state.events.filter(e=>e==='native:get:submitted').length,1);
+ assert.equal(w.writeCount(),0);
+});
+
+for(const temporary of [true,false])test('pre-register failure retains waiting state, temporary='+temporary,async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ if(temporary)w.clients.native=async()=>{throw busyRead('Studio HTTP 503');};
+ else w.state.pr.draft=true;
+ assert.match((await w.run()).failure,temporary?/Studio HTTP 503/:/Canonical PR changed/);
+ assert.equal(w.saved().status,'awaiting-author-slot');assert.equal(w.index().waitingForAuthorSlot,true);
+ assert.equal(w.writeCount(),0);
+ const report={...w.saved(),status:'expired',completedAt:CREATED};
+ assert.equal(openIndexEntry({report,problem:w.problem,claim:w.candidate.claim,id:w.id,commentId:COMMENT}).waitingForAuthorSlot,undefined);
+});
+
+for(const restart of [true,false])test('appealed registration collision defers before review, restart='+restart,async t=>{
+ const w=await authorSlotWorld(t,{failures:[SLOT_REASON]});
+ if(restart){w.seedTx(REGISTER,{reason:SLOT_REASON});markAccepted(w);}
+ else{
+  w.script('register',['ACCEPTED','FINALIZED']);
+  w.clients.nativeAccepted=async()=>{throw Error('stop after accepted register');};
+ }
+ assert.equal((await w.run()).status,'awaiting-author-slot');
+ const saved=w.saved();
+ for(const key of ['registrationRejection','record','recordAcceptedOnly'])assert.equal(saved[key],undefined);
+ assert.equal(saved.transactions.register,undefined);
+ assert.deepEqual(saved.awaitingAuthorSlot.hashes,[REGISTER]);
+});
+
+test('a later judgment prevents retiring a registration collision',async t=>{
+ const w=await authorSlotWorld(t,{failures:[SLOT_REASON]});
+ w.saved().transactions['adjudicate-r0']={hash:REVIEW};
+ assert.match((await w.run()).failure,/Finalized execution failed/);
+ assert.equal(w.saved().transactions.register.hash,REGISTER);
+ assert.equal(w.saved().transactions['adjudicate-r0'].hash,REVIEW);
+ assert.equal(w.saved().awaitingAuthorSlot,undefined);
+});
+
+for(const scenario of ['direct','accepted','review','pre-tx'])test('no destructive checkpoint on contradictory registration: '+scenario,async t=>{
+ const w=await authorSlotWorld(t);w.seedTx(REGISTER,{reason:SLOT_REASON});
+ const later=['review','pre-tx'].includes(scenario),receipt={hash:REGISTER,statusName:'FINALIZED',preserved:true};
+ if(scenario!=='direct')markAccepted(w,later?'provisional':'submitted');
+ w.saved().transactions.register={hash:REGISTER,receipt};
+ if(later)w.saved().transactions['adjudicate-r0']={hash:REVIEW,acceptedAt:CREATED};
+ if(scenario==='pre-tx')w.state.checkError=Error('GitHub 503');
+ const checkpoints=captureReportCheckpoints(w);
+ assertOperatorRegisterStop(w,await w.run(),/Contradictory finalized failure/);
+ if(later)assert.equal(w.saved().status,'provisional');
+ for(const cp of [...checkpoints,w.saved()]){
+  assert.deepEqual(cp.transactions.register,{hash:REGISTER,receipt});
+  assert.equal(cp.awaitingAuthorSlot,undefined);
+ }
+});
+
+test('duplicate adoption retries two stale unknown reads, then checkpoints the record and journal together',async t=>{
+ const w=await authorSlotWorld(t,{failures:[DUPLICATE]});
+ w.state.preRegistered=true;w.saved().registrationPendingSince=CREATED;
+ const native=w.clients.native,checkpoints=captureReportCheckpoints(w);
+ let calls=0;
+ w.clients.native=(method,args,options)=>read({readContract:async()=>{
+  if(++calls<=2)throw unknownContribution();
+  return native(method,args);
+ }},w.problem.deployment.contract,method,args,{...options,wait:async()=>{}});
+ const send=w.clients.executor.writeContract;
+ w.clients.executor.writeContract=call=>{
+  assert.equal(calls,3,'the third finalized read must bind the existing record before review');
+  return send(call);
+ };
+ const res=await w.run();
+ assert.equal(res.status,'provisional',res.failure);
+ const first=checkpoints.find(cp=>cp.record);
+ assert.equal(first.record.status,'submitted');assert.equal(first.transactions.register.adoptedExisting,true);
+ assert.deepEqual(first.transactions.register.duplicateAttempts,[REGISTER]);
+ assert.equal(first.transactions.register.failedReceipt,undefined);
+ assert.equal(first.registrationPendingSince,undefined);
+ assert.equal(w.saved().registrationRejection,undefined);
+});
+
+for(const accepted of [true,false])test('duplicate adoption outage is temporary; deleted-comment recovery finds the original, accepted='+accepted,async t=>{
+ const w=await authorSlotWorld(t,{failures:['signed claim already registered']});
+ if(accepted){w.seedTx(REGISTER,{reason:DUPLICATE});markAccepted(w);}
+ const native=w.clients.native;
+ w.clients.native=async()=>{throw busyRead('Studio HTTP 503');};
+ assert.match((await w.run()).failure,/Studio HTTP 503/);
+ assert.equal(w.saved().temporaryFailure,true);assert.equal(w.saved().registrationRejection,undefined);
+ assert.notEqual(w.saved().status,'rejected');
+ w.clients.native=native;w.seedTx(ORIGINAL);
+ w.state.pr.state='closed';w.state.deleted=true;
+ const result=await w.run();
+ assert.equal(result.status,'expired',result.failure);
+ assert.equal(w.saved().transactions.register.hash,ORIGINAL);
+ assert.ok(w.saved().transactions.register.receipt&&w.saved().transactions.expire);
+ assert.equal(reads(w.since(),'register','FINALIZED'),2,'one live check per attempt');
+});
+
+test('history 503 after duplicate adoption, ACCEPTED review, closed PR and deleted comment cannot reject a live claim',async t=>{
+ const w=await authorSlotWorld(t,{failures:[DUPLICATE]});
+ w.state.preRegistered=true;w.script('adjudicate',['ACCEPTED']);
+ assert.equal((await w.run()).windowDeferred,true);
+ assert.equal(w.saved().transactions.register.adoptedExisting,true);
+ assert.equal(w.saved().recordAcceptedOnly,true);
+ w.state.pr.state='closed';w.state.deleted=true;
+ w.state.historyError=busyRead('Studio HTTP 503');
+ const res=await w.run();
+ assert.match(res.error,/Studio HTTP 503/);
+ assert.equal(w.saved().temporaryFailure,true);assert.equal(w.index().needsResume,true);
+ assert.equal(w.saved().completedAt,undefined);assert.equal(w.saved().registrationRejection,undefined);
+ assert.notEqual(w.saved().status,'rejected');
+ assert.deepEqual(w.since().filter(e=>e.startsWith('write:')),[]);
+ delete w.state.historyError;w.seedTx(ORIGINAL);
+ assert.equal((await w.run()).status,'expired');
+ assert.equal(w.saved().transactions.register.receipt.hash,ORIGINAL);
+});
+
+for(const fenced of [true,false])test('release recovers success past collisions and duplicates, review fence='+fenced,async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ w.seedTx(REGISTER,{reason:DUPLICATE,nonce:2});w.seedTx(ORIGINAL,{nonce:3});
+ const report=w.saved();
+ Object.assign(report,{status:'submitted',record:{status:'submitted'},blockedConsensus:fenced});
+ report.transactions.register={hash:REGISTER,adoptedExisting:true,duplicateAttempts:[REGISTER]};
+ if(fenced){
+  report.transactions['adjudicate-r0']={hash:REVIEW};
+  w.clients.native=async()=>{throw busyRead('Studio HTTP 503');};
+ }
+ w.state.pr.state='closed';
+ const result=await w.run();
+ assert.match(result.failure,fenced?/Studio HTTP 503/:/PR changed; rebase and sign a new claim/);
+ assert.equal(Boolean(w.saved().blockedConsensus),fenced);
+ const {register,expire}=w.saved().transactions;
+ assert.equal(register.hash,ORIGINAL);assert.ok(register.receipt);
+ assert.deepEqual(register.duplicateAttempts,[REGISTER]);
+ assert.equal(Boolean(expire),!fenced);
+ if(!fenced)assert.equal(w.saved().status,'expired');
+});
+
+test('a stale binding that confirms absence expires the waiting claim with a single probe',async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();
+ w.github.bindAuthor=async()=>{w.state.pr.state='closed';throw Error('binding lost');};
+ await w.run();
+ assert.equal(w.saved().expiredBeforeRegistration,true);
+ assert.equal(w.saved().status,'expired');
+ assert.equal(w.state.events.filter(e=>e==='native:get:missing').length,1);
+ assert.equal(w.writeCount(),0);
+});
+
+test('a later verified success reconciles sticky presence before stale-claim release',async t=>{
+ const w=await authorSlotWorld(t);w.seedCollision();w.state.preRegistered=true;
+ assert.match((await w.run()).failure,/No existing call found for recovery-only/);
+ assert.equal(w.saved().nativeRegistrationObserved,true);
+ w.state.deleted=true;w.state.pr.state='closed';w.seedTx(ORIGINAL);
+ const result=await w.run();
+ assert.equal(result.status,'expired',result.failure);
+ assert.equal(w.saved().nativeRegistrationObserved,undefined);
+ assert.equal(w.saved().transactions.register.receipt.hash,ORIGINAL);
+ assert.ok(w.saved().transactions.expire);
+ assert.equal(w.writeCount(),0);
+});
+
+test('a duplicate discovered only during accepted settlement propagates the adoption failure once',async t=>{
+ const w=await authorSlotWorld(t);w.seedTx(REGISTER,{reason:DUPLICATE});markAccepted(w);
+ w.state.checkError=Error('GitHub 503');
+ let calls=0;
+ w.clients.native=async()=>{calls++;throw busyRead('Studio HTTP 503');};
+ assert.match((await w.run()).error,/Studio HTTP 503/);
+ assert.equal(calls,1);
+ assert.equal(w.saved().temporaryFailure,true);assert.equal(w.index().needsResume,true);
+ assert.equal(w.saved().registrationRejection,undefined);
+});
+
+for(const reason of [undefined,SLOT_REASON])test(`adoption cannot exclude an unverified duplicate (${reason??'success'})`,async t=>{
+ const w=await authorSlotWorld(t);w.seedTx(REGISTER,{reason});w.seedTx(ORIGINAL);
+ Object.assign(w.saved(),{status:'submitted',record:{status:'submitted'}});
+ w.saved().transactions.register={hash:REGISTER,adoptedExisting:true,duplicateAttempts:[REGISTER]};
+ w.state.pr.state='closed';w.state.deleted=true;
+ assertOperatorRegisterStop(w,await w.run(),/does not match an allowed finalized registration error/);
+ assert.equal(w.saved().transactions.expire,undefined);
 });
