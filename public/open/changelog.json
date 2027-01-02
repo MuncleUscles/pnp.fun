@@ -2,6 +2,22 @@
   "version": 1,
   "entries": [
     {
+      "id": "2027-01-02-ef-bug-bounty-report-breaks-privately",
+      "date": "2027-01-02",
+      "kind": "maintainer-signal",
+      "headline": true,
+      "title": "Found a break in leanXMSS or EIP-8483? Report it to the Ethereum Foundation first, not in a pull request",
+      "humanDigest": "EF pays bug bounties, 5× until 7 January 2027 23:59 UTC, for breaks in lean-xmss-specs, eth-xmss-vrf and the EIP-8483 contracts in sys-asm. Do not open a PR with a break: that makes it ineligible. Report it at ethereum.org/bug-bounty first, then submit the formal result here. Proofs are welcome as usual.",
+      "summary": "The Ethereum Foundation pays bug bounties, at 5× until 7 January 2027 23:59 UTC, for breaks in ethereum/lean-xmss-specs, ethereum/eth-xmss-vrf and the EIP-8483 registration contracts in ethereum/sys-asm. If your work finds a break in one of these, do not open a pull request. Report it through the Foundation's form at ethereum.org/bug-bounty first: a public pull request makes it ineligible for their bounty. You can submit the formal result here afterwards. Proofs about these targets are welcome as usual.",
+      "tracks": [
+        "pq-evm-blueprints",
+        "verified-ethereum",
+        "post-quantum-signatures",
+        "pq-theory"
+      ],
+      "url": "https://ethereum.org/bug-bounty/"
+    },
+    {
       "id": "2026-12-30-evm-pq-verifiers-mainnet-spotlight",
       "date": "2026-12-30",
       "kind": "target-shift",
