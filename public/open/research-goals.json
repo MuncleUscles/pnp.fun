@@ -5019,6 +5019,30 @@
       "upstream": "https://github.com/ethereum/EthLib/pull/7898",
       "changed": "https://github.com/ethereum/EthLib/commit/d8a5b863f6be4ba48993c76c6f14242bae91c257",
       "short": "Proved that libp2p TLS authentication accepts every valid P-256 key pair and proved P-256 ECDSA signature existence in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7088,
+      "by": "filipmm",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7905",
+      "changed": "https://github.com/ethereum/EthLib/commit/f083add4c64bc2c2ff94c218311d55d1fe901ce6",
+      "short": "Proved relative completeness of the EVM message-call program-logic rules with no loop rule in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7043,
+      "by": "linlin2026ALL",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7906",
+      "changed": "https://github.com/ethereum/EthLib/commit/525033fbb7c998b2dc194e2dae38ec48597fdafc",
+      "short": "Proved that discv5 FINDNODE returns a duplicate-free list of verified node records in EthLib."
+    },
+    {
+      "track": "pq-evm-blueprints",
+      "pr": 7033,
+      "by": "brilliantnodes",
+      "upstream": "https://github.com/ethereum/EthLib/pull/7907",
+      "changed": "https://github.com/ethereum/EthLib/commit/ec4f962d75563ba93c064dd142c8e1b7204602cc",
+      "short": "Proved the EIP-4788 and EIP-2935 opening-call roots for a revealed Gloas execution payload block in EthLib."
     }
   ],
   "watching": [
