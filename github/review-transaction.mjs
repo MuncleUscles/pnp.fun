@@ -7,10 +7,20 @@ const hashPattern = /^0x[a-f0-9]{64}$/;
 const appealableFailures = new Set(['UNDETERMINED','LEADER_TIMEOUT','VALIDATORS_TIMEOUT']);
 
 export function confirmedUndetermined(receipt, {hash,address,sender,method='adjudicate',args}) {
-  if (studioTransactionStatus(receipt) !== 'FINALIZED' || receipt.from_address?.toLowerCase() !== sender.toLowerCase() ||
-      receipt.leader_only !== false || receipt.lifecycle?.state !== 'finalized' || receipt.lifecycle?.outcome !== 'undetermined' ||
-      receipt.result !== 2 || (receipt.result_name ?? receipt.resultName) !== 'MAJORITY_DISAGREE' ||
-      (receipt.resultName !== undefined && receipt.resultName !== 'MAJORITY_DISAGREE')) return false;
+  const status = studioTransactionStatus(receipt);
+  if (receipt.from_address?.toLowerCase() !== sender.toLowerCase() || receipt.leader_only !== false) return false;
+  const finalizedUndetermined = status === 'FINALIZED' &&
+    receipt.lifecycle?.state === 'finalized' && receipt.lifecycle?.outcome === 'undetermined' &&
+    receipt.result === 2 && (receipt.result_name ?? receipt.resultName) === 'MAJORITY_DISAGREE' &&
+    (receipt.resultName === undefined || receipt.resultName === 'MAJORITY_DISAGREE');
+  const canceled = status === 'CANCELED' &&
+    (!Object.hasOwn(receipt, 'lifecycle') || (receipt.lifecycle?.state === 'canceled' && receipt.lifecycle?.outcome === undefined)) &&
+    receipt.result !== 1 && receipt.result !== 6 &&
+    receipt.result_name !== 'MAJORITY_AGREE' && receipt.resultName !== 'MAJORITY_AGREE' &&
+    (receipt.result_name === undefined || receipt.resultName === undefined || receipt.result_name === receipt.resultName) &&
+    (!Object.hasOwn(receipt, 'txExecutionResult') || receipt.txExecutionResult === 0) &&
+    (!Object.hasOwn(receipt, 'txExecutionResultName') || receipt.txExecutionResultName === 'NOT_VOTED');
+  if (!finalizedUndetermined && !canceled) return false;
   verifyReceiptCall(receipt,{hash,address,method,args});
   return true;
 }
@@ -39,7 +49,7 @@ async function processReview(options) {
     for (const hash of excluded) {
       const r = await client.getTransaction({hash});
       if (!confirmedUndetermined(r,{hash,address,sender,method,args}))
-        throw Error('Retry requires a finalized UNDETERMINED review on this exact claim and round');
+        throw Error('Retry requires a finalized UNDETERMINED or CANCELED review on this exact claim and round');
     }
   }
 

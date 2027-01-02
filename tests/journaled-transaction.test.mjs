@@ -5,7 +5,7 @@ import { abi } from 'genlayer-js';
 import { journaledTransaction } from '../github/journaled-transaction.mjs';
 
 import {shortReceipt} from '../github/receipt-form.mjs';
-import {journaledReview} from '../github/review-transaction.mjs';
+import {confirmedUndetermined,journaledReview} from '../github/review-transaction.mjs';
 
 const address = '0x' + '1'.repeat(40);
 const sender = '0x' + 'a'.repeat(40);
@@ -345,6 +345,52 @@ test('a retry cannot replace an accepted, pending, unrelated or ambiguous transa
     assert.deepEqual(h.transactions[stage],{hash});
     assert.ok(!h.state.calls.includes('write'));
   }
+});
+
+test('explicit same-round retry accepts a terminal CANCELED NO_MAJORITY review and rejects malformed canceled shapes', async () => {
+  const canceled = (changes = {}) => ({
+    hash, from_address: sender, to_address: address, status: 8, statusName: 'CANCELED',
+    result: 5, result_name: 'NO_MAJORITY', txExecutionResult: 0, txExecutionResultName: 'NOT_VOTED',
+    lifecycle: { state: 'canceled' }, leader_only: false, appealed: false,
+    data: { calldata: { raw: [...encode()] } },
+    consensus_data: { error: 'max_recovery_cycles_exceeded', recovery_count: 10 },
+    ...changes,
+  });
+  assert.equal(confirmedUndetermined(canceled(), { hash, address, sender, method, args }), true);
+  // Minimal canceled receipt without optional lifecycle/txExecutionResult fields is also accepted.
+  const minimal = canceled();
+  delete minimal.lifecycle; delete minimal.txExecutionResult; delete minimal.txExecutionResultName;
+  assert.equal(confirmedUndetermined(minimal, { hash, address, sender, method, args }), true);
+
+  // Full journaledReview retry flow succeeds once and records the canceled hash in undeterminedAttempts.
+  const h = harness({ [stage]: { hash } });
+  h.state.history = [historyRow()];
+  h.input.client.getTransaction = async ({ hash: id }) => id === hash ? canceled() : finalized({ hash: secondHash });
+  h.state.onWrite = () => secondHash;
+  const entry = await journaledReview({ ...h.input, retryHash: hash });
+  assert.deepEqual(entry.undeterminedAttempts, [hash]);
+  assert.equal(entry.hash, secondHash);
+  assert.equal(h.state.calls.filter(x => x === 'write').length, 1);
+
+  // Malformed or executed-looking canceled receipts are still rejected.
+  for (const bad of [
+    { from_address: other },
+    { leader_only: true },
+    { result: 1, result_name: 'MAJORITY_AGREE' },
+    { result: 6, result_name: 'MAJORITY_AGREE' },
+    { resultName: 'MAJORITY_AGREE' },
+    { result_name: 'NO_MAJORITY', resultName: 'MAJORITY_DISAGREE' },
+    { txExecutionResult: 1 },
+    { txExecutionResultName: 'FINISHED_WITH_RETURN' },
+    { lifecycle: { state: 'finalized', outcome: 'accepted' } },
+    { lifecycle: { state: 'canceled', outcome: 'accepted' } },
+    { status: 6, statusName: 'UNDETERMINED' },
+    { status: 5, statusName: 'ACCEPTED' },
+  ]) {
+    assert.equal(confirmedUndetermined(canceled(bad), { hash, address, sender, method, args }), false, JSON.stringify(bad));
+  }
+  assert.throws(() => confirmedUndetermined(canceled({ to_address: other }), { hash, address, sender, method, args }), /Invalid finalized execution receipt/);
+  assert.throws(() => confirmedUndetermined(canceled({ data: { calldata: { raw: [...encode(method, [args[0], 2])] } } }), { hash, address, sender, method, args }), /Wrong contract method/);
 });
 
 test('automatic recovery reconciles a lost broadcast response without a second write', async () => {

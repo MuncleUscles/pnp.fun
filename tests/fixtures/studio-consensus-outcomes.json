@@ -50,6 +50,24 @@
       ]
     }
   },
+  "modernCanceled": {
+    "hash": "0x7a7e79db8e95f0c3294fcaad2dd8071e53fd8096f69051046bd23424802511bb",
+    "status": 8,
+    "statusName": "CANCELED",
+    "result": 5,
+    "result_name": "NO_MAJORITY",
+    "lifecycle": {
+      "state": "canceled"
+    },
+    "txExecutionResult": 0,
+    "txExecutionResultName": "NOT_VOTED",
+    "leader_only": false,
+    "appealed": false,
+    "consensus_data": {
+      "error": "max_recovery_cycles_exceeded",
+      "recovery_count": 10
+    }
+  },
   "modernAccepted": {
     "hash": "0x96a98ad69e922405b644f8e5d88d5f6050a55037f5e4676538745e7af1c3a7fa",
     "status": 7,
