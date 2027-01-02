@@ -29,6 +29,8 @@ DEFAULT_UPSTREAM_ROOTS = (
     '/opt/full-lean/.lake/packages/leansphincs',
     '/opt/full-lean/.lake/packages/statement',
     '/opt/full-lean/.lake/packages/lean-xmss-security',
+    '/opt/full-lean/.lake/packages/leanxmss/formal',
+    '/opt/full-lean/.lake/packages/Kraken',
 )
 
 IGNORED_ROOT_PREFIXES = frozenset({

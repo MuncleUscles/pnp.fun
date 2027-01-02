@@ -113,9 +113,9 @@ function declaredDependencies(submission){
  return submission.dependencies.map(item=>item.id);
 }
 
-function parseBundle(artifactText,policyVersion=6){
+function parseBundle(artifactText,policyVersion=6,libraries){
  const bundle=parseProblemJSON(Buffer.from(artifactText),'Submission artifact JSON');
- if(bundle.version===2)return validateFullLeanBundle(bundle,{policyVersion:policyVersion>=7?7:6});
+ if(bundle.version===2)return validateFullLeanBundle(bundle,{policyVersion:policyVersion>=7?7:6,libraries});
  ensure(object(bundle)&&Object.keys(bundle).length===5&&bundle.version===1&&
   Array.isArray(bundle.definitions)&&Array.isArray(bundle.dependencies)&&
   typeof bundle.statement==='string'&&typeof bundle.proof==='string','Exact formal bundle required');
@@ -171,13 +171,13 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
  if(ratchetRecord)return {id,bundle_hash:e.bundle_hash,artifact_hash:e.artifact_hash,bytes:Buffer.alloc(0),dependencies:[]};
  const maximum=formalRecord?(problem.policy.version>=7?MAX_FORMAL_V7:MAX_FORMAL):MAX_NOTE;
  const bytes=await readBlob(github,entry.sha,maximum);
- const proof=validateOpenArtifactBytes(bytes,type,{policyVersion:problem.policy.version});
+ const proof=validateOpenArtifactBytes(bytes,type,{policyVersion:problem.policy.version,libraries:problem.policy.libraries});
  // ResearchV6 get(id) keeps a compact header (no proof or formal_statement text). The
  // binding is sha256(bytes) == artifact_hash == bundle_hash, which the contract enforced
  // on the exact registered proof bytes (or for oversized Policy v7 bundles, the formal summary);
  // v5 records also compare the stored proof text.
  const compact=d.protocolVersion===6&&e.proof===undefined,bytesHash=sha256(bytes);
- ensure(bytesHash===e.artifact_hash&&bytesHash===e.bundle_hash&&(compact||proof===e.proof||(formalRecord&&problem.policy.version>=7&&isFormalBundleSummary(e.proof)&&!!validateFormalBundleSummary(e.proof,e))),'Credited dependency bytes differ from its native commitment');
+ ensure(bytesHash===e.artifact_hash&&bytesHash===e.bundle_hash&&(compact||proof===e.proof||(formalRecord&&problem.policy.version>=7&&isFormalBundleSummary(e.proof)&&!!validateFormalBundleSummary(e.proof,e,problem.policy))),'Credited dependency bytes differ from its native commitment');
  if(formalRecord){
   // Records credited on this ledger under an earlier policy (rotate_policy) are still this ledger's own.
   const own=sameAddress(e.contract,d.contract)&&openLedgerPolicies(problem).includes(e.policy);
@@ -222,7 +222,7 @@ async function creditedArtifact(github,problem,id,readRecord,formal,readInherita
 export async function resolveOpenDependencies({github,problem,claim,submission,artifactText,readRecord,readInheritance}){
  const policyVersion=leanPolicyVersion(problem?.policy),limits=fullLeanLimits(policyVersion);
  const formal=submission.evidence.kind==='formal',expectedIds=declaredDependencies(submission);
- const bundle=formal?parseBundle(artifactText,policyVersion):null;
+ const bundle=formal?parseBundle(artifactText,policyVersion,problem?.policy?.libraries):null;
  if(formal)validateBundleDeps(bundle,expectedIds,policyVersion);
  const pending=new Set(),resolved=new Map(),heights=new Map();
  const currentId=claim&&`pr-${claim.pr}-${claim.head.slice(0,12)}-${digest(claim).slice(0,12)}`;
@@ -278,8 +278,8 @@ function expectedIdentity(problem,claim){
 function validateFormalResult(result,{problem,claim,artifactText,submission,direct,closure}){
  const v6=problem.policy.version===6,v7=problem.policy.version>=7,modern=v6||v7;
  const limits=fullLeanLimits(v7?7:6);
- const summary=v7&&isFormalBundleSummary(artifactText)?validateFormalBundleSummary(artifactText,result):null;
- const bundle=summary||parseBundle(artifactText,problem.policy.version);
+ const summary=v7&&isFormalBundleSummary(artifactText)?validateFormalBundleSummary(artifactText,result,problem.policy):null;
+ const bundle=summary||parseBundle(artifactText,problem.policy.version,problem.policy.libraries);
  const expectedIds=declaredDependencies(submission);
  validateBundleDeps(bundle,expectedIds,problem.policy.version);
  const rawHash=summary?summary.artifact_sha256:sha256(artifactText);
@@ -443,7 +443,7 @@ export async function verifyOpenAttestation(attestation,{problem,claim,authorId,
  // A ratchet's proof is its bounded summary (bound to the raw artifact hash), never the raw artifact.
  const artifactText=e.evidence_kind==='ratchet'?validateRatchetSummary(e.proof,e)&&e.proof:
   (e.evidence_kind==='formal'&&problem.policy.version>=7&&isFormalBundleSummary(e.proof))
-   ?validateFormalBundleSummary(e.proof,e)&&e.proof
+   ?validateFormalBundleSummary(e.proof,e,problem.policy)&&e.proof
    :validateOpenArtifactBytes(Buffer.from(e.proof),e.evidence_kind,currentArtifactValidationOptions(problem.policy));
  const recordBytes=Buffer.from(e.submission_text);
  ensure(sha256(recordBytes)===claim.submission_hash,'Attested submission bytes differ from signed record');

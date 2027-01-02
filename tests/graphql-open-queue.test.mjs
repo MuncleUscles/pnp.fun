@@ -47,8 +47,8 @@ async function signClaimComment({pr,commentId,head=HEAD,base=BASE,slug=`claim-${
  return {claim,body,createdAt:CREATED};
 }
 
-const expandedTracks=['post-quantum-signatures','keccak-proving','pq-theory'];
-test('only the five formal ETHPQ queues scan up to 2,000 pull requests',()=>{
+const expandedTracks=['post-quantum-signatures','keccak-proving','pq-theory','leanxmss-vrf'];
+test('only the six formal ETHPQ queues scan up to 2,000 pull requests',()=>{
  assert.equal(openQueuePageLimit(REPO),20);
  assert.equal(openQueuePageLimit('MuncleUscles/pq-evm-blueprints'),20);
  for(const track of expandedTracks){

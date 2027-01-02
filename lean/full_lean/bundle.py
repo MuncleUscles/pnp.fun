@@ -20,6 +20,10 @@ V7_PREFIXES = (
     'PnpTrunk',
 )
 V7_MODULE = re.compile(r'(?:' + '|'.join(V7_PREFIXES) + r')(?:\.[A-Za-z][A-Za-z0-9_]*)+')
+# Import roots only the leanxmss-vrf stack may use. Model, Scheme, Statements and Proof are also roots
+# of the lean-sphincs package inside the shared v7 image, so they must not widen the other tracks.
+LEANXMSS_VRF_PREFIXES = ('EthXmss', 'EthVRF', 'Model', 'Scheme', 'Statements', 'Proof')
+LEANXMSS_VRF_MODULE = re.compile(r'(?:' + '|'.join(V7_PREFIXES + LEANXMSS_VRF_PREFIXES) + r')(?:\.[A-Za-z][A-Za-z0-9_]*)+')
 DECL = re.compile(r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)*')
 TOOLCHAIN = 'lean4:4.36.0'
 MATHLIB_COMMIT = 'fc4f59e577feb1a4956671bc04ac18aaaf8cd842'
@@ -214,10 +218,47 @@ VERIFIED_ETHEREUM_V7_EXTRA_REPO_PINS = (
     ('/opt/leanvm', VERIFIED_ETHEREUM_LEANVM_COMMIT),
     ('/opt/leanvm/formal/Bridge/.lake/packages/Kraken', VERIFIED_ETHEREUM_KRAKEN_COMMIT),
 )
+# leanxmss-vrf: one Lake workspace, the formal/ package of ethereum/eth-xmss-vrf. Every pin below is
+# copied from that commit's formal/lake-manifest.json; leanxmss is lean-xmss-specs v0.2 (subDir formal).
+LEANXMSS_VRF_COMMIT = 'c19ed7f60c605b209287f5a61f4b2705d1863f64'
+LEANXMSS_SPECS_COMMIT = '85ea0cc29991a8fd3a25fc9ccba0f1282253f468'
+LEANXMSS_VRF_KRAKEN_COMMIT = '6930e39c710ac5e5307612e985f97520858023ab'
+LEANXMSS_VRF_VCVIO_COMMIT = 'f1e63c780de398fb62206dd5890f27e1ad64e0e6'
+LEANXMSS_VRF_QUANTUM_FOUNDATIONS_COMMIT = '5ecbeec205ce3e9e4a5b7cb900c181884856ba19'
+LEANXMSS_VRF_POLYFUN_COMMIT = '528b3b1fda285487e55704409bd1b058dc18fcad'
+LEANXMSS_VRF_V7_LIBRARIES = [
+    {'prefix': 'EthXmss', 'repository': 'ethereum/eth-xmss-vrf', 'commit': LEANXMSS_VRF_COMMIT},
+    {'prefix': 'EthVRF', 'repository': 'ethereum/eth-xmss-vrf', 'commit': LEANXMSS_VRF_COMMIT},
+    {'prefix': 'Model', 'repository': 'ethereum/lean-xmss-specs', 'commit': LEANXMSS_SPECS_COMMIT},
+    {'prefix': 'Scheme', 'repository': 'ethereum/lean-xmss-specs', 'commit': LEANXMSS_SPECS_COMMIT},
+    {'prefix': 'Statements', 'repository': 'ethereum/lean-xmss-specs', 'commit': LEANXMSS_SPECS_COMMIT},
+    {'prefix': 'Proof', 'repository': 'ethereum/lean-xmss-specs', 'commit': LEANXMSS_SPECS_COMMIT},
+    {'prefix': 'Kraken', 'repository': 'kevaundray/kraken', 'commit': LEANXMSS_VRF_KRAKEN_COMMIT},
+    {'prefix': 'VCVio', 'repository': 'Verified-zkEVM/VCVio', 'commit': LEANXMSS_VRF_VCVIO_COMMIT},
+    {'prefix': 'QuantumFoundations', 'repository': 'lean-crypto-foundations/QuantumFoundations', 'commit': LEANXMSS_VRF_QUANTUM_FOUNDATIONS_COMMIT},
+    {'prefix': 'PolyFun', 'repository': 'Verified-zkEVM/PolyFun', 'commit': LEANXMSS_VRF_POLYFUN_COMMIT},
+]
+LEANXMSS_VRF_V7_MANIFEST_PINS = (
+    ('mathlib', MATHLIB_COMMIT),
+    ('leanxmss', LEANXMSS_SPECS_COMMIT),
+    ('Kraken', LEANXMSS_VRF_KRAKEN_COMMIT),
+    ('VCVio', LEANXMSS_VRF_VCVIO_COMMIT),
+    ('QuantumFoundations', LEANXMSS_VRF_QUANTUM_FOUNDATIONS_COMMIT),
+    ('PolyFun', LEANXMSS_VRF_POLYFUN_COMMIT),
+    ('plausible', '054b228ce0ac61d767c6e71ba73a24728f191b72'),
+    ('LeanSearchClient', '4fb58e749ef3fc0395fe274f6cab70c2ea85f1c9'),
+    ('importGraph', '8370c640afcd1cc3fb1cb9bf1560cc66eafee5e0'),
+    ('proofwidgets', '2f0f3520daeac2d9310ff25b7a877a0e5cdaa203'),
+    ('aesop', '66ff77cf0c4c898799e4b94d14db55f7a02d0c5a'),
+    ('Qq', 'ff055a2fcc835935e0ae607339b455a5f5896b4b'),
+    ('batteries', 'b4b25a3886a16daacaf6615c2eea7170a6e8f458'),
+    ('cslib', '22b39634cb3dc80d829683ad1f65c5680b722309'),
+    ('Cli', '50810f72af7618bee62fe9800dc26e806c188703'),
+)
 ALLOWED_AXIOMS = ['propext', 'Classical.choice', 'Quot.sound']
 
 
-def policy_limits(policy_version=6):
+def policy_limits(policy_version=6, libraries=None):
     require(type(policy_version) is int and policy_version in (6, 7), 'Unsupported full Lean policy version')
     if policy_version == 7:
         # Multi-step cryptographic game-hopping, EVM bytecode refinement (M1..M5-v2), and
@@ -226,14 +267,15 @@ def policy_limits(policy_version=6):
         # and 2,097,152 closure bytes. V7_MAX_TOTAL_EXPORT (3,072 MiB) still bounds serialized NDJSON.
         return {'max_imports': 16, 'max_closure_imports': 96, 'max_direct': 8,
                 'max_imported': 32, 'max_depth': 16, 'max_bundle': 262144,
-                'max_source': 250000, 'max_closure': 2097152, 'module': V7_MODULE}
+                'max_source': 250000, 'max_closure': 2097152,
+                'module': LEANXMSS_VRF_MODULE if libraries == LEANXMSS_VRF_V7_LIBRARIES else V7_MODULE}
     return {'max_imports': 8, 'max_closure_imports': 32, 'max_direct': MAX_DIRECT,
             'max_imported': MAX_IMPORTED, 'max_depth': MAX_DEPTH, 'max_bundle': MAX_BUNDLE,
             'max_source': 30000, 'max_closure': MAX_CLOSURE, 'module': MODULE}
 
 
-def parse_bundle(raw, policy_version=6, ethlib_lint=False):
-    limits = policy_limits(policy_version)
+def parse_bundle(raw, policy_version=6, ethlib_lint=False, libraries=None):
+    limits = policy_limits(policy_version, libraries)
     require(len(raw) <= limits['max_bundle'], f"Bundle exceeds {limits['max_bundle']} UTF-8 bytes")
     bundle = parse_policy(raw, maximum=limits['max_bundle'])
     if bundle.get('version') == 1:
@@ -272,9 +314,9 @@ def theorem(item):
         item['bundle']['theorem'] if item['bundle']['version'] == 2 else 'result')
 
 
-def load_closure(raw, manifest_raw, policy_version=6, ethlib_lint=False):
+def load_closure(raw, manifest_raw, policy_version=6, ethlib_lint=False, libraries=None):
     limits = policy_limits(policy_version)
-    root = {'bytes': raw, 'bundle_hash': sha(raw), 'bundle': parse_bundle(raw, policy_version=policy_version, ethlib_lint=ethlib_lint)}
+    root = {'bytes': raw, 'bundle_hash': sha(raw), 'bundle': parse_bundle(raw, policy_version=policy_version, ethlib_lint=ethlib_lint, libraries=libraries)}
     manifest = parse_policy(manifest_raw)
     require(set(manifest) == {'version', 'artifacts'} and type(manifest['version']) is int
             and manifest['version'] == 1 and isinstance(manifest['artifacts'], list)
@@ -296,7 +338,7 @@ def load_closure(raw, manifest_raw, policy_version=6, ethlib_lint=False):
                 and item['bundle_hash'] != root['bundle_hash'], 'Duplicate or self dependency')
         data = bounded_file(item['path'], limits['max_bundle'])
         require(sha(data) == item['bundle_hash'], 'Accepted dependency bytes changed')
-        artifacts[item['id']] = {**item, 'bytes': data, 'bundle': parse_bundle(data, policy_version=policy_version)}
+        artifacts[item['id']] = {**item, 'bytes': data, 'bundle': parse_bundle(data, policy_version=policy_version, libraries=libraries)}
         hashes.add(item['bundle_hash'])
     require(len(raw) + sum(len(a['bytes']) for a in artifacts.values()) <= limits['max_closure'],
             'Dependency closure exceeds byte bound')

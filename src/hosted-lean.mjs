@@ -6,6 +6,7 @@ const tracks=new Set([
  'muncleuscles/post-quantum-signatures',
  'muncleuscles/keccak-proving',
  'muncleuscles/pq-theory',
+ 'muncleuscles/leanxmss-vrf',
 ]);
 
 export const requiresSubmittedClaim=repository=>tracks.has(repository?.toLowerCase());
