@@ -227,7 +227,7 @@ export async function runBricksCommand({argv=[],worktree=process.cwd(),problemDi
  const {index,source}=await loadBricksForCli({track,worktree,problemDir,fetchImpl,timeoutMs,live,root});
  return {source,...queryBricks(index,{track,milestone,symbol,query,limit})};
 }
-export async function runSayCommand({argv=[],worktree=process.cwd(),problemDir=null,verifierRoot=toolRoot,keyFile=process.env.CONTRIBUTOR_KEY_FILE,github=null,token=undefined,now=Date.now()}={}){
+export async function runSayCommand({argv=[],worktree=process.cwd(),problemDir=null,verifierRoot=toolRoot,keyFile=process.env.CONTRIBUTOR_KEY_FILE,github=null,token=undefined,override=false,now=Date.now()}={}){
  let kind=null,track=null,ref=null;const pos=[];
  for(let i=0;i<argv.length;i++){
   const arg=argv[i];
@@ -239,6 +239,7 @@ export async function runSayCommand({argv=[],worktree=process.cwd(),problemDir=n
  }
  if(pos.length!==1||!kind)throw Error('Usage: say "<text>" --kind <wip|need-lemma|dead-end|handoff> [--track <track-id>] [--ref <pr-or-target>]');
  const signerRoots=[toolRoot,verifierRoot,worktree,...(problemDir?[fs.realpathSync(problemDir)]:[])];
+ assertNotUnreportedBreak({track,texts:[pos[0],ref],override,now});
  const account=loadLocalSigner(keyFile,signerRoots);
  const signed=await signNote(account,{text:pos[0],kind,track,ref,now});
  const ghToken=token!==undefined?token:resolveContributorGitHubToken();
@@ -1122,7 +1123,7 @@ export async function run(argv=process.argv.slice(2)){
    return;
   }
   if(command==='say'){
-   out(await runSayCommand({argv:rest,worktree,problemDir:directory||null,verifierRoot}));
+   out(await runSayCommand({argv:rest,worktree,problemDir:directory||null,verifierRoot,override:notABreak}));
    return;
   }
   if(command==='board'){
@@ -1277,7 +1278,9 @@ export async function run(argv=process.argv.slice(2)){
    await native('get_config',[]);
    const number=Number(rest[0]),recordPath=rest[1],account=command==='sign'?loadLocalSigner(process.env.CONTRIBUTOR_KEY_FILE,signerRoots):null,wallet=account?.address||rest[2];
    if(!Number.isSafeInteger(number)||number<1||!isAddress(wallet||''))throw Error('PR number, record path and public wallet required');
-   const {pr,signedBase,recordBytes}=await prepareOpenContribution({problem,github:gh,number,recordPath,wallet});
+   const {pr,signedBase,recordBytes,artifactBytes,submission}=await prepareOpenContribution({problem,github:gh,number,recordPath,wallet});
+   const {kind,artifact_path}=submission.evidence,artifactText=kind==='ratchet'?null:artifactBytes.toString('utf8');
+   assertNotUnreportedBreak({track:d.problem,texts:[pr.title,pr.body,...contributionTexts(submission,artifactText,kind==='formal'?JSON.parse(artifactText):null)],fileNames:[recordPath,artifact_path],override:notABreak,now});
    await fetchGitHubIdentity({github:gh,authorId:pr.user.id,login:pr.user.login,at:Date.now(),minimumAgeDays:d.minimumGitHubAccountAgeDays});
    const claim=claimFor(problem,{pr:number,head:pr.head.sha,base:signedBase,recordPath,recordBytes,wallet});
    if(account)process.stdout.write(publicEnvelope(claim,await account.signMessage({message:message(claim)})));

@@ -8,8 +8,9 @@ export const BOUNTY_TRACKS = ['pq-evm-blueprints', 'verified-ethereum', 'post-qu
 export const OVERRIDE_FLAG = '--not-a-break';
 export const BOUNTY_NOTICE = "The Ethereum Foundation pays bug bounties, at 5× until 7 January 2027 23:59 UTC, for breaks in ethereum/lean-xmss-specs, ethereum/eth-xmss-vrf and the EIP-8483 registration contracts in ethereum/sys-asm. If your work finds a break in one of these, do not open a pull request. Report it through the Foundation's form at https://ethereum.org/bug-bounty/ first: a public pull request makes it ineligible for their bounty. You can submit the formal result here afterwards. Proofs about these targets are welcome as usual.";
 
-// Matched anywhere, so identifiers such as PqRegistrationAdd or leanxmss.hex count.
-export const TARGET_PATTERNS = ['lean[-_]xmss[-_]specs', 'eth[-_]xmss[-_]vrf', 'sys[-_]asm', 'leanxmss', 'leanvrf', 'eip[-_ ]?8483', 'pqregistration'];
+// Matched anywhere, so identifiers such as PqRegistrationAdd or leanxmss.hex count; a bare xmss only
+// where it starts a word or module name (Xmss.verify, XMSSSignature).
+export const TARGET_PATTERNS = ['lean[-_]xmss[-_]specs', 'eth[-_]xmss[-_]vrf', 'sys[-_]asm', 'leanxmss', 'leanvrf', 'eip[-_ ]?8483', 'pqregistration', 'ethxmss', '(?<![a-z0-9])xmss'];
 // Matched as whole words only, so unforgeability, unforgeable and soundness do not count.
 export const BREAK_WORDS = ['counterexample', 'counter-example', 'forgery', 'forgeries', 'forged', 'exploit', 'exploits', 'vulnerability', 'vulnerabilities', 'vulnerable', 'unsound', 'refute', 'refutes', 'refuted', 'refutation', 'bypass', 'bypasses', 'does not verify', 'accepts an invalid'];
 
@@ -28,8 +29,10 @@ export function looksLikeBountyBreak({texts = [], fileNames = []}) {
 }
 
 export function assertNotUnreportedBreak({track, texts, fileNames, override = false, now = Date.now()}) {
-  if (override || !bountyWindowOpen(track, now) || !looksLikeBountyBreak({texts, fileNames})) return;
-  throw Error(`Stopped: this text names an Ethereum Foundation bounty target and uses break language. ${BOUNTY_NOTICE} If it is already public, report it through the form now and add no further detail. If you have confirmed that this result is not a break, rerun with ${OVERRIDE_FLAG}. This is a simple keyword check: it can be wrong both ways, and passing it does not mean a result is safe to publish.`);
+  // track null: a public note that names no track is checked too.
+  const inScope = track === null ? now <= BOUNTY_END : bountyWindowOpen(track, now);
+  if (override || !inScope || !looksLikeBountyBreak({texts, fileNames})) return;
+  throw Error(`Stopped: this text names an Ethereum Foundation bounty target and uses break language. Nothing was posted or signed. ${BOUNTY_NOTICE} Do not put it in a public issue, comment or note either. If it is already public, report it through the form now and add no further detail. If you have confirmed that this result is not a break, rerun with ${OVERRIDE_FLAG}. This is a simple keyword check: it can be wrong both ways, and passing it does not mean a result is safe to publish.`);
 }
 
 // The parts of a local contribution that say what it establishes. limitations, prior_art and

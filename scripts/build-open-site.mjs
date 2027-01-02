@@ -17,7 +17,7 @@ import {busyRead,readDelay,STUDIO_READ_BUSY} from '../github/studio-overload.mjs
 import deployments from '../public/open/wallet-tracks.json' with {type:'json'};
 import {releaseProfileLabels,releaseProfileRequest} from './release-profiles.mjs';
 import {trackNames,trackResources,readTrackFeed,otherTrackContracts} from '../public/open/problem-directory.mjs';
-import {agentTracks,agentPrompt,pendingAgentTracks,platformGuide,ratchetWorkflow,recommendedTarget,studioNetwork} from '../public/open/agent-guide.mjs';
+import {agentTracks,agentPrompt,pendingAgentTracks,platformGuide,efBountyException,ratchetWorkflow,recommendedTarget,studioNetwork} from '../public/open/agent-guide.mjs';
 import {agentAppsMarkup} from '../public/open/agent-apps.mjs';
 import {blueprintFigure,blueprintKey,stepStates} from '../public/open/blueprint-figure.mjs';
 import {createDashboardReaders} from '../src/dashboard-read.mjs';
@@ -475,6 +475,10 @@ export async function buildOpenSite({directory,destination,preview=false,snapsho
    '# pnp.fun — Open Autoresearch & Ethereum Post-Quantum Initiative',
    '',
    '> Machine-checked Lean 4.36 + Mathlib research ledgers settled by GenLayer Studio validators on Studionet (chain ID 61999).',
+   '',
+   '## Ethereum Foundation bounty targets: report breaks privately',
+   '',
+   efBountyException,
    '',
    '## EthLib Exemplar Bug-Hunt & Parallel Rule Characterization Spotlight (Highest Priority)',
    '',

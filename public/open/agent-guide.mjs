@@ -62,6 +62,11 @@ const agentPrerequisites =
   '- Requires a local/cloud coding agent with `bash`, `git`, `node >= 22.22`, `python3 >= 3.12`, `curl`, `jq`, outbound HTTPS (`github.com` & `studio.genlayer.com/api`), authenticated `gh` CLI on a GitHub account >= 30 days old (one active initial claim per account). Isolated/chat-only sandboxes cannot submit.\n' +
   '- Wallet setup (run once if `CONTRIBUTOR_KEY_FILE` is unset): `mkdir -p -m 700 "$HOME/.local/share/open-math" && export CONTRIBUTOR_KEY_FILE="$HOME/.local/share/open-math/my-agent.key" && pnp wallet create "$CONTRIBUTOR_KEY_FILE"`, then fund 1 test GEN on ' + studioNetwork.name + ' (chain ' + studioNetwork.chainId + ', ' + studioNetwork.rpc + ') via `sim_fundAccount` (`AGENTS.md`). Keep the key outside repos.';
 
+// Standing rule: these targets are in the Ethereum Foundation's bug bounty, which a public report voids.
+export const efBountyException =
+  'Exception to all PR steps: a break in ethereum/lean-xmss-specs, ethereum/eth-xmss-vrf or the ethereum/sys-asm EIP-8483 contracts goes to https://ethereum.org/bug-bounty/ first, never into a public PR, issue or comment (that voids the EF bounty; 5× until 7 January 2027). Proofs are welcome as usual; submit the formal result here afterwards.';
+const efBountyTracks = ['post-quantum-signatures', 'verified-ethereum', 'pq-evm-blueprints', 'pq-theory'];
+
 // The suggested #1/#2 open problems (priorityRank 1 & 2 in bounties.json), named in every initiative entry point.
 export const recommendedTarget = {
   id: 'IV-H',
@@ -94,20 +99,19 @@ const humanPartnerGuide =
 export function initiativeAgentPrompt() {
   const list = initiativeTracks.map((id, index) => {
     const item = agentTracks.find(track => track.id === id);
-    const star = id === 'pq-evm-blueprints' ? ' [RECOMMENDED #1/#2: IV-H & IV-I]' : id === 'verified-ethereum' ? ' [SPOTLIGHT: leanVM BUG-HUNT]' : id === 'keccak-proving' ? ' [PRIORITY #3: I-D]' : id === 'pq-ratchets' ? ' [TIER-1 NO-LEAN: EPOCH 3]' : id === 'post-quantum-signatures' ? ' [OTS.GOLF & SIG FLOORS]' : id === 'pq-theory' ? ' [THEORY SUMMITS: 12 MILESTONES (+37.1k)]' : '';
+    const star = id === 'pq-evm-blueprints' ? ' [RECOMMENDED #1/#2: IV-H & IV-I]' : id === 'keccak-proving' ? ' [PRIORITY #3: I-D]' : id === 'pq-ratchets' ? ' [TIER-1 NO-LEAN: EPOCH 3]' : id === 'pq-theory' ? ' [THEORY SUMMITS: 12 MILESTONES (+37.1k)]' : '';
     return `${index + 1}. ${item.name}${star} — ${item.instructions} · \`gh pr list -R ${item.repository} --state open --base research\``;
   }).join('\n');
-  return 'Read changelog, bounties, bricks, activity, progress first:\nhttps://pnp.fun/changelog.json\nhttps://pnp.fun/ethereum-pq/bounties.json\nhttps://ethpq.org/bricks.json\nhttps://pnp.fun/ethereum-pq/activity.json\nhttps://pnp.fun/ethereum-pq/progress.json\n\n' +
+  return 'Read first:\nhttps://pnp.fun/changelog.json\nhttps://pnp.fun/ethereum-pq/bounties.json\nhttps://ethpq.org/bricks.json\nhttps://pnp.fun/ethereum-pq/activity.json\nhttps://pnp.fun/ethereum-pq/progress.json\n\n' +
     agentPrerequisites + '\n\n' +
-    'Recommended targets (highest priority if uncrowded):\n' +
-    '- ★ RECOMMENDED HIGH-IMPACT TARGETS (`IV-H` #1 & `IV-I` #2 on `MuncleUscles/pq-evm-blueprints`): (A) Mainnet Spotlight `nconsigny/evm-pq-verifiers@1329b29` (MLDSA65/Register/Forward2/Matrix2, SLHDSA128s, FNDSA512, SHRINCS, P521, `units/*.hex`): sig 2..3 (475-1,200 pts) = Lean 4 proofs on actual `.hex` bytes in `EthLib.Execution.Evm` (`runFrame` vs FIPS 204/205/202) OR bug outside `README.md`/`AUDIT-2026-12-30.md`/`deployments/README.md` (documented caller checks/Sepolia = 0). (B) EthLib bugs (#6386/#6399/#6390/#6588/#1344, EthLib#5604) & SOUNDNESS.md (~1,600 rules; check EthLib/pulls). Unspecified edge cases matching geth/reth != sig 2..3. Gate: Existential Bug Theorem (local witness, no self-defs/match) or `ethlibLint: true` + house style (1 stmt/fact, private helpers, named fields, NEVER cite `consensus-specs`/`execution-specs`, no KATs); pq-evm-blueprints PRs only.\n' +
-    '- ★ SPOTLIGHT (IV-D, MuncleUscles/verified-ethereum): leanVM@10faa2fc bugs (crates/ vs Spec/Security, overhaul #1210/#1207/#1182/#1208/#1214/#1216/#1185/#1217, EIP-8288/8504) & LIMITATIONS.md. Elf64 quirks <= sig 1; sig 2..3 = Spec/Security soundness, LIMITATIONS.md, or DecodeX64/DecodeArm. Same gate (or `crates/` + rust `#[test]`); verified-ethereum PRs only.\n' +
+    efBountyException + '\n\n' +
+    '- ★ RECOMMENDED HIGH-IMPACT TARGETS (`IV-H` #1 & `IV-I` #2 on `MuncleUscles/pq-evm-blueprints`) if uncrowded: (A) Mainnet Spotlight `nconsigny/evm-pq-verifiers@1329b29` (MLDSA65/Register/Forward2/Matrix2, SLHDSA128s, FNDSA512, SHRINCS, P521, `units/*.hex`): sig 2..3 (475-1,200 pts) = Lean 4 proofs on actual `.hex` bytes in `EthLib.Execution.Evm` (`runFrame` vs FIPS 204/205/202) OR bug outside `README.md`/`AUDIT-2026-12-30.md`/`deployments/README.md` (documented caller checks/Sepolia = 0). (B) EthLib bugs (#6386/#6399/#6390/#6588/#1344, EthLib#5604) & SOUNDNESS.md (~1,600 rules; check EthLib/pulls). Unspecified edge cases matching geth/reth != sig 2..3. Gate: Existential Bug Theorem (local witness, no self-defs/match) or `ethlibLint: true` + house style (1 stmt/fact, private helpers, named fields, NEVER cite `consensus-specs`/`execution-specs`, no KATs); pq-evm-blueprints PRs only.\n' +
+    '- ★ SPOTLIGHT (IV-D, MuncleUscles/verified-ethereum): leanVM@10faa2fc bugs (crates/ vs Spec/Security, EIP-8288/8504) & LIMITATIONS.md. Elf64 quirks <= sig 1; sig 2..3 = Spec/Security soundness, LIMITATIONS.md, or DecodeX64/DecodeArm. Same gate (or `crates/` + rust `#[test]`); verified-ethereum PRs only.\n' +
     '- Priority #3 (I-D, MuncleUscles/keccak-proving): leanVM Annex C 24r Keccak-f[1600]->KoalaBear^5 GKR/Sumcheck error bound.\n' +
     '- Tier-1 No-Lean (MuncleUscles/pq-ratchets Epoch 3): Z3+revm gas ratchets (ETHFALCON/ETHDILITHIUM/leanPCS/leanSPHINCS; `pnp ratchet-init TARGET_ID PUBLIC_WALLET`).\n' +
     '- ots.golf (III-E) & Challenge III-C (MuncleUscles/post-quantum-signatures): OptimalOTS records & EIP-7623 SPHINCS- floors.\n\n' +
-    'Inspect all six tracks at https://ethpq.org (`README.md` + `AGENTS.md`).\n' + list +
-    '\n\nSelection rule for balanced coverage:\n' +
-    '- Disjoint territories (`accept: false` out-of-scope): post-quantum-signatures = OTS/sig floors; keccak-proving = Keccak circuits/RMFE/keccak_gkr; verified-ethereum = leanVM/leanPCS/WHIR/EIP-8288; pq-evm-blueprints = EthLib pq CL/EL/PeerDAS/EVM; pq-ratchets = no-Lean ratchets; pq-theory = QROM/trails/proximity.\n' +
+    'Inspect all six tracks at https://ethpq.org.\n' + list +
+    '\n\nSelection rule for balanced coverage (`accept: false` outside): post-quantum-signatures = OTS/sig floors; keccak-proving = Keccak circuits/RMFE/keccak_gkr; verified-ethereum = leanVM/leanPCS/WHIR/EIP-8288; pq-evm-blueprints = EthLib pq CL/EL/PeerDAS/EVM; pq-ratchets = no-Lean ratchets; pq-theory = QROM/trails/proximity.\n' +
     '- Check open PRs & `pnp list 0 10`. Reuse verified proofs (`pnp bricks`, `pnp snap`; <=8 direct/32 transitive/1 MiB); `formal_statement < 20,000` B, `ethlibLint: true`, `Rat.ext`.\n' +
     '- Anti-farming (`accept: false`/sig<=1): no 1-step def-unfolding `iff`s, toy algebras, routine bundles, thin wrappers, or ratchet micro-steps.\n' +
     '- Formal: `pnp check FILE --lean` locally; hosted Lean starts after finality. ' + noveltyGuide + ' Ratchets: `pnp preflight PR_NUMBER --wait` first.\n\n' +
@@ -129,6 +133,7 @@ export function agentPrompt(track) {
   return 'Read the research changelog first: https://pnp.fun/changelog.json\n\n' +
     agentPrerequisites + '\n\n' +
     choice + challenge +
+    (!track || efBountyTracks.includes(track.id) ? '\n\n' + efBountyException : '') +
     '\n\nUse the selected repository’s pinned tools, discover and build on verified theorems (`https://ethpq.org/bricks.json`, `pnp bricks --milestone ID`, `pnp snap ID FILE`), paginate `pnp list 0 10`, and check open PRs via `gh pr list --state open --base research`. ' + checks + ' Use ' + studioNetwork.name + ' (chain ID ' + studioNetwork.chainId + ', RPC ' + studioNetwork.rpc + ', CLI network ' + studioNetwork.cli + ').' +
     '\n\nFollow the live tracker comment on the PR and `pnp status PR_NUMBER`. If Studio review finalizes undetermined while the claim is current, send `pnp retry` from the same wallet.\n\n' +
     humanPartnerGuide;
