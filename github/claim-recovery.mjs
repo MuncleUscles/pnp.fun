@@ -1,4 +1,7 @@
-import { FinalizedExecutionError } from './runtime.mjs';
+import { abi } from 'genlayer-js';
+import { digest } from '../src/security.mjs';
+import { decodeStudioCalldata } from '../src/studio-client.mjs';
+import { FinalizedExecutionError, finalizedNonExecution, studioTransactionStatus, validCanceledReceipt } from './runtime.mjs';
 
 const RELEASABLE = new Set(['submitted', 'provisional', 'challenged', 'approved']);
 const EXPIRATION_REASON = 'The unmerged PR closed, no longer matches its signed head or target branch, conflicts with the canonical branch (its submission path already exists there), or its signed base is no longer a bounded canonical ancestor. This decision and its statement reservation expire.';
@@ -61,13 +64,63 @@ export function releaseReason(reason, attempts) {
   return Array.isArray(attempts) && attempts.length ? `${reason} Release attempt ${attempts.length + 1}.` : reason;
 }
 
+const RELEASE_HASH = /^0x[a-f0-9]{64}$/i;
+const RELEASE_METHODS = new Set(['release_unmerged', 'release_unadjudicated']);
+
+function calldataBytes(rawBytes) {
+  if (rawBytes instanceof Uint8Array) return rawBytes;
+  if (!Array.isArray(rawBytes)) return null;
+  const bytes = new Uint8Array(rawBytes.length);
+  for (let i = 0; i < rawBytes.length; i++) {
+    if (!Object.hasOwn(rawBytes, i) || !Number.isInteger(rawBytes[i]) || rawBytes[i] < 0 || rawBytes[i] > 255) return null;
+    bytes[i] = rawBytes[i];
+  }
+  return bytes;
+}
+
+function matchesReleaseEntry(r, entry, reportId) {
+  if (typeof entry.hash !== 'string' || !RELEASE_HASH.test(entry.hash)) return false;
+  if (typeof r.hash !== 'string' || r.hash.toLowerCase() !== entry.hash.toLowerCase()) return false;
+  if (!Object.hasOwn(entry, 'intent')) return true;
+  const intent = entry.intent;
+  if (!intent || typeof intent !== 'object' || Array.isArray(intent)) return false;
+  if (typeof intent.sender !== 'string' || typeof intent.address !== 'string' ||
+      typeof intent.method !== 'string' || !RELEASE_METHODS.has(intent.method) ||
+      typeof intent.argsSha256 !== 'string' || intent.independent !== false) return false;
+  if (typeof r.from_address !== 'string' || r.from_address.toLowerCase() !== intent.sender.toLowerCase()) return false;
+  if (typeof r.to_address !== 'string' || r.to_address.toLowerCase() !== intent.address.toLowerCase()) return false;
+  const bytes = calldataBytes(r.data?.calldata?.raw);
+  if (!bytes) return false;
+  try {
+    const decoded = decodeStudioCalldata(bytes);
+    const entries = decoded instanceof Map
+      ? [...decoded.entries()]
+      : decoded && typeof decoded === 'object' && !Array.isArray(decoded)
+        ? Object.entries(decoded)
+        : null;
+    if (!entries || entries.length !== 2) return false;
+    const fields = new Map(entries);
+    if (!fields.has('args') || (fields.has('method') === fields.has(''))) return false;
+    const method = fields.has('method') ? fields.get('method') : fields.get('');
+    const args = fields.get('args');
+    if (method !== intent.method || !Array.isArray(args)) return false;
+    if (typeof reportId === 'string' && args[0] !== reportId) return false;
+    return digest(abi.calldata.encode(args)) === intent.argsSha256;
+  } catch {
+    return false;
+  }
+}
+
 // The journal never sends an exact call twice. For a release that is too strict: a call
 // Studio never executed, or one whose broadcast was reverted, would hold the slot for good.
 // A second release is safe by contract. An id is never registered twice, and a release of a
 // record that is no longer active fails, so a late first call cannot touch anything.
 // This retires such a saved release so that the caller decides afresh from the PR and the
-// native record. `transactionStatus` and `recordStatus` must read Studio, never the report.
-export async function retireUnexecutedRelease({ report, transactionStatus, recordStatus, save, now = Date.now }) {
+// native record. `readTransaction`, `transactionStatus` and `recordStatus` must read Studio,
+// never the report. `readTransaction` requires a full Studio receipt object (never a bare
+// status string) and recognizes CANCELED/FINALIZED non-execution outcomes bound to the saved
+// entry hash and release intent. `transactionStatus` retains string status compatibility.
+export async function retireUnexecutedRelease({ report, transactionStatus, readTransaction, recordStatus, save, now = Date.now }) {
   const entry = report.transactions.expire;
   if (!entry || typeof entry !== 'object' || Array.isArray(entry) || entry.receipt != null) return null;
   const attempts = report.releaseAttempts ?? [];
@@ -78,9 +131,24 @@ export async function retireUnexecutedRelease({ report, transactionStatus, recor
     if (await recordStatus() !== 'expired') return null;
     cause = 'record-already-expired';
   } else if (typeof entry.hash === 'string') {
-    const status = await transactionStatus(entry.hash);
-    if (!UNEXECUTED.has(status)) return null;
-    cause = status;
+    const raw = readTransaction ? await readTransaction(entry.hash) : await transactionStatus(entry.hash);
+    if (typeof raw === 'string') {
+      if (readTransaction || !UNEXECUTED.has(raw)) return null;
+      cause = raw;
+    } else {
+      const status = studioTransactionStatus(raw);
+      if (!matchesReleaseEntry(raw, entry, report.id)) return null;
+      if (status === 'CANCELED') {
+        if (!validCanceledReceipt(raw)) return null;
+        cause = 'CANCELED';
+      } else if (UNEXECUTED.has(status)) {
+        cause = status;
+      } else {
+        const decision = status === 'FINALIZED' ? finalizedNonExecution(raw) : null;
+        if (!decision) return null;
+        cause = decision.outcome.toUpperCase();
+      }
+    }
   } else if (entry.transportFailure) {
     cause = 'studio-envelope-reverted';
   } else {

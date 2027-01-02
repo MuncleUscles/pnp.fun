@@ -1,6 +1,6 @@
 import {operatorHistory} from './studio-history.mjs';
 import {journaledTransaction} from './journaled-transaction.mjs';
-import {finalizedNonExecution,pollWithAdaptiveBackoff,REVIEW_POLL_BUDGET_MS,sleep,studioTransactionStatus} from './runtime.mjs';
+import {finalizedNonExecution,pollWithAdaptiveBackoff,REVIEW_POLL_BUDGET_MS,sleep,studioTransactionStatus,validCanceledReceipt} from './runtime.mjs';
 import {verifyReceiptCall} from '../src/studio.mjs';
 
 const hashPattern = /^0x[a-f0-9]{64}$/;
@@ -10,13 +10,7 @@ export function confirmedUndetermined(receipt, {hash,address,sender,method='adju
   const status = studioTransactionStatus(receipt);
   if (receipt.from_address?.toLowerCase() !== sender.toLowerCase() || receipt.leader_only !== false) return false;
   const finalizedUnexecuted = status === 'FINALIZED' && Boolean(finalizedNonExecution(receipt));
-  const canceled = status === 'CANCELED' &&
-    (!Object.hasOwn(receipt, 'lifecycle') || (receipt.lifecycle?.state === 'canceled' && receipt.lifecycle?.outcome === undefined)) &&
-    receipt.result !== 1 && receipt.result !== 6 &&
-    receipt.result_name !== 'MAJORITY_AGREE' && receipt.resultName !== 'MAJORITY_AGREE' &&
-    (receipt.result_name === undefined || receipt.resultName === undefined || receipt.result_name === receipt.resultName) &&
-    (!Object.hasOwn(receipt, 'txExecutionResult') || receipt.txExecutionResult === 0) &&
-    (!Object.hasOwn(receipt, 'txExecutionResultName') || receipt.txExecutionResultName === 'NOT_VOTED');
+  const canceled = status === 'CANCELED' && validCanceledReceipt(receipt);
   if (!finalizedUnexecuted && !canceled) return false;
   verifyReceiptCall(receipt,{hash,address,method,args});
   return true;

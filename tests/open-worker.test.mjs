@@ -1391,10 +1391,17 @@ async function releaseWorld({retired=false,fenced=true,pr:prChange={},commentGon
    getTransaction:async({hash})=>{
     const sent=state.releases.find(item=>item.hash===hash);assert(sent,'unknown release '+hash);
     state.onRead?.();
+    if(sent.outcome==='BARE_CANCELED')return 'CANCELED';
     const result=receipt(hash,d.executor,sent.call.functionName,sent.call.args);
-    if(sent.outcome==='ERROR'){
+    if(sent.outcome&&typeof sent.outcome==='object'){
+     Object.assign(result,sent.outcome);
+    }else if(sent.outcome==='ERROR'){
      result.consensus_data={leader_receipt:[{execution_result:'ERROR',result:{status:'contract_error',payload:'only unmerged active work can expire'}}],
       validators:[{mode:'validator',vote:'agree',execution_result:'ERROR'}]};
+    }else if(sent.outcome==='CANCELED'){
+     Object.assign(result,{status:8,statusName:'CANCELED',result:5,result_name:'NO_MAJORITY',
+      txExecutionResult:0,txExecutionResultName:'NOT_VOTED',lifecycle:{state:'canceled'},
+      consensus_data:{error:'max_recovery_cycles_exceeded'}});
     }else if(sent.outcome!=='FINALIZED')result.statusName=sent.outcome;
     return result;
    },
@@ -1554,6 +1561,8 @@ test('a release that Studio never executed, or whose broadcast was reverted, is 
  const reverted=Error('Transaction reverted: EVM tx 0x'+hash('d')+'. deposit too low');
  const cases=[
   ...['LEADER_TIMEOUT','UNDETERMINED','VALIDATORS_TIMEOUT','CANCELED'].map(status=>[status,{outcomes:[status]},RegExp('Transaction '+status)]),
+  ['VALIDATORS-TIMEOUT',{outcomes:[{status:7,statusName:'FINALIZED',result:3,result_name:'TIMEOUT',txExecutionResult:1,txExecutionResultName:'FINISHED_WITH_RETURN',lifecycle:{state:'finalized',outcome:'validators-timeout'}}]},/Invalid finalized consensus outcome/],
+  ['UNDETERMINED',{outcomes:[{status:7,statusName:'FINALIZED',result:5,result_name:'NO_MAJORITY',txExecutionResult:2,txExecutionResultName:'FINISHED_WITH_ERROR',lifecycle:{state:'finalized',outcome:'undetermined'}}]},/Invalid finalized consensus outcome/],
   ['studio-envelope-reverted',{writeFails:reverted},/deposit too low/],
  ];
  for(const fenced of [true,false])for(const [cause,options,error] of cases){
@@ -1575,6 +1584,17 @@ test('a release that Studio never executed, or whose broadcast was reverted, is 
   if(sent.length===2)assert.notEqual(sent[0][1],sent[1][1]);
   assert.equal(await w.select(),null,cause);
  }
+});
+
+test('a bare CANCELED status string from Studio never retires a saved release',async t=>{
+ const w=await releaseWorld({pr:CLOSED,outcomes:['BARE_CANCELED']});t.after(w.cleanup);
+ assert.match(await w.run(),/Missing, conflicting or unknown Studio transaction status/);
+ assert.deepEqual(w.state.writes,ONE_RELEASE);
+ w.age(7*3600_000);
+ releaseOnly(await w.select(),w.candidate);
+ assert.match(await w.run(),/Missing, conflicting or unknown Studio transaction status/);
+ assert.deepEqual(w.state.writes,ONE_RELEASE);
+ assert.equal(w.saved().releaseAttempts,undefined);
 });
 
 test('a release is sent at most four times, then left alone',async t=>{

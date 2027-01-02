@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { abi } from 'genlayer-js';
+import { digest } from '../src/security.mjs';
 import { expireStaleUnmergedClaim, retireUnexecutedRelease, releaseReason, MAX_RELEASE_SENDS } from '../github/claim-recovery.mjs';
 
 const claim = { branch: 'research', head: 'a'.repeat(40), base: 'b'.repeat(40) };
@@ -117,4 +119,127 @@ test('a saved release is retired only when Studio never ran it, and never past t
   assert.equal(releaseReason('Stale.', undefined), 'Stale.');
   assert.equal(releaseReason('Stale.', []), 'Stale.');
   assert.equal(releaseReason('Stale.', earlier), `Stale. Release attempt ${MAX_RELEASE_SENDS}.`);
+});
+
+test('a saved release is retired on FINALIZED non-execution receipts bound to its hash and intent', async () => {
+  const hash = '0x' + 'e'.repeat(64);
+  const otherHash = '0x' + 'f'.repeat(64);
+  const contract = '0x' + '1'.repeat(40);
+  const sender = '0x' + '2'.repeat(40);
+  const other = '0x' + '3'.repeat(40);
+  const args = ['pr-1', 'Stale release.'];
+  const intent = {
+    address: contract.toLowerCase(),
+    sender: sender.toLowerCase(),
+    method: 'release_unmerged',
+    argsSha256: digest(abi.calldata.encode(args)),
+    independent: false,
+  };
+  const receipt = (changes = {}) => ({
+    hash,
+    from_address: sender,
+    to_address: contract,
+    status: 7,
+    statusName: 'FINALIZED',
+    result: 3,
+    result_name: 'TIMEOUT',
+    txExecutionResult: 1,
+    txExecutionResultName: 'FINISHED_WITH_RETURN',
+    lifecycle: { state: 'finalized', outcome: 'validators-timeout' },
+    leader_only: false,
+    data: { calldata: { raw: [...abi.calldata.encode({ method: 'release_unmerged', args })] } },
+    consensus_data: { leader_receipt: [{ mode: 'leader', execution_result: 'SUCCESS' }] },
+    ...changes,
+  });
+  const retire = async (expire, raw, releaseAttempts, { useReadTransaction = true, reportId = 'pr-1' } = {}) => {
+    const report = {
+      ...(reportId !== undefined ? { id: reportId } : {}),
+      transactions: { register: { hash: '0x' + '4'.repeat(64) }, expire },
+      ...(releaseAttempts ? { releaseAttempts } : {}),
+    };
+    let saves = 0;
+    const cause = await retireUnexecutedRelease({
+      report, now: () => 0, save: async () => { saves++; },
+      ...(useReadTransaction ? { readTransaction: async () => raw } : { transactionStatus: async () => raw }),
+      recordStatus: async () => 'submitted',
+    });
+    return { cause, report, saves };
+  };
+
+  for (const [extra, expected] of [
+    [{}, 'VALIDATORS-TIMEOUT'],
+    [{ result_name: undefined, resultName: 'MAJORITY_TIMEOUT' }, 'VALIDATORS-TIMEOUT'],
+    [{ result: 2, result_name: 'MAJORITY_DISAGREE', lifecycle: { state: 'finalized', outcome: 'undetermined' } }, 'UNDETERMINED'],
+    [{ result: 4, result_name: 'DETERMINISTIC_VIOLATION', txExecutionResult: 0, txExecutionResultName: 'NOT_VOTED', lifecycle: { state: 'finalized', outcome: 'undetermined' } }, 'UNDETERMINED'],
+    [{ result: 5, result_name: 'NO_MAJORITY', txExecutionResult: 2, txExecutionResultName: 'FINISHED_WITH_ERROR', lifecycle: { state: 'finalized', outcome: 'undetermined' } }, 'UNDETERMINED'],
+    [{ status: 8, statusName: 'CANCELED', result: 5, result_name: 'NO_MAJORITY', txExecutionResult: 2, txExecutionResultName: 'FINISHED_WITH_ERROR', lifecycle: { state: 'canceled' } }, 'CANCELED'],
+  ]) {
+    const res = await retire({ intent, hash }, receipt(extra));
+    assert.equal(res.cause, expected, JSON.stringify(extra));
+    assert.equal(res.saves, 1);
+    assert.equal(Object.hasOwn(res.report.transactions, 'expire'), false);
+    assert.equal(res.report.releaseAttempts[0].cause, expected);
+  }
+
+  // readTransaction refuses bare status strings (never authorizes a retry without a receipt object).
+  const bareString = await retire({ intent, hash }, 'CANCELED');
+  assert.equal(bareString.cause, null);
+  assert.equal(bareString.saves, 0);
+
+  // Legacy hash-only stage (without intent) still retires when the hash matches.
+  const legacy = await retire({ hash }, receipt());
+  assert.equal(legacy.cause, 'VALIDATORS-TIMEOUT');
+  assert.equal(legacy.saves, 1);
+  assert.equal((await retire({ hash }, receipt({ hash: otherHash }))).cause, null);
+
+  // Accepted, malformed, contradictory CANCELED, or mismatched receipts never retire the saved release.
+  const wrappedCalldata = [...abi.calldata.encode({ method: 'release_unmerged', args })];
+  wrappedCalldata[0] += 256;
+  const zeroArgs = ['pr-1', 'Stale.\0'];
+  const zeroIntent = { ...intent, argsSha256: digest(abi.calldata.encode(zeroArgs)) };
+  const sparseCalldata = [...abi.calldata.encode({ method: 'release_unmerged', args: zeroArgs })];
+  const zeroIndex = sparseCalldata.indexOf(0);
+  assert.notEqual(zeroIndex, -1);
+  delete sparseCalldata[zeroIndex];
+  const conflictingMethodCalldata = [...abi.calldata.encode({ method: 'release_unmerged', args, '': 'release_unadjudicated' })];
+  const kwargsCalldata = [...abi.calldata.encode({ method: 'release_unmerged', args, kwargs: { extra: 1 } })];
+  for (const bad of [
+    { result: 1, result_name: 'MAJORITY_AGREE', lifecycle: { state: 'finalized', outcome: 'accepted' } },
+    { result: 6, result_name: 'MAJORITY_AGREE', lifecycle: undefined },
+    { leader_only: true },
+    { txExecutionResult: 4, txExecutionResultName: 'NONDET_DISAGREE' },
+    { lifecycle: undefined },
+    { result_name: 'MAJORITY_DISAGREE' },
+    { status: 8, statusName: 'CANCELED', result: 1, result_name: 'MAJORITY_AGREE', lifecycle: { state: 'canceled' } },
+    { status: 8, statusName: 'CANCELED', result: 5, result_name: 'NO_MAJORITY', lifecycle: { state: 'finalized', outcome: 'accepted' } },
+    { status: 8, statusName: 'CANCELED', result: 5, result_name: 'TIMEOUT', lifecycle: { state: 'canceled' } },
+    { status: 8, statusName: 'CANCELED', result: 5, result_name: 'NO_MAJORITY', txExecutionResult: 4, txExecutionResultName: 'NONDET_DISAGREE', lifecycle: { state: 'canceled' } },
+    { hash: otherHash },
+    { from_address: other },
+    { to_address: other },
+    { data: { calldata: { raw: wrappedCalldata } } },
+    { data: { calldata: { raw: conflictingMethodCalldata } } },
+    { data: { calldata: { raw: kwargsCalldata } } },
+    { data: { calldata: { raw: [...abi.calldata.encode({ method: 'release_unadjudicated', args })] } } },
+    { data: { calldata: { raw: [...abi.calldata.encode({ method: 'release_unmerged', args: ['pr-1', 'Other.'] })] } } },
+  ]) {
+    const kept = await retire({ intent, hash }, receipt(bad));
+    assert.equal(kept.cause, null, JSON.stringify(bad));
+    assert.equal(kept.saves, 0);
+    assert.equal(kept.report.transactions.expire.hash, hash);
+  }
+  // Sparse array holes that Uint8Array.from would turn into 0 bytes are rejected.
+  const sparseKept = await retire({ intent: zeroIntent, hash }, receipt({ data: { calldata: { raw: sparseCalldata } } }));
+  assert.equal(sparseKept.cause, null);
+  assert.equal(sparseKept.saves, 0);
+
+  // Malformed journal bindings (wrong method, independent=true, wrong report.id, invalid hash) never retire.
+  assert.equal((await retire({ intent: { ...intent, method: 'adjudicate' }, hash }, receipt({ data: { calldata: { raw: [...abi.calldata.encode({ method: 'adjudicate', args })] } } }))).cause, null);
+  assert.equal((await retire({ intent: { ...intent, independent: true }, hash }, receipt())).cause, null);
+  assert.equal((await retire({ intent, hash }, receipt(), undefined, { reportId: 'pr-other' })).cause, null);
+  assert.equal((await retire({ intent, hash: 'not-a-hash' }, receipt({ hash: 'not-a-hash' }))).cause, null);
+
+  // The send limit still applies to FINALIZED non-execution receipts.
+  const earlier = Array.from({ length: MAX_RELEASE_SENDS - 1 }, () => ({ cause: 'VALIDATORS-TIMEOUT' }));
+  assert.equal((await retire({ intent, hash }, receipt(), earlier)).cause, null);
 });

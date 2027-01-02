@@ -1979,7 +1979,7 @@ async function main(){
   if(accepted.pending())await accepted.settle();
   // A saved release that Studio never executed is set aside first, so the PR is checked again.
   const retireRelease=()=>retireUnexecutedRelease({report,save,
-   transactionStatus:async hash=>studioTransactionStatus(await retryStudioRead(()=>executor.getTransaction({hash}))),
+   readTransaction:async hash=>retryStudioRead(()=>executor.getTransaction({hash})),
    recordStatus:async()=>(await recordState()).status});
   await retireRelease();
   const expired=await expireStaleUnmergedClaim({
