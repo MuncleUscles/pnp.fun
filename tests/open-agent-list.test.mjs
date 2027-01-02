@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {listOpenContributions,readOpenContributionStatus,isUnknownContribution} from '../scripts/open-agent.mjs';
+import {read} from '../github/runtime.mjs';
 import {openMigrationHash} from '../src/open-research.mjs';
 
 const contract='0x'+'1'.repeat(40),problem={descriptor:{protocol:{commit:'a'.repeat(40)}},deployment:{problem:'p-vs-np',repository:'owner/problem',branch:'research',chainId:61999,contract}};
@@ -89,7 +90,7 @@ test('status explains a pre-registration failure without inventing a native verd
  const stackOverflow=await readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>({...report,error:"Kernel nanoda rejected serialized proof: thread 'thread_1' (9) has overflowed its stack"})});
  assert.equal(stackOverflow.worker.category,'checker-resource-limit');assert.equal(stackOverflow.worker.terminal,true);
  assert.match(stackOverflow.next,/NOT been judged on merit/);assert.match(stackOverflow.next,/No retry is scheduled/);
- for(const status of ['verifying','registration-pending','submitted','credited']){
+ for(const status of ['verifying','registration-pending','awaiting-author-slot','submitted','credited']){
   const pending=await readOpenContributionStatus({index:{entries:[entry]},number:18,problem,native:async()=>{throw absent();},readReport:async()=>({...report,status})});
   assert.equal(pending.native,null);assert.equal(pending.worker.status,status);assert.equal(pending.worker.terminal,false);assert.match(pending.next,/transaction may still be pending/);assert.equal(Object.hasOwn(pending,'points'),false);
  }
@@ -105,4 +106,11 @@ test('status never turns rate limits, generic failures or forged error text into
   const entry={id:'pr-1',pr:1,contract,chainId:61999,repository:problem.deployment.repository};
   await assert.rejects(readOpenContributionStatus({index:{entries:[entry]},number:1,problem,native:async()=>{throw error;},readReport:async()=>assert.fail('RPC failure cannot authorize archive fallback')}),e=>e===error);
  }
+});
+
+test('runtime read stops immediately without backoff on exact unknown contribution absence',async()=>{
+ let calls=0;
+ const client={readContract:async()=>{calls++;throw absent();}};
+ await assert.rejects(read(client,contract,'get',['pr-missing']),isUnknownContribution);
+ assert.equal(calls,1);
 });

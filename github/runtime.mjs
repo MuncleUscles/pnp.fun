@@ -86,8 +86,8 @@ export function retryBackoffMs(attempt,error){
  const base=Math.min(20000,2500*(2**(attempt-1)));
  return readDelay(base,error);
 }
-export async function retry(fn,{wait=sleep,skipRetryOnUnknown=false}={}){
- for(let attempt=1;;attempt++){
+export async function retry(fn,{wait=sleep,skipRetryOnUnknown=false,shouldRetry=()=>true}={}){
+ for(let attempt=1;attempt<=5;attempt++){
   try{return await fn();}
   catch(error){
    const limit=rpcRateLimit(error);
@@ -98,10 +98,18 @@ export async function retry(fn,{wait=sleep,skipRetryOnUnknown=false}={}){
     throw Object.assign(Error(`Studio RPC rate limit reached (${STUDIO_RATE_LIMIT_CODE}).${guidance}`),{code:STUDIO_RATE_LIMIT_CODE,data});
    }
    if(skipRetryOnUnknown&&isUnknownContribution(error))throw error;
-   if(attempt===5)throw error;
+   if(!shouldRetry(error)||attempt===5)throw error;
    await wait(retryBackoffMs(attempt,error));
   }
  }
+}
+export function isUnknownContribution(error){
+ for(let depth=0;error&&typeof error==='object'&&depth<8;depth++,error=error.cause){
+  const receipt=error.data?.receipt;
+  // Exact GenVM UserError result, not a substring of an arbitrary RPC failure.
+  if(receipt?.execution_result==='ERROR'&&receipt.result==='AXVua25vd24gY29udHJpYnV0aW9u')return true;
+ }
+ return false;
 }
 export const retryStudioRead=(operation,options)=>retry(()=>studioRead(operation),options);
 const knownRegistrationErrors=new Set([
@@ -176,14 +184,6 @@ export function finalizedExecutionFailure(receipt,expected){
  return new FinalizedExecutionError(evidence,reason);
 }
 
-export function isUnknownContribution(error){
- for(let depth=0;error&&typeof error==='object'&&depth<8;depth++,error=error.cause){
-  const receipt=error.data?.receipt;
-  // Exact GenVM UserError result, not a substring of an arbitrary RPC failure.
-  if(receipt?.execution_result==='ERROR'&&receipt.result==='AXVua25vd24gY29udHJpYnV0aW9u')return true;
- }
- return false;
-}
 export const UNEXECUTED_REGISTER_CAUSES=new Set(['CANCELED','UNDETERMINED','VALIDATORS-TIMEOUT']);
 export function hasConfirmedUnexecutedRegistration(report){
  const u=report?.registrationUnexecuted;
@@ -374,7 +374,7 @@ export async function acceptedOrFinalized(client,hash,expected,options){
 // Contract state including transactions that are ACCEPTED and not yet FINALIZED. It may
 // steer the worker; it never feeds a merge decision or a published number.
 export const readAccepted=async(client,address,method,args,options)=>normalize(await retryStudioRead(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-nonfinal'}),options));
-export const read=async(client,address,method,args,options)=>normalize(await retryStudioRead(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-final'}),options));
+export const read=async(client,address,method,args,options)=>normalize(await retryStudioRead(()=>client.readContract({address,functionName:method,args,transactionHashVariant:'latest-final'}),{shouldRetry:error=>!isUnknownContribution(error),...options}));
 export function saveJSON(file,value){
  const target=path.resolve(file),temporary=target+'.'+randomBytes(8).toString('hex')+'.tmp';
  let fd;

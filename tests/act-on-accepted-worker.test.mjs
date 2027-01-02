@@ -25,7 +25,8 @@ import {readOpenClaimComment} from '../github/open-select.mjs';
 import {drainClaimExecutor,drainOpenClaimPipeline} from '../github/open-batch-drain.mjs';
 import {withStudioBatchPacing} from '../github/batch-studio-client.mjs';
 import {adaptivePollDelay,FINALIZED_POLL_BUDGET_MS} from '../github/runtime.mjs';
-import {runOpenWorkerStep,executeOpenClaim,noteOpenInFlightAtAdjudication,openCreditDueAt,openEvidenceJSON,V6_HEADER_FIELDS} from '../github/open-worker.mjs';
+import {busyRead} from '../github/studio-overload.mjs';
+import {runOpenWorkerStep,executeOpenClaim,formatOpenTrackingComment,noteOpenInFlightAtAdjudication,openCreditDueAt,openEvidenceJSON,V6_HEADER_FIELDS} from '../github/open-worker.mjs';
 
 const commit=x=>x.repeat(40);
 const hash=x=>x.repeat(64);
@@ -202,7 +203,7 @@ async function acceptedWorld({large=false,signedPolicy,v7=false,v7Image,v7Librar
   assert.equal(method,'get');assert.deepEqual(args,[id]);
   const r=record(withAccepted);
   state.events.push(`${name}:get:${r?.status??'missing'}`);
-  if(!r)throw Error('Unknown contribution '+id);
+  if(!r)throw Object.assign(Error('Unknown contribution '+id),{cause:{data:{receipt:{execution_result:'ERROR',result:'AXVua25vd24gY29udHJpYnV0aW9u'}}}});
   return r;
  };
  const history=async()=>{state.events.push('rpc:history');state.beforeHistory?.();return state.history??[];};
@@ -1294,7 +1295,24 @@ test('credit switch off preserves all requests and uploaded bytes of the previou
   assert.equal(w.saved().transactions.merge.receipt.status,'FINALIZED');
   traces.push({requests:w.calls,order:w.state.events,saves:w.saves});
  }
- assert.deepEqual(traces[1],traces[0]);assert.deepEqual(traces[2],traces[0]);
+ if(!old)assert.deepEqual(traces[1],traces[0]);
+ else{
+  const stripIndexAuthor=bytes=>{
+   const parsed=JSON.parse(bytes.toString());
+   return Buffer.from(JSON.stringify({...parsed,entries:parsed.entries.map(e=>['submitted','provisional','challenged','approved','registration-pending'].includes(e.status)?Object.fromEntries(Object.entries(e).filter(([k])=>k!=='githubAuthorId')):e)}));
+  };
+  const normTrace=t=>({
+   order:t.order,
+   saves:t.saves.map(([route,bytes])=>[route,route==='/contents/index.json'?stripIndexAuthor(bytes):bytes]),
+   requests:t.requests.map(args=>{
+    if(args[0]!=='request'||args[1]!=='/contents/index.json'||args[2]?.method!=='PUT')return args;
+    const {sha:_,...body}=args[2].body;
+    return [args[0],args[1],{...args[2],body:{...body,content:stripIndexAuthor(Buffer.from(body.content,'base64')).toString('base64')}}];
+   }),
+  });
+  assert.deepEqual(normTrace(traces[1]),normTrace(traces[0]));
+ }
+ assert.deepEqual(traces[2],traces[1]);
 });
 
 test('credit pending publishes only after the saved merge hash verifies at finality',async t=>{
@@ -1796,4 +1814,644 @@ test('STUDIO_REGISTER_DECIDED clears stale registrationAbsencePending and retain
  assert.ok(saved.registrationPendingSince);
  assert.equal(saved.githubAuthorId,AUTHOR);
  assert.equal(w.index().githubAuthorId,AUTHOR);
+});
+
+const SLOT_REASON='one active contribution per GitHub account; finish or expire the existing claim';
+const unknownContribution=()=>Object.assign(Error('RPC execution failed'),{
+ cause:{data:{receipt:{execution_result:'ERROR',result:'AXVua25vd24gY29udHJpYnV0aW9u'}}},
+});
+// Extend acceptedWorld with per-attempt registration hashes, slot-collision outcomes,
+// nonce-aware signing, and exact GenVM unknown-contribution absence errors.
+async function authorSlotWorld({regHashes=[REGISTER,'0x'+hash('5'),'0x'+hash('6')],failCount=1,scriptRegister=['FINALIZED']}={}){
+ const w=await acceptedWorld();
+ const d=w.problem.deployment;
+ let writes=0,nonce=1;
+ w.state.txs=[];
+ w.state.history=[];
+ const origNative=w.clients.native,origGetTx=w.clients.verifier.getTransaction;
+ const mkRow=(t,rowNonce=1)=>({hash:t.hash,type:2,from_address:t.from,to_address:d.contract,nonce:rowNonce,triggered_by_hash:null,
+  data:{calldata:Buffer.from(abi.calldata.encode({method:t.method,args:t.args})).toString('base64')}});
+ const regApplied=withAccepted=>w.state.preRegistered||w.state.txs.some(t=>t.method==='register'&&!t.failed&&(t.status==='FINALIZED'||(withAccepted&&t.status==='ACCEPTED')));
+ const registerTx=async(call,forcedNonce)=>{
+  w.state.events.push('write:'+call.functionName);
+  const idx=writes++,txHash=regHashes[idx]??'0x'+hash(String(idx+4)),txNonce=forcedNonce??nonce++;
+  const entry={hash:txHash,from:d.verifier,method:call.functionName,args:call.args,status:'PENDING',queue:[...scriptRegister],
+   failed:false,slotFailed:idx<failCount,deadline:Math.floor(Date.now()/1000)+300};
+  w.state.txs.push(entry);
+  w.state.history.push(mkRow(entry,txNonce));
+  return txHash;
+ };
+ w.clients.verifier.readOperatorHistory=async()=>{w.state.events.push('rpc:verifier_history');return w.state.history??[];};
+ w.clients.verifier.getTransactionCount=async()=>{w.state.events.push('rpc:verifier_nonce');return w.state.verifierNonce??nonce;};
+ w.clients.verifier.writeContract=call=>registerTx(call);
+ w.clients.verifier.writeContractWithIntent=async(call,onIntent)=>{
+  const usedNonce=w.state.replaceNonce??nonce++;
+  await onIntent?.({nonce:usedNonce,signedAt:new Date().toISOString()});
+  if(w.state.interruptAfterIntent)throw w.state.interruptAfterIntent;
+  return registerTx(call,usedNonce);
+ };
+ w.clients.verifier.getTransaction=async query=>{
+  const t=w.state.txs.find(item=>item.hash.toLowerCase()===query.hash.toLowerCase());
+  if(!t)return origGetTx(query);
+  if(t.queue.length)t.status=t.queue.shift();
+  if(t.status==='FINALIZED'&&t.slotFailed)t.failed=true;
+  w.state.events.push(`read:${t.method}:${t.status}`);
+  const live={hash:t.hash,from_address:t.from,to_address:d.contract,status:t.status,result:1,result_name:'MAJORITY_AGREE',
+   txExecutionResult:t.failed?2:1,txExecutionResultName:t.failed?'FINISHED_WITH_ERROR':'FINISHED_WITH_RETURN',
+   leader_only:false,appealed:false,appeal_failed:0,
+   data:{calldata:{raw:[...Buffer.from(abi.calldata.encode({method:t.method,args:t.args}))]}},
+   consensus_data:{leader_receipt:t.failed
+    ?[{mode:'leader',execution_result:'ERROR',result:{status:'rollback',payload:`UserError: ${w.state.registerErrorReason??SLOT_REASON}`}}]
+    :[{mode:'leader',execution_result:'SUCCESS'}],
+    validators:[{mode:'validator',vote:'agree',execution_result:t.failed?'ERROR':'SUCCESS'}]}};
+  return w.state.alterReceipt?w.state.alterReceipt(live,t):live;
+ };
+ const buildRecord=withAccepted=>{
+  const e=JSON.parse(w.saved().evidenceJSON),dg=digest(w.saved().evidenceJSON);
+  const review=w.state.txs.find(t=>t.method==='adjudicate'&&!t.failed&&(t.status==='FINALIZED'||(withAccepted&&t.status==='ACCEPTED')));
+  const merge=w.state.txs.find(t=>t.method==='confirm_merge'&&!t.failed&&t.status==='FINALIZED');
+  const released=w.state.txs.find(t=>t.method?.startsWith('release_')&&!t.failed&&t.status==='FINALIZED');
+  return {evidence:{...Object.fromEntries(V6_HEADER_FIELDS.map(k=>[k,e[k]])),verified_trunk_dependencies:[]},digest:dg,evidence_digest:dg,
+   status:released?'expired':merge?'credited':review?'provisional':'submitted',round:0,
+   verdict:review?{accept:true,award:'400',reason_excerpt:'Useful'}:null,
+   deadline:review?review.deadline:0,adjudication_started_round:0,adjudication_finished_round:review?0:-1};
+ };
+ const wrapNative=(orig,withAccepted)=>async(method,args)=>{
+  if(method==='get'){
+   if(w.state.nativeError)throw w.state.nativeError;
+   if(!regApplied(withAccepted)){w.state.events.push('native:get:absent');throw unknownContribution();}
+   w.state.events.push('native:get:present');
+   return buildRecord(withAccepted);
+  }
+  return orig(method,args);
+ };
+ w.clients.native=wrapNative(origNative,false);
+ w.clients.nativeAccepted=wrapNative(w.clients.nativeAccepted,true);
+ const seedCollision=(collHash='0x'+hash('4'),{hashes,status='awaiting-author-slot',extraHistory=[],legacy=false,error=SLOT_REASON}={})=>{
+  const collTx={hash:collHash,from:d.verifier,method:'register',args:[w.saved().evidenceJSON],
+   status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+  w.state.txs.push(collTx);
+  w.state.history.push(mkRow(collTx),...extraHistory.map((h,i)=>mkRow({...collTx,hash:h},i+2)));
+  Object.assign(w.saved(),{status,temporaryFailure:true,error,
+   awaitingAuthorSlot:legacy?{hash:collHash,reason:SLOT_REASON,at:CREATED}:{hash:collHash,hashes:hashes??[collHash],reason:SLOT_REASON,at:CREATED}});
+  return collTx;
+ };
+ return {...w,mkRow,seedCollision,writeCount:()=>writes};
+}
+
+test('author active-slot recovery: fresh broadcast succeeds after collision, uses per-pass history scan, and clears prior diagnostics',async t=>{
+ const w=await authorSlotWorld({failCount:1});t.after(w.cleanup);
+ const first=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(first.status,'awaiting-author-slot');
+ assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,[REGISTER]);
+ assert.equal(w.saved().transactions.register,undefined);
+ // Simulate an earlier transient RPC error left on the waiting report.
+ w.saved().error='Temporary RPC hiccup';
+ w.saved().temporaryFailure=true;
+ const checkpoints=[];
+ const origPut=w.github.request;
+ w.github.request=async(endpoint,options)=>{
+  if(options?.method==='PUT'&&endpoint.startsWith('/contents/reports/')){
+   checkpoints.push(JSON.parse(Buffer.from(options.body.content,'base64').toString()));
+  }
+  return origPut(endpoint,options);
+ };
+ w.script('adjudicate',['FINALIZED']);
+ const second=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ const secondEvents=w.since();
+ assert.equal(second.status,'provisional');
+ assert.ok(secondEvents.indexOf('rpc:verifier_history')>=0&&secondEvents.indexOf('rpc:verifier_history')<secondEvents.indexOf('write:register'));
+ assert.equal(secondEvents.filter(e=>e==='write:register').length,1);
+ assert.ok(checkpoints.some(cp=>cp.transactions?.register?.hash&&cp.status==='verifying'));
+ assert.ok(checkpoints.every(cp=>!(cp.transactions?.register&&(cp.status==='awaiting-author-slot'||cp.error==='Temporary RPC hiccup'||cp.temporaryFailure===true))));
+ const saved=w.saved();
+ assert.equal(saved.status,'provisional');
+ assert.equal(saved.temporaryFailure,undefined);
+ assert.equal(saved.error,undefined);
+ assert.deepEqual(saved.awaitingAuthorSlot.hashes,[REGISTER]);
+ assert.equal(w.writeCount(),2);
+});
+
+test('author active-slot recovery: accumulates repeated collisions and stops at retry budget without discarding history',async t=>{
+ const hashes=Array.from({length:9},(_,i)=>'0x'+hash(String(i+1)));
+ const w=await authorSlotWorld({regHashes:hashes,failCount:9});t.after(w.cleanup);
+ for(let i=0;i<8;i++){
+  assert.equal((await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}})).status,'awaiting-author-slot');
+  assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,hashes.slice(0,i+1));
+  assert.equal(w.saved().operatorStop,undefined);
+ }
+ assert.equal((await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}})).status,'awaiting-author-slot');
+ assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,hashes);
+ assert.deepEqual(w.saved().operatorStop,{stage:'register'});
+ assert.equal(w.saved().blockedConsensus,true);
+ assert.equal(w.index().needsResume,false);
+ // A subsequent pass must stop before making any fresh broadcast.
+ const stopped=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(stopped.error??'',/retry budget \(8\) exceeded/);
+ assert.equal(w.writeCount(),9);
+ const comment=formatOpenTrackingComment({report:w.saved(),problem:w.problem,candidate:w.candidate,pr:w.state.pr});
+ assert.match(comment,/automatic author-slot collision budget was exceeded/);
+ // Explicit workflow_dispatch on the 9-hash stop must keep awaiting-author-slot (never registration-pending).
+ const dispatched=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on',...w.dispatch}});
+ assert.equal(dispatched.deferred,true);
+ assert.equal(w.saved().status,'awaiting-author-slot');
+ assert.equal(w.index().status,'awaiting-author-slot');
+ assert.equal(w.writeCount(),9);
+});
+
+test('author active-slot recovery: supports legacy single-hash awaitingAuthorSlot.hash reports',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ const legacyHash='0x'+hash('7');
+ w.seedCollision(legacyHash,{legacy:true});
+ w.script('adjudicate',['FINALIZED']);
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.status,'provisional');
+ assert.equal(w.writeCount(),1);
+ assert.equal(w.saved().temporaryFailure,undefined);
+ assert.equal(w.saved().error,undefined);
+ assert.equal(w.saved().awaitingAuthorSlot.hash,legacyHash);
+});
+
+for(const [name,mutate,expectedError] of [
+ ['wrong-reason',live=>{live.consensus_data.leader_receipt[0].result.payload='UserError: duplicate or invalid contribution id';},/does not match an allowed finalized registration error/],
+ ['pending',live=>{live.status='PENDING';},/does not match an allowed finalized registration error/],
+ ['success',live=>{live.txExecutionResult=1;live.txExecutionResultName='FINISHED_WITH_RETURN';live.consensus_data.leader_receipt=[{mode:'leader',execution_result:'SUCCESS'}];},/does not match an allowed finalized registration error/],
+ ['canceled',live=>{live.status='CANCELED';},/does not match an allowed finalized registration error/],
+ ['missing-receipt',()=>{throw Object.assign(Error('Transaction not found'),{name:'TransactionNotFoundError'});},/was not found in Studio/],
+ ['non-majority',live=>{live.result=2;live.result_name='MAJORITY_DISAGREE';},/Invalid finalized consensus outcome/],
+ ['wrong-sender',live=>{live.from_address=address('f');},/unexpected sender/],
+ ['wrong-contract',live=>{live.to_address=address('f');},/Invalid finalized execution receipt/],
+ ['mismatched-calldata',live=>{live.data.calldata.raw=[...Buffer.from(abi.calldata.encode({method:'register',args:['{}']}))];},/Wrong contract method or contribution/],
+])test(`author active-slot recovery: stops for operator without retry prompt on unverified exclusion (${name})`,async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ const badHash='0x'+hash('8');
+ w.seedCollision(badHash);
+ w.state.alterReceipt=(live,tx)=>{if(tx.hash!==badHash)return live;const out=mutate(live);return out===undefined?live:out;};
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.deferred,true);
+ assert.equal(w.writeCount(),0);
+ assert.match(w.saved().error??'',expectedError);
+ assert.deepEqual(w.saved().operatorStop,{stage:'register'});
+ assert.equal(w.saved().blockedConsensus,true);
+ assert.equal(w.saved().temporaryFailure,false);
+ assert.equal(w.index().needsResume,false);
+ const comment=formatOpenTrackingComment({report:w.saved(),problem:w.problem,candidate:w.candidate,pr:w.state.pr});
+ assert.match(comment,/Worker stopped for operator review/);
+ assert.doesNotMatch(comment,/pnp retry/);
+});
+
+test('author active-slot recovery: persists ambiguousHistory on remaining ambiguous history after excluding verified collision',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.seedCollision('0x'+hash('4'),{extraHistory:['0x'+hash('9'),'0x'+hash('b')]});
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Ambiguous Studio history/);
+ assert.equal(w.saved().transactions.register?.ambiguousHistory,true);
+ assert.equal(w.writeCount(),0);
+ // A subsequent restart preserves ambiguity and never broadcasts blindly.
+ const second=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(second.failure??'',/Ambiguous Studio history/);
+ assert.equal(w.writeCount(),0);
+});
+
+test('author active-slot recovery: native get(id) existing record forces recovery-only, ignores lagging absence, and prevents unregistered expiry on closed PR',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.seedCollision('0x'+hash('4'));
+ w.state.preRegistered=true;
+ const first=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(first.failure??'',/No existing call found for recovery-only/);
+ assert.equal(w.writeCount(),0);
+ assert.equal(w.saved().nativeRegistrationObserved,true);
+ assert.equal(w.saved().status,'registration-pending');
+ assert.equal(w.saved().expiredBeforeRegistration,undefined);
+ // Even if a later RPC snapshot reports absence, nativeRegistrationObserved stays recovery-only.
+ w.state.preRegistered=false;
+ const lagging=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(lagging.failure??'',/No existing call found for recovery-only/);
+ assert.equal(w.writeCount(),0);
+ // Close PR before next pass: must NOT abandon the observed native registration as unregistered.
+ w.state.preRegistered=true;
+ w.state.pr.state='closed';
+ const second=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(second.failure??'',/No existing call found for recovery-only/);
+ assert.equal(w.saved().expiredBeforeRegistration,undefined);
+ assert.notEqual(w.saved().status,'expired');
+ assert.equal(w.writeCount(),0);
+});
+
+test('author active-slot recovery: closing a waiting PR probes native state before unregistered expiry',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.seedCollision('0x'+hash('4'));
+ w.state.preRegistered=true;
+ w.state.pr.state='closed';
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Native registration exists without a confirmed registration receipt/);
+ assert.equal(w.saved().nativeRegistrationObserved,true);
+ assert.equal(w.saved().expiredBeforeRegistration,undefined);
+ assert.notEqual(w.saved().status,'expired');
+ assert.equal(w.writeCount(),0);
+});
+
+test('author active-slot recovery: rejects empty collision metadata and legacy reports with later judgment activity',async t=>{
+ const w1=await authorSlotWorld({failCount:0});t.after(w1.cleanup);
+ w1.saved().status='awaiting-author-slot';
+ w1.saved().awaitingAuthorSlot={hashes:[],reason:SLOT_REASON,at:CREATED};
+ w1.state.preRegistered=true;
+ const r1=await w1.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(r1.deferred,true);
+ assert.deepEqual(w1.saved().operatorStop,{stage:'register'});
+ assert.equal(w1.writeCount(),0);
+ const w2=await authorSlotWorld({failCount:0});t.after(w2.cleanup);
+ w2.seedCollision('0x'+hash('4'));
+ w2.saved().transactions['adjudicate-r0']={hash:REVIEW};
+ const r2=await w2.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(r2.deferred,true);
+ assert.deepEqual(w2.saved().operatorStop,{stage:'register'});
+ assert.equal(w2.writeCount(),0);
+});
+
+test('author active-slot recovery: accepted-only duplicate adoption propagates busy RPC instead of rejecting and clears fences on adoption',async t=>{
+ const w=await authorSlotWorld({failCount:1});t.after(w.cleanup);
+ const d=w.problem.deployment;
+ w.state.registerErrorReason='duplicate or invalid contribution id';
+ w.state.nativeError=busyRead('Studio HTTP 503');
+ const tx={hash:REGISTER,from:d.verifier,method:'register',args:[w.saved().evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w.state.txs.push(tx);
+ w.saved().transactions.register={hash:REGISTER,acceptedAt:CREATED};
+ w.saved().recordAcceptedOnly=true;
+ w.saved().record={status:'submitted'};
+ w.saved().status='submitted';
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Studio HTTP 503/);
+ assert.notEqual(w.saved().status,'rejected');
+ assert.equal(w.saved().registrationRejection,undefined);
+ assert.equal(w.saved().temporaryFailure,true);
+ // Once adoption succeeds, registrationPendingSince is cleared.
+ const w2=await authorSlotWorld({failCount:1});t.after(w2.cleanup);
+ w2.state.registerErrorReason='duplicate or invalid contribution id';
+ w2.state.preRegistered=true;
+ w2.saved().registrationPendingSince=CREATED;
+ w2.script('adjudicate',['FINALIZED']);
+ const ok=await w2.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(ok.status,'provisional',ok.failure);
+ assert.equal(w2.saved().registrationPendingSince,undefined);
+ assert.equal(w2.saved().transactions.register.adoptedExisting,true);
+});
+
+test('author active-slot recovery: stops without sending on busy native get(id) RPC error',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.seedCollision('0x'+hash('4'));
+ w.state.nativeError=busyRead('Studio HTTP 503');
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Studio HTTP 503/);
+ assert.equal(w.writeCount(),0);
+});
+
+test('author active-slot recovery: reconciles an aged interrupted replacement intent with verified exclusion intact',async t=>{
+ const h1='0x'+hash('4'),h2='0x'+hash('5');
+ const w=await authorSlotWorld({regHashes:[h2],failCount:0});t.after(w.cleanup);
+ w.seedCollision(h1);
+ w.state.interruptAfterIntent=Error('simulated socket drop');
+ // Pass 1 writes a durable hashless intent (via writeContractWithIntent) then drops before broadcast.
+ const pass1=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(pass1.failure??'',/simulated socket drop/);
+ assert.equal(w.writeCount(),0);
+ assert.notEqual(w.saved().status,'awaiting-author-slot');
+ assert.equal(w.saved().transactions.register.hash,undefined);
+ assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,[h1]);
+ // Age the intent past UNBROADCAST_GRACE_MS so the real nonce-aware replacement path executes.
+ w.saved().transactions.register.signedAt=new Date(Date.now()-180_000).toISOString();
+ w.state.verifierNonce=w.saved().transactions.register.nonce;
+ w.state.replaceNonce=w.saved().transactions.register.nonce;
+ w.state.interruptAfterIntent=null;
+ w.script('adjudicate',['FINALIZED']);
+ const pass2=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(pass2.status,'provisional',pass2.failure);
+ assert.equal(w.writeCount(),1);
+ assert.equal(w.saved().transactions.register.hash,h2);
+ assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,[h1]);
+ assert.equal(w.saved().temporaryFailure,undefined);
+ assert.equal(w.saved().error,undefined);
+});
+
+test('author active-slot deferral: appealed accepted-only registration finalizing with slot collision defers instead of rejecting',async t=>{
+ const w=await authorSlotWorld({failCount:1,scriptRegister:['ACCEPTED','FINALIZED']});t.after(w.cleanup);
+ // Pass 1 returns with register ACCEPTED, then fails before any review transaction is created.
+ const origNative=w.clients.nativeAccepted;
+ w.clients.nativeAccepted=async(method,args)=>{
+  if(method==='get')throw Error('simulated stop after accepted register');
+  return origNative(method,args);
+ };
+ const first=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(first.status,'awaiting-author-slot',first.failure);
+ assert.equal(w.saved().status,'awaiting-author-slot');
+ assert.equal(w.saved().registrationRejection,undefined);
+ assert.equal(w.saved().record,undefined);
+ assert.equal(w.saved().recordAcceptedOnly,undefined);
+ assert.equal(w.saved().transactions.register,undefined);
+ assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,[REGISTER]);
+ // Also verify accepted-only restart where pass 1 died while register was still ACCEPTED.
+ const w2=await authorSlotWorld({failCount:1,scriptRegister:['FINALIZED']});t.after(w2.cleanup);
+ const d=w2.problem.deployment,tx={hash:REGISTER,from:d.verifier,method:'register',args:[w2.saved().evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w2.state.txs.push(tx);
+ w2.saved().transactions.register={hash:REGISTER,acceptedAt:CREATED};
+ w2.saved().recordAcceptedOnly=true;
+ w2.saved().record={status:'submitted'};
+ w2.saved().status='submitted';
+ const restart=await w2.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(restart.status,'awaiting-author-slot',restart.failure);
+ assert.equal(w2.saved().registrationRejection,undefined);
+ assert.equal(w2.saved().transactions.register,undefined);
+ assert.deepEqual(w2.saved().awaitingAuthorSlot.hashes,[REGISTER]);
+});
+
+test('idempotent register adoption propagates busy RPC errors instead of permanently rejecting',async t=>{
+ const w=await authorSlotWorld({failCount:1});t.after(w.cleanup);
+ w.state.registerErrorReason='signed claim already registered';
+ w.state.nativeError=busyRead('Studio HTTP 503');
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Studio HTTP 503/);
+ assert.notEqual(w.saved().status,'rejected');
+ assert.equal(w.saved().registrationRejection,undefined);
+ assert.equal(w.saved().temporaryFailure,true);
+});
+
+test('author active-slot deferral: preserves a previously saved register receipt and never retires it',async t=>{
+ const w=await authorSlotWorld({failCount:1});t.after(w.cleanup);
+ const d=w.problem.deployment,tx={hash:REGISTER,from:d.verifier,method:'register',args:[w.saved().evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w.state.txs.push(tx);
+ const priorReceipt={hash:REGISTER,statusName:'FINALIZED',preserved:true};
+ w.saved().transactions.register={hash:REGISTER,receipt:priorReceipt};
+ const checkpoints=[];
+ const origPut=w.github.request;
+ w.github.request=async(endpoint,options)=>{
+  if(options?.method==='PUT'&&endpoint.startsWith('/contents/reports/'))
+   checkpoints.push(JSON.parse(Buffer.from(options.body.content,'base64').toString()));
+  return origPut(endpoint,options);
+ };
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.deferred,true);
+ assert.deepEqual(w.saved().operatorStop,{stage:'register'});
+ assert.equal(w.saved().transactions.register.hash,REGISTER);
+ assert.deepEqual(w.saved().transactions.register.receipt,priorReceipt);
+ assert.equal(w.saved().awaitingAuthorSlot,undefined);
+ assert.ok(checkpoints.every(cp=>cp.transactions?.register?.receipt!=null));
+});
+
+test('author active-slot recovery: adopted registration recovers original successful receipt to release a closed PR and preserves review fences',async t=>{
+ const origHash='0x'+hash('3'),dupHash='0x'+hash('4'),collHash='0x'+hash('2');
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ const d=w.problem.deployment,evidenceJSON=w.saved().evidenceJSON;
+ const origTx={hash:origHash,from:d.verifier,method:'register',args:[evidenceJSON],
+  status:'FINALIZED',queue:[],failed:false,slotFailed:false};
+ const dupTx={hash:dupHash,from:d.verifier,method:'register',args:[evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ const collTx={hash:collHash,from:d.verifier,method:'register',args:[evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w.state.txs.push(origTx,dupTx,collTx);
+ w.state.history.push(w.mkRow(origTx,1),w.mkRow(dupTx,2),w.mkRow(collTx,3));
+ w.state.alterReceipt=(live,tx)=>{
+  if(tx.hash===dupHash)live.consensus_data.leader_receipt[0].result.payload='UserError: duplicate or invalid contribution id';
+  if(tx.hash===collHash)live.consensus_data.leader_receipt[0].result.payload=`UserError: ${SLOT_REASON}`;
+  return live;
+ };
+ w.saved().status='provisional';
+ w.saved().record={status:'submitted'};
+ w.saved().awaitingAuthorSlot={hash:collHash,hashes:[collHash],reason:SLOT_REASON,at:CREATED};
+ w.saved().transactions.register={hash:dupHash,adoptedExisting:true,duplicateAttempts:[dupHash]};
+ w.state.pr.state='closed';
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/PR changed; rebase and sign a new claim/);
+ assert.equal(w.saved().status,'expired');
+ assert.equal(w.saved().transactions.register.hash,origHash);
+ assert.deepEqual(w.saved().transactions.register.duplicateAttempts,[dupHash]);
+ assert.ok(w.saved().transactions.register.receipt);
+ assert.ok(w.saved().transactions.expire);
+ assert.equal(Boolean(w.saved().blockedConsensus),false);
+ // Unrelated review consensus fence must survive failed release recovery.
+ const w2=await authorSlotWorld({failCount:0});t.after(w2.cleanup);
+ const d2=w2.problem.deployment,ev2=w2.saved().evidenceJSON;
+ const o2={hash:origHash,from:d2.verifier,method:'register',args:[ev2],status:'FINALIZED',queue:[],failed:false,slotFailed:false};
+ const dp2={hash:dupHash,from:d2.verifier,method:'register',args:[ev2],status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w2.state.registerErrorReason='duplicate or invalid contribution id';
+ w2.state.txs.push(o2,dp2);
+ w2.state.history.push(w2.mkRow(o2,1),w2.mkRow(dp2,2));
+ w2.saved().status='submitted';
+ w2.saved().blockedConsensus=true;
+ w2.saved().transactions.register={hash:dupHash,adoptedExisting:true,duplicateAttempts:[dupHash]};
+ w2.saved().transactions['adjudicate-r0']={hash:REVIEW};
+ w2.state.nativeError=busyRead('Studio HTTP 503');
+ w2.state.pr.state='closed';
+ const fenced=await w2.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(fenced.failure??'',/Studio HTTP 503/);
+ assert.equal(w2.saved().blockedConsensus,true);
+});
+
+test('author active-slot recovery: accepted adjudication after finalized register preserves receipt on contradictory failure',async t=>{
+ const w=await authorSlotWorld({failCount:1});t.after(w.cleanup);
+ const d=w.problem.deployment,tx={hash:REGISTER,from:d.verifier,method:'register',args:[w.saved().evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w.state.txs.push(tx);
+ const priorReceipt={hash:REGISTER,statusName:'FINALIZED',preserved:true};
+ w.saved().recordAcceptedOnly=true;
+ w.saved().record={status:'provisional'};
+ w.saved().status='provisional';
+ w.saved().transactions.register={hash:REGISTER,receipt:priorReceipt};
+ w.saved().transactions['adjudicate-r0']={hash:REVIEW,acceptedAt:CREATED};
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.deferred,true);
+ assert.deepEqual(w.saved().operatorStop,{stage:'register'});
+ assert.equal(w.saved().status,'provisional');
+ assert.deepEqual(w.saved().transactions.register.receipt,priorReceipt);
+ assert.equal('failedReceipt' in w.saved().transactions.register,false);
+});
+
+test('author active-slot recovery: recoveryOnly after adoption outage recovers original receipt and releases closed PR',async t=>{
+ const origHash='0x'+hash('3'),dupHash='0x'+hash('4');
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ const d=w.problem.deployment,evidenceJSON=w.saved().evidenceJSON;
+ const origTx={hash:origHash,from:d.verifier,method:'register',args:[evidenceJSON],
+  status:'FINALIZED',queue:[],failed:false,slotFailed:false};
+ const dupTx={hash:dupHash,from:d.verifier,method:'register',args:[evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w.state.registerErrorReason='duplicate or invalid contribution id';
+ w.state.txs.push(origTx,dupTx);
+ w.state.history.push(w.mkRow(origTx,1),w.mkRow(dupTx,2));
+ w.state.preRegistered=true;
+ // Simulate Pass 1 exiting after duplicate error + Studio 503 during adoption (no adoptedExisting, no report.record).
+ w.saved().status='registration-pending';
+ w.saved().temporaryFailure=true;
+ w.saved().transactions.register={hash:dupHash,failedReceipt:{hash:dupHash,method:'register'}};
+ // Pass 2: PR closed + comment deleted -> recoveryOnly run must recover origHash and release slot instead of rejecting.
+ w.state.pr.state='closed';
+ const origReq=w.github.request;
+ w.github.request=async(endpoint,options)=>{
+  if(endpoint===`/issues/comments/${COMMENT}`)throw Error('GitHub 404');
+  return origReq(endpoint,options);
+ };
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.status,'expired',res.failure);
+ assert.equal(w.saved().transactions.register.hash,origHash);
+ assert.ok(w.saved().transactions.register.receipt);
+ assert.ok(w.saved().transactions.expire);
+ assert.equal(w.saved().registrationRejection,undefined);
+});
+
+test('author active-slot recovery: bindOpenRegistration probes native state before invalidating or expiring a waiting PR',async t=>{
+ for(const merged of [false,true]){
+  const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+  w.seedCollision('0x'+hash('4'));
+  w.state.preRegistered=true;
+  w.state.pr.merged=merged;
+  let bound=false;
+  const origBind=w.github.bindAuthor,origReq=w.github.request;
+  w.github.bindAuthor=async()=>{bound=true;throw Error('comment gone');};
+  w.github.request=async(endpoint,options)=>{
+   if(!merged&&bound&&endpoint===`/issues/comments/${COMMENT}`)throw Error('GitHub 404');
+   return origReq(endpoint,options);
+  };
+  const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+  assert.match(res.failure??'',/Native registration exists without a confirmed registration receipt/);
+  assert.equal(w.saved().nativeRegistrationObserved,true);
+  assert.notEqual(w.saved().status,'invalid');
+  assert.notEqual(w.saved().status,'expired');
+  assert.equal(w.writeCount(),0);
+  w.github.bindAuthor=origBind;
+ }
+});
+
+test('author active-slot recovery: settleOpenAcceptedRecord contradiction is not swallowed and finalized register receipt with recordAcceptedOnly is preserved',async t=>{
+ // Case 1: settleOpenAcceptedRecord contradiction (pre-tx GitHub 503 with accepted adjudication after finalized register).
+ const w1=await authorSlotWorld({failCount:1});t.after(w1.cleanup);
+ const d1=w1.problem.deployment,tx1={hash:REGISTER,from:d1.verifier,method:'register',args:[w1.saved().evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w1.state.txs.push(tx1);
+ const priorReceipt={hash:REGISTER,statusName:'FINALIZED',preserved:true};
+ w1.saved().recordAcceptedOnly=true;
+ w1.saved().record={status:'provisional'};
+ w1.saved().status='provisional';
+ w1.saved().transactions.register={hash:REGISTER,receipt:priorReceipt};
+ w1.saved().transactions['adjudicate-r0']={hash:REVIEW,acceptedAt:CREATED};
+ const origReq=w1.github.request;
+ w1.github.request=async(endpoint,options)=>{
+  if(endpoint==='/check-runs')throw Error('GitHub 503');
+  return origReq(endpoint,options);
+ };
+ const r1=await w1.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(r1.deferred,true);
+ assert.deepEqual(w1.saved().operatorStop,{stage:'register'});
+ assert.equal(w1.saved().status,'provisional');
+ assert.deepEqual(w1.saved().transactions.register.receipt,priorReceipt);
+ assert.equal('failedReceipt' in w1.saved().transactions.register,false);
+ // Case 2: recordAcceptedOnly:true with finalized register.receipt and NO later stage preserves receipt inside tx().
+ const w2=await authorSlotWorld({failCount:1});t.after(w2.cleanup);
+ const d2=w2.problem.deployment,tx2={hash:REGISTER,from:d2.verifier,method:'register',args:[w2.saved().evidenceJSON],
+  status:'FINALIZED',queue:[],failed:true,slotFailed:true};
+ w2.state.txs.push(tx2);
+ w2.saved().recordAcceptedOnly=true;
+ w2.saved().record={status:'submitted'};
+ w2.saved().status='submitted';
+ w2.saved().transactions.register={hash:REGISTER,receipt:priorReceipt};
+ const r2=await w2.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(r2.deferred,true);
+ assert.deepEqual(w2.saved().operatorStop,{stage:'register'});
+ assert.equal(w2.saved().status,'submitted');
+ assert.deepEqual(w2.saved().transactions.register.receipt,priorReceipt);
+ assert.equal('failedReceipt' in w2.saved().transactions.register,false);
+});
+
+test('author active-slot recovery: non-temporary pre-register error preserves awaiting-author-slot and nativeRegistrationObserved clears waitingForAuthorSlot',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.saved().status='awaiting-author-slot';
+ w.state.pr.draft=true;
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Canonical PR changed before registration/);
+ assert.equal(w.saved().status,'awaiting-author-slot');
+ const {openIndexEntry}=await import('../github/open-worker.mjs');
+ const observed=openIndexEntry({
+  report:{...w.saved(),status:'registration-pending',nativeRegistrationObserved:true,awaitingAuthorSlot:{hash:REGISTER,hashes:[REGISTER]}},
+  problem:w.problem,claim:w.candidate.claim,id:w.id,commentId:COMMENT,env:{},
+ });
+ assert.equal('waitingForAuthorSlot' in observed,false);
+});
+
+test('author active-slot recovery: deleted comment on closed waiting PR before first observation probes native state instead of invalidating',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.seedCollision('0x'+hash('4'));
+ w.state.preRegistered=true;
+ w.state.pr.state='closed';
+ const origReq=w.github.request;
+ w.github.request=async(endpoint,options)=>{
+  if(endpoint===`/issues/comments/${COMMENT}`)throw Error('GitHub 404');
+  return origReq(endpoint,options);
+ };
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Native registration exists without a confirmed registration receipt/);
+ assert.equal(w.saved().nativeRegistrationObserved,true);
+ assert.notEqual(w.saved().status,'invalid');
+ assert.equal(w.writeCount(),0);
+});
+
+test('author active-slot recovery: successful receipt checkpoint clears stale UNDETERMINED and registrationPendingSince',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.saved().status='registration-pending';
+ w.saved().registrationPendingSince=CREATED;
+ w.saved().error='Matching Studio transaction has not finalized (UNDETERMINED)';
+ w.saved().temporaryFailure=true;
+ const checkpoints=[];
+ const origPut=w.github.request;
+ w.github.request=async(endpoint,options)=>{
+  if(options?.method==='PUT'&&endpoint.startsWith('/contents/reports/'))
+   checkpoints.push(JSON.parse(Buffer.from(options.body.content,'base64').toString()));
+  return origPut(endpoint,options);
+ };
+ w.script('adjudicate',['FINALIZED']);
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.status,'provisional',res.failure);
+ const receiptCp=checkpoints.find(cp=>cp.transactions?.register?.receipt!=null);
+ assert.ok(receiptCp);
+ assert.equal(receiptCp.registrationPendingSince,undefined);
+ assert.equal(receiptCp.error,undefined);
+ assert.equal(receiptCp.temporaryFailure,undefined);
+});
+
+test('author active-slot recovery: accepted replacement after collision clears waiting diagnostics and retains collision hash',async t=>{
+ const h1='0x'+hash('4'),h2='0x'+hash('5');
+ const w=await authorSlotWorld({regHashes:[h2],failCount:0,scriptRegister:['ACCEPTED','FINALIZED']});t.after(w.cleanup);
+ w.seedCollision(h1);
+ w.script('adjudicate',['ACCEPTED']);
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.equal(res.windowDeferred,true,res.failure);
+ assert.equal(w.saved().temporaryFailure,undefined);
+ assert.equal(w.saved().error,undefined);
+ assert.deepEqual(w.saved().awaitingAuthorSlot.hashes,[h1]);
+ assert.equal(w.saved().transactions.register.hash,h2);
+});
+
+test('author active-slot recovery: transient failure on waiting report preserves awaiting-author-slot and terminal index omits waitingForAuthorSlot',async t=>{
+ const w=await authorSlotWorld({failCount:0});t.after(w.cleanup);
+ w.seedCollision('0x'+hash('4'));
+ w.state.nativeError=busyRead('Studio HTTP 503');
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Studio HTTP 503/);
+ assert.equal(w.saved().status,'awaiting-author-slot');
+ assert.equal(w.index().waitingForAuthorSlot,true);
+ // Mark terminal and verify waitingForAuthorSlot is omitted from index.
+ w.saved().status='expired';
+ w.saved().completedAt=CREATED;
+ const {openIndexEntry}=await import('../github/open-worker.mjs');
+ const termEntry=openIndexEntry({report:w.saved(),problem:w.problem,claim:w.candidate.claim,id:w.id,commentId:COMMENT,env:{}});
+ assert.equal('waitingForAuthorSlot' in termEntry,false);
+});
+
+test('author active-slot deferral: never retires a claim with subsequent judgment activity',async t=>{
+ const w=await authorSlotWorld({failCount:1});t.after(w.cleanup);
+ w.saved().transactions['adjudicate-r0']={hash:REVIEW};
+ const res=await w.run({env:{OPEN_WORKER_SHORT_RECEIPTS:'on'}});
+ assert.match(res.failure??'',/Finalized execution failed/);
+ assert.equal(w.saved().transactions.register.hash,REGISTER);
+ assert.equal(w.saved().transactions['adjudicate-r0'].hash,REVIEW);
+ assert.equal(w.saved().awaitingAuthorSlot,undefined);
 });

@@ -22,7 +22,7 @@ import {loadOpenProblem,policyMilestones,STUDIO_META_CACHE_TTL_MS,validateOpenCl
 import {isCanonicalAncestor,openClaimStillMergeable,pathsAbsentFromTree,readCommitTree,requiresUpToDateBranch,submissionSlugCandidatePaths} from '../src/canonical-ancestor.mjs';
 
 const PROTOCOL_ROOT=process.env.OPEN_MATH_VERIFIER_DIR||fileURLToPath(new URL('../',import.meta.url));
-const ACTIVE_AUTHOR_SLOT_STATUSES=new Set(['submitted','provisional','challenged','approved','registration-pending']);
+export const ACTIVE_AUTHOR_SLOT_STATUSES=new Set(['submitted','provisional','challenged','approved','registration-pending']);
 const TERMINAL=new Set(['invalid','expired']);
 const terminalEntry=entry=>TERMINAL.has(entry.status)||(entry.status==='rejected'&&entry.needsResume!==true);
 const PREFIX=/^Open-Mathematics-Claim: ([a-f0-9]{64})\n```json\n([\s\S]+)\n```\s*$/;
@@ -582,7 +582,7 @@ export async function readOpenRecoveryClaim({report,problem,commentId}){
  if(!envelope||typeof envelope!=='object'||Object.keys(envelope).length!==2||
   !Object.hasOwn(envelope,'claim')||!Object.hasOwn(envelope,'signature'))throw Error('Saved exact signed envelope required');
  const {claim,signature}=envelope;
- const registered=Boolean(report?.transactions?.register);
+ const registered=Boolean(report?.transactions?.register)||report?.nativeRegistrationObserved===true;
  validateOpenClaim(claim,problem,{now:Date.parse(report.commentCreatedAt),allowPriorPolicies:registered,allowRetiredPins:registered,
   commentId,createdAt:report.commentCreatedAt,authorId:report.attestation.evidence?.github_author_id});
  if(typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature)||
@@ -590,7 +590,7 @@ export async function readOpenRecoveryClaim({report,problem,commentId}){
   throw Error('Invalid saved wallet claim');
  const candidate={id:`pr-${claim.pr}-${claim.head.slice(0,12)}-${digest(claim).slice(0,12)}`,
   commentId,createdAt:report.commentCreatedAt,claim,envelope,recoveryOnly:true,
-  abandonOnly:!Object.hasOwn(report.transactions,'register')};
+  abandonOnly:!registered&&!Boolean(report?.awaitingAuthorSlot)};
  if(!exactOpenReport(candidate,report,problem.deployment))throw Error('Saved recovery report binding mismatch');
  return candidate;
 }
@@ -1195,6 +1195,37 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   return candidate(comment,pr,{commentId,...options});
  }
 
+ if(requested&&!retryRequest&&!wakePR&&eventName!=='workflow_run'&&eventName!=='push')return byCommentId(requested,{explicit:eventName==='workflow_dispatch'});
+ // Build active-author slot index before automatic recovery, wake, and scheduled paths.
+ const activeSlotIdsByAuthor=new Map();
+ const addActiveSlot=(authorId,claimId)=>{
+  if(!positiveId(authorId))return;
+  let set=activeSlotIdsByAuthor.get(authorId);
+  if(!set){set=new Set();activeSlotIdsByAuthor.set(authorId,set);}
+  set.add(claimId);
+ };
+ const needsAuthorBackfill=eventName==='workflow_run'||eventName==='push'||Boolean(wakePR)||
+  entries.some(e=>e.status==='awaiting-author-slot'||e.waitingForAuthorSlot===true);
+ let authorLookups=0;
+ for(const e of entries){
+  if(!ACTIVE_AUTHOR_SLOT_STATUSES.has(e.status)||terminalEntry(e))continue;
+  if(confirmedUnexecutedIds.has(e.id))continue;
+  let authorId=e.githubAuthorId;
+  if(!positiveId(authorId)&&needsAuthorBackfill&&typeof e.id==='string'&&CONTRIBUTION_ID.test(e.id)&&authorLookups<20){
+   authorLookups++;
+   const r=await readReport(e.id);
+   authorId=r?.githubAuthorId??r?.attestation?.evidence?.github_author_id;
+  }
+  addActiveSlot(authorId,e.id);
+ }
+ const authorHasOtherActiveSlot=(authorId,claimId)=>{
+  if(!positiveId(authorId))return false;
+  const ids=activeSlotIdsByAuthor.get(authorId);
+  return Boolean(ids&&(ids.size>1||(ids.size===1&&!ids.has(claimId))));
+ };
+ const isWaitingForAuthorSlot=(entry,report)=>entry?.status==='awaiting-author-slot'||entry?.waitingForAuthorSlot===true||
+  ((report?.status==='awaiting-author-slot'||Boolean(report?.awaitingAuthorSlot&&!report?.transactions?.register))&&report?.nativeRegistrationObserved!==true);
+
  // The recovery workflow receives only a default-branch completion event or
  // its own deployment push. Rebind the saved comment through normal selection.
  if(eventName==='workflow_run'||eventName==='push'){
@@ -1210,9 +1241,10 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   const unfinished=entries.filter(entry=>entry.needsResume===true&&!terminalEntry(entry)&&
    CONTRIBUTION_ID.test(entry.id)&&positiveId(entry.commentId)&&(!failedRun||entry.run===failedRun));
   for(const entry of unfinished.slice(0,100)){
-   const report=await readEvidence(`reports/${entry.id}.json`);
+   const report=await readReport(entry.id);
    if(!report||report.completedAt||report.blockedConsensus||report.commentId!==entry.commentId||
       (failedRun&&report.run!==failedRun))continue;
+   if(isWaitingForAuthorSlot(entry,report)&&authorHasOtherActiveSlot(entry.githubAuthorId??report.githubAuthorId??report.attestation?.evidence?.github_author_id,entry.id))continue;
    // Older workers recorded only the error text. Match their known transport
    // failures exactly; contract execution and disputed judgments stay fenced.
    const interrupted=report.temporaryFailure ?? (Boolean(intake)&&awaitingFirstVerification(report) ||
@@ -1231,32 +1263,22 @@ async function scanOpenClaim({github,problem,event={},eventName,readEvidence,int
   const pr=await github.pr(original.claim.pr);
   if(pr.user?.id!==retryRequest.author||pr.state!=='open'||pr.merged!==false||
      pr.head?.sha!==original.claim.head||!await baseCurrent(original.claim,pr))return null;
-  const report=await readEvidence(`reports/${original.id}.json`);
+  const report=await readReport(original.id);
   const stage=report?.transactions?.[`adjudicate-r${report.record?.round}`];
   if(!stage||stage.hash!==retryRequest.hash||(intake&&original.retryHash!==retryRequest.hash))return null;
   return {...original,retryHash:retryRequest.hash};
  }
  if(wakePR){
   const item=await byCommentId(requested);
-  return item?.claim.pr===wakePR&&!item.recoveryOnly?item:null;
+  if(!item||item.claim.pr!==wakePR||item.recoveryOnly)return null;
+  const entry=entries.find(e=>e.id===item.id);
+  const report=await readReport(item.id);
+  if(isWaitingForAuthorSlot(entry,report)&&authorHasOtherActiveSlot(entry?.githubAuthorId??report?.githubAuthorId??report?.attestation?.evidence?.github_author_id,item.id))return null;
+  return item;
  }
- if(requested)return byCommentId(requested,{explicit:eventName==='workflow_dispatch'});
  // Failed consensus still needs stale-slot cleanup if its original comment
  // disappears. Normal selection remains blocked by the saved failure journal.
- const activeSlotIdsByAuthor=new Map();
- for(const e of entries){
-  if(!ACTIVE_AUTHOR_SLOT_STATUSES.has(e.status)||terminalEntry(e)||!positiveId(e.githubAuthorId))continue;
-  if(confirmedUnexecutedIds.has(e.id))continue;
-  let set=activeSlotIdsByAuthor.get(e.githubAuthorId);
-  if(!set){set=new Set();activeSlotIdsByAuthor.set(e.githubAuthorId,set);}
-  set.add(e.id);
- }
- const authorHasOtherActiveSlot=(authorId,claimId)=>{
-  if(!positiveId(authorId))return false;
-  const ids=activeSlotIdsByAuthor.get(authorId);
-  return Boolean(ids&&(ids.size>1||(ids.size===1&&!ids.has(claimId))));
- };
- const resumable=entries.filter(e=>!confirmedUnexecutedIds.has(e.id)&&(e.needsResume===true||['submitted','provisional','challenged','approved','registration-pending'].includes(e.status))&&!terminalEntry(e)&&positiveId(e.commentId)&&!(e.status==='awaiting-author-slot'&&authorHasOtherActiveSlot(e.githubAuthorId,e.id)))
+ const resumable=entries.filter(e=>!confirmedUnexecutedIds.has(e.id)&&(e.needsResume===true||['submitted','provisional','challenged','approved','registration-pending'].includes(e.status))&&!terminalEntry(e)&&positiveId(e.commentId)&&!(isWaitingForAuthorSlot(e)&&authorHasOtherActiveSlot(e.githubAuthorId,e.id)))
   .sort((a,b)=>Date.parse(a.updatedAt)-Date.parse(b.updatedAt)||a.commentId-b.commentId).slice(0,100);
  async function firstResumable(entries){
   for(const entry of entries){

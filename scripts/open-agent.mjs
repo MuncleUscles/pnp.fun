@@ -970,7 +970,7 @@ export async function readOpenContributionStatus({index,number,problem,native,re
   const report=await readReport(file);
   if(!report||report.id!==entry.id||report.pr!==number||report.repository!==entry.repository||report.chainId!==entry.chainId||
      report.contract?.toLowerCase()!==entry.contract.toLowerCase()||report.head!==entry.head||
-     !['verifying','dependency-audit-pending','registration-pending','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
+     !['verifying','dependency-audit-pending','registration-pending','awaiting-author-slot','invalid','rejected','submitted','provisional','challenged','approved','credited','expired'].includes(report.status))
    throw Error('Worker report differs from indexed contribution scope');
   const pendingAudit=report.status==='dependency-audit-pending'||(report.status==='invalid'&&
    report.error==='Proof verifier rejected: Isolated verifier rejected: Isolated stage rejected input: Proof reference reduction budget exceeded');

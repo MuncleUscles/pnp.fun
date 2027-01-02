@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {privateKeyToAccount} from 'viem/accounts';
 import {selectOpenClaim} from '../github/open-select.mjs';
+import {openIndexEntry} from '../github/open-worker.mjs';
 import {digest,message} from '../src/security.mjs';
 
 const commit=c=>c.repeat(40);
@@ -110,4 +111,84 @@ test('selectOpenClaim (#516): skips fresh and awaiting-author-slot claims while 
   listPulls:async()=>[a1.pr,a2.pr,a3.pr,b1.pr],
  });
  assert.equal(selectedAfterClear?.id,a2.id);
+});
+
+test('selectOpenClaim with real openIndexEntry output keeps active author id when intake cap is off',async()=>{
+ const base=commit('a');
+ const a1=await signedClaimComment({prNumber:20,commentId:300,authorId:1001,wallet:walletA,head:commit('1'),base,createdAt:'2026-12-28T01:00:00Z'});
+ const a2=await signedClaimComment({prNumber:21,commentId:301,authorId:1001,wallet:walletA,head:commit('2'),base,createdAt:'2026-12-28T01:05:00Z'});
+ const b1=await signedClaimComment({prNumber:22,commentId:400,authorId:2002,wallet:walletB,head:commit('3'),base,createdAt:'2026-12-28T01:10:00Z'});
+ const commentById=new Map([[300,a1.comment],[301,a2.comment],[400,b1.comment]]);
+ const commentsByPr=new Map([[20,[a1.comment]],[21,[a2.comment]],[22,[b1.comment]]]);
+ const prs=new Map([[20,a1.pr],[21,a2.pr],[22,b1.pr]]);
+ const github={
+  repository:policy.repository,branchHead:async()=>base,pr:async n=>prs.get(n),issueComment:async id=>commentById.get(id),
+  request:async url=>{
+   const cm=url.match(/\/issues\/comments\/(\d+)/);if(cm)return commentById.get(Number(cm[1]));
+   const m=url.match(/\/issues\/(\d+)\/comments/);if(m)return commentsByPr.get(Number(m[1]))||[];
+   if(url.includes('/pulls?'))return [a1.pr,a2.pr,b1.pr];
+   throw Error('unexpected url '+url);
+  },
+ };
+ const makeIndex=(activeStatus)=>{
+  const activeReport={id:a1.id,contract:deployment.contract,chainId:61999,repository:policy.repository,pr:20,head:a1.claim.head,base,
+   commentId:300,commentCreatedAt:a1.comment.created_at,githubAuthorId:1001,status:activeStatus,claim:a1.envelope,transactions:{},
+   updatedAt:'2026-12-28T01:01:00Z'};
+  const waitingReport={id:a2.id,contract:deployment.contract,chainId:61999,repository:policy.repository,pr:21,head:a2.claim.head,base,
+   commentId:301,commentCreatedAt:a2.comment.created_at,githubAuthorId:1001,status:'awaiting-author-slot',temporaryFailure:true,claim:a2.envelope,transactions:{},
+   updatedAt:'2026-12-28T01:06:00Z'};
+  const activeEntry=openIndexEntry({report:activeReport,problem,claim:a1.claim,id:a1.id,commentId:300,env:{}});
+  const waitingEntry=openIndexEntry({report:waitingReport,problem,claim:a2.claim,id:a2.id,commentId:301,env:{}});
+  return {activeEntry,waitingEntry,files:new Map([
+   ['index.json',{entries:[activeEntry,waitingEntry]}],
+   [`reports/${a1.id}.json`,activeReport],
+   [`reports/${a2.id}.json`,waitingReport],
+  ])};
+ };
+ const busy=makeIndex('submitted');
+ assert.equal(busy.activeEntry.githubAuthorId,1001);
+ assert.equal(busy.waitingEntry.githubAuthorId,1001);
+ const selectedBusy=await selectOpenClaim({
+  github,problem,eventName:'schedule',event:{},env:{},
+  readEvidence:async file=>busy.files.get(file)??null,
+  excludeCommentIds:new Set([300]),listPulls:async()=>[a1.pr,a2.pr,b1.pr],
+ });
+ assert.equal(selectedBusy?.id,b1.id);
+ const settled=makeIndex('credited');
+ assert.equal('githubAuthorId' in settled.activeEntry,false);
+ const selectedSettled=await selectOpenClaim({
+  github,problem,eventName:'schedule',event:{},env:{},
+  readEvidence:async file=>settled.files.get(file)??null,
+  listPulls:async()=>[a1.pr,a2.pr,b1.pr],
+ });
+ assert.equal(selectedSettled?.id,a2.id);
+
+ // Pre-upgrade active entry missing githubAuthorId, waiting report flipped to verifying,
+ // deployment push recovery, and comment wake must all respect the active author slot.
+ const legacyActive={...busy.activeEntry};delete legacyActive.githubAuthorId;
+ const verifyingReport={...busy.files.get(`reports/${a2.id}.json`),status:'verifying',awaitingAuthorSlot:{hash:'0x'+hash('4'),hashes:['0x'+hash('4')]}};
+ delete verifyingReport.githubAuthorId;
+ verifyingReport.attestation={evidence:{github_author_id:1001}};
+ const verifyingWaiting=openIndexEntry({report:verifyingReport,problem,claim:a2.claim,id:a2.id,commentId:301,env:{}});
+ assert.equal(verifyingWaiting.githubAuthorId,1001);
+ assert.equal(verifyingWaiting.waitingForAuthorSlot,true);
+ const legacyFiles=new Map([
+  ['index.json',{entries:[legacyActive,verifyingWaiting]}],
+  [`reports/${a1.id}.json`,busy.files.get(`reports/${a1.id}.json`)],
+  [`reports/${a2.id}.json`,verifyingReport],
+ ]);
+ const readLegacy=async file=>legacyFiles.get(file)??null;
+ assert.equal((await selectOpenClaim({
+  github,problem,eventName:'schedule',event:{},env:{},
+  readEvidence:readLegacy,excludeCommentIds:new Set([300]),listPulls:async()=>[a1.pr,a2.pr,b1.pr],
+ }))?.id,b1.id);
+ assert.equal(await selectOpenClaim({
+  github,problem,eventName:'push',event:{repository:{full_name:policy.repository},ref:'refs/heads/main'},env:{},
+  readEvidence:readLegacy,listPulls:async()=>[a1.pr,a2.pr,b1.pr],
+ }),null);
+ assert.equal(await selectOpenClaim({
+  github,problem,eventName:'issue_comment',
+  event:{action:'created',issue:{number:21,pull_request:{}},comment:{id:900,user:{id:1001},created_at:'2026-12-28T01:20:00Z',body:'Open-Mathematics-Process: 301'}},
+  env:{},readEvidence:readLegacy,listPulls:async()=>[a1.pr,a2.pr,b1.pr],
+ }),null);
 });
